@@ -10,7 +10,6 @@ export default async function Page({
   const month = typeof query.month === "string" ? query.month : "";
   return (
     <ClientsPage
-      key={month}
       month={month}
       financialCenterVisible={financialCenterVisible}
     />

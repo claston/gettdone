@@ -67,6 +67,77 @@ function services(items = [file]) {
 }
 
 describe("Documentos", () => {
+  it("reinicia a paginação e oculta resultados antigos ao mudar filtros sem recarregar clientes", async () => {
+    const props = services();
+    const list = vi.mocked(props.service.list);
+    list.mockResolvedValueOnce({ items: [file], next_cursor: "next" });
+    list.mockResolvedValueOnce({ items: [file], next_cursor: null });
+    const { rerender } = render(
+      <DocumentsPage {...props} clientId="client_a" />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Próxima página" }),
+    );
+    await waitFor(() =>
+      expect(list).toHaveBeenLastCalledWith(
+        "category=all&client_id=client_a&cursor=next",
+        expect.any(AbortSignal),
+      ),
+    );
+    await screen.findByRole("link", { name: "Revisar importação" });
+    list.mockImplementationOnce(() => new Promise(() => {}));
+    rerender(
+      <DocumentsPage
+        {...props}
+        clientId="client_a"
+        category="receipts"
+        month="2026-08"
+      />,
+    );
+    await waitFor(() =>
+      expect(list).toHaveBeenLastCalledWith(
+        "category=receipts&month=2026-08&client_id=client_a",
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(screen.getByText("Carregando documentos…")).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "Revisar importação" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Página anterior" }),
+    ).not.toBeInTheDocument();
+    expect(props.organization.catalog).toHaveBeenCalledTimes(1);
+    rerender(<DocumentsPage {...props} clientId="client_a" />);
+    await waitFor(() =>
+      expect(list).toHaveBeenLastCalledWith(
+        "category=all&client_id=client_a",
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+
+  it("acompanha a visão indicada na URL sem recriar os filtros", async () => {
+    const props = services();
+    const { rerender } = render(
+      <DocumentsPage {...props} clientId="client_a" initialView="files" />,
+    );
+    await screen.findByRole("link", { name: "Revisar importação" });
+    rerender(
+      <DocumentsPage {...props} clientId="client_a" initialView="delivery" />,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Preparar entrega" }),
+    ).toBeVisible();
+    rerender(
+      <DocumentsPage {...props} clientId="client_a" initialView="files" />,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Arquivos recebidos" }),
+    ).toBeVisible();
+    expect(props.organization.catalog).toHaveBeenCalledTimes(1);
+  });
+
   it("abre a conferência primeiro e permite partir de um documento sem misturar a entrega", async () => {
     const receipt = {
       ...file,
@@ -130,6 +201,7 @@ describe("Documentos", () => {
     fireEvent.click(screen.getByRole("button", { name: "Agosto" }));
     expect(push).toHaveBeenCalledWith(
       "/documents?client=client_a&month=2026-08&view=delivery",
+      { scroll: false },
     );
     expect(
       screen.getByRole("link", { name: "Período a confirmar" }),

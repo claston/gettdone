@@ -1,6 +1,10 @@
 .page {
   width: 100%;
 }
+.results {
+  /* Keep filters in place while loading or displaying a shorter result list. */
+  min-height: 100svh;
+}
 .page > header {
   flex-wrap: wrap;
 }
