@@ -82,7 +82,7 @@ def test_client_month_select_preview_and_download_current_package(database, tmp_
         selection = page.get_by_role('checkbox', name='Selecionar test.csv para o pacote')
         expect(selection).to_be_checked(timeout=60000)
         expect(page.get_by_role('button', name='Conferir pacote (1)')).to_be_enabled()
-        expect(page.get_by_label('Mês de trabalho')).to_have_value('2026-04')
+        expect(page.get_by_label('Mês de trabalho')).to_have_text('Abril de 2026')
         selection.uncheck()
         expect(page.get_by_role('button', name='Conferir pacote (0)')).to_be_disabled()
         selection.check()
