@@ -61,7 +61,9 @@ export function OfficeMonthFilter({ month }: { month: string }) {
       <MonthFilter
         month={month}
         onChange={(value) =>
-          router.push(`/dashboard?month=${encodeURIComponent(value)}`)
+          router.push(`/dashboard?month=${encodeURIComponent(value)}`, {
+            scroll: false,
+          })
         }
         allHref="/dashboard"
         unknownHref="/dashboard?month=unknown"

@@ -64,7 +64,10 @@ export function DocumentsPage({
   const [catalog, setCatalog] = useState<OrganizationCatalog | null>(null);
   const [catalogError, setCatalogError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [cursors, setCursors] = useState<string[]>([""]);
+  const [pagination, setPagination] = useState<{
+    key: string;
+    cursors: string[];
+  } | null>(null);
   const [upload, setUpload] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [conferenceRevision, setConferenceRevision] = useState(0);
@@ -78,20 +81,43 @@ export function DocumentsPage({
   const client = catalog?.clients.find((c) => c.id === clientId);
   const scoped = Boolean(clientId && clientId !== "unassigned");
   const canConfer = scoped && financialCenterVisible && month !== "unknown";
-  const [view, setView] = useState<"conference" | "files" | "delivery">(
-    initialView ?? "files",
-  );
+  const [viewChoice, setViewChoice] = useState<{
+    initial: typeof initialView;
+    value: "conference" | "files" | "delivery";
+  } | null>(null);
+  const view =
+    viewChoice && viewChoice.initial === initialView
+      ? viewChoice.value
+      : (initialView ?? "files");
+  const setView = (value: "conference" | "files" | "delivery") =>
+    setViewChoice({ initial: initialView, value });
+  if (viewChoice && viewChoice.initial !== initialView) setViewChoice(null);
   const activeView = view === "conference" && !canConfer ? "files" : view;
   const [selectedDocument, setSelectedDocument] = useState("");
-  const [comparisonDocument, setComparisonDocument] =
-    useState<DocumentItem | null>(null);
-  const [fileDetail, setFileDetail] = useState(false);
+  const [comparison, setComparison] = useState<{
+    key: string;
+    document: DocumentItem;
+  } | null>(null);
+  const [detailFor, setDetailFor] = useState<string | null>(null);
   const query = new URLSearchParams({ category });
   if (month) query.set("month", month);
   if (accountId) query.set("account_id", accountId);
   if (batchId) query.set("batch_id", batchId);
   else if (clientId === "unassigned") query.set("unassigned", "true");
   else if (clientId) query.set("client_id", clientId);
+  const filterKey = query.toString();
+  // Discard previous-filter state so returning to it starts a fresh list.
+  if (pagination && pagination.key !== filterKey) setPagination(null);
+  if (comparison && comparison.key !== filterKey) setComparison(null);
+  if (detailFor && detailFor !== filterKey) setDetailFor(null);
+  const fileDetail = detailFor === filterKey;
+  const setFileDetail = (open: boolean) =>
+    setDetailFor(open ? filterKey : null);
+  const cursors = pagination?.key === filterKey ? pagination.cursors : [""];
+  const setCursors = (update: (values: string[]) => string[]) =>
+    setPagination({ key: filterKey, cursors: update(cursors) });
+  const comparisonDocument =
+    comparison?.key === filterKey ? comparison.document : null;
   if (cursors.at(-1)) query.set("cursor", cursors.at(-1)!);
   const request = query.toString();
   const key = request;
@@ -380,6 +406,7 @@ export function DocumentsPage({
                     e.target.value,
                     activeView,
                   ),
+                  { scroll: false },
                 )
               }
             >
@@ -406,6 +433,7 @@ export function DocumentsPage({
                 accountId,
                 activeView,
               ),
+              { scroll: false },
             )
           }
           unknownHref={documentsUrl(
@@ -435,7 +463,10 @@ export function DocumentsPage({
             Arquivos deste envio. Confira o titular e o cliente associado a cada
             documento. Importar não confirma conciliação.
           </p>
-          <Link href={documentsUrl(clientId, category, "", month, accountId)}>
+          <Link
+            href={documentsUrl(clientId, category, "", month, accountId)}
+            scroll={false}
+          >
             Ver todos os documentos{client ? " do cliente" : ""}
           </Link>
         </div>
@@ -463,11 +494,12 @@ export function DocumentsPage({
         />
       )}
       {activeView !== "conference" && (
-        <>
+        <div className={styles.results}>
           <nav className={styles.filters} aria-label="Tipos de documento">
             {Object.entries(documentCategories).map(([value, label]) => (
               <Link
                 key={value}
+                scroll={false}
                 href={documentsUrl(
                   clientId,
                   value as DocumentCategory,
@@ -611,7 +643,10 @@ export function DocumentsPage({
                           <button
                             className="primary-button"
                             onClick={() => {
-                              setComparisonDocument(selectedFile);
+                              setComparison({
+                                key: filterKey,
+                                document: selectedFile,
+                              });
                               setView("conference");
                             }}
                           >
@@ -674,7 +709,7 @@ export function DocumentsPage({
               </div>
             </>
           )}
-        </>
+        </div>
       )}
     </main>
   );

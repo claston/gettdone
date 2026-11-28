@@ -18,7 +18,7 @@ export default async function Page({
   const batch = value("batch");
   return (
     <DocumentsPage
-      key={`${client}:${category}:${batch}:${value("month")}:${value("account")}:${value("view")}`}
+      key={`${client}:${batch}`}
       clientId={client}
       category={category}
       batchId={batch}

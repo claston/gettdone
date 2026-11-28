@@ -49,7 +49,7 @@ export function MonthFilter({
     /^\d{1,4}$/.test(year) && Number(year) >= 1 && Number(year) <= 9999;
   const close = () => {
     setOpen(false);
-    trigger.current?.focus();
+    trigger.current?.focus({ preventScroll: true });
   };
 
   useEffect(() => {
@@ -60,7 +60,7 @@ export function MonthFilter({
     (
       selectedButton ??
       dialog.current?.querySelector<HTMLButtonElement>("[data-month]")
-    )?.focus();
+    )?.focus({ preventScroll: true });
     const outside = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -174,11 +174,16 @@ export function MonthFilter({
         )}
       </div>
       <nav className={styles.alternatives} aria-label="Outros períodos">
-        <Link href={allHref} aria-current={!month ? "page" : undefined}>
+        <Link
+          href={allHref}
+          scroll={false}
+          aria-current={!month ? "page" : undefined}
+        >
           {allLabel}
         </Link>
         <Link
           href={unknownHref}
+          scroll={false}
           aria-current={month === "unknown" ? "page" : undefined}
         >
           Período a confirmar

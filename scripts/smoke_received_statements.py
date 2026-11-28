@@ -227,11 +227,16 @@ def run(base):
             expect(page.get_by_role("dialog", name="Escolher mês")).to_have_count(0)
             expect(month_picker).to_be_focused()
             page.set_viewport_size({"width": 390, "height": 844})
+            month_picker.evaluate("el => window.scrollTo(0, scrollY + el.getBoundingClientRect().top - 80)")
+            before_dashboard_month = page.evaluate("scrollY")
+            assert before_dashboard_month > 100, "Dashboard regression needs a scrolled page"
             month_picker.click()
             page.screenshot(path=str(output / "month-picker-mobile.png"), full_page=True)
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Month picker overflows on mobile"
             page.get_by_role("button", name="Agosto", exact=True).click()
             expect(page).to_have_url(re.compile(r"/dashboard\?month=2026-08$"))
+            expect(month_picker).to_have_text("Agosto de 2026")
+            assert abs(page.evaluate("scrollY") - before_dashboard_month) <= 2, "Dashboard month filter moved the page"
             periods.get_by_role("link", name="Período a confirmar", exact=True).click()
             expect(page).to_have_url(re.compile(r"/dashboard\?month=unknown$"))
             expect(periods.get_by_role("link", name="Período a confirmar", exact=True)).to_have_attribute("aria-current", "page")
@@ -267,6 +272,35 @@ def run(base):
             expect_files(client_files)
             for filename in client_files:
                 select_file(filename)
+            # Filtering an already-scrolled page must keep the controls in place.
+            page.set_viewport_size({"width": 390, "height": 640})
+            page.get_by_role("button", name="Voltar aos arquivos", exact=True).click()
+            month_picker.evaluate("el => window.scrollTo(0, scrollY + el.getBoundingClientRect().top - 80)")
+            before_month = page.evaluate("scrollY")
+            assert before_month > 100, "Scroll regression needs a scrolled page"
+            month_picker.click()
+            page.get_by_label("Ano", exact=True).fill("2026")
+            page.get_by_role("button", name="Julho", exact=True).click()
+            expect(month_picker).to_have_text("Julho de 2026")
+            expect_files(client_files)
+            assert abs(page.evaluate("scrollY") - before_month) <= 2, f"Month filter moved the page: {before_month} -> {page.evaluate('scrollY')}"
+            types = page.get_by_role("navigation", name="Tipos de documento")
+            types.evaluate("el => window.scrollTo(0, scrollY + el.getBoundingClientRect().top - 100)")
+            before_type = page.evaluate("scrollY")
+            types.get_by_role("link", name="Extratos", exact=True).click()
+            expect_files(["extrato-1.ofx", "extrato-2.ofx"])
+            assert abs(page.evaluate("scrollY") - before_type) <= 2, f"Document type filter moved the page: {before_type} -> {page.evaluate('scrollY')}"
+            page.screenshot(path=str(output / "filters-scroll-mobile.png"), full_page=True)
+            types.get_by_role("link", name="Notas fiscais", exact=True).click()
+            expect(page.get_by_text("Nenhum documento encontrado nesta lista com os filtros selecionados.", exact=True)).to_be_visible()
+            assert abs(page.evaluate("scrollY") - before_type) <= 2, "Empty document filter moved the page"
+            periods.get_by_role("link", name="Todos os meses", exact=True).click()
+            expect(periods.get_by_role("link", name="Todos os meses", exact=True)).to_have_attribute("aria-current", "page")
+            expect(month_picker).to_have_text("Selecionar mês")
+            assert abs(page.evaluate("scrollY") - before_type) <= 2, "All-months filter moved the page"
+            page.set_viewport_size({"width": 1440, "height": 1000})
+            page.goto(base + "/documents?client=client_browser")
+            expect_files(client_files)
             page.get_by_role("button", name="Atualizar documentos", exact=True).click()
             expect(page.get_by_role("button", name="Atualizando documentos", exact=True)).to_be_disabled()
             types = page.get_by_role("navigation", name="Tipos de documento")
