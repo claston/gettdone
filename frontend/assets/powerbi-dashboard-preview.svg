@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="440" viewBox="0 0 640 440" role="img" aria-labelledby="title desc">
+  <title id="title">Exemplo ilustrativo de um painel de vendas</title>
+  <desc id="desc">Dados fictícios: vendas de 64 mil reais distribuídas entre janeiro e abril. Gráficos de barras e de participação por canal.</desc>
+  <rect width="640" height="440" rx="24" fill="#e8efff"/>
+  <rect x="24" y="24" width="592" height="392" rx="16" fill="#fff"/>
+  <path d="M40 24h560a16 16 0 0 1 16 16v48H24V40a16 16 0 0 1 16-16Z" fill="#172b4d"/>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="48" y="64" fill="#fff" font-size="22" font-weight="700">Visão de vendas</text>
+    <text x="446" y="62" fill="#c6d8fa" font-size="16">JAN — ABR</text>
+    <rect x="48" y="110" width="256" height="84" rx="10" fill="#eef4ff"/>
+    <text x="66" y="139" fill="#435168" font-size="16">Vendas no período</text>
+    <text x="66" y="176" fill="#172b4d" font-size="30" font-weight="700">R$ 64 mil</text>
+    <rect x="320" y="110" width="272" height="84" rx="10" fill="#edf8f4"/>
+    <text x="338" y="139" fill="#435168" font-size="16">Maior venda mensal</text>
+    <text x="338" y="176" fill="#17634b" font-size="30" font-weight="700">Abril</text>
+    <text x="48" y="231" fill="#172b4d" font-size="18" font-weight="600">Vendas por mês</text>
+    <path d="M48 348H320M48 298H320M48 248H320" stroke="#e4eaf3"/>
+    <g fill="#0f4fdb">
+      <rect x="64" y="288" width="38" height="60" rx="5"/>
+      <rect x="126" y="268" width="38" height="80" rx="5"/>
+      <rect x="188" y="278" width="38" height="70" rx="5"/>
+      <rect x="250" y="238" width="38" height="110" rx="5" fill="#39866d"/>
+    </g>
+    <g fill="#435168" font-size="16" text-anchor="middle">
+      <text x="83" y="373">Jan</text><text x="145" y="373">Fev</text>
+      <text x="207" y="373">Mar</text><text x="269" y="373">Abr</text>
+    </g>
+    <text x="358" y="231" fill="#172b4d" font-size="18" font-weight="600">Vendas por canal</text>
+    <circle cx="412" cy="303" r="44" fill="none" stroke="#b9d1ff" stroke-width="20"/>
+    <circle cx="412" cy="303" r="44" fill="none" stroke="#0f4fdb" stroke-width="20" stroke-dasharray="165.88 276.46" transform="rotate(-90 412 303)"/>
+    <rect x="482" y="276" width="12" height="12" rx="3" fill="#0f4fdb"/>
+    <rect x="482" y="310" width="12" height="12" rx="3" fill="#b9d1ff"/>
+    <text x="504" y="288" fill="#435168" font-size="16">Loja</text>
+    <text x="504" y="322" fill="#435168" font-size="16">On-line</text>
+    <text x="358" y="383" fill="#536178" font-size="15">Dados fictícios · Ilustração</text>
+  </g>
+</svg>

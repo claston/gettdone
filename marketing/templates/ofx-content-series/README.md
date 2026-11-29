@@ -8,15 +8,14 @@ template, atualize também sua cópia em `index.html` e a alternativa em texto.
 | Arquivo | Ordem do envio manual | Objetivo |
 | --- | --- | --- |
 | `01-organizacao.html` | 1º | Qualidade do arquivo, dificuldades de leitura e precisão na conversão |
-| `03-curso.html` | 2º | Indicação do curso da Descomplicont |
+| `04-excel-powerbi.html` | 2º | Indicação do curso de Excel e Power BI |
 | `02-revisao.html` | 3º | Guia prático de revisão dentro do OFX Simples |
-| `04-excel-powerbi.html` | Alternativa | Oferta alternativa de Excel e Power BI |
+| `03-curso.html` | Alternativa | Oferta alternativa da Descomplicont |
 
-O quarto arquivo é uma opção independente de oferta, sem data de disparo. Não
-é um quarto passo automático da sequência. Escolha o curso adequado ao público:
-Descomplicont para quem prepara demonstrações contábeis, Excel e Power BI para
-quem quer trabalhar com planilhas e análise de dados. Ao usar a segunda oferta,
-adapte também a mensagem educativa anterior para esse tema.
+A oferta selecionada é Excel e Power BI, para quem quer trabalhar com planilhas
+e análise de dados. A Descomplicont permanece como alternativa independente
+para quem prepara demonstrações contábeis, sem data de disparo e sem constituir
+um quarto passo automático. Os guias educativos existentes permanecem iguais.
 
 Cada HTML possui uma alternativa `.txt`. `campaign.json` reúne os assuntos,
 preheaders e a ordem definida para envio manual. `delivery_mode` é `manual` e
@@ -147,12 +146,16 @@ Esta sequência é destinada a contas ativas, com e-mail verificado, opt-in de
 marketing vigente e consentimento versão 2, que contempla conteúdos e ofertas
 de parceiros. Verifique a elegibilidade novamente antes de cada mensagem.
 
-O e-mail `03-curso`, segundo na sequência manual, usa o Hotlink fornecido pelo responsável:
+O e-mail alternativo `03-curso` usa o Hotlink fornecido pelo responsável:
 `https://go.hotmart.com/D87342786L`. A indicação de afiliado aparece no cabeçalho
 editorial e no corpo, com explicação sobre a possibilidade de comissão.
 
-O quarto e-mail usa `https://go.hotmart.com/V107857392F`, com a mesma indicação
-de afiliado. Seu destino é a oferta de Excel e Power BI da Expert Cursos.
+O e-mail selecionado `04-excel-powerbi` leva a
+`https://www.ofxsimples.com.br/curso-excel-powerbi.html?from=email`, com a mesma
+indicação de afiliado. A página apresenta a oferta de Excel e Power BI da
+Expert Cursos e usa `https://go.hotmart.com/V107857392F` com SRC
+`ofxs|email|powerbi`. Publicar a página antes de distribuir este e-mail.
+Consulte [a implementação e a medição](../../../docs/affiliate-powerbi.md).
 
 Referências de conteúdo: <https://descomplicont.com/dcne-2023> e
 <https://experttcursos.com/excelpowerbi>. O texto não anuncia

@@ -1,5 +1,10 @@
 # Curso parceiro após a conversão gratuita
 
+> A oferta selecionada passou a ser Excel e Power BI. Consulte
+> [a implementação atual, medição e implantação](affiliate-powerbi.md).
+> O restante deste documento registra a apresentação anterior da Descomplicont;
+> sua página, Hotlink e histórico permanecem disponíveis para compatibilidade.
+
 O conteúdo editorial de `marketing/templates/ofx-content-series/03-curso.*`
 foi adaptado para `/curso-notas-explicativas.html`. O e-mail original permanece
 disponível e nenhum envio de e-mail foi habilitado por esta alteração.

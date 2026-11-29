@@ -10,7 +10,8 @@ from tests.ocr_conversion_http_helpers import public_client
 pytestmark = pytest.mark.real_http
 
 
-def test_course_tracking_and_existing_downloads_over_http(tmp_path):
+@pytest.mark.parametrize("course_id", ["dcne", "powerbi"])
+def test_course_tracking_and_existing_downloads_over_http(tmp_path, course_id):
     with public_client(tmp_path) as client:
         assert client.post("/telemetry/events", json={"event_type": "course_cta_view"}).status_code == 401
         assert client.post("/auth/anonymous-session", json={}).status_code == 200
@@ -18,9 +19,11 @@ def test_course_tracking_and_existing_downloads_over_http(tmp_path):
         response = client.post("/convert", files={"file": ("synthetic.csv", raw, "text/csv")})
         assert response.status_code == 200, response.text
         identifier = response.json()["analysis"]["analysis_id"]
+        course_path = "/curso-excel-powerbi.html" if course_id == "powerbi" else "/curso-notas-explicativas.html"
+        cta_path = "/ofx-convert.html?course=powerbi" if course_id == "powerbi" else "/ofx-convert.html"
         for event in ("course_cta_view", "course_cta_click", "course_page_view", "course_outbound_click"):
             response = client.post("/telemetry/events", json={
-                "event_type": event, "page_path": "/curso-notas-explicativas.html?from=conversao",
+                "event_type": event, "page_path": cta_path if event.startswith("course_cta_") else f"{course_path}?from=conversao",
             })
             assert response.status_code == 202, response.text
         assert client.get(f"/report/{identifier}").status_code == 200
@@ -35,11 +38,15 @@ def test_course_tracking_and_existing_downloads_over_http(tmp_path):
         register_admin(service, name="Admin", email="course-admin@example.test", password="strong-test-password")
         assert client.post("/admin/auth/login", json={"email": "course-admin@example.test",
                                                       "password": "strong-test-password"}).status_code == 200
-        overview = client.get("/admin/dashboard/overview?days=1")
+        overview = client.get(f"/admin/dashboard/overview?days=1&course_id={course_id}")
         assert overview.status_code == 200, overview.text
         funnel = overview.json()["course_funnel"][0]
         assert funnel["cta_ctr"] == 100 and funnel["page_ctr"] == 100
-        visitors = client.get("/admin/active-users?days=1&course_interest=visited").json()
+        visitors = client.get(f"/admin/active-users?days=1&course_interest=visited&course_id={course_id}").json()
         assert visitors["total"] == 1
         assert visitors["items"][0]["course_page_views"] == 1
         assert visitors["items"][0]["course_outbound_clicks"] == 1
+        other_course = "dcne" if course_id == "powerbi" else "powerbi"
+        other = client.get(f"/admin/dashboard/overview?days=1&course_id={other_course}").json()
+        assert other["course_funnel"][0]["cta_view_people"] == 0
+        assert other["course_funnel"][0]["page_view_people"] == 0

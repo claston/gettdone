@@ -28,7 +28,7 @@ class AdminOverviewService:
     def __init__(self, service):
         self.service = service
 
-    def get_overview(self, *, days=30, identity_type="all"):
+    def get_overview(self, *, days=30, identity_type="all", course_id="dcne"):
         days = max(1, min(int(days), 90))
         identity_type = str(identity_type or "all").strip().lower()
         if identity_type not in SUPPORTED_IDENTITY_TYPES:
@@ -47,9 +47,11 @@ class AdminOverviewService:
             funnel, client_people = self._funnel(conn, period, identity_type)
             summary["client_area_people_count"] = client_people
             interested = self._interested(conn, period, identity_type)
-            course_metrics = course_funnel(self.service, conn, start_at=period[0], end_at=period[1], identity_type=identity_type)
+            course_metrics = course_funnel(self.service, conn, start_at=period[0], end_at=period[1],
+                                           identity_type=identity_type, course_id=course_id)
         return {"days": days, "start_at": start.isoformat(), "end_at": end.isoformat(), "timezone": DASHBOARD_TIMEZONE_NAME,
-                "summary": summary, "checkout_funnel": funnel, "commercial_interest": interested, "course_funnel": course_metrics}
+                "summary": summary, "checkout_funnel": funnel, "commercial_interest": interested,
+                "course_funnel": course_metrics, "course_id": course_id}
 
     def _history(self, identity_type):
         tables = [("registered", "user_conversions", "user_id"), ("anonymous", "anonymous_conversion_events", "anonymous_fingerprint")]

@@ -28,7 +28,7 @@ def check(browser, filename, width, identity):
         if parsed.hostname == "go.hotmart.com":
             request.fulfill(body="Synthetic affiliate destination", content_type="text/html")
         elif source.is_file():
-            mime = {".js": "application/javascript", ".css": "text/css", ".html": "text/html"}.get(source.suffix, "image/png")
+            mime = {".js": "application/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml"}.get(source.suffix, "image/png")
             request.fulfill(body=source.read_bytes(), content_type=mime)
         elif path == "/auth/me":
             request.fulfill(status=401 if identity == "anonymous" else 200, json={} if identity == "anonymous" else user)
@@ -98,22 +98,26 @@ def check(browser, filename, width, identity):
         assert sum(e["event_type"] == "course_cta_view" for e in events) == 1, events
         assert not feedback, "Hidden survey must not register an unanswered impression"
         with page.expect_popup() as opened:
-            card.get_by_role("link", name="Ver programa do curso").click()
+            card.get_by_role("link", name="Conhecer Excel e Power BI").click()
         landing = opened.value
         landing.on("pageerror", lambda error: errors.append(str(error)))
-        expect(landing.get_by_role("heading", level=1)).to_contain_text("Aprenda a elaborar")
+        expect(landing.get_by_role("heading", level=1)).to_contain_text("Dê forma aos seus dados.")
+        expect(landing.locator(".course-disclosure")).to_contain_text("comissão")
         offer = landing.locator("#course-offer-link")
-        expect(offer).to_have_attribute("href", "https://go.hotmart.com/D87342786L?src=ofxs%7Cconversao%7Cdcne")
+        expect(offer).to_have_attribute("href", "https://go.hotmart.com/V107857392F?src=ofxs%7Cconversao%7Cpowerbi")
         expect(offer).to_have_attribute("rel", "sponsored noopener noreferrer")
         assert landing.evaluate("document.documentElement.scrollWidth <= innerWidth")
         scenario["telemetry_down"] = True
         with landing.expect_popup() as destination:
             offer.click()
         destination.value.wait_for_load_state()
-        assert parse_qs(urlparse(destination.value.url).query)["src"] == ["ofxs|conversao|dcne"]
+        assert parse_qs(urlparse(destination.value.url).query)["src"] == ["ofxs|conversao|powerbi"]
         destination.value.close()
         assert {e["event_type"] for e in events} == {
             "course_cta_view", "course_cta_click", "course_page_view", "course_outbound_click"}, events
+        for event in events:
+            expected_path = f"/{filename}?course=powerbi" if event["event_type"].startswith("course_cta_") else "/curso-excel-powerbi.html?from=conversao"
+            assert event["page_path"] == expected_path, event
         if identity == "anonymous" and filename == "converter-pdf-para-ofx.html":
             OUTPUT.mkdir(parents=True, exist_ok=True)
             landing.screenshot(path=str(OUTPUT / f"course-{width}.png"), full_page=True)
@@ -136,23 +140,28 @@ def check_sources(browser):
     def route(request):
         source = ROOT / "frontend" / urlparse(request.request.url).path.lstrip("/")
         if source.is_file():
-            mime = {".js": "application/javascript", ".css": "text/css", ".html": "text/html"}.get(source.suffix, "image/png")
+            mime = {".js": "application/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml"}.get(source.suffix, "image/png")
             request.fulfill(body=source.read_bytes(), content_type=mime)
         else:
             request.fulfill(status=503, body="")
 
     context.route("**/*", route)
-    for query, expected in (("", "pagina"), ("?from=email", "email"), ("?from=private@example.invalid&src=bad", "pagina")):
-        page.goto(BASE + "/curso-notas-explicativas.html" + query)
-        expect(page.locator("#course-offer-link")).to_have_attribute(
-            "href", f"https://go.hotmart.com/D87342786L?src=ofxs%7C{expected}%7Cdcne")
+    courses = (("curso-notas-explicativas.html", "D87342786L", "dcne"),
+               ("curso-excel-powerbi.html", "V107857392F", "powerbi"))
+    for filename, hotlink, campaign in courses:
+        for query, expected in (("", "pagina"), ("?from=email", "email"), ("?from=private@example.invalid&src=bad", "pagina")):
+            page.goto(f"{BASE}/{filename}" + query)
+            expect(page.locator("#course-offer-link")).to_have_attribute(
+                "href", f"https://go.hotmart.com/{hotlink}?src=ofxs%7C{expected}%7C{campaign}")
     context.close()
-    context = browser.new_context(java_script_enabled=False)
+    context = browser.new_context(java_script_enabled=False, viewport={"width": 320, "height": 900})
     context.route("**/*", route)
     page = context.new_page()
-    page.goto(BASE + "/curso-notas-explicativas.html")
-    expect(page.locator("#course-offer-link")).to_have_attribute(
-        "href", "https://go.hotmart.com/D87342786L?src=ofxs%7Cpagina%7Cdcne")
+    for filename, hotlink, campaign in courses:
+        page.goto(f"{BASE}/{filename}")
+        expect(page.locator("#course-offer-link")).to_have_attribute(
+            "href", f"https://go.hotmart.com/{hotlink}?src=ofxs%7Cpagina%7C{campaign}")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     context.close()
     print("Sources allowlist, telemetry outage and no-JavaScript fallback passed")
 

@@ -2,22 +2,31 @@
 from hashlib import sha256
 
 SOURCES = ("conversao", "pagina", "email")
+COURSE_PATHS = {"dcne": "/curso-notas-explicativas.html", "powerbi": "/curso-excel-powerbi.html"}
 
 
-def _course_cte(service, *, start_at, end_at, identity_type):
+def _course_cte(service, *, start_at, end_at, identity_type, course_id):
+    if course_id not in COURSE_PATHS:
+        raise ValueError("Unsupported course_id")
     stamp = "e.created_at::timestamptz" if service._use_postgres else "julianday(e.created_at)"
     identity_filter = "" if identity_type == "all" else " AND e.identity_type = ?"
     # URL query strings contain '?' too: bind them as values before the DB adapter
     # translates qmark placeholders for PostgreSQL.
-    paths = tuple(f"/curso-notas-explicativas.html?from={source}" for source in ("conversao", "email", "pagina"))
+    course_path = COURSE_PATHS[course_id]
+    # Untagged converter events remain exclusively in the historical DCNE campaign.
+    suffix = "?course=powerbi" if course_id == "powerbi" else ""
+    converter_paths = tuple(path + suffix for path in (
+        "/ofx-convert.html", "/converter-pdf-para-ofx.html", "/converter-pdf-para-excel.html"))
+    paths = (*converter_paths, *(f"{course_path}?from={source}" for source in ("conversao", "email")),
+             course_path, f"{course_path}?from=pagina")
     params = (*paths, start_at, end_at) if identity_type == "all" else (*paths, start_at, end_at, identity_type)
     return f"""WITH course_events AS (
         SELECT e.*, {stamp} AS stamp, CASE
           WHEN e.event_type IN ('course_cta_view', 'course_cta_click') AND e.page_path IN
-            ('/ofx-convert.html', '/converter-pdf-para-ofx.html', '/converter-pdf-para-excel.html') THEN 'conversao'
+            (?, ?, ?) THEN 'conversao'
           WHEN e.page_path = ? THEN 'conversao'
           WHEN e.page_path = ? THEN 'email'
-          WHEN e.page_path IN ('/curso-notas-explicativas.html', ?) THEN 'pagina'
+          WHEN e.page_path IN (?, ?) THEN 'pagina'
           ELSE NULL END AS source
         FROM product_events e
         WHERE e.created_at >= ? AND e.created_at <= ? {identity_filter}
@@ -27,8 +36,8 @@ def _course_cte(service, *, start_at, end_at, identity_type):
     ) """, params
 
 
-def course_funnel(service, conn, *, start_at, end_at, identity_type):
-    cte, params = _course_cte(service, start_at=start_at, end_at=end_at, identity_type=identity_type)
+def course_funnel(service, conn, *, start_at, end_at, identity_type, course_id="dcne"):
+    cte, params = _course_cte(service, start_at=start_at, end_at=end_at, identity_type=identity_type, course_id=course_id)
     rows = service._fetchall(conn, cte + """, people AS (
         SELECT source, identity_type, identity_id,
           MIN(CASE WHEN event_type='course_cta_view' THEN stamp END) AS first_exposure,
@@ -57,8 +66,8 @@ def _rate(numerator, denominator):
     return round(100 * numerator / denominator, 2) if denominator else None
 
 
-def course_people(service, conn, *, start_at, end_at, identity_type):
-    cte, params = _course_cte(service, start_at=start_at, end_at=end_at, identity_type=identity_type)
+def course_people(service, conn, *, start_at, end_at, identity_type, course_id="dcne"):
+    cte, params = _course_cte(service, start_at=start_at, end_at=end_at, identity_type=identity_type, course_id=course_id)
     rows = service._fetchall(conn, cte + """SELECT identity_type, identity_id,
         SUM(CASE WHEN event_type='course_page_view' THEN 1 ELSE 0 END) AS course_page_views,
         SUM(CASE WHEN event_type='course_outbound_click' THEN 1 ELSE 0 END) AS course_outbound_clicks,

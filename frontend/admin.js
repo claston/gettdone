@@ -25,6 +25,7 @@
   const dashboardSummaryNode = document.getElementById("dashboard-summary");
   const dashboardCourseNode = document.getElementById("dashboard-course-funnel");
   const dashboardCourseSource = document.getElementById("dashboard-course-source");
+  const dashboardCourseId = document.getElementById("dashboard-course-id");
   const dashboardCourseVisitorsBtn = document.getElementById("dashboard-course-visitors-btn");
   let courseFunnel = [];
   const dashboardFeedbackNode = document.getElementById("dashboard-conversion-feedback");
@@ -87,6 +88,8 @@
   const activeUsersIdentityTypeNode = document.getElementById("active-users-identity-type");
   const activeUsersProspectOnlyNode = document.getElementById("active-users-prospect-only");
   const activeUsersCourseInterestNode = document.getElementById("active-users-course-interest");
+  const activeUsersCourseIdNode = document.getElementById("active-users-course-id");
+  let activeUsersGeneration = 0;
   const activeUsersRefreshBtn = document.getElementById("active-users-refresh-btn");
   const activeUsersSummaryNode = document.getElementById("active-users-summary");
   const activeUsersStatusNode = document.getElementById("active-users-status");
@@ -174,6 +177,7 @@
   function setAuthenticatedView(isAuthenticated) {
     isAdminAuthenticated = isAuthenticated;
     if (!isAuthenticated) {
+      activeUsersGeneration++;
       dashboardGeneration++;
       dashboardOverviewReady = false;
       resetDashboardDetails();
@@ -851,7 +855,7 @@
     }
     if (source === "conversao") {
       appendMetricCard(dashboardCourseNode, "Viram a chamada", formatInteger(row.cta_view_people), "ao menos metade visível na tela", "");
-      appendMetricCard(dashboardCourseNode, "Clicaram em Saiba como", formatInteger(row.cta_click_people), "entre as pessoas expostas", "");
+      appendMetricCard(dashboardCourseNode, "Clicaram na chamada", formatInteger(row.cta_click_people), "entre as pessoas expostas", "");
       appendMetricCard(dashboardCourseNode, "CTR da chamada", row.cta_ctr == null ? "—" : formatPercent(row.cta_ctr),
         `${formatInteger(row.cta_click_people)} / ${formatInteger(row.cta_view_people)} pessoas`, "clean");
     }
@@ -1163,11 +1167,12 @@
     });
     const days = String(dashboardPeriodNode.value || "30");
     const identityType = String(dashboardIdentityTypeNode.value || "all");
+    const courseId = dashboardCourseId?.value || "powerbi";
     setDashboardStatus("Carregando indicadores...", null);
     if (dashboardRefreshBtn) dashboardRefreshBtn.disabled = true;
     try {
       const { response, payload } = await apiRequest(
-        `/admin/dashboard/overview?days=${encodeURIComponent(days)}&identity_type=${encodeURIComponent(identityType)}`,
+        `/admin/dashboard/overview?days=${encodeURIComponent(days)}&identity_type=${encodeURIComponent(identityType)}&course_id=${encodeURIComponent(courseId)}`,
       );
       if (generation !== dashboardGeneration) return;
       if (!response.ok) {
@@ -1180,7 +1185,7 @@
       renderDashboardSummary(payload.summary || {});
       renderDashboardCheckoutFunnel(payload.checkout_funnel || {});
       renderDashboardCommercialInterest(payload.commercial_interest || []);
-      courseFunnel = Array.isArray(payload.course_funnel) ? payload.course_funnel : [];
+      courseFunnel = (payload.course_id || "dcne") === courseId && Array.isArray(payload.course_funnel) ? payload.course_funnel : [];
       renderCourseFunnel();
       dashboardOverviewReady = true;
       if (dashboardDetailsBtn) dashboardDetailsBtn.disabled = false;
@@ -1574,19 +1579,29 @@
 
   async function loadActiveUsers() {
     if (!activeUsersListNode || !activeUsersEmptyNode) return;
+    const generation = ++activeUsersGeneration;
     const days = String(activeUsersPeriodNode?.value || "30");
     const identityType = String(activeUsersIdentityTypeNode?.value || "all");
     const prospectOnly = activeUsersProspectOnlyNode?.checked ? "true" : "false";
     const courseInterest = activeUsersCourseInterestNode?.value || "all";
+    const courseId = activeUsersCourseIdNode?.value || "powerbi";
+    activeUsersListNode.replaceChildren();
+    activeUsersSummaryNode?.replaceChildren();
+    activeUsersEmptyNode.classList.add("hidden");
     setActiveUsersStatus("Carregando usuários ativos...", null);
     if (activeUsersRefreshBtn) activeUsersRefreshBtn.disabled = true;
     try {
       const { response, payload } = await apiRequest(
-        `/admin/active-users?days=${encodeURIComponent(days)}&identity_type=${encodeURIComponent(identityType)}&prospect_only=${prospectOnly}&course_interest=${encodeURIComponent(courseInterest)}&limit=${ACTIVE_USERS_PAGE_SIZE}&offset=${activeUsersOffset}`,
+        `/admin/active-users?days=${encodeURIComponent(days)}&identity_type=${encodeURIComponent(identityType)}&prospect_only=${prospectOnly}&course_interest=${encodeURIComponent(courseInterest)}&course_id=${encodeURIComponent(courseId)}&limit=${ACTIVE_USERS_PAGE_SIZE}&offset=${activeUsersOffset}`,
       );
+      if (generation !== activeUsersGeneration) return;
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) setAuthenticatedView(false);
         setActiveUsersStatus(String(payload.detail || "Não foi possível carregar os usuários ativos."), "error");
+        return;
+      }
+      if ((payload.course_id || "dcne") !== courseId) {
+        setActiveUsersStatus("Os indicadores deste curso ainda não estão disponíveis. Atualize após a publicação do serviço.", "error");
         return;
       }
       const items = Array.isArray(payload.items) ? payload.items : [];
@@ -1596,9 +1611,9 @@
       updateActiveUsersPager();
       setActiveUsersStatus(`Usuários carregados: ${items.length} de ${activeUsersTotal}.`, "ok");
     } catch (_error) {
-      setActiveUsersStatus("Falha de rede ao carregar os usuários ativos.", "error");
+      if (generation === activeUsersGeneration) setActiveUsersStatus("Falha de rede ao carregar os usuários ativos.", "error");
     } finally {
-      if (activeUsersRefreshBtn) activeUsersRefreshBtn.disabled = false;
+      if (generation === activeUsersGeneration && activeUsersRefreshBtn) activeUsersRefreshBtn.disabled = false;
     }
   }
 
@@ -2244,11 +2259,13 @@
   }
 
   if (dashboardCourseSource) dashboardCourseSource.addEventListener("change", renderCourseFunnel);
+  if (dashboardCourseId) dashboardCourseId.addEventListener("change", function () { void loadDashboard(); });
   if (dashboardCourseVisitorsBtn) dashboardCourseVisitorsBtn.addEventListener("click", function () {
     if (activeUsersPeriodNode) activeUsersPeriodNode.value = dashboardPeriodNode?.value || "30";
     if (activeUsersIdentityTypeNode) activeUsersIdentityTypeNode.value = dashboardIdentityTypeNode?.value || "all";
     if (activeUsersProspectOnlyNode) activeUsersProspectOnlyNode.checked = false;
     if (activeUsersCourseInterestNode) activeUsersCourseInterestNode.value = "visited";
+    if (activeUsersCourseIdNode) activeUsersCourseIdNode.value = dashboardCourseId?.value || "powerbi";
     activeUsersOffset = 0;
     setActiveAdminSection("active-users");
     void loadActiveUsers();
@@ -2299,7 +2316,7 @@
     });
   }
 
-  [activeUsersPeriodNode, activeUsersIdentityTypeNode, activeUsersProspectOnlyNode, activeUsersCourseInterestNode].forEach(function (node) {
+  [activeUsersPeriodNode, activeUsersIdentityTypeNode, activeUsersProspectOnlyNode, activeUsersCourseInterestNode, activeUsersCourseIdNode].forEach(function (node) {
     if (!node) return;
     node.addEventListener("change", function () {
       activeUsersOffset = 0;
