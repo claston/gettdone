@@ -142,6 +142,7 @@ def admin_me(
 @router.get("/admin/dashboard/overview", response_model=AdminOverviewResponse)
 def get_admin_overview(
     response: Response,
+    course_id: str = Query(default="dcne", pattern="^(dcne|powerbi)$"),
     days: int = Query(default=30, ge=1, le=90),
     identity_type: str = Query(default="all", pattern="^(all|registered|anonymous)$"),
     x_admin_token: str | None = Header(default=None),
@@ -151,7 +152,7 @@ def get_admin_overview(
 ) -> AdminOverviewResponse:
     require_admin_user(x_admin_token=x_admin_token, authorization=authorization,
                        access_cookie_token=access_cookie_token, access_control_service=access_control_service)
-    payload = AdminOverviewService(access_control_service).get_overview(days=days, identity_type=identity_type)
+    payload = AdminOverviewService(access_control_service).get_overview(days=days, identity_type=identity_type, course_id=course_id)
     response.headers["Cache-Control"] = "private, no-store"
     return AdminOverviewResponse(**payload)
 
@@ -159,6 +160,7 @@ def get_admin_overview(
 @router.get("/admin/dashboard", response_model=AdminDashboardResponse)
 def get_admin_dashboard(
     response: Response,
+    course_id: str = Query(default="dcne", pattern="^(dcne|powerbi)$"),
     days: int = Query(default=30, ge=1, le=90),
     identity_type: str = Query(default="all", pattern="^(all|registered|anonymous)$"),
     x_admin_token: str | None = Header(default=None),
@@ -173,6 +175,7 @@ def get_admin_dashboard(
         access_control_service=access_control_service,
     )
     payload = AdminDashboardService(access_control_service).get_dashboard(
+        course_id=course_id,
         days=days,
         identity_type=identity_type,
     )
@@ -220,6 +223,7 @@ def download_admin_dashboard_attention(
 @router.get("/admin/active-users", response_model=AdminActiveUserListResponse)
 def list_active_users_for_admin(
     response: Response,
+    course_id: str = Query(default="dcne", pattern="^(dcne|powerbi)$"),
     days: int = Query(default=30, ge=1, le=90),
     identity_type: str = Query(default="all", pattern="^(all|registered|anonymous)$"),
     prospect_only: bool = Query(default=False),
@@ -238,6 +242,7 @@ def list_active_users_for_admin(
         access_control_service=access_control_service,
     )
     payload = AdminDashboardService(access_control_service).get_active_users(
+        course_id=course_id,
         days=days,
         identity_type=identity_type,
         prospect_only=prospect_only,

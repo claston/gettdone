@@ -66,7 +66,7 @@ class AdminDashboardService:
     def __init__(self, service: AccessControlService) -> None:
         self._service = service
 
-    def get_dashboard(self, *, days: int = 30, identity_type: str = "all") -> dict[str, object]:
+    def get_dashboard(self, *, days: int = 30, identity_type: str = "all", course_id: str = "dcne") -> dict[str, object]:
         normalized_days = max(1, min(int(days), 90))
         normalized_identity_type = str(identity_type or "all").strip().lower()
         if normalized_identity_type not in SUPPORTED_IDENTITY_TYPES:
@@ -93,7 +93,7 @@ class AdminDashboardService:
                 )
                 course_metrics = course_funnel(
                     self._service, conn, start_at=start_utc.isoformat(), end_at=now_utc.isoformat(),
-                    identity_type=normalized_identity_type,
+                    identity_type=normalized_identity_type, course_id=course_id,
                 )
                 prior_identity_keys = self._load_prior_identity_keys(
                     conn,
@@ -141,6 +141,7 @@ class AdminDashboardService:
         )
         payload["conversion_feedback"] = conversion_feedback
         payload["course_funnel"] = course_metrics
+        payload["course_id"] = course_id
         return payload
 
     def get_attention_export_rows(
@@ -234,6 +235,7 @@ class AdminDashboardService:
         identity_type: str = "all",
         prospect_only: bool = False,
         course_interest: str = "all",
+        course_id: str = "dcne",
         limit: int = 50,
         offset: int = 0,
     ) -> dict[str, object]:
@@ -277,7 +279,7 @@ class AdminDashboardService:
                 )
                 course_visitors = course_people(
                     self._service, conn, start_at=start_utc.isoformat(), end_at=now_utc.isoformat(),
-                    identity_type=normalized_identity_type,
+                    identity_type=normalized_identity_type, course_id=course_id,
                 )
 
         conversion_events = [
@@ -314,6 +316,7 @@ class AdminDashboardService:
             "end_at": now_utc.isoformat(),
             "timezone": DASHBOARD_TIMEZONE_NAME,
             "summary": _build_active_users_summary(summary_items),
+            "course_id": course_id,
             "items": page_items,
             "total": len(items),
             "limit": normalized_limit,

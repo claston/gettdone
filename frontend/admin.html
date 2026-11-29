@@ -108,8 +108,14 @@
         <div class="dashboard-block-heading">
           <div>
             <h3 id="dashboard-course-title">Interesse no curso parceiro</h3>
-            <p class="muted compact">Pessoas distintas por origem e período, excluindo administradores. Anônimos representam navegadores.</p>
+            <p class="muted compact">Pessoas distintas por curso, origem e período, excluindo administradores. Anônimos representam navegadores.</p>
           </div>
+          <label>Curso
+            <select id="dashboard-course-id">
+              <option value="powerbi">Excel e Power BI</option>
+              <option value="dcne">Descomplicont · Notas explicativas</option>
+            </select>
+          </label>
           <label>Origem
             <select id="dashboard-course-source">
               <option value="conversao">Após a conversão</option>
@@ -353,6 +359,12 @@
             <input id="active-users-prospect-only" type="checkbox" />
             Apenas sem plano pago
           </label>
+          <label>Curso dos indicadores de interesse
+            <select id="active-users-course-id">
+              <option value="powerbi">Excel e Power BI</option>
+              <option value="dcne">Descomplicont · Notas explicativas</option>
+            </select>
+          </label>
           <label>Interesse no curso
             <select id="active-users-course-interest">
               <option value="all">Todos os usuários ativos</option>
@@ -442,6 +454,6 @@
     </section>
   </main>
   <script src="./plan-commercial.js?v=1"></script>
-  <script src="./admin.js?v=24"></script>
+  <script src="./admin.js?v=25"></script>
 </body>
 </html>

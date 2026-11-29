@@ -25,9 +25,11 @@ def course_data(tmp_path):
         users[name] = service.resolve_identity(anonymous_fingerprint=None, user_token=account.token)
     users["anonymous"] = service.resolve_identity(anonymous_fingerprint="private-browser", user_token=None)
 
-    def record(name, event, source="conversao", seconds=0):
+    def record(name, event, source="conversao", seconds=0, course_id="dcne"):
         clock["now"] = NOW + timedelta(seconds=seconds)
         path = "/ofx-convert.html" if event.startswith("course_cta_") else f"/curso-notas-explicativas.html?from={source}"
+        if course_id == "powerbi":
+            path = "/ofx-convert.html?course=powerbi" if event.startswith("course_cta_") else f"/curso-excel-powerbi.html?from={source}"
         service.record_product_event(identity=users[name], event_type=event, page_path=path)
         clock["now"] = NOW + timedelta(seconds=20)
 
@@ -95,5 +97,54 @@ def test_course_badges_and_filters_include_visitors_without_conversions(course_d
             assert client.get("/admin/active-users?course_interest=invalid").status_code == 400
             assert client.get("/admin/active-users?course_interest=visited&identity_type=registered").json()["total"] == 1
             assert client.get("/admin/active-users").json()["total"] == 0
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_course_campaigns_do_not_pair_exposure_or_visit_across_offers(course_data):
+    service, users, record = course_data
+    record("buyer", "course_cta_view")
+    record("buyer", "course_page_view")
+    record("buyer", "course_cta_click", course_id="powerbi", seconds=1)
+    record("buyer", "course_outbound_click", course_id="powerbi", seconds=1)
+    for name in ("anonymous", "admin"):
+        for seconds, event in enumerate(("course_cta_view", "course_cta_click", "course_page_view", "course_outbound_click")):
+            record(name, event, course_id="powerbi", seconds=seconds)
+    record("visitor", "course_page_view", source="email", course_id="powerbi")
+    record("visitor", "course_outbound_click", source="pagina", course_id="powerbi", seconds=1)
+
+    overview = AdminOverviewService(service).get_overview(days=1, course_id="powerbi")
+    assert overview["course_id"] == "powerbi"
+    rows = {row["source"]: row for row in overview["course_funnel"]}
+    assert rows["conversao"]["cta_view_people"] == 1
+    assert rows["conversao"]["cta_click_people"] == 1
+    assert rows["conversao"]["outbound_click_people"] == 1
+    assert rows["conversao"]["page_ctr"] == 100
+    assert rows["email"]["page_view_people"] == 1
+    assert rows["email"]["outbound_click_people"] == 0
+    assert rows["pagina"]["page_ctr"] is None
+    assert AdminDashboardService(service).get_dashboard(days=1, course_id="powerbi")["course_funnel"] == overview["course_funnel"]
+    legacy = AdminOverviewService(service).get_overview(days=1)["course_funnel"][0]
+    assert legacy["cta_view_people"] == 1 and legacy["cta_click_people"] == 0
+    assert legacy["page_view_people"] == 1 and legacy["outbound_click_people"] == 0
+    registered = AdminOverviewService(service).get_overview(days=1, course_id="powerbi", identity_type="registered")
+    assert registered["course_funnel"][0]["cta_view_people"] == 0
+
+    app.dependency_overrides[get_access_control_service] = lambda: service
+    try:
+        with TestClient(app) as client:
+            login = client.post("/admin/auth/login", json={"email": "admin@example.test", "password": "strong-test-password"})
+            assert login.status_code == 200
+            for endpoint in ("/admin/dashboard/overview", "/admin/dashboard", "/admin/active-users"):
+                response = client.get(endpoint, params={"days": 1, "course_id": "powerbi", "course_interest": "visited"})
+                assert response.status_code == 200, response.text
+                assert response.json()["course_id"] == "powerbi"
+                assert client.get(endpoint, params={"course_id": "unknown"}).status_code == 400
+            payload = client.get("/admin/active-users?days=1&course_id=powerbi&course_interest=visited").json()
+            assert payload["total"] == 2
+            assert users["buyer"].identity_id not in [item["identity_reference"] for item in payload["items"]]
+            legacy_people = client.get("/admin/active-users?days=1&course_interest=visited").json()
+            assert legacy_people["total"] == 1
+            assert legacy_people["items"][0]["identity_reference"] == users["buyer"].identity_id
     finally:
         app.dependency_overrides.clear()

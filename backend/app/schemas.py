@@ -554,6 +554,7 @@ class CourseFunnelMetrics(BaseModel):
 
 
 class AdminOverviewResponse(BaseModel):
+    course_id: str = "dcne"
     course_funnel: list[CourseFunnelMetrics] = Field(default_factory=list)
     days: int
     start_at: str
@@ -565,6 +566,7 @@ class AdminOverviewResponse(BaseModel):
 
 
 class AdminDashboardResponse(BaseModel):
+    course_id: str = "dcne"
     course_funnel: list[CourseFunnelMetrics] = Field(default_factory=list)
     conversion_feedback: ConversionFeedbackSummary = Field(default_factory=ConversionFeedbackSummary)
     days: int
@@ -643,6 +645,7 @@ class AdminActiveUsersSummary(BaseModel):
 
 
 class AdminActiveUserListResponse(BaseModel):
+    course_id: str = "dcne"
     days: int
     start_at: str
     end_at: str

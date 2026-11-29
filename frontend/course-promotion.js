@@ -3,10 +3,12 @@
 
   // Disable this experiment to restore the existing conversion survey.
   const ENABLED = true;
-  const COURSE_PATH = "/curso-notas-explicativas.html";
-  const SOURCES = { conversao: "ofxs|conversao|dcne", email: "ofxs|email|dcne", pagina: "ofxs|pagina|dcne" };
+  const courseId = window.location.pathname === "/curso-notas-explicativas.html" ? "dcne" : "powerbi";
+  const COURSE_PATH = courseId === "dcne" ? "/curso-notas-explicativas.html" : "/curso-excel-powerbi.html";
+  const SOURCES = { conversao: `ofxs|conversao|${courseId}`, email: `ofxs|email|${courseId}`, pagina: `ofxs|pagina|${courseId}` };
+  const ctaPath = `${window.location.pathname}?course=powerbi`;
   const session = window.OfxSession;
-  const seenKey = "ofx_course_cta_seen_v2";
+  const seenKey = "ofx_course_cta_seen_powerbi_v1";
   let seen = new Set();
   try {
     const stored = JSON.parse(window.sessionStorage.getItem(seenKey) || "[]");
@@ -81,7 +83,7 @@
     seen.add(processingId);
     seen = new Set(Array.from(seen).slice(-100));
     try { window.sessionStorage.setItem(seenKey, JSON.stringify(Array.from(seen))); } catch (_error) { /* Optional. */ }
-    void recordEvent("course_cta_view", window.location.pathname);
+    void recordEvent("course_cta_view", ctaPath);
   }
 
   document.addEventListener("visibilitychange", recordVisibleImpression);
@@ -107,8 +109,8 @@
       panel.setAttribute("aria-labelledby", "course-promotion-title");
       const portrait = document.createElement("img");
       portrait.className = "course-promotion-image";
-      portrait.src = "/assets/laudelino-jochem-v1.png";
-      portrait.alt = "Professor Laudelino Jochem";
+      portrait.src = "/assets/powerbi-dashboard-preview.svg";
+      portrait.alt = "";
       portrait.width = 112;
       portrait.height = 112;
       portrait.decoding = "async";
@@ -116,16 +118,16 @@
       content.className = "course-promotion-content";
       const title = document.createElement("h3");
       title.id = "course-promotion-title";
-      title.textContent = "Você prepara balanços e notas explicativas para clientes?";
+      title.textContent = "Aprenda a transformar planilhas em dashboards.";
       const description = document.createElement("p");
-      description.textContent = "Conheça o curso da Descomplicont com o professor Laudelino Jochem.";
+      description.textContent = "Organize dados e crie relatórios visuais com o curso de Excel e Power BI da Expert Cursos.";
       const link = document.createElement("a");
       link.className = "btn btn-secondary";
       link.href = `${COURSE_PATH}?from=conversao`;
       link.target = "_blank";
       link.rel = "noopener";
-      link.textContent = "Ver programa do curso";
-      trackLink(link, "course_cta_click", window.location.pathname, recordVisibleImpression);
+      link.textContent = "Conhecer Excel e Power BI";
+      trackLink(link, "course_cta_click", ctaPath, recordVisibleImpression);
       content.append(title, description, link);
       panel.append(portrait, content);
       container.appendChild(panel);

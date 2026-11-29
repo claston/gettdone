@@ -2,7 +2,7 @@
   "campaign_id": "ofx-content-series-v1",
   "status": "draft",
   "locale": "pt-BR",
-  "offer_policy": "Choose one course offer for each audience. The Excel/Power BI email is an independent alternative, not an automatic fourth step.",
+  "offer_policy": "Excel/Power BI is the selected course offer. Descomplicont remains an independent alternative, not an extra automatic step.",
   "audience": "Active verified users with current marketing opt-in and partner-offer consent (version 2). Recheck before each send.",
   "variables": [
     "name",
@@ -21,12 +21,12 @@
       "text_file": "01-organizacao.txt"
     },
     {
-      "id": "03-curso",
+      "id": "04-excel-powerbi",
       "suggested_day": null,
-      "subject": "Demonstrações contábeis e notas explicativas: quer se aprofundar?",
-      "preheader": "Conheça o curso da Descomplicont com o professor Laudelino Jochem e consulte a programação.",
-      "html_file": "03-curso.html",
-      "text_file": "03-curso.txt"
+      "subject": "Da planilha ao dashboard: aprenda Excel e Power BI",
+      "preheader": "Aprenda a organizar dados, acompanhar indicadores e criar relatórios visuais.",
+      "html_file": "04-excel-powerbi.html",
+      "text_file": "04-excel-powerbi.txt"
     },
     {
       "id": "02-revisao",
@@ -45,12 +45,12 @@
       ]
     },
     {
-      "id": "04-excel-powerbi",
+      "id": "03-curso",
       "suggested_day": null,
-      "subject": "Da planilha à análise: conheça o curso de Excel e Power BI",
-      "preheader": "Uma opção de capacitação para quem quer trabalhar melhor com planilhas, gráficos e dados.",
-      "html_file": "04-excel-powerbi.html",
-      "text_file": "04-excel-powerbi.txt"
+      "subject": "Demonstrações contábeis e notas explicativas: quer se aprofundar?",
+      "preheader": "Conheça o curso da Descomplicont com o professor Laudelino Jochem e consulte a programação.",
+      "html_file": "03-curso.html",
+      "text_file": "03-curso.txt"
     }
   ],
   "delivery_mode": "manual"
