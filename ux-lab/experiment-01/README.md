@@ -1,6 +1,6 @@
-# OFX Simples — UX Lab — Experimentos 01, 02 e E.1
+# OFX Simples — UX Lab — Experimentos 01, 02, E.1 e E.2
 
-Seis protótipos navegáveis. **E1-A e E1-B comparam consulta e análise financeira de empresas**: tabela de movimentações ou visão consolidada com detalhamento dos valores. A, B, C e D permanecem disponíveis para comparação; D não foi aprovado e foi preservado como registro do experimento. Projeto independente: não importa código, configurações, dados nem serviços do produto existente. O diretório `experiment-01` foi mantido para preservar os comandos do laboratório.
+Sete protótipos navegáveis. **E.2 integra Conversor, Documentos, Clientes e Financeiro**, com conversão independente e importação opcional dos resultados. E1-A e E1-B continuam como referência financeira. A, B, C e D permanecem disponíveis para comparação; D não foi aprovado e foi preservado como registro do experimento. Projeto independente: não importa código, configurações, dados nem serviços do produto existente. O diretório `experiment-01` foi mantido para preservar os comandos do laboratório.
 
 ## Executar
 
@@ -16,6 +16,7 @@ Abra **http://127.0.0.1:5173**. A página inicial permite escolher a alternativa
 
 | Rota                | Modelo de trabalho       | Como experimentar                                                                     |
 | ------------------- | ------------------------ | ------------------------------------------------------------------------------------- |
+| `/e2`               | Experiência integrada    | Converta, revise e baixe; importe quando desejar e consulte os originais em Documentos. |
 | `/e1/a`             | Movimentações            | Pesquise, filtre, agrupe, corrija e exporte as linhas da consulta.                     |
 | `/e1/b`             | Financeiro               | Compare meses e contas; clique em um total para chegar às movimentações e ao extrato. |
 | `/a`                | Fila de pendências       | Comece pela próxima ação; resolva e avance pela fila.                                 |
@@ -32,6 +33,24 @@ npm run preview
 ```
 
 O endereço do preview será informado no terminal. Não é necessário configurar variáveis de ambiente, contas ou credenciais. Depois de instalar as dependências, o laboratório funciona sem acesso à internet. Nenhum documento é enviado a um servidor.
+
+## Experimentar E.2
+
+Abra **http://127.0.0.1:5173/e2**. A visão do escritório contém **Clientes**, **Conversor** e **Documentos**. Ao abrir um cliente, o menu passa a oferecer **Financeiro** e **Documentos** daquela empresa. **Voltar à carteira de clientes** retorna ao escritório.
+
+1. **Somente converter:** abra **Conversor → Enviar arquivos** e use os oito exemplos selecionados. Abra **Revisar resultado**, compare o original e as linhas, e baixe **OFX**, **Excel** ou **CSV**. Múltiplos resultados são reunidos em ZIP. **Finalizar conversão** conserva os resultados no navegador sem cadastrar clientes ou contas e sem alterar o Financeiro.
+2. **Aproveitar a conversão:** selecione os resultados e escolha **Importar no Financeiro**. A prévia mostra empresa, conta, período, movimentos e saldos. Inicialmente há dois extratos prontos: o complemento de agosto do Estúdio Forma e maio do Café Aurora. Importe-os e use **Ver movimentações** no resultado. Os 26 movimentos novos entram nos relatórios; os arquivos originais ficam em Documentos. O extrato repetido permanece intacto.
+3. **Corrigir e identificar:** no resultado de Flora, abra a revisão e corrija a primeira linha de `2465,28` para `2415,28`, conforme o PDF. Confirme a revisão e importe. Para o extrato do Café Aurora sem conta, use **Adicionar conta** na prévia: **Banco Lago**, **9077-2**. Os oito movimentos passam a usar essa conta. É possível baixar a conversão antes dessas identificações; no OFX sem conta, o campo contém `NAO_IDENTIFICADA`, informado na interface.
+4. **Começar pelo Financeiro:** reinicie E.2 e abra **Estúdio Forma**, período **Agosto de 2026**, aba **Movimentações**. Pesquise `PIX` e escolha **Importar extratos**. Selecione somente `forma_vertice_agosto_16-31.ofx`. A mesma revisão é aberta. Confirme a importação: empresa, período e busca são preservados, os 18 movimentos entram na consulta e a cobertura de agosto fica contínua.
+5. **Organizar e rastrear:** em **Documentos → Enviar documentos**, envie os exemplos de nota, comprovante e contrato. Eles não geram movimentos. Abra o contrato, informe empresa e mês, baixe o original e recarregue para verificar a retomada. Um extrato recebido permite **Preparar extrato**; depois de importado, permite **Ver movimentações no Financeiro**. Em Café Aurora, novembro, procure `Papelaria`: o detalhe tem um extrato original e dois documentos de apoio simulados. Os valores dos relatórios também abrem sua composição.
+
+**Reiniciar E.2**, no menu lateral, restaura somente esse experimento. No celular, use **Menu E.2**; o revisor alterna **Dados** e **Original**. No desktop, original e lançamentos ficam lado a lado. A busca da tabela aceita descrição, contraparte, data e valor; agrupamentos, filtros, colunas, seleção, atalhos e exportação da consulta são mantidos de E.1. O resumo mensal de E.2 usa tabela, sem gráfico.
+
+E.2 começa com **3 empresas, 6 contas, 6 meses, 1.277 movimentos, 35 extratos importados e 37 documentos arquivados**. Os quatro extratos novos dos exemplos acrescentam **71 movimentos**; a base pode chegar a **1.348 movimentos, 39 extratos e 7 contas**, com maio disponível em uma das contas. Cobertura parcial continua explícita: isso não representa todos os bancos ou documentos da empresa.
+
+Os dados extraídos são simulados nos exemplos. Arquivos reais podem ser enviados, organizados, visualizados e baixados; **não há extração real nem OCR**. O limite é de 1 MB por arquivo e cerca de 3 MB no navegador. A conversão, os documentos e a consulta financeira compartilham a chave local `ofx-ux-lab-e2-v1`, independente de E.1. Não há backend, transmissão externa ou sincronização entre dispositivos.
+
+[Decisões e dificuldades de E.2](docs/EXPERIMENT-E2.md) · [17 capturas das jornadas](docs/SCREENS-E2.md) · [Roteiros automatizados](tests/integrated.spec.ts)
 
 ## Experimentar E.1 em dez minutos
 
@@ -120,6 +139,7 @@ O Playwright inicia e encerra seu próprio Vite em `127.0.0.1:4175`. Não execut
 - [Roteiros automatizados](tests/journeys.spec.ts): identificação, edição, bloqueios, PDF, conteúdo dos downloads, retomada, reset, filtros, seleção, teclado, envio de arquivos e ausência de chamadas externas.
 - [Roteiros de D](tests/central.spec.ts): os dez cenários, relações manuais e inversas, desfazer, descoberta progressiva, duplicidade, busca, retomada, isolamento do conversor, conteúdo dos downloads e capturas em desktop/celular.
 - [Roteiros de E.1](tests/finance.spec.ts): busca, agrupamentos, colunas, seleção, exportação de todas as páginas, correções reversíveis, original preservado, cobertura, importação repetida, detalhamento de totais, retomada e ausência de chamadas externas.
+- [Roteiros de E.2](tests/integrated.spec.ts): conversão independente, correção e importação, conta nova, retorno ao Financeiro, duplicidade, documentos sem movimentos, originais preservados, upload real sem extração, clientes, detalhamento, retomada, isolamento de E.1 e capturas.
 - [Capturas automatizadas](tests/screenshots.spec.ts): início, A/B/C, revisão, pasta do cliente e exportação em desktop (1440 × 1000) e celular (390 × 664, Chromium com emulação de dispositivo).
 - `npm run screenshots` atualiza somente as capturas.
 - `npx playwright show-report` abre o relatório da última execução.
@@ -130,6 +150,8 @@ O Playwright inicia e encerra seu próprio Vite em `127.0.0.1:4175`. Não execut
 Para executar somente D, use `npx playwright test tests/central.spec.ts`. No ambiente Windows do Codex, os processos de build e de navegador podem precisar executar fora do sandbox. A suíte deste projeto é independente; nenhuma suíte Python ou endpoint do produto existente é necessária para executá-lo.
 
 Para executar somente E.1, use `npx playwright test tests/finance.spec.ts`. Para suas 16 capturas, use `npx playwright test tests/finance.spec.ts --grep capturas`.
+
+Para executar somente E.2, use `npx playwright test tests/integrated.spec.ts`. Para suas 17 capturas, use `npx playwright test tests/integrated.spec.ts --grep capturas`.
 
 ## Organização mínima
 
@@ -146,3 +168,7 @@ Validação do Experimento 02 em 29/11/2026, no mesmo ambiente: **15 testes unit
 E.1 está em `src/finance`: dados, consultas e cálculos em `model.ts`; tabela em `MovementTable.tsx`; relatórios em `Reports.tsx`; detalhe/importação em `Detail.tsx`; downloads em `files.ts`. Usa as bibliotecas já instaladas, sem dependências novas ou mudanças na produção.
 
 Validação de E.1 em **30/11/2026**, Windows, Node **22.23.5**, Chromium **145**: **23 testes unitários e 76 cenários Playwright passaram**. Após o ajuste final de largura dos relatórios, os **24 cenários de E.1 e os 2 roteiros de capturas gerais passaram novamente**. TypeScript/build, ESLint e scan de UTF-8/mojibake passaram. O build foi aberto em navegador nas duas novas rotas e na página inicial, sem erros de JavaScript. Há **53 capturas no laboratório**, sendo **16 de E.1**. Continua o aviso de tamanho do bundle pelas bibliotecas de PDF/Excel; a adaptação móvel foi validada em emulação Chromium.
+
+E.2 está em `src/integrated`: `IntegratedApp.tsx` organiza as perspectivas e os módulos; `Review.tsx` é o revisor compartilhado; `model.ts` mantém a base local, conversões e importações; `Financial.tsx`, `MovementTable.tsx` e `Reports.tsx` adaptam a consulta de E.1; `documents.ts` e `files.ts` preservam originais e criam downloads. Os dados sintéticos e funções puras de E.1 são reutilizados, sem editar seu módulo ou seu estado.
+
+Validação de E.2 em **30/11/2026**, Windows, Node **22.23.5**, Chromium **145**: **31 testes unitários e 102 cenários Playwright passaram**, incluindo 26 percursos de E.2. Após o ajuste final que mantém a descrição anterior quando uma edição vazia é rejeitada, os **4 percursos de correção e retomada passaram novamente**. TypeScript/build, ESLint e scan de UTF-8/mojibake passaram. O build foi aberto em `/e2`, nas seis rotas anteriores e na página inicial, sem erros JavaScript nem chamadas externas. O laboratório contém **70 capturas**, sendo **17 de E.2**. Continua o aviso de tamanho do bundle de PDF/Excel; mobile foi validado em emulação Chromium.
