@@ -1,6 +1,6 @@
-# OFX Simples — UX Lab — Experimentos 01 e 02
+# OFX Simples — UX Lab — Experimentos 01, 02 e E.1
 
-Quatro protótipos navegáveis. A, B e C comparam formas de preparar documentos para a contabilidade; D explora informações financeiras e fiscais conectadas, com origem verificável e decisões reversíveis. Projeto independente: não importa código, configurações, dados nem serviços do produto existente. O diretório `experiment-01` foi mantido para preservar os comandos e a comparação no mesmo laboratório.
+Seis protótipos navegáveis. **E1-A e E1-B comparam consulta e análise financeira de empresas**: tabela de movimentações ou visão consolidada com detalhamento dos valores. A, B, C e D permanecem disponíveis para comparação; D não foi aprovado e foi preservado como registro do experimento. Projeto independente: não importa código, configurações, dados nem serviços do produto existente. O diretório `experiment-01` foi mantido para preservar os comandos do laboratório.
 
 ## Executar
 
@@ -16,6 +16,8 @@ Abra **http://127.0.0.1:5173**. A página inicial permite escolher a alternativa
 
 | Rota                | Modelo de trabalho       | Como experimentar                                                                     |
 | ------------------- | ------------------------ | ------------------------------------------------------------------------------------- |
+| `/e1/a`             | Movimentações            | Pesquise, filtre, agrupe, corrija e exporte as linhas da consulta.                     |
+| `/e1/b`             | Financeiro               | Compare meses e contas; clique em um total para chegar às movimentações e ao extrato. |
 | `/a`                | Fila de pendências       | Comece pela próxima ação; resolva e avance pela fila.                                 |
 | `/b`                | Explorador de documentos | Abra uma pasta, filtre o mês, visualize um arquivo e selecione o que exportar.        |
 | `/c`                | Cliente e mês            | Escolha um cliente, confira os documentos recebidos naquele mês e prepare a pasta.    |
@@ -30,6 +32,22 @@ npm run preview
 ```
 
 O endereço do preview será informado no terminal. Não é necessário configurar variáveis de ambiente, contas ou credenciais. Depois de instalar as dependências, o laboratório funciona sem acesso à internet. Nenhum documento é enviado a um servidor.
+
+## Experimentar E.1 em dez minutos
+
+1. Abra `/e1/a`, mantenha **Café Aurora** e selecione **Novembro de 2026**. Pesquise `Papelaria`, `1250,00` ou `06/11/2026`. Abra a movimentação de **R$ 1.250,00** e consulte **Extrato original**.
+2. Em **Editar informações**, complemente pagador/recebedor, categoria ou observação. Experimente corrigir o valor para `-1200,00`: os totais mudam, o saldo bancário original permanece intacto e a diferença fica explícita. Em **Histórico**, desfaça a alteração.
+3. Limpe a busca e agrupe por **Categoria**, **Conta**, **Pagador / recebedor** ou **Mês**. Expanda um grupo, selecione linhas e consulte os totais. **Exportar** baixa CSV ou Excel com todas as páginas filtradas, ou somente as linhas selecionadas quando houver seleção.
+4. Abra `/e1/b`. Empresa, período, contas, filtros e correções são compartilhados. Escolha **Junho a novembro de 2026** e clique nas saídas de agosto no gráfico ou no resumo mensal. A tabela aberta explica exatamente aquele valor. Abra uma linha e seu extrato; volte ao financeiro sem perder o período.
+5. Em **Contas bancárias**, compare saldos e transferências. Selecione somente Banco Jardim: as transferências enviadas continuam compondo a variação dessa conta, mas não são tratadas como saída para terceiros no resumo.
+6. Escolha **Estúdio Forma / agosto**: falta o extrato de 16 a 31/08 do Banco Vértice. Em **Extratos importados**, veja a cobertura e importe o complemento fictício. A lacuna desaparece. Repetir o mesmo exemplo não duplica lançamentos.
+7. Escolha **Flora Botânica / novembro**: há uma conta sem extrato no mês. O saldo consolidado fica **Não disponível**, e os fluxos são parciais. **Exportar relatório** preserva essas limitações no Excel.
+
+**Reiniciar E.1**, no menu lateral, restaura somente a base financeira. No celular, use **Menu financeiro** e role as tabelas horizontalmente. No desktop, `/` dentro da consulta foca a busca, `↑`/`↓` percorrem as linhas, `Enter` abre o detalhe e `Espaço` seleciona. **Esc** fecha o detalhe. Empresa, período, contas, filtros, colunas, aba aberta e correções sobrevivem ao recarregamento; a seleção temporária de linhas é limpa.
+
+E.1 contém **3 empresas, 6 contas, 6 meses e 1.277 movimentações em 35 extratos** na base inicial. Os dois complementos elevam a base a **1.332 movimentações e 37 extratos**. A importação usa exemplos predefinidos: não há extração de arquivos reais, OCR, motor de associação, conciliação ou backend. CSV, Excel, PDF e OFX baixados são arquivos reais com dados sintéticos. A consulta e a exportação não dependem de classificação ou associação documental.
+
+[Decisões, referências e limites de E.1](docs/EXPERIMENT-E1.md) · [Capturas desktop e celular](docs/SCREENS-E1.md) · [Roteiros automatizados](tests/finance.spec.ts)
 
 ## Experimentar D em dez minutos
 
@@ -101,6 +119,7 @@ O Playwright inicia e encerra seu próprio Vite em `127.0.0.1:4175`. Não execut
 
 - [Roteiros automatizados](tests/journeys.spec.ts): identificação, edição, bloqueios, PDF, conteúdo dos downloads, retomada, reset, filtros, seleção, teclado, envio de arquivos e ausência de chamadas externas.
 - [Roteiros de D](tests/central.spec.ts): os dez cenários, relações manuais e inversas, desfazer, descoberta progressiva, duplicidade, busca, retomada, isolamento do conversor, conteúdo dos downloads e capturas em desktop/celular.
+- [Roteiros de E.1](tests/finance.spec.ts): busca, agrupamentos, colunas, seleção, exportação de todas as páginas, correções reversíveis, original preservado, cobertura, importação repetida, detalhamento de totais, retomada e ausência de chamadas externas.
 - [Capturas automatizadas](tests/screenshots.spec.ts): início, A/B/C, revisão, pasta do cliente e exportação em desktop (1440 × 1000) e celular (390 × 664, Chromium com emulação de dispositivo).
 - `npm run screenshots` atualiza somente as capturas.
 - `npx playwright show-report` abre o relatório da última execução.
@@ -109,6 +128,8 @@ O Playwright inicia e encerra seu próprio Vite em `127.0.0.1:4175`. Não execut
 - [Roteiro comparativo para experimentar as alternativas](docs/RESEARCH.md).
 
 Para executar somente D, use `npx playwright test tests/central.spec.ts`. No ambiente Windows do Codex, os processos de build e de navegador podem precisar executar fora do sandbox. A suíte deste projeto é independente; nenhuma suíte Python ou endpoint do produto existente é necessária para executá-lo.
+
+Para executar somente E.1, use `npx playwright test tests/finance.spec.ts`. Para suas 16 capturas, use `npx playwright test tests/finance.spec.ts --grep capturas`.
 
 ## Organização mínima
 
@@ -120,4 +141,8 @@ Todos os arquivos do laboratório estão nesta pasta. Removê-la reverte o exper
 
 D está em `src/central`: `Central.tsx` organiza as quatro entradas; `Investigation.tsx` mantém a investigação no contexto; `model.ts` concentra exemplos e regras locais; `Origin.tsx` e `files.ts` preservam as fontes e geram downloads. Não há dependências novas nem alterações no backend de produção.
 
-Validação do Experimento 02 em 29/11/2026, no mesmo ambiente: **15 testes unitários**, **30 roteiros de D** e **22 roteiros de regressão de A/B/C** aprovados. A execução completa passou com 50 cenários; após incluir a regressão da busca na aba Atenção, os 30 cenários de D passaram novamente. Build, TypeScript, ESLint e UTF-8/mojibake também passaram. O laboratório contém **37 capturas**, sendo **16 de D**. A suíte atual contém 52 cenários de navegação, executáveis com `npm run test:e2e`.
+Validação do Experimento 02 em 29/11/2026, no mesmo ambiente: **15 testes unitários**, **30 roteiros de D** e **22 roteiros de regressão de A/B/C** aprovados. A execução completa passou com 50 cenários; após incluir a regressão da busca na aba Atenção, os 30 cenários de D passaram novamente. Build, TypeScript, ESLint e UTF-8/mojibake também passaram. Naquela entrega, o laboratório continha **37 capturas**, sendo **16 de D**, e 52 cenários de navegação.
+
+E.1 está em `src/finance`: dados, consultas e cálculos em `model.ts`; tabela em `MovementTable.tsx`; relatórios em `Reports.tsx`; detalhe/importação em `Detail.tsx`; downloads em `files.ts`. Usa as bibliotecas já instaladas, sem dependências novas ou mudanças na produção.
+
+Validação de E.1 em **30/11/2026**, Windows, Node **22.23.5**, Chromium **145**: **23 testes unitários e 76 cenários Playwright passaram**. Após o ajuste final de largura dos relatórios, os **24 cenários de E.1 e os 2 roteiros de capturas gerais passaram novamente**. TypeScript/build, ESLint e scan de UTF-8/mojibake passaram. O build foi aberto em navegador nas duas novas rotas e na página inicial, sem erros de JavaScript. Há **53 capturas no laboratório**, sendo **16 de E.1**. Continua o aviso de tamanho do bundle pelas bibliotecas de PDF/Excel; a adaptação móvel foi validada em emulação Chromium.
