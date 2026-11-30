@@ -65,6 +65,10 @@ export async function loadFinancialMonth(
       cache: "no-store",
     },
   );
+  if (response.status === 403)
+    throw new Error(
+      "A consulta financeira exige um plano PRO ativo. Confira seu acesso em Conta e plano.",
+    );
   if (!response.ok)
     throw new Error(
       await readApiError(response, "Não foi possível consultar os movimentos."),

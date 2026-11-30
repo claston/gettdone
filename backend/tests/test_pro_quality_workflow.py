@@ -120,7 +120,7 @@ def test_workflow_preserves_validation_and_isolates_browser_resources():
     checks, browser = job("pro-checks"), job("pro-browser")
     assert all(command in checks for command in ["npm run test:run", "npm run lint", "npm run typecheck"])
     assert "npm run build" in browser and "NEXT_PUBLIC_API_URL: /" in browser
-    assert "suite: [workspace, pdf, works]" in browser and "fail-fast: false" in browser
+    assert "suite: [workspace, pdf, works, v2]" in browser and "fail-fast: false" in browser
     assert "run_pro_browser_suite.py" in browser and "--suite" in browser
     assert "playwright install-deps chromium" in browser
     assert "playwright install --only-shell chromium" in browser
@@ -128,6 +128,14 @@ def test_workflow_preserves_validation_and_isolates_browser_resources():
     assert "if: matrix.suite == 'works'" in browser and "-r backend/requirements.txt" in browser
     assert 'trap ' in browser and 'kill "$pro_pid"' in browser
     assert "if: always()" in browser and "matrix.suite" in browser
+    assert "if: matrix.suite != 'v2'" in browser and "if: matrix.suite == 'v2'" in browser
+    assert "python scripts/run_pro_v2_preview.py --database-url" in browser
+    assert "python scripts/smoke_pro_v2.py --database-url" in browser
+    assert 'PRO_V2_PREVIEW_ENABLED: "true"' in browser and "ofx69_test" in browser
+    assert 'kill "$pro_pid" "$api_pid"' in browser
+    # The session gate displays login within /dashboard; there is no /login page.
+    assert '"http://127.0.0.1:3187/dashboard"' in browser
+    assert '"http://127.0.0.1:3187/login"' not in browser
 
 
 def test_browser_requirements_use_same_geometry_and_fixture_versions_as_backend():

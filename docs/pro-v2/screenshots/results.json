@@ -1,0 +1,36 @@
+{
+  "status": "passed",
+  "integration": "browser -> real Next proxy -> real FastAPI -> PostgreSQL/private originals",
+  "synthetic_movements": 87,
+  "financial_rows_unchanged": true,
+  "browser_errors": [],
+  "checks": [
+    "login",
+    "client-table",
+    "client-form-cancel",
+    "versioned-client-edit-and-catalog-refresh",
+    "direct-movements",
+    "pagination",
+    "excluded-source-warning-and-document-destination",
+    "accounts",
+    "pdf-origin",
+    "reload-origin",
+    "browser-back-forward",
+    "return-context",
+    "company-isolation",
+    "owner-isolation",
+    "document-return",
+    "empty",
+    "mobile",
+    "desktop-menu-hidden",
+    "mobile-keyboard-focus-tab-and-escape"
+  ],
+  "http_statuses": {
+    "login": 200,
+    "catalog": 200,
+    "financial": 200,
+    "other_company_account": 404,
+    "other_owner": 404,
+    "other_owner_original": 404
+  }
+}

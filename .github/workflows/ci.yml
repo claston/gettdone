@@ -58,20 +58,20 @@ jobs:
       postgres-canonical:
         image: postgres:16
         env:
-          POSTGRES_DB: ofx24_test
+          POSTGRES_DB: ${{ matrix.suite == 'v2' && 'ofx69_test' || 'ofx24_test' }}
           POSTGRES_USER: ofx24_test
           POSTGRES_PASSWORD: local-ci-test-only
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U ofx24_test -d ofx24_test"
+          --health-cmd "pg_isready -U ofx24_test -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     strategy:
       fail-fast: false
       matrix:
-        suite: [workspace, pdf, works]
+        suite: [workspace, pdf, works, v2]
     defaults:
       run:
         working-directory: pro
@@ -95,6 +95,9 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: /
           PRO_INTERNAL_LEGACY_ORGANIZATION_UI: ${{ matrix.suite == 'works' && 'true' || 'false' }}
+          PRO_V2_PREVIEW_ENABLED: ${{ matrix.suite == 'v2' && 'true' || 'false' }}
+          PRO_FINANCIAL_CENTER_ENABLED: ${{ matrix.suite == 'v2' && 'true' || 'false' }}
+          BACKEND_API_URL: ${{ matrix.suite == 'v2' && 'http://127.0.0.1:8087' || '' }}
 
       - name: Set up Python for browser acceptance
         uses: actions/setup-python@v5
@@ -108,7 +111,7 @@ jobs:
         run: python -m pip install -r scripts/requirements-pro-browser.txt
 
       - name: Install disposable backend for SQL and statement work acceptance
-        if: matrix.suite == 'works' || matrix.suite == 'workspace'
+        if: matrix.suite == 'works' || matrix.suite == 'workspace' || matrix.suite == 'v2'
         working-directory: .
         run: python -m pip install -r backend/requirements.txt
 
@@ -125,6 +128,7 @@ jobs:
         run: python -m playwright install --only-shell chromium
 
       - name: Browser acceptance and performance budgets
+        if: matrix.suite != 'v2'
         env:
           PRO_INTERNAL_LEGACY_ORGANIZATION_UI: ${{ matrix.suite == 'works' && 'true' || 'false' }}
           CANONICAL_MOVEMENTS_TEST_DATABASE_URL: postgresql://ofx24_test:local-ci-test-only@127.0.0.1:5432/ofx24_test
@@ -141,6 +145,38 @@ jobs:
             python -m pytest tests/test_canonical_pro_browser.py tests/test_office_browser.py -q --basetemp "$RUNNER_TEMP/ofx70-browser" --junitxml=../tmp/ofx70-browser.xml
           fi
 
+      - name: V2 navigation through real API and PostgreSQL
+        if: matrix.suite == 'v2'
+        working-directory: .
+        env:
+          PRO_V2_PREVIEW_ENABLED: "true"
+          PRO_FINANCIAL_CENTER_ENABLED: "true"
+          NEXT_PUBLIC_API_URL: /
+          BACKEND_API_URL: http://127.0.0.1:8087
+          V2_TEST_DSN: postgresql://ofx24_test:local-ci-test-only@127.0.0.1:5432/ofx69_test
+        run: |
+          mkdir -p tmp/pro-v2-preview
+          python scripts/run_pro_v2_preview.py --database-url "$V2_TEST_DSN" > tmp/pro-v2-preview/api.log 2>&1 &
+          api_pid=$!
+          npm --prefix pro run start -- -H 127.0.0.1 -p 3187 > tmp/pro-v2-preview/pro.log 2>&1 &
+          pro_pid=$!
+          trap 'kill "$pro_pid" "$api_pid"; wait "$api_pid" || true' EXIT
+          python - <<'PY'
+          import time
+          import urllib.request
+          for endpoint in ("http://127.0.0.1:8087/openapi.json", "http://127.0.0.1:3187/dashboard"):
+              for attempt in range(90):
+                  try:
+                      with urllib.request.urlopen(endpoint, timeout=2) as response:
+                          assert response.status == 200
+                      break
+                  except (OSError, AssertionError):
+                      time.sleep(1)
+              else:
+                  raise SystemExit("Preview failed to start: " + endpoint)
+          PY
+          python scripts/smoke_pro_v2.py --database-url "$V2_TEST_DSN"
+
       - name: Preserve synthetic browser evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -156,6 +192,8 @@ jobs:
             tmp/ofx79-browser/
             tmp/ofx61-browser/
             tmp/ofx70-browser.xml
+            tmp/pro-v2-preview/screenshots/
+            tmp/pro-v2-preview/*.log
           if-no-files-found: ignore
 
   # Keep the required check and worker release contract unchanged. A skipped
