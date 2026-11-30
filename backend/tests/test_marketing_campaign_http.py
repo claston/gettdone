@@ -23,7 +23,7 @@ def test_campaign_real_http_replays_accepted_message_after_lost_response(monkeyp
     with fake_resend_server() as (provider_url, messages, requests), _run_http_server(
         admin_emails={"admin@example.com"},
     ) as (base_url, access):
-        access.now_provider = lambda: datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
+        access.now_provider = lambda: datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
         monkeypatch.setenv("MARKETING_PUBLIC_BASE_URL", base_url)
         register_admin(access, name="Admin", email="admin@example.com", password="strong-pass")
         access.register_user(name="Cliente", email="recipient@example.com", password="strong-pass",

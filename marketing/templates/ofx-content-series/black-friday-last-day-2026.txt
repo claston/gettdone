@@ -1,6 +1,6 @@
 Olá, {{ name }}!
 
-Amanhã é o último dia da Black Friday OFX Simples.
+Hoje é o último dia da Black Friday OFX Simples.
 
 Até 30/11/2026, às 23h59, horário de Brasília, você pode contratar um dos planos Black para converter seus extratos:
 

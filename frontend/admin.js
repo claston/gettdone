@@ -1443,7 +1443,7 @@
     if (campaignSelectNode) campaignSelectNode.disabled = busy;
     if (availability) availability.textContent = summary.unavailable_reason || (
       campaignSelectNode?.value === "black-friday-last-day"
-        ? "Envio disponível somente em 29/11/2026, horário de Brasília. As ofertas terminam em 30/11, às 23h59."
+        ? "Envio disponível somente em 30/11/2026, horário de Brasília. As ofertas terminam em 30/11, às 23h59."
         : "Guia educativo, sem botão nem chamada comercial."
     );
     if (subject) subject.textContent = `Assunto: ${summary.subject}`;

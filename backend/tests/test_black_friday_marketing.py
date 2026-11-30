@@ -13,7 +13,7 @@ TEMPLATE = "black-friday-last-day-2026"
 @pytest.fixture
 def black_campaign(request, monkeypatch):
     result = request.getfixturevalue("campaign")
-    result[1].now_provider = lambda: datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
+    result[1].now_provider = lambda: datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
     monkeypatch.setenv("BLACK_FRIDAY_2026_ENABLED", "true")
     return result
 
@@ -42,7 +42,7 @@ def test_black_campaign_is_independent_and_sends_entire_eligible_list_once(black
     assert {message["to_email"] for message in mailer.messages} == {user.email, "other@example.com"}
     assert len(mailer.messages) == 2
     message = mailer.messages[-1]
-    assert message["subject"] == "Amanhã é o último dia da Black Friday OFX Simples"
+    assert message["subject"] == "Hoje é o último dia da Black Friday OFX Simples"
     assert message["idempotency_key"].startswith(f"marketing-campaign/{TEMPLATE}/")
     for body in (message["text"], message["html"]):
         assert "30/11/2026" in body and "23h59" in body and "Brasília" in body
@@ -60,13 +60,13 @@ def test_black_campaign_is_independent_and_sends_entire_eligible_list_once(black
 
 
 @pytest.mark.parametrize("instant,allowed", [
-    ("2026-11-29T02:59:59+00:00", False),
-    ("2026-11-29T03:00:00+00:00", True),
-    ("2026-11-30T02:59:59+00:00", True),
-    ("2026-11-30T03:00:00+00:00", False),
+    ("2026-11-29T12:00:00+00:00", False),
+    ("2026-11-30T02:59:59+00:00", False),
+    ("2026-11-30T03:00:00+00:00", True),
+    ("2026-12-01T02:59:59+00:00", True),
     ("2026-12-01T03:00:00+00:00", False),
 ])
-def test_tomorrow_message_is_only_available_on_november_29_in_brasilia(black_campaign, instant, allowed):
+def test_today_message_is_only_available_on_november_30_in_brasilia(black_campaign, instant, allowed):
     client, access, _, mailer = black_campaign
     access.now_provider = lambda: datetime.fromisoformat(instant)
     login(client)
@@ -84,7 +84,7 @@ def test_prepared_campaign_cannot_send_after_midnight_or_if_offer_disabled(black
     if disabled:
         monkeypatch.setenv("BLACK_FRIDAY_2026_ENABLED", "false")
     else:
-        access.now_provider = lambda: datetime(2026, 11, 30, 3, tzinfo=timezone.utc)
+        access.now_provider = lambda: datetime(2026, 12, 1, 3, tzinfo=timezone.utc)
         login(client)
     summary = client.get(BASE).json()
     assert summary["send_allowed"] is False and summary["unavailable_reason"]
@@ -113,7 +113,7 @@ def test_black_test_email_uses_configured_recipient_and_never_prepares_campaign(
     request_id = str(uuid4())
     response = client.post("/admin/marketing/test-email", json={"request_id": request_id, "template_id": TEMPLATE})
     assert response.status_code == 200, response.text
-    assert mailer.messages[0]["subject"].startswith("[TESTE] Amanhã")
+    assert mailer.messages[0]["subject"].startswith("[TESTE] Hoje")
     assert mailer.messages[0]["to_email"] == user.email
     assert mailer.messages[0]["idempotency_key"] == f"marketing-test/{TEMPLATE}/{request_id}"
     assert client.get(BASE).json()["prepared"] is False

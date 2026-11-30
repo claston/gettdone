@@ -21,7 +21,7 @@ CAMPAIGN_ID = "statement-guide-v1"
 CAMPAIGN_TEMPLATES = {CAMPAIGN_ID: ORGANIZATION_TEMPLATE_ID, BLACK_FRIDAY_TEMPLATE_ID: BLACK_FRIDAY_TEMPLATE_ID}
 CAMPAIGN_SUBJECTS = {
     CAMPAIGN_ID: "Antes de converter: 4 detalhes para conferir no seu extrato",
-    BLACK_FRIDAY_TEMPLATE_ID: "Amanhã é o último dia da Black Friday OFX Simples",
+    BLACK_FRIDAY_TEMPLATE_ID: "Hoje é o último dia da Black Friday OFX Simples",
 }
 NAME_MARKER = "__OFX_RECIPIENT_NAME__"
 URL_MARKER = "https://example.invalid/__OFX_UNSUBSCRIBE__"
@@ -46,8 +46,8 @@ class MarketingCampaignService:
     def _unavailable_reason(self):
         if self.campaign_id == BLACK_FRIDAY_TEMPLATE_ID:
             now = self._now()
-            if not black_friday.END - timedelta(days=2) <= now < black_friday.END - timedelta(days=1):
-                return ("Este lembrete diz “amanhã” e só pode ser enviado em 29/11/2026, horário de Brasília. "
+            if not black_friday.END - timedelta(days=1) <= now < black_friday.END:
+                return ("Este lembrete diz “hoje” e só pode ser enviado em 30/11/2026, horário de Brasília. "
                         "Use uma nova campanha com a data correta para outro dia.")
             if not black_friday.is_available(now):
                 return "As ofertas Black Friday estão desativadas. Reative a oferta antes de enviar o lembrete."

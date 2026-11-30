@@ -28,7 +28,7 @@ async def main():
                             "skipped": 0, "review": 0, "busy": False,
                             "subject": "Antes de converter: 4 detalhes para conferir no seu extrato"}
                 black_campaign = {**campaign, "send_allowed": True, "unavailable_reason": "",
-                                  "subject": "Amanhã é o último dia da Black Friday OFX Simples"}
+                                  "subject": "Hoje é o último dia da Black Friday OFX Simples"}
                 black_calls = []
 
                 async def route(request):
@@ -91,7 +91,7 @@ async def main():
                 campaign_select = page.locator("#marketing-campaign-select")
                 await expect(campaign_select).to_be_enabled()
                 await expect(campaign_select).to_have_value("black-friday-last-day")
-                await expect(page.locator("#marketing-campaign-subject")).to_contain_text("Amanhã")
+                await expect(page.locator("#marketing-campaign-subject")).to_contain_text("Hoje")
                 await campaign_select.select_option("statement-guide")
                 button = page.locator("#marketing-send-test-btn")
                 status = page.locator("#marketing-send-status")
@@ -148,7 +148,7 @@ async def main():
                 await expect(campaign_send).to_be_disabled()
                 await expect(campaign_select).to_be_enabled()
                 await campaign_select.select_option("black-friday-last-day")
-                await expect(page.locator("#marketing-campaign-subject")).to_contain_text("Amanhã")
+                await expect(page.locator("#marketing-campaign-subject")).to_contain_text("Hoje")
                 await expect(campaign_send).to_be_disabled()
                 await template.select_option("black-friday-last-day-2026")
                 await button.click()
@@ -162,9 +162,9 @@ async def main():
                 assert len(black_calls) == 2 and len(campaign_calls) == 3
                 # A prepared campaign with pending recipients must stay blocked after its send date.
                 black_campaign.update(pending=1, sent=1, send_allowed=False,
-                                      unavailable_reason="Este lembrete só pode ser enviado em 29/11/2026, horário de Brasília.")
+                                      unavailable_reason="Este lembrete só pode ser enviado em 30/11/2026, horário de Brasília.")
                 await page.locator("#marketing-campaign-refresh").click()
-                await expect(page.locator("#marketing-campaign-availability")).to_contain_text("29/11/2026")
+                await expect(page.locator("#marketing-campaign-availability")).to_contain_text("30/11/2026")
                 await expect(campaign_send).to_be_disabled()
                 await expect(page.locator("#marketing-campaign-prepare")).to_be_disabled()
                 assert not errors, errors

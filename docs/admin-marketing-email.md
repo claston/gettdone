@@ -3,8 +3,8 @@
 ## Black Friday: lembrete de encerramento em 2026
 
 No admin, em **Marketing → Enviar campanha para a lista**, selecione
-**Black Friday — Amanhã é o último dia (29/11/2026)**. A edição
-`black-friday-last-day-2026` usa o assunto **Amanhã é o último dia da Black Friday
+**Black Friday — Hoje é o último dia (30/11/2026)**. A edição
+`black-friday-last-day-2026` usa o assunto **Hoje é o último dia da Black Friday
 OFX Simples** e informa o encerramento em **30/11/2026 às 23h59, horário de Brasília**.
 O [HTML](../marketing/templates/ofx-content-series/black-friday-last-day-2026.html)
 e o [texto](../marketing/templates/ofx-content-series/black-friday-last-day-2026.txt)
@@ -13,9 +13,9 @@ e ausência de renovação automática no pacote de três meses. O botão leva �
 página pública `https://www.ofxsimples.com.br/planos.html`.
 
 1. Publique o backend com os novos templates incluídos no Docker, depois o
-   frontend (`admin.html`, `admin.js?v=26` e `admin.css?v=4`). Não há nova migração
+   frontend (`admin.html`, `admin.js?v=27` e `admin.css?v=4`). Não há nova migração
    nem novas variáveis; as tabelas da migração `20261115_01` precisam existir.
-2. Em **Disparo de teste**, selecione **Black Friday — Amanhã é o último dia**
+2. Em **Disparo de teste**, selecione **Black Friday — Hoje é o último dia**
    e confira a mensagem no destinatário configurado em `MARKETING_TEST_RECIPIENT`.
    O teste usa prefixo `[TESTE]`, não prepara a campanha e pode ser feito fora da
    data do envio. O descadastro do teste é real.
@@ -27,9 +27,9 @@ página pública `https://www.ofxsimples.com.br/planos.html`.
    estar ativo, verificado e com consentimento versão 2, conferido novamente
    antes do envio. Aceitação pelo provedor não comprova entrega na caixa de entrada.
 
-Como o texto diz “amanhã”, a API só permite preparar e iniciar tentativas entre
-`2026-11-29T03:00:00Z` e `2026-11-30T03:00:00Z` (fim exclusivo), também em
-retomadas. O servidor bloqueia novos envios na virada para 30/11 em Brasília
+Como o texto diz “hoje”, a API só permite preparar e iniciar tentativas entre
+`2026-11-30T03:00:00Z` e `2026-12-01T03:00:00Z` (fim exclusivo), também em
+retomadas. O servidor bloqueia novos envios na virada para 01/12 em Brasília
 ou se `BLACK_FRIDAY_2026_ENABLED=false`; uma mensagem já aceita pelo provedor
 pode ser entregue posteriormente. Não existe agendamento. Depois desse prazo,
 os pendentes ficam preservados e exigem outra edição com texto revisado; não
@@ -188,7 +188,7 @@ A conta deve existir, estar ativa, ter e-mail verificado
 e `product_updates_opt_in` habilitado. O sistema não cria usuários nem concede
 consentimento automaticamente. O seletor oferece três modelos:
 
-- **Black Friday — Amanhã é o último dia** (`black-friday-last-day-2026`):
+- **Black Friday — Hoje é o último dia** (`black-friday-last-day-2026`):
   HTML e texto com as condições da oferta, prefixo `[TESTE]` e descadastro
   individual. Exige consentimento versão 2; detalhes e janela da campanha acima.
 

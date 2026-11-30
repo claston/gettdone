@@ -105,7 +105,7 @@ def test_inline_send_retries_and_unsubscribe_over_real_http(monkeypatch, templat
             assert unsubscribe_url in message["text"]
             if template_id == "black-friday-last-day-2026":
                 assert unsubscribe_url in message["html"]
-                assert message["subject"].startswith("[TESTE] Amanhã")
+                assert message["subject"].startswith("[TESTE] Hoje")
                 assert "/planos.html" in message["html"]
                 assert client.get("/planos.html").status_code == 200
             if template_id == "01-organizacao":
