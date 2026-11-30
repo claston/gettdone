@@ -11,12 +11,18 @@ function source(doc: Document) {
   return cache.get(doc.id)!;
 }
 
-export function PdfPreview({ doc }: { doc: Document }) {
+export function PdfPreview({
+  doc,
+  initialPage = 1,
+}: {
+  doc: Document;
+  initialPage?: number;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(530);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(initialPage);
   const [pages, setPages] = useState(1);
   const [error, setError] = useState(false);
   const [ready, setReady] = useState(false);
