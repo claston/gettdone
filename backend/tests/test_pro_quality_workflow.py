@@ -133,6 +133,9 @@ def test_workflow_preserves_validation_and_isolates_browser_resources():
     assert "python scripts/smoke_pro_v2.py --database-url" in browser
     assert 'PRO_V2_PREVIEW_ENABLED: "true"' in browser and "ofx69_test" in browser
     assert 'kill "$pro_pid" "$api_pid"' in browser
+    # The session gate displays login within /dashboard; there is no /login page.
+    assert '"http://127.0.0.1:3187/dashboard"' in browser
+    assert '"http://127.0.0.1:3187/login"' not in browser
 
 
 def test_browser_requirements_use_same_geometry_and_fixture_versions_as_backend():

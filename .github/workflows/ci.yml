@@ -164,7 +164,7 @@ jobs:
           python - <<'PY'
           import time
           import urllib.request
-          for endpoint in ("http://127.0.0.1:8087/openapi.json", "http://127.0.0.1:3187/login"):
+          for endpoint in ("http://127.0.0.1:8087/openapi.json", "http://127.0.0.1:3187/dashboard"):
               for attempt in range(90):
                   try:
                       with urllib.request.urlopen(endpoint, timeout=2) as response:
