@@ -1,6 +1,6 @@
 # Capturas do experimento
 
-Capturas geradas com Playwright. Desktop: 1440 × 1000. Celular: 390 × 844, com captura na escala CSS. Telas de listagem podem incluir a página inteira; revisão e exportação mostram a janela visível. No celular, a área de dados da revisão tem rolagem própria.
+Capturas geradas com Playwright. Desktop: 1440 × 1000. Celular: 390 × 664, com captura na escala CSS. Telas de listagem podem incluir a página inteira; revisão e exportação mostram a janela visível. No celular, a área de dados da revisão tem rolagem própria.
 
 | Tela                     | Desktop                                               | Celular                                                                                   |
 | ------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------------------- |

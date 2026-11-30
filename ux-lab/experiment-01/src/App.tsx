@@ -1034,7 +1034,7 @@ function Home({ state, reset }: { state: LabState; reset: () => void }) {
     <div className="lab-home">
       <header>
         <Logo />
-        <span className="experiment-tag">EXPERIMENTO 01</span>
+        <span className="experiment-tag">EXPERIMENTOS 01 E 02</span>
       </header>
       <main>
         <div className="home-intro">
@@ -1044,7 +1044,7 @@ function Home({ state, reset }: { state: LabState; reset: () => void }) {
           <h1>
             O mesmo trabalho.
             <br />
-            <span>Três maneiras de simplificar.</span>
+            <span>Novas formas de simplificar.</span>
           </h1>
           <p>
             Receber, organizar, conferir e preparar documentos para a
@@ -1146,6 +1146,27 @@ function Home({ state, reset }: { state: LabState; reset: () => void }) {
             );
           })}
         </div>
+        <a className="central-experiment-card" href="/d">
+          <span className="central-experiment-letter">D</span>
+          <div>
+            <span className="eyebrow">
+              EXPERIMENTO 02 · INFORMAÇÕES CONECTADAS
+            </span>
+            <h2>O que os documentos contam juntos?</h2>
+            <p>
+              Investigue movimentações, confira evidências e relacione
+              informações financeiras e fiscais. Trabalho e Clientes no mesmo
+              contexto.
+            </p>
+            <small>
+              Base própria, com dez cenários reversíveis. Reinicie os dados
+              dentro de D.
+            </small>
+          </div>
+          <span className="central-experiment-cta">
+            Experimentar alternativa D
+          </span>
+        </a>
         <div className="lab-data">
           <div>
             <h2>Uma base comum. Espaço para experimentar.</h2>
@@ -1327,6 +1348,10 @@ export default function App() {
                 <span>{alternatives[v].short}</span>
               </a>
             ))}
+            <a href="/d">
+              <strong>D</strong>
+              <span>Informações conectadas</span>
+            </a>
           </nav>
           <span className="lab-badge">Dados fictícios</span>
         </div>
