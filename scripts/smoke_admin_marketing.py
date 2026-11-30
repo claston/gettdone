@@ -27,6 +27,9 @@ async def main():
                 campaign = {"prepared": False, "eligible": 2, "total": 0, "pending": 0, "sent": 0,
                             "skipped": 0, "review": 0, "busy": False,
                             "subject": "Antes de converter: 4 detalhes para conferir no seu extrato"}
+                black_campaign = {**campaign, "send_allowed": True, "unavailable_reason": "",
+                                  "subject": "Amanhã é o último dia da Black Friday OFX Simples"}
+                black_calls = []
 
                 async def route(request):
                     path = urlparse(request.request.url).path
@@ -36,6 +39,17 @@ async def main():
                         await request.fulfill(json={})
                     elif path == "/admin/marketing-contacts":
                         await request.fulfill(json={"items": [], "total": 0})
+                    elif path == "/admin/marketing/campaigns/black-friday-last-day":
+                        await request.fulfill(json=black_campaign)
+                    elif path == "/admin/marketing/campaigns/black-friday-last-day/prepare":
+                        assert request.request.post_data_json == {"expected_eligible": 2}
+                        black_campaign.update(prepared=True, total=2, pending=2)
+                        await request.fulfill(json=black_campaign)
+                    elif path == "/admin/marketing/campaigns/black-friday-last-day/send-next":
+                        assert black_campaign["send_allowed"]
+                        black_calls.append(request.request.post_data_json)
+                        black_campaign.update(pending=black_campaign["pending"] - 1, sent=black_campaign["sent"] + 1)
+                        await request.fulfill(json=black_campaign)
                     elif path == "/admin/marketing/statement-guide":
                         await request.fulfill(json=campaign)
                     elif path == "/admin/marketing/statement-guide/prepare":
@@ -74,6 +88,11 @@ async def main():
                 await page.route("**/*", route)
                 await page.goto("http://127.0.0.1:8099/admin.html")
                 await page.get_by_role("tab", name="Marketing", exact=True).click()
+                campaign_select = page.locator("#marketing-campaign-select")
+                await expect(campaign_select).to_be_enabled()
+                await expect(campaign_select).to_have_value("black-friday-last-day")
+                await expect(page.locator("#marketing-campaign-subject")).to_contain_text("Amanhã")
+                await campaign_select.select_option("statement-guide")
                 button = page.locator("#marketing-send-test-btn")
                 status = page.locator("#marketing-send-status")
                 template = page.locator("#marketing-test-template")
@@ -107,6 +126,7 @@ async def main():
                 assert not campaign_calls, "Preview and preparation must never send emails"
                 await campaign_send.click()
                 await expect(campaign_send).to_be_disabled()
+                await expect(campaign_select).to_be_disabled()
                 await expect(page.locator("#marketing-campaign-refresh")).to_be_disabled()
                 await page.locator("#marketing-campaign-pause").click()
                 campaign_release.set()
@@ -122,14 +142,52 @@ async def main():
                 assert all(call == {"confirmed": True} for call in campaign_calls)
                 await page.reload()
                 await page.get_by_role("tab", name="Marketing", exact=True).click()
+                await expect(campaign_select).to_be_enabled()
+                await campaign_select.select_option("statement-guide")
                 await expect(page.locator("#marketing-campaign-summary")).to_contain_text("Aceitos pelo provedor: 2")
                 await expect(campaign_send).to_be_disabled()
+                await expect(campaign_select).to_be_enabled()
+                await campaign_select.select_option("black-friday-last-day")
+                await expect(page.locator("#marketing-campaign-subject")).to_contain_text("Amanhã")
+                await expect(campaign_send).to_be_disabled()
+                await template.select_option("black-friday-last-day-2026")
+                await button.click()
+                await expect(button).to_be_enabled()
+                assert calls[-1]["template_id"] == "black-friday-last-day-2026"
+                await page.locator("#marketing-campaign-prepare").click()
+                await expect(campaign_send).to_be_enabled()
+                assert not black_calls
+                await campaign_send.click()
+                await expect(campaign_status).to_contain_text("Envio concluído")
+                assert len(black_calls) == 2 and len(campaign_calls) == 3
+                # A prepared campaign with pending recipients must stay blocked after its send date.
+                black_campaign.update(pending=1, sent=1, send_allowed=False,
+                                      unavailable_reason="Este lembrete só pode ser enviado em 29/11/2026, horário de Brasília.")
+                await page.locator("#marketing-campaign-refresh").click()
+                await expect(page.locator("#marketing-campaign-availability")).to_contain_text("29/11/2026")
+                await expect(campaign_send).to_be_disabled()
+                await expect(page.locator("#marketing-campaign-prepare")).to_be_disabled()
                 assert not errors, errors
                 assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Page overflow"
                 await page.locator("#admin-marketing-card").screenshot(path=str(output / f"{name}.png"))
                 print(json.dumps({"viewport": name, "attempts": len(calls), "retry_same_key": True,
-                                  "campaign_pause_resume_reload": True, "page_errors": errors}))
+                                  "campaign_pause_resume_reload": True, "black_campaign_isolated_and_expired": True,
+                                  "page_errors": errors}))
                 await page.close()
+            template_path = ROOT / "marketing/templates/ofx-content-series/black-friday-last-day-2026.html"
+            html = template_path.read_text(encoding="utf-8")
+            for key, value in {"name": "Mariana", "unsubscribe_url": "#descadastro",
+                               "sender_company": "Empresa de demonstração", "sender_cnpj": "00.000.000/0000-00"}.items():
+                html = html.replace("{{ " + key + " }}", value)
+            for width in (600, 390, 320):
+                page = await browser.new_page(viewport={"width": width, "height": 1000})
+                await page.set_content(html)
+                assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Email overflow"
+                await expect(page.get_by_role("link", name="Conferir os planos Black Friday")).to_have_attribute(
+                    "href", "https://www.ofxsimples.com.br/planos.html")
+                await page.screenshot(path=str(output / f"black-friday-email-{width}.png"), full_page=True)
+                await page.close()
+            print("Black Friday email: 600, 390 and 320 px; CTA verified; no horizontal overflow.")
         finally:
             await browser.close()
 

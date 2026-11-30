@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -15,12 +15,15 @@ from tests.test_marketing_email_http import fake_resend_server
 pytestmark = pytest.mark.real_http
 
 
-def test_campaign_real_http_replays_accepted_message_after_lost_response(monkeypatch):
+@pytest.mark.parametrize("campaign_path", [BASE, "/admin/marketing/campaigns/black-friday-last-day"])
+def test_campaign_real_http_replays_accepted_message_after_lost_response(monkeypatch, campaign_path):
     monkeypatch.setenv("MARKETING_SENDER_COMPANY", "Synthetic sender")
     monkeypatch.setenv("MARKETING_SENDER_CNPJ", "00.000.000/0000-00")
+    monkeypatch.setenv("BLACK_FRIDAY_2026_ENABLED", "true")
     with fake_resend_server() as (provider_url, messages, requests), _run_http_server(
         admin_emails={"admin@example.com"},
     ) as (base_url, access):
+        access.now_provider = lambda: datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
         monkeypatch.setenv("MARKETING_PUBLIC_BASE_URL", base_url)
         register_admin(access, name="Admin", email="admin@example.com", password="strong-pass")
         access.register_user(name="Cliente", email="recipient@example.com", password="strong-pass",
@@ -37,14 +40,14 @@ def test_campaign_real_http_replays_accepted_message_after_lost_response(monkeyp
         mailer.send_text_email = lose_response
         app.dependency_overrides[get_contact_service] = lambda: mailer
         with LoopbackClient(base_url=base_url, timeout=10) as client:
-            assert client.post(BASE + "/send-next", json={"confirmed": True}).status_code == 401
+            assert client.post(campaign_path + "/send-next", json={"confirmed": True}).status_code == 401
             assert client.post("/admin/auth/login", json={"email": "admin@example.com", "password": "strong-pass"}).status_code == 200
-            assert client.get(BASE).json()["eligible"] == 1
-            assert client.post(BASE + "/prepare", json={"expected_eligible": 1}).status_code == 200
-            assert client.post(BASE + "/send-next", json={"confirmed": True}).status_code == 502
+            assert client.get(campaign_path).json()["eligible"] == 1
+            assert client.post(campaign_path + "/prepare", json={"expected_eligible": 1}).status_code == 200
+            assert client.post(campaign_path + "/send-next", json={"confirmed": True}).status_code == 502
             mailer.send_text_email = original
-            assert client.post(BASE + "/send-next", json={"confirmed": True}).json()["sent"] == 1
-            assert client.post(BASE + "/send-next", json={"confirmed": True}).json()["pending"] == 0
+            assert client.post(campaign_path + "/send-next", json={"confirmed": True}).json()["sent"] == 1
+            assert client.post(campaign_path + "/send-next", json={"confirmed": True}).json()["pending"] == 0
             assert len(messages) == 1 and len(requests) == 2
             assert requests[0] == requests[1]
             assert "[TESTE]" not in messages[0]["subject"]
@@ -53,7 +56,7 @@ def test_campaign_real_http_replays_accepted_message_after_lost_response(monkeyp
             with LoopbackClient(timeout=10) as recipient:
                 assert recipient.get(url).status_code == 200
                 assert recipient.post(url).status_code == 200
-            assert client.get(BASE).json()["eligible"] == 0
+            assert client.get(campaign_path).json()["eligible"] == 0
             converted = client.post("/convert", files={
                 "file": ("fictional.csv", b"date,description,amount\n2026-11-15,TESTE,40.00\n", "text/csv"),
             })

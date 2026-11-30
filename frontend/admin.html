@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OFX Simples | Admin</title>
-  <link rel="stylesheet" href="./admin.css?v=3" />
+  <link rel="stylesheet" href="./admin.css?v=4" />
 </head>
 <body>
   <main class="admin-page">
@@ -410,23 +410,31 @@
         <p>Envie somente para o destinatário configurado para testes de marketing.</p>
         <label for="marketing-test-template">Modelo do teste</label>
         <select id="marketing-test-template">
+          <option value="black-friday-last-day-2026">Black Friday — Amanhã é o último dia</option>
           <option value="01-organizacao" selected>E-mail 01 — Guia do extrato</option>
           <option value="marketing-test-v1">Teste básico — Entrega e descadastro</option>
         </select>
         <details>
           <summary>Sobre os modelos e o descadastro</summary>
+          <p><strong>Black Friday:</strong> [TESTE] Amanhã é o último dia da Black Friday OFX Simples. Ofertas válidas até 30/11/2026, às 23h59 de Brasília, com link para os planos. O teste pode ser conferido a qualquer momento; o envio para a lista só está disponível em 29/11.</p>
           <p><strong>E-mail 01:</strong> [TESTE] Antes de converter: 4 detalhes para conferir no seu extrato.</p>
           <p>Guia educativo com quatro cuidados para preparar o extrato para conversão, sem botão nem chamada comercial.</p>
           <p><strong>Teste básico:</strong> OFX Simples — e-mail de teste. Mensagem simples para verificar a entrega.</p>
-          <p>Os dois modelos incluem um link individual de descadastro. Abra o link no e-mail e confirme o cancelamento para deixar de receber marketing, inclusive novos testes. Depois, atualize a lista de contatos para conferir a exclusão.</p>
+          <p>Todos os modelos incluem um link individual de descadastro. Abra o link no e-mail e confirme o cancelamento para deixar de receber marketing, inclusive novos testes. Depois, atualize a lista de contatos para conferir a exclusão.</p>
         </details>
         <p class="muted">Este botão faz um teste individual. Ele não agenda nem envia a campanha para a lista.</p>
         <button id="marketing-send-test-btn" type="button">Enviar e-mail de teste</button>
         <p id="marketing-send-status" class="status" role="status" aria-live="polite"></p>
       </div>
       <div class="card">
-        <h3>Enviar o guia para a lista</h3>
-        <p>Envio único do guia do extrato, sem “[TESTE]”, sem botão nem chamada comercial. Somente contas ativas, verificadas e com consentimento vigente para esta campanha.</p>
+        <h3>Enviar campanha para a lista</h3>
+        <label for="marketing-campaign-select">Campanha</label>
+        <select id="marketing-campaign-select">
+          <option value="black-friday-last-day" selected>Black Friday — Amanhã é o último dia (29/11/2026)</option>
+          <option value="statement-guide">Guia do extrato</option>
+        </select>
+        <p>Envio único da campanha selecionada, sem “[TESTE]”. Somente contas ativas, verificadas e com consentimento vigente para esta campanha. Confira o conteúdo no disparo de teste antes de enviar para a lista.</p>
+        <p id="marketing-campaign-availability" role="status" aria-live="polite"></p>
         <p id="marketing-campaign-subject"></p>
         <p id="marketing-campaign-summary" role="status" aria-live="polite">Atualize o resumo antes de preparar o envio.</p>
         <details id="marketing-campaign-review" class="hidden">
@@ -437,7 +445,7 @@
         <div class="actions">
           <button id="marketing-campaign-refresh" class="ghost" type="button">Atualizar resumo da campanha</button>
           <button id="marketing-campaign-prepare" type="button" disabled>Preparar lista de destinatários</button>
-          <button id="marketing-campaign-send" type="button" disabled>Confirmar envio do guia</button>
+          <button id="marketing-campaign-send" type="button" disabled>Confirmar envio da campanha</button>
           <button id="marketing-campaign-pause" class="ghost hidden" type="button">Pausar após o envio atual</button>
         </div>
         <p>Mantenha esta página aberta durante o envio. Se fechar ou pausar, volte e retome pelos contatos pendentes. Preparar a lista não envia e-mails; novos inscritos após a preparação não entram neste envio.</p>
@@ -454,6 +462,6 @@
     </section>
   </main>
   <script src="./plan-commercial.js?v=1"></script>
-  <script src="./admin.js?v=25"></script>
+  <script src="./admin.js?v=26"></script>
 </body>
 </html>

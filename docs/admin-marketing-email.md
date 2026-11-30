@@ -1,5 +1,62 @@
 # Disparo manual de marketing (OFX-7)
 
+## Black Friday: lembrete de encerramento em 2026
+
+No admin, em **Marketing → Enviar campanha para a lista**, selecione
+**Black Friday — Amanhã é o último dia (29/11/2026)**. A edição
+`black-friday-last-day-2026` usa o assunto **Amanhã é o último dia da Black Friday
+OFX Simples** e informa o encerramento em **30/11/2026 às 23h59, horário de Brasília**.
+O [HTML](../marketing/templates/ofx-content-series/black-friday-last-day-2026.html)
+e o [texto](../marketing/templates/ofx-content-series/black-friday-last-day-2026.txt)
+incluem os três planos, preço/franquia preservados nos mensais, pagamento único
+e ausência de renovação automática no pacote de três meses. O botão leva à
+página pública `https://www.ofxsimples.com.br/planos.html`.
+
+1. Publique o backend com os novos templates incluídos no Docker, depois o
+   frontend (`admin.html`, `admin.js?v=26` e `admin.css?v=4`). Não há nova migração
+   nem novas variáveis; as tabelas da migração `20261115_01` precisam existir.
+2. Em **Disparo de teste**, selecione **Black Friday — Amanhã é o último dia**
+   e confira a mensagem no destinatário configurado em `MARKETING_TEST_RECIPIENT`.
+   O teste usa prefixo `[TESTE]`, não prepara a campanha e pode ser feito fora da
+   data do envio. O descadastro do teste é real.
+3. Atualize o resumo da campanha Black Friday, confira assunto e público, clique
+   em **Preparar lista de destinatários** e depois confirme o envio para os
+   pendentes. Preparar não envia mensagens. A lista inclui todas as contas
+   elegíveis, independentemente da página/filtro da lista de contatos.
+4. Mantenha o painel aberto e acompanhe o resultado. Cada destinatário precisa
+   estar ativo, verificado e com consentimento versão 2, conferido novamente
+   antes do envio. Aceitação pelo provedor não comprova entrega na caixa de entrada.
+
+Como o texto diz “amanhã”, a API só permite preparar e iniciar tentativas entre
+`2026-11-29T03:00:00Z` e `2026-11-30T03:00:00Z` (fim exclusivo), também em
+retomadas. O servidor bloqueia novos envios na virada para 30/11 em Brasília
+ou se `BLACK_FRIDAY_2026_ENABLED=false`; uma mensagem já aceita pelo provedor
+pode ser entregue posteriormente. Não existe agendamento. Depois desse prazo,
+os pendentes ficam preservados e exigem outra edição com texto revisado; não
+altere o conteúdo congelado nem a identificação para reenviar.
+
+O guia anterior continua disponível no seletor, com registros e rotas preservados.
+Cada campanha mantém lista, conteúdo, bloqueio de envio e chaves de idempotência
+próprios. Trocar a seleção não prepara nem dispara mensagens. O seletor fica
+bloqueado durante consulta, preparação e envio para evitar misturar campanhas.
+
+API (autenticação administrativa e `Cache-Control: no-store`):
+
+- `GET /admin/marketing/campaigns/black-friday-last-day`: resumo, assunto,
+  `send_allowed` e `unavailable_reason`.
+- `POST /admin/marketing/campaigns/black-friday-last-day/prepare`:
+  `{"expected_eligible": N}`.
+- `POST /admin/marketing/campaigns/black-friday-last-day/send-next`:
+  `{"confirmed": true}`.
+- `POST /admin/marketing/test-email`: aceita
+  `template_id="black-friday-last-day-2026"`, com o `request_id` habitual.
+
+Rollback: pause o envio e restaure frontend/backend anteriores. Preserve as
+tabelas, consentimentos revogados e rotas de descadastro. A versão anterior
+ignora esta edição e continua usando apenas `statement-guide-v1`; reaplicar a
+versão nova preserva seu histórico e não repete as mensagens aceitas.
+Nenhum contato real é enviado pelos testes automatizados.
+
 ## Campanha manual: guia do extrato
 
 O admin oferece um envio único da edição `statement-guide-v1`, separado dos
@@ -9,7 +66,7 @@ com identificação e descadastro individual. Nenhuma ação agenda um disparo.
 
 Depois do deploy e da migração, para enviar manualmente:
 
-1. Abra **Marketing → Enviar o guia para a lista** e atualize o resumo.
+1. Abra **Marketing → Enviar campanha para a lista**, selecione **Guia do extrato** e atualize o resumo.
 2. Confira o assunto e a quantidade de contatos elegíveis. O envio considera
    a lista inteira, independentemente da página e do filtro de busca do admin.
 3. Clique em **Preparar lista de destinatários**. Isso registra a lista e o
@@ -129,7 +186,11 @@ O destinatário é definido exclusivamente por `MARKETING_TEST_RECIPIENT` no
 ambiente do backend, sem campo no painel para informar outro endereço.
 A conta deve existir, estar ativa, ter e-mail verificado
 e `product_updates_opt_in` habilitado. O sistema não cria usuários nem concede
-consentimento automaticamente. O seletor oferece dois modelos:
+consentimento automaticamente. O seletor oferece três modelos:
+
+- **Black Friday — Amanhã é o último dia** (`black-friday-last-day-2026`):
+  HTML e texto com as condições da oferta, prefixo `[TESTE]` e descadastro
+  individual. Exige consentimento versão 2; detalhes e janela da campanha acima.
 
 - **E-mail 01 — Guia do extrato** (`01-organizacao`): HTML e texto educativos,
   sem botão de planos, link para converter ou chamada de curso, assunto prefixado por `[TESTE]`
@@ -240,9 +301,10 @@ o cancelamento. Atualize a lista de contatos no admin: a conta deve deixar de
 aparecer e novas tentativas de teste devem ser recusadas. O descadastro é real
 e não é desfeito automaticamente ao terminar o teste.
 
-O backend lê os mesmos arquivos `01-organizacao.html`, `01-organizacao.txt` e
-`campaign.json` de `marketing/templates/ofx-content-series`. O Docker inclui
-explicitamente esses três arquivos. Publique o backend antes do frontend;
+O backend lê `campaign.json`, `01-organizacao.html`, `01-organizacao.txt`,
+`black-friday-last-day-2026.html` e `black-friday-last-day-2026.txt` de
+`marketing/templates/ofx-content-series`. O Docker inclui esses cinco arquivos.
+Publique o backend antes do frontend;
 versões antigas recusam o novo campo `template_id` sem efetuar o envio.
 
 O teste individual não precisa de tabela nova. Sua única escrita persistente é
