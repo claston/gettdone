@@ -1034,9 +1034,20 @@ function Home({ state, reset }: { state: LabState; reset: () => void }) {
     <div className="lab-home">
       <header>
         <Logo />
-        <span className="experiment-tag">EXPERIMENTOS 01, 02 E E.1</span>
+        <span className="experiment-tag">EXPERIMENTOS 01, 02, E.1 E E.2</span>
       </header>
       <main>
+        <section className="e2-home-entry" aria-label="Experimento E.2">
+          <div>
+            <span>EXPERIMENTO E.2</span>
+            <h2>Conversor, Documentos e Financeiro</h2>
+            <p>
+              Conversão independente ou importação para a empresa, com revisão e
+              originais compartilhados.
+            </p>
+          </div>
+          <a href="/e2">Abrir E.2</a>
+        </section>
         <section
           className="ef-home-experiment"
           aria-label="Experimento E.1 Central Financeira"

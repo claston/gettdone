@@ -4,10 +4,13 @@ import App from "./App";
 import "./styles.css";
 import Central from "./central/Central";
 import FinanceApp from "./finance/FinanceApp";
+import IntegratedApp from "./integrated/IntegratedApp";
 const financeRoute = location.pathname.match(/^\/e1\/(a|b)\/?$/);
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {financeRoute ? (
+    {location.pathname.replace(/\/$/, "") === "/e2" ? (
+      <IntegratedApp />
+    ) : financeRoute ? (
       <FinanceApp variant={financeRoute[1] as "a" | "b"} />
     ) : location.pathname.replace(/\/$/, "") === "/d" ? (
       <Central />
