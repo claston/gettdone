@@ -9,6 +9,8 @@ export default tseslint.config(
       "node_modules/**",
       "test-results/**",
       "playwright-report/**",
+      ".vite/**",
+      ".runtime/**",
     ],
   },
   js.configs.recommended,

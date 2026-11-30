@@ -1034,9 +1034,30 @@ function Home({ state, reset }: { state: LabState; reset: () => void }) {
     <div className="lab-home">
       <header>
         <Logo />
-        <span className="experiment-tag">EXPERIMENTOS 01 E 02</span>
+        <span className="experiment-tag">EXPERIMENTOS 01, 02 E E.1</span>
       </header>
       <main>
+        <section
+          className="ef-home-experiment"
+          aria-label="Experimento E.1 Central Financeira"
+        >
+          <div>
+            <span>EXPERIMENTO E.1</span>
+            <h2>Central Financeira</h2>
+            <p>
+              Consulta de extratos, posição bancária e análise mensal. A mesma
+              base financeira em duas alternativas.
+            </p>
+          </div>
+          <a href="/e1/a">
+            <strong>E1-A · Movimentações</strong>
+            <span>Tabela, filtros e agrupamentos →</span>
+          </a>
+          <a href="/e1/b">
+            <strong>E1-B · Financeiro</strong>
+            <span>Resumo e detalhamento dos valores →</span>
+          </a>
+        </section>
         <div className="home-intro">
           <span className="eyebrow">
             OFX SIMPLES · LABORATÓRIO DE EXPERIÊNCIA

@@ -13,6 +13,7 @@ async function scan(dir) {
         "test-results",
         "playwright-report",
         ".runtime",
+        ".vite",
       ].includes(entry.name)
     )
       continue;
