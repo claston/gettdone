@@ -81,7 +81,9 @@
   const campaignSendBtn = document.getElementById("marketing-campaign-send");
   const campaignPauseBtn = document.getElementById("marketing-campaign-pause");
   const campaignStatusNode = document.getElementById("marketing-campaign-status");
+  const campaignSelectNode = document.getElementById("marketing-campaign-select");
   let campaignSummary = null;
+  let campaignLoading = false;
   let campaignSending = false;
   let campaignPaused = false;
   const activeUsersPeriodNode = document.getElementById("active-users-period");
@@ -1435,21 +1437,32 @@
     campaignSummary = summary;
     const subject = document.getElementById("marketing-campaign-subject");
     const counts = document.getElementById("marketing-campaign-summary");
+    const availability = document.getElementById("marketing-campaign-availability");
+    const unavailable = summary.send_allowed === false;
+    const busy = campaignSending || campaignLoading;
+    if (campaignSelectNode) campaignSelectNode.disabled = busy;
+    if (availability) availability.textContent = summary.unavailable_reason || (
+      campaignSelectNode?.value === "black-friday-last-day"
+        ? "Envio disponível somente em 30/11/2026, horário de Brasília. As ofertas terminam em 30/11, às 23h59."
+        : "Guia educativo, sem botão nem chamada comercial."
+    );
     if (subject) subject.textContent = `Assunto: ${summary.subject}`;
     if (counts) counts.textContent = summary.prepared
-      ? `Lista preparada: ${summary.total}. Aceitos pelo provedor: ${summary.sent}. Pendentes: ${summary.pending}. Não enviados por alteração no cadastro: ${summary.skipped}. Para conferência: ${summary.review}.`
-      : `${summary.eligible} contatos elegíveis para receber o guia. A campanha inclui a lista completa, independentemente do filtro de busca abaixo.`;
+      ? `Lista preparada: ${summary.total}. Aceitos pelo provedor: ${summary.sent}. Pendentes: ${summary.pending}.` +
+        (summary.skipped ? ` Não enviados por alteração no cadastro: ${summary.skipped}.` : "") +
+        (summary.review ? ` Para conferência: ${summary.review}.` : "")
+      : `${summary.eligible} ${summary.eligible === 1 ? "contato elegível" : "contatos elegíveis"} para receber esta campanha. A campanha inclui a lista completa, independentemente do filtro de busca abaixo.`;
     if (campaignPrepareBtn) {
-      campaignPrepareBtn.disabled = campaignSending || summary.prepared || !summary.eligible;
+      campaignPrepareBtn.disabled = busy || unavailable || summary.prepared || !summary.eligible;
       campaignPrepareBtn.textContent = summary.prepared ? "Lista preparada" : "Preparar lista de destinatários";
     }
     if (campaignSendBtn) {
-      campaignSendBtn.disabled = campaignSending || !summary.prepared || !summary.pending || summary.busy;
+      campaignSendBtn.disabled = busy || unavailable || !summary.prepared || !summary.pending || summary.busy;
       campaignSendBtn.textContent = summary.prepared && !summary.pending
         ? (summary.review ? "Envio encerrado com mensagens para conferência" : "Envio concluído")
-        : `Confirmar envio para ${summary.pending} contato(s) pendente(s)`;
+        : `Confirmar envio para ${summary.pending} ${summary.pending === 1 ? "contato pendente" : "contatos pendentes"}`;
     }
-    if (campaignRefreshBtn) campaignRefreshBtn.disabled = campaignSending;
+    if (campaignRefreshBtn) campaignRefreshBtn.disabled = busy;
     if (campaignPauseBtn) campaignPauseBtn.classList.toggle("hidden", !campaignSending);
     const review = document.getElementById("marketing-campaign-review");
     const reviewList = document.getElementById("marketing-campaign-review-list");
@@ -1475,7 +1488,9 @@
     const init = body === undefined ? undefined : {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     };
-    const { response, payload } = await apiRequest(`/admin/marketing/statement-guide${suffix}`, init);
+    const key = campaignSelectNode?.value || "statement-guide";
+    const path = key === "statement-guide" ? "/admin/marketing/statement-guide" : `/admin/marketing/campaigns/${key}`;
+    const { response, payload } = await apiRequest(`${path}${suffix}`, init);
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) setAuthenticatedView(false);
       throw new Error(String(payload.detail || "Não foi possível consultar a campanha."));
@@ -1484,25 +1499,47 @@
   }
 
   async function loadMarketingCampaign() {
-    if (campaignSending || !campaignRefreshBtn) return;
+    if (campaignSending || campaignLoading || !campaignRefreshBtn) return;
+    campaignLoading = true;
+    if (campaignSelectNode) campaignSelectNode.disabled = true;
+    campaignRefreshBtn.disabled = true;
+    if (campaignPrepareBtn) campaignPrepareBtn.disabled = true;
+    if (campaignSendBtn) campaignSendBtn.disabled = true;
     try {
       renderCampaign(await campaignRequest());
       campaignStatus(campaignSummary.busy ? "Há um envio em andamento. Aguarde e atualize o resumo." : "Resumo atualizado.");
     } catch (error) {
+      campaignSummary = null;
       campaignStatus(error.message || "Falha de rede ao consultar a campanha.", true);
+    } finally {
+      campaignLoading = false;
+      if (campaignSelectNode) campaignSelectNode.disabled = false;
+      campaignRefreshBtn.disabled = false;
+      if (campaignSummary) renderCampaign(campaignSummary);
     }
   }
 
+  if (campaignSelectNode) campaignSelectNode.addEventListener("change", () => {
+    campaignSummary = null;
+    document.getElementById("marketing-campaign-subject").textContent = "";
+    document.getElementById("marketing-campaign-summary").textContent = "Consultando campanha...";
+    document.getElementById("marketing-campaign-availability").textContent = "";
+    document.getElementById("marketing-campaign-review").classList.add("hidden");
+    void loadMarketingCampaign();
+  });
   if (campaignRefreshBtn) campaignRefreshBtn.addEventListener("click", () => { void loadMarketingCampaign(); });
   if (campaignPrepareBtn) campaignPrepareBtn.addEventListener("click", async () => {
-    if (!campaignSummary || campaignSending) return;
-    campaignPrepareBtn.disabled = true;
+    if (!campaignSummary || campaignSending || campaignLoading || campaignSummary.send_allowed === false) return;
+    campaignLoading = true;
+    renderCampaign(campaignSummary);
     try {
       renderCampaign(await campaignRequest("/prepare", { expected_eligible: campaignSummary.eligible }));
       campaignStatus("Lista preparada. Confira o assunto e a quantidade; confirme o envio quando quiser começar.");
     } catch (error) {
       campaignStatus(error.message || "Falha de rede. Atualize o resumo antes de tentar novamente.", true);
-      campaignPrepareBtn.disabled = false;
+    } finally {
+      campaignLoading = false;
+      renderCampaign(campaignSummary);
     }
   });
   if (campaignPauseBtn) campaignPauseBtn.addEventListener("click", () => {
@@ -1510,11 +1547,12 @@
     campaignStatus("Pausando após a confirmação do envio atual...");
   });
   if (campaignSendBtn) campaignSendBtn.addEventListener("click", async () => {
-    if (campaignSending || !campaignSummary?.prepared || !campaignSummary.pending) return;
+    if (campaignSending || campaignLoading || !campaignSummary?.prepared || !campaignSummary.pending ||
+        campaignSummary.send_allowed === false) return;
     campaignSending = true;
     campaignPaused = false;
     renderCampaign(campaignSummary);
-    campaignStatus("Enviando o guia. Mantenha esta página aberta.");
+    campaignStatus("Enviando a campanha. Mantenha esta página aberta.");
     try {
       while (!campaignPaused && campaignSummary.pending > 0) {
         renderCampaign(await campaignRequest("/send-next", { confirmed: true }));

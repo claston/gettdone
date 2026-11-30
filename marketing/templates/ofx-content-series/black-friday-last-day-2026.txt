@@ -1,0 +1,34 @@
+Olá, {{ name }}!
+
+Hoje é o último dia da Black Friday OFX Simples.
+
+Até 30/11/2026, às 23h59, horário de Brasília, você pode contratar um dos planos Black para converter seus extratos:
+
+Essencial Black — R$ 19,90/mês
+600 páginas por mês.
+
+Profissional Black — R$ 29,90/mês
+1.000 páginas por mês.
+
+Nos planos mensais Black, o preço e a franquia permanecem enquanto você mantiver o plano.
+
+Black Friday 3 meses — R$ 59,90, pagamento único
+1.000 páginas por mês durante 3 meses a partir da ativação, sem renovação automática.
+
+As páginas renovam a cada mês e não acumulam.
+
+Conferir os planos Black Friday:
+https://www.ofxsimples.com.br/planos.html
+
+Escolha seu plano na página e siga as orientações para solicitar a contratação. A ativação ocorre após a confirmação do pagamento.
+
+Até mais,
+Equipe OFX Simples
+
+Você recebeu este e-mail porque autorizou o recebimento de conteúdos, novidades e ofertas do OFX Simples.
+
+Cancelar recebimento de e-mails:
+{{ unsubscribe_url }}
+
+{{ sender_company }}
+CNPJ: {{ sender_cnpj }}

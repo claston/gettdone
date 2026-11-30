@@ -16,6 +16,8 @@ from app.application.contact_service import ContactDeliveryResult, ContactServic
 TEST_TEMPLATE_ID = "marketing-test-v1"
 TEST_SUBJECT = "OFX Simples — e-mail de teste"
 ORGANIZATION_TEMPLATE_ID = "01-organizacao"
+BLACK_FRIDAY_TEMPLATE_ID = "black-friday-last-day-2026"
+CONTENT_TEMPLATE_IDS = {ORGANIZATION_TEMPLATE_ID, BLACK_FRIDAY_TEMPLATE_ID}
 CONTENT_TEMPLATE_ROOT = Path(__file__).resolve().parents[3] / "marketing" / "templates" / "ofx-content-series"
 
 
@@ -52,6 +54,12 @@ TEST_TEMPLATE = MarketingEmailTemplate(TEST_TEMPLATE_ID, TEST_SUBJECT)
 
 
 def render_organization_email(*, name: str, unsubscribe_url: str) -> tuple[str, str, str]:
+    return render_content_email(template_id=ORGANIZATION_TEMPLATE_ID, name=name, unsubscribe_url=unsubscribe_url)
+
+
+def render_content_email(*, template_id: str, name: str, unsubscribe_url: str) -> tuple[str, str, str]:
+    if template_id not in CONTENT_TEMPLATE_IDS:
+        raise MarketingConfigurationError("Unsupported marketing content template.")
     values = {
         "name": name,
         "unsubscribe_url": unsubscribe_url,
@@ -62,10 +70,10 @@ def render_organization_email(*, name: str, unsubscribe_url: str) -> tuple[str, 
         raise MarketingConfigurationError("Marketing template values must not contain placeholders.")
     try:
         campaign = json.loads((CONTENT_TEMPLATE_ROOT / "campaign.json").read_text(encoding="utf-8"))
-        subject = next(item["subject"] for item in campaign["emails"] if item["id"] == ORGANIZATION_TEMPLATE_ID)
+        subject = next(item["subject"] for item in campaign["emails"] if item["id"] == template_id)
         bodies = []
         for extension in ("txt", "html"):
-            source = (CONTENT_TEMPLATE_ROOT / f"{ORGANIZATION_TEMPLATE_ID}.{extension}").read_text(encoding="utf-8")
+            source = (CONTENT_TEMPLATE_ROOT / f"{template_id}.{extension}").read_text(encoding="utf-8")
             body = re.sub(
                 r"\{\{\s*(\w+)\s*\}\}",
                 lambda match: escape(values[match[1]], quote=True) if extension == "html" else values[match[1]],
@@ -88,7 +96,7 @@ class MarketingEmailService:
     async def send_test(
         self, *, mailer: ContactService, public_base_url: str, request_id: str, template_id: str = TEST_TEMPLATE_ID,
     ) -> ContactDeliveryResult:
-        if template_id not in {TEST_TEMPLATE_ID, ORGANIZATION_TEMPLATE_ID}:
+        if template_id not in {TEST_TEMPLATE_ID, *CONTENT_TEMPLATE_IDS}:
             raise MarketingConfigurationError("Unsupported marketing test template.")
         if not re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+", self.test_recipient):
             raise MarketingConfigurationError("MARKETING_TEST_RECIPIENT must contain a single email address.")
@@ -118,7 +126,7 @@ class MarketingEmailService:
         if (row is None or not row["product_updates_opt_in"] or not self.access_control._row_is_active(row)
                 or str(row["email_verification_status"] or "") != "verified"):
             raise MarketingRecipientUnavailableError
-        if template_id == ORGANIZATION_TEMPLATE_ID and row["product_updates_consent_version"] != 2:
+        if template_id in CONTENT_TEMPLATE_IDS and row["product_updates_consent_version"] != 2:
             raise MarketingRecipientUnavailableError
         token = f"{row['id']}.{self._signature(row)}"
         unsubscribe_url = f"{public_base_url.rstrip('/')}/marketing/unsubscribe?{urlencode({'token': token})}"
@@ -127,8 +135,8 @@ class MarketingEmailService:
         text = TEST_TEMPLATE.render(name=name, unsubscribe_url=unsubscribe_url)
         html = None
         idempotency_key = f"{TEST_TEMPLATE_ID}/{request_id}"
-        if template_id == ORGANIZATION_TEMPLATE_ID:
-            subject, text, html = render_organization_email(name=name, unsubscribe_url=unsubscribe_url)
+        if template_id in CONTENT_TEMPLATE_IDS:
+            subject, text, html = render_content_email(template_id=template_id, name=name, unsubscribe_url=unsubscribe_url)
             subject = f"[TESTE] {subject}"
             idempotency_key = f"marketing-test/{template_id}/{request_id}"
         return await mailer.send_text_email(

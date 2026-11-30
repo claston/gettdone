@@ -65,7 +65,7 @@ def fake_resend_server(failures=None):
         thread.join(timeout=5)
 
 
-@pytest.mark.parametrize("template_id", ["marketing-test-v1", "01-organizacao"])
+@pytest.mark.parametrize("template_id", ["marketing-test-v1", "01-organizacao", "black-friday-last-day-2026"])
 def test_inline_send_retries_and_unsubscribe_over_real_http(monkeypatch, template_id):
     monkeypatch.setenv("MARKETING_TEST_RECIPIENT", "marketing-test@example.com")
     monkeypatch.setenv("MARKETING_FROM_EMAIL", "OFX Simples <novidades@example.com>")
@@ -103,6 +103,11 @@ def test_inline_send_retries_and_unsubscribe_over_real_http(monkeypatch, templat
             assert message["headers"]["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
             unsubscribe_url = message["headers"]["List-Unsubscribe"].strip("<>")
             assert unsubscribe_url in message["text"]
+            if template_id == "black-friday-last-day-2026":
+                assert unsubscribe_url in message["html"]
+                assert message["subject"].startswith("[TESTE] Hoje")
+                assert "/planos.html" in message["html"]
+                assert client.get("/planos.html").status_code == 200
             if template_id == "01-organizacao":
                 assert unsubscribe_url in message["html"]
                 assert "Uma boa conversão começa no arquivo." in message["html"]

@@ -4,15 +4,16 @@ from html import escape
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict
 
 from app.application.access_control import AccessControlService
 from app.application.contact_service import ContactService
 from app.application.errors import ContactDeliveryError, ContactDeliveryRejectedError, ContactProviderNotConfiguredError
-from app.application.marketing_campaign_service import MarketingCampaignConflict, MarketingCampaignService
+from app.application.marketing_campaign_service import CAMPAIGN_ID, MarketingCampaignConflict, MarketingCampaignService
 from app.application.marketing_email_service import (
+    BLACK_FRIDAY_TEMPLATE_ID,
     TEST_TEMPLATE_ID,
     InvalidMarketingUnsubscribeTokenError,
     MarketingConfigurationError,
@@ -37,6 +38,7 @@ class SendMarketingCampaignRequest(BaseModel):
 
 
 def campaign_service(
+    request: Request,
     response: Response,
     x_admin_token: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
@@ -48,7 +50,11 @@ def campaign_service(
         access_control_service=access_control,
     )
     response.headers["Cache-Control"] = "no-store"
-    return MarketingCampaignService(access_control, admin.user_id)
+    key = request.path_params.get("campaign_key", "statement-guide")
+    campaign_id = {"statement-guide": CAMPAIGN_ID, "black-friday-last-day": BLACK_FRIDAY_TEMPLATE_ID}.get(key)
+    if campaign_id is None:
+        raise HTTPException(404, "Campanha não encontrada. Selecione uma campanha disponível no painel.")
+    return MarketingCampaignService(access_control, admin.user_id, campaign_id)
 
 
 def campaign_error(exc):
@@ -63,6 +69,7 @@ def campaign_error(exc):
 
 
 @router.get("/admin/marketing/statement-guide")
+@router.get("/admin/marketing/campaigns/{campaign_key}")
 def get_statement_guide_campaign(service: MarketingCampaignService = Depends(campaign_service)):
     try:
         return service.summary()
@@ -71,6 +78,7 @@ def get_statement_guide_campaign(service: MarketingCampaignService = Depends(cam
 
 
 @router.post("/admin/marketing/statement-guide/prepare")
+@router.post("/admin/marketing/campaigns/{campaign_key}/prepare")
 def prepare_statement_guide_campaign(
     payload: PrepareMarketingCampaignRequest,
     service: MarketingCampaignService = Depends(campaign_service),
@@ -83,6 +91,7 @@ def prepare_statement_guide_campaign(
 
 
 @router.post("/admin/marketing/statement-guide/send-next")
+@router.post("/admin/marketing/campaigns/{campaign_key}/send-next")
 async def send_next_statement_guide_email(
     payload: SendMarketingCampaignRequest,
     service: MarketingCampaignService = Depends(campaign_service),
@@ -97,7 +106,7 @@ async def send_next_statement_guide_email(
 class MarketingTestEmailRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
-    template_id: Literal["marketing-test-v1", "01-organizacao"] = TEST_TEMPLATE_ID
+    template_id: Literal["marketing-test-v1", "01-organizacao", "black-friday-last-day-2026"] = TEST_TEMPLATE_ID
 
 
 class MarketingTestEmailResponse(BaseModel):
@@ -132,12 +141,12 @@ async def send_marketing_test_email(
     except MarketingRecipientUnavailableError:
         raise HTTPException(
             409, "O destinatário configurado precisa existir, estar ativo, ter e-mail verificado e consentimento de marketing. "
-            "O e-mail 01 exige consentimento versão 2.",
+            "O guia do extrato e o lembrete Black Friday exigem consentimento versão 2.",
         )
     except (ContactProviderNotConfiguredError, MarketingConfigurationError):
         raise HTTPException(
             503, "O envio de marketing não está configurado. Verifique o destinatário, o Resend, "
-            "a URL pública de descadastro e o modelo. Para o e-mail 01, configure também "
+            "a URL pública de descadastro e o modelo. Para o guia e o lembrete Black Friday, configure também "
             "MARKETING_SENDER_COMPANY e MARKETING_SENDER_CNPJ no backend.",
         )
     except ContactDeliveryError:

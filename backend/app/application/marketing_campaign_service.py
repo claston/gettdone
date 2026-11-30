@@ -1,4 +1,4 @@
-"""One manually confirmed guide edition, with resumable, serialized delivery."""
+"""Manually confirmed editions, with isolated, resumable, serialized delivery."""
 
 import json
 import os
@@ -7,10 +7,22 @@ from html import escape
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
+from app.application import black_friday
 from app.application.errors import ContactDeliveryError, ContactDeliveryRejectedError
-from app.application.marketing_email_service import MarketingConfigurationError, MarketingEmailService, render_organization_email
+from app.application.marketing_email_service import (
+    BLACK_FRIDAY_TEMPLATE_ID,
+    ORGANIZATION_TEMPLATE_ID,
+    MarketingConfigurationError,
+    MarketingEmailService,
+    render_content_email,
+)
 
 CAMPAIGN_ID = "statement-guide-v1"
+CAMPAIGN_TEMPLATES = {CAMPAIGN_ID: ORGANIZATION_TEMPLATE_ID, BLACK_FRIDAY_TEMPLATE_ID: BLACK_FRIDAY_TEMPLATE_ID}
+CAMPAIGN_SUBJECTS = {
+    CAMPAIGN_ID: "Antes de converter: 4 detalhes para conferir no seu extrato",
+    BLACK_FRIDAY_TEMPLATE_ID: "Hoje é o último dia da Black Friday OFX Simples",
+}
 NAME_MARKER = "__OFX_RECIPIENT_NAME__"
 URL_MARKER = "https://example.invalid/__OFX_UNSUBSCRIBE__"
 
@@ -20,12 +32,31 @@ class MarketingCampaignConflict(Exception):
 
 
 class MarketingCampaignService:
-    def __init__(self, access, admin_id):
+    def __init__(self, access, admin_id, campaign_id=CAMPAIGN_ID):
+        if campaign_id not in CAMPAIGN_TEMPLATES:
+            raise MarketingConfigurationError("Unsupported marketing campaign.")
         self.access = access
         self.admin_id = admin_id
+        self.campaign_id = campaign_id
+        self.template_id = CAMPAIGN_TEMPLATES[campaign_id]
 
     def _now(self):
         return self.access.now_provider().astimezone(timezone.utc)
+
+    def _unavailable_reason(self):
+        if self.campaign_id == BLACK_FRIDAY_TEMPLATE_ID:
+            now = self._now()
+            if not black_friday.END - timedelta(days=1) <= now < black_friday.END:
+                return ("Este lembrete diz “hoje” e só pode ser enviado em 30/11/2026, horário de Brasília. "
+                        "Use uma nova campanha com a data correta para outro dia.")
+            if not black_friday.is_available(now):
+                return "As ofertas Black Friday estão desativadas. Reative a oferta antes de enviar o lembrete."
+        return ""
+
+    def _require_send_allowed(self):
+        reason = self._unavailable_reason()
+        if reason:
+            raise MarketingCampaignConflict(reason)
 
     def _ready(self, conn):
         for table in ("marketing_campaigns", "marketing_campaign_deliveries"):
@@ -44,28 +75,31 @@ class MarketingCampaignService:
         """, (self.access._true_value(), self.access._true_value()))
 
     def summary(self):
+        unavailable_reason = self._unavailable_reason()
         with self.access._lock, self.access._connect() as conn:
             self._ready(conn)
-            campaign = self.access._fetchone(conn, "SELECT * FROM marketing_campaigns WHERE id = ?", (CAMPAIGN_ID,))
+            campaign = self.access._fetchone(conn, "SELECT * FROM marketing_campaigns WHERE id = ?", (self.campaign_id,))
             counts = dict.fromkeys(("pending", "sent", "skipped", "review"), 0)
             for row in self.access._fetchall(conn, """
                 SELECT status, COUNT(*) AS count FROM marketing_campaign_deliveries WHERE campaign_id = ? GROUP BY status
-            """, (CAMPAIGN_ID,)):
+            """, (self.campaign_id,)):
                 counts[row["status"]] = int(row["count"])
             if campaign:
                 subject = campaign["subject"]
             else:
-                subject = "Antes de converter: 4 detalhes para conferir no seu extrato"
+                subject = CAMPAIGN_SUBJECTS[self.campaign_id]
             review_items = [dict(row) for row in self.access._fetchall(conn, """
                 SELECT email, first_attempt_at FROM marketing_campaign_deliveries
                 WHERE campaign_id = ? AND status = 'review' ORDER BY user_id LIMIT 200
-            """, (CAMPAIGN_ID,))]
-            return {"campaign_id": CAMPAIGN_ID, "prepared": campaign is not None, "subject": subject,
+            """, (self.campaign_id,))]
+            return {"campaign_id": self.campaign_id, "prepared": campaign is not None, "subject": subject,
                     "eligible": len(self._audience(conn)), "total": sum(counts.values()), **counts,
-                    "review_items": review_items,
+                    "review_items": review_items, "send_allowed": not unavailable_reason,
+                    "unavailable_reason": unavailable_reason,
                     "busy": bool(campaign and campaign["lease_until"] > self._now().isoformat())}
 
     def prepare(self, *, mailer, expected_eligible):
+        self._require_send_allowed()
         current = self.summary()
         if current["prepared"]:
             return current
@@ -81,7 +115,7 @@ class MarketingCampaignService:
                 raise ValueError
         except ValueError as exc:
             raise MarketingConfigurationError("Invalid public unsubscribe origin.") from exc
-        subject, text, html = render_organization_email(name=NAME_MARKER, unsubscribe_url=URL_MARKER)
+        subject, text, html = render_content_email(template_id=self.template_id, name=NAME_MARKER, unsubscribe_url=URL_MARKER)
         now = self._now().isoformat()
         with self.access._lock, self.access._connect() as conn:
             audience = self._audience(conn)
@@ -91,13 +125,13 @@ class MarketingCampaignService:
                 INSERT INTO marketing_campaigns
                 (id,subject,text_template,html_template,from_email,public_base_url,created_at,created_by)
                 VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING
-            """, (CAMPAIGN_ID, subject, text, html, sender, base, now, self.admin_id)).rowcount
+            """, (self.campaign_id, subject, text, html, sender, base, now, self.admin_id)).rowcount
             if inserted:
                 for row in audience:
                     self.access._execute(conn, """
                         INSERT INTO marketing_campaign_deliveries (campaign_id,user_id,email,consent_at,updated_at)
                         VALUES (?,?,?,?,?)
-                    """, (CAMPAIGN_ID, row["id"], row["email"], row["product_updates_opted_in_at"] or "", now))
+                    """, (self.campaign_id, row["id"], row["email"], row["product_updates_opted_in_at"] or "", now))
             conn.commit()
         return self.summary()
 
@@ -105,14 +139,14 @@ class MarketingCampaignService:
         self.access._execute(conn, """
             UPDATE marketing_campaign_deliveries SET status = ?, provider_message_id = ?, updated_at = ?
             WHERE campaign_id = ? AND user_id = ?
-        """, (status, provider_id, self._now().isoformat(), CAMPAIGN_ID, user_id))
+        """, (status, provider_id, self._now().isoformat(), self.campaign_id, user_id))
         conn.commit()
 
     def _next_payload(self):
         with self.access._lock, self.access._connect() as conn:
             delivery = self.access._fetchone(conn, """
                 SELECT * FROM marketing_campaign_deliveries WHERE campaign_id = ? AND status = 'pending' ORDER BY user_id LIMIT 1
-            """, (CAMPAIGN_ID,))
+            """, (self.campaign_id,))
             if delivery is None:
                 return None
             user_id = delivery["user_id"]
@@ -133,10 +167,10 @@ class MarketingCampaignService:
                     self.access._execute(conn, """
                         UPDATE marketing_campaign_deliveries SET first_attempt_at = ?, updated_at = ?
                         WHERE campaign_id = ? AND user_id = ?
-                    """, (self._now().isoformat(), self._now().isoformat(), CAMPAIGN_ID, user_id))
+                    """, (self._now().isoformat(), self._now().isoformat(), self.campaign_id, user_id))
                     conn.commit()
                 return user_id, json.loads(delivery["payload"]), bool(first)
-            campaign = self.access._fetchone(conn, "SELECT * FROM marketing_campaigns WHERE id = ?", (CAMPAIGN_ID,))
+            campaign = self.access._fetchone(conn, "SELECT * FROM marketing_campaigns WHERE id = ?", (self.campaign_id,))
             marketing = MarketingEmailService(self.access)
             token = f"{user_id}.{marketing._signature(user)}"
             url = f"{campaign['public_base_url']}/marketing/unsubscribe?{urlencode({'token': token})}"
@@ -147,12 +181,12 @@ class MarketingCampaignService:
                 "html": campaign["html_template"].replace(NAME_MARKER, escape(name, quote=True)).replace(
                     URL_MARKER, escape(url, quote=True)),
                 "headers": {"List-Unsubscribe": f"<{url}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},
-                "idempotency_key": f"marketing-campaign/{CAMPAIGN_ID}/{user_id}",
+                "idempotency_key": f"marketing-campaign/{self.campaign_id}/{user_id}",
             }
             self.access._execute(conn, """
                 UPDATE marketing_campaign_deliveries SET payload = ?, first_attempt_at = ?, updated_at = ?
                 WHERE campaign_id = ? AND user_id = ?
-            """, (json.dumps(payload, ensure_ascii=True), self._now().isoformat(), self._now().isoformat(), CAMPAIGN_ID, user_id))
+            """, (json.dumps(payload, ensure_ascii=True), self._now().isoformat(), self._now().isoformat(), self.campaign_id, user_id))
             conn.commit()
             return user_id, payload, bool(first)
 
@@ -163,10 +197,11 @@ class MarketingCampaignService:
                 UPDATE marketing_campaign_deliveries SET first_attempt_at = NULL, updated_at = ?
                 WHERE campaign_id = ? AND user_id = ? AND status = 'pending'
                   AND EXISTS (SELECT 1 FROM marketing_campaigns WHERE id = ? AND lease_token = ?)
-            """, (self._now().isoformat(), CAMPAIGN_ID, user_id, CAMPAIGN_ID, lease))
+            """, (self._now().isoformat(), self.campaign_id, user_id, self.campaign_id, lease))
             conn.commit()
 
     async def send_next(self, *, mailer):
+        self._require_send_allowed()
         mailer.require_live_sender()
         lease = str(uuid4())
         now = self._now()
@@ -174,7 +209,7 @@ class MarketingCampaignService:
             self._ready(conn)
             claimed = self.access._execute(conn, """
                 UPDATE marketing_campaigns SET lease_token = ?, lease_until = ? WHERE id = ? AND lease_until <= ?
-            """, (lease, (now + timedelta(minutes=2)).isoformat(), CAMPAIGN_ID, now.isoformat())).rowcount
+            """, (lease, (now + timedelta(minutes=2)).isoformat(), self.campaign_id, now.isoformat())).rowcount
             conn.commit()
         if not claimed:
             raise MarketingCampaignConflict("Prepare a campanha ou aguarde o envio em andamento. Após interrupção, aguarde até 2 minutos.")
@@ -182,6 +217,7 @@ class MarketingCampaignService:
             item = self._next_payload()
             if item:
                 user_id, payload, prior_uncertain_attempt = item
+                self._require_send_allowed()
                 try:
                     result = await mailer.send_text_email(**payload)
                 except ContactDeliveryRejectedError:
@@ -196,6 +232,6 @@ class MarketingCampaignService:
             with self.access._lock, self.access._connect() as conn:
                 self.access._execute(conn, """
                     UPDATE marketing_campaigns SET lease_token = '', lease_until = '' WHERE id = ? AND lease_token = ?
-                """, (CAMPAIGN_ID, lease))
+                """, (self.campaign_id, lease))
                 conn.commit()
         return self.summary()

@@ -27,6 +27,7 @@ COPY backend/alembic.ini ./backend/alembic.ini
 COPY backend/scripts/run_alembic_migrations.py ./backend/scripts/run_alembic_migrations.py
 COPY frontend ./frontend
 COPY marketing/templates/ofx-content-series/campaign.json marketing/templates/ofx-content-series/01-organizacao.html marketing/templates/ofx-content-series/01-organizacao.txt ./marketing/templates/ofx-content-series/
+COPY marketing/templates/ofx-content-series/black-friday-last-day-2026.html marketing/templates/ofx-content-series/black-friday-last-day-2026.txt ./marketing/templates/ofx-content-series/
 
 RUN groupadd --gid 10001 app && useradd --uid 10001 --gid app --no-create-home app \
     && mkdir -p /app/backend/tmp /app/backend/data \

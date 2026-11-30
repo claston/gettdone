@@ -81,6 +81,12 @@ h3 {
   margin-top: 1rem;
 }
 
+#admin-marketing-card select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .muted {
   color: var(--muted);
   margin: 0.2rem 0 0.9rem;
