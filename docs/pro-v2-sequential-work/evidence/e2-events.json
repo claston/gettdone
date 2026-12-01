@@ -1,0 +1,104 @@
+{
+  "scope": "Prototypes only; browser state and generated example downloads",
+  "events": [
+    {
+      "kind": "click",
+      "label": "Navegação: Conversor"
+    },
+    {
+      "kind": "click",
+      "label": "Enviar arquivos"
+    },
+    {
+      "kind": "click",
+      "label": "Adicionar 8 arquivos"
+    },
+    {
+      "kind": "click",
+      "label": "Revisar resultado (Flora)"
+    },
+    {
+      "kind": "field_change",
+      "field": "amount",
+      "value": "2.415,28"
+    },
+    {
+      "kind": "reload",
+      "correction_preserved": true,
+      "scope": "localStorage"
+    },
+    {
+      "kind": "click",
+      "label": "Baixar conversão"
+    },
+    {
+      "kind": "click",
+      "label": "CSV"
+    },
+    {
+      "kind": "download",
+      "format": "CSV",
+      "bytes": 4094
+    },
+    {
+      "kind": "click",
+      "label": "Fechar formatos"
+    },
+    {
+      "kind": "click",
+      "label": "Importar no Financeiro"
+    },
+    {
+      "kind": "click",
+      "label": "Abrir revisão"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar revisão e próximo"
+    },
+    {
+      "kind": "advance",
+      "without_list_return": true
+    },
+    {
+      "kind": "keyboard",
+      "key": "Escape",
+      "purpose": "Close review"
+    },
+    {
+      "kind": "list_return",
+      "reason": "Close review to reopen Flora from results"
+    },
+    {
+      "kind": "click",
+      "label": "Reabrir Flora"
+    },
+    {
+      "kind": "click",
+      "label": "Importar no Financeiro"
+    },
+    {
+      "kind": "click",
+      "label": "Importar 1 extrato"
+    },
+    {
+      "kind": "keyboard",
+      "key": "Escape",
+      "purpose": "Close receipt"
+    },
+    {
+      "kind": "click",
+      "label": "Navegação: Documentos"
+    },
+    {
+      "kind": "click",
+      "label": "flora_vertice_novembro.pdf"
+    }
+  ],
+  "e1a_views_opened": [
+    "Movimentações",
+    "Contas bancárias",
+    "Extratos importados",
+    "Resumo mensal"
+  ]
+}

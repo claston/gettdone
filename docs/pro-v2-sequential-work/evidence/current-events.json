@@ -1,0 +1,92 @@
+{
+  "application_commit": "d340ce62",
+  "api_interception": false,
+  "documents": 20,
+  "companies": 3,
+  "events": [
+    {
+      "kind": "field_change",
+      "field": "file_search",
+      "value": "1081"
+    },
+    {
+      "action": "Consultar extrato-1081-1-novembro.pdf",
+      "kind": "click",
+      "before": "http://127.0.0.1:3194/documents",
+      "after": "http://127.0.0.1:3194/documents"
+    },
+    {
+      "action": "Ver PDF original",
+      "kind": "click",
+      "before": "http://127.0.0.1:3194/documents",
+      "after": "http://127.0.0.1:3194/documents"
+    },
+    {
+      "action": "Revisar dados extraídos",
+      "kind": "click",
+      "before": "http://127.0.0.1:3194/documents",
+      "after": "http://127.0.0.1:3194/review/batch_b02ec70ceb264bc98983f4bfa2512d34/job_6e5f283e21e44fef9fefd007?return_to=%2Fdocuments%3Fview%3Dfiles"
+    },
+    {
+      "kind": "field_change",
+      "field": "description"
+    },
+    {
+      "action": "Confirmar e próximo",
+      "kind": "click",
+      "before": "http://127.0.0.1:3194/review/batch_b02ec70ceb264bc98983f4bfa2512d34/job_6e5f283e21e44fef9fefd007?return_to=%2Fdocuments%3Fview%3Dfiles",
+      "after": "http://127.0.0.1:3194/review/batch_b02ec70ceb264bc98983f4bfa2512d34/job_6e5f283e21e44fef9fefd007?return_to=%2Fdocuments%3Fview%3Dfiles"
+    },
+    {
+      "action": "Baixar OFX",
+      "kind": "click",
+      "before": "http://127.0.0.1:3194/review/batch_b02ec70ceb264bc98983f4bfa2512d34/job_6e5f283e21e44fef9fefd007?return_to=%2Fdocuments%3Fview%3Dfiles",
+      "after": "http://127.0.0.1:3194/review/batch_b02ec70ceb264bc98983f4bfa2512d34/job_6e5f283e21e44fef9fefd007?return_to=%2Fdocuments%3Fview%3Dfiles"
+    },
+    {
+      "action": "Voltar aos documentos",
+      "kind": "click",
+      "before": "http://127.0.0.1:3194/review/batch_b02ec70ceb264bc98983f4bfa2512d34/job_6e5f283e21e44fef9fefd007?return_to=%2Fdocuments%3Fview%3Dfiles",
+      "after": "http://127.0.0.1:3194/documents?view=files"
+    }
+  ],
+  "writes": [
+    {
+      "kind": "edit",
+      "http": 200,
+      "authority": "postgres_v1",
+      "version": 2
+    },
+    {
+      "kind": "review",
+      "http": 200
+    }
+  ],
+  "current_authority": {
+    "financial_description_changed": true,
+    "amounts_unchanged": true,
+    "rows": 61
+  },
+  "single_batch_did_not_advance": true,
+  "download": {
+    "format": "OFX",
+    "bytes": 19217
+  },
+  "context_loss": {
+    "file_search": true,
+    "before": "1081",
+    "after": ""
+  },
+  "unidentified_filter_count": 2,
+  "receipt_review": {
+    "informational_fields": true,
+    "editable_inputs": 0
+  },
+  "client_workspace": {
+    "route": "http://127.0.0.1:3194/client-review/client_be165b9161db4d98b4f1814b9d8feba0/job_6e5f283e21e44fef9fefd007",
+    "scope": "One company: 4 statements, 3 receipts, 1 support document",
+    "documents": 8,
+    "text": "ED\nVoltar aos documentos\nCAFÉ AURORA\nRevisão de documentos\n1 de 8\narquivos revisados\n7 pendências\nCota 8/8\nSalvo\nBaixar OFX\nExportar extratos\nMarcar revisado\nTipo: Extrato Alterar tipo\nDOCUMENTOS RECEBIDOS\nDocumentos 8\nTodos\nPendentes\nProcessando\nCom falha\nRevisados\nIN\nInstituição não identificada\navaliacao-04-extrato-Café Aurora.pdf\nPDF · 12/11/2026–12/11/2026 · 1 lanç.\nRevisar\n1\nIN\nInstituição não identificada\navaliacao-07-extrato-Café Aurora.pdf\nPDF · 12/11/2026–12/11/2026 · 1 lanç.\nRevisar\n1\nCO\nComprovante\navaliacao-13-comprovante-Café Aurora.pdf\nPDF · Documento para conferência\nPronto\nCO\nComprovante\navaliacao-10-comprovante-Café Aurora.pdf\nPDF · Documento para conferência\nPronto\nIN\nInstituição não identificada\navaliacao-19-apoio-Café Aurora.pdf\nPDF · Período indisponível · 0 lanç.\nPronto\nCO\nComprovante\navaliacao-16-comprovante-Café Aurora.pdf\nPDF · Documento para conferência\nPronto\nIN\nInstituição não identificada\nextrato-2041-8-novembro.pdf\nPDF · 01/11/2026–08/11/2026 · 8 lanç.\nPronto\nIN\nInstituição não identificada\nextrato-1081-1-novembro.pdf\nPDF · 01/11/2026–27/11/2026 · 61 lanç.\nRevisado\n61\nPróxima pendente\nextrato-1081-1-novembro.pdf\n‹\nPágina 1 de 3\n›\n−\n100%\n+\n↗\n‹\n›\nMarcar no PDF\nSelecione um lançamento para marcar no PDF\n‹\n⋮\n›\n\nRevise os lançamentos e confira os dados no documento original antes de exportar. A conversão foi concluída com recomendação de revisão manual",
+    "next_without_list_return": true
+  }
+}

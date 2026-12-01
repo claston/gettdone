@@ -1,0 +1,188 @@
+{
+  "reference_commit": "79a7dbbfa22e5422421881fecec06e72e6d63abf",
+  "scope": "Prototype A only: synthetic localStorage state, no backend persistence",
+  "documents": 20,
+  "companies": 3,
+  "reviewed_ids": [
+    "d1",
+    "d2",
+    "d3",
+    "d4",
+    "d5",
+    "d6",
+    "d7",
+    "d8",
+    "d9",
+    "d25",
+    "d26",
+    "d27",
+    "d33",
+    "d34",
+    "d35",
+    "d41",
+    "d42",
+    "d43",
+    "d49",
+    "d50"
+  ],
+  "events": [
+    {
+      "kind": "click",
+      "label": "Começar conferência"
+    },
+    {
+      "kind": "click",
+      "label": "Continuar depois"
+    },
+    {
+      "kind": "list_return",
+      "reason": "Continuar depois closes review",
+      "id": "d1"
+    },
+    {
+      "kind": "click",
+      "label": "Começar conferência"
+    },
+    {
+      "kind": "field_change",
+      "id": "d1",
+      "field": "amount",
+      "row": 3
+    },
+    {
+      "kind": "reload",
+      "active_preserved": true,
+      "scope": "browser localStorage"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "field_change",
+      "id": "d8",
+      "field": "amount",
+      "row": 3
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "field_change",
+      "id": "d9",
+      "field": "client"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "support_seen",
+      "id": "d25",
+      "editable_amount": false
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "field_change",
+      "id": "d27",
+      "field": "client"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "click",
+      "label": "Confirmar e próximo"
+    },
+    {
+      "kind": "list_return",
+      "reason": "sequence completed"
+    },
+    {
+      "kind": "click",
+      "label": "Conferidos"
+    },
+    {
+      "kind": "click",
+      "label": "Selecionar cafe-aurora_extrato_2026-11.pdf"
+    },
+    {
+      "kind": "click",
+      "label": "Selecionar cafe-aurora_extrato_2026-11-conta-2.pdf"
+    },
+    {
+      "kind": "click",
+      "label": "Preparar exportação"
+    },
+    {
+      "kind": "click",
+      "label": "Baixar arquivos"
+    },
+    {
+      "kind": "download",
+      "filename": "documentos-demonstracao.zip",
+      "bytes": 16479
+    }
+  ]
+}
