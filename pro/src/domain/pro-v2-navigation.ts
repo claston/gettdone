@@ -46,7 +46,7 @@ export function companyFromLocation(
 ): string | null {
   const candidate = pathname.startsWith("/financial/")
     ? pathname.split("/")[2]
-    : pathname === "/documents"
+    : ["/documents", "/work"].includes(pathname)
       ? query.get("client")
       : null;
   return candidate && companyId.test(candidate) ? candidate : null;

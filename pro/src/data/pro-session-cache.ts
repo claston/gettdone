@@ -1,4 +1,5 @@
 // Session-scoped memory only: no credentials or document contents in browser storage.
+import { clearWorkSessions } from "@/domain/work-session";
 export const PRO_SESSION_EXPIRED_EVENT = "ofx-pro-session-expired";
 let version = 0;
 let owner: string | null = null;
@@ -19,6 +20,7 @@ export function rememberProSession(userId: string) {
 }
 
 export function forgetProSession() {
+  clearWorkSessions();
   owner = null;
   verifiedAt = 0;
   invalidateProSessionCaches();
