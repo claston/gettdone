@@ -67,6 +67,101 @@ function services(items = [file]) {
 }
 
 describe("Documentos", () => {
+  it("não troca o documento aberto por outro quando a origem deixa de estar disponível", async () => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.setAttribute("open", "");
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.removeAttribute("open");
+    };
+    const props = services([
+      file,
+      { ...file, job_id: "other", filename: "outro.pdf" },
+    ]);
+    render(<DocumentsPage {...props} v2Presentation />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Consultar documento.pdf" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveAccessibleName(
+      "Documento: documento.pdf",
+    );
+    vi.mocked(props.service.list).mockResolvedValue({
+      items: [{ ...file, job_id: "other", filename: "outro.pdf" }],
+      next_cursor: null,
+    });
+    fireEvent(window, new Event("focus"));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.getByRole("button", { name: "Consultar outro.pdf" }),
+    ).toBeVisible();
+  });
+
+  it("mostra a tabela V2 sem detalhes permanentes nem contexto duplicado e mantém a busca ao fechar", async () => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.setAttribute("open", "");
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.removeAttribute("open");
+    };
+    render(
+      <DocumentsPage {...services()} clientId="client_a" v2Presentation />,
+    );
+    expect(await screen.findByRole("table")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Documentos" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("navigation", { name: "Localização" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Trocar cliente")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "documento" },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Consultar documento.pdf" }),
+    );
+    expect(screen.getByRole("dialog")).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Voltar aos documentos" }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("searchbox")).toHaveValue("documento");
+    expect(screen.getByRole("table")).toBeVisible();
+  });
+
+  it("oferece o filtro transversal de empresa e preserva entrega e conferência V2", async () => {
+    const props = services();
+    const { rerender } = render(<DocumentsPage {...props} v2Presentation />);
+    fireEvent.change(
+      await screen.findByLabelText("Empresa", { selector: "select" }),
+      { target: { value: "client_a" } },
+    );
+    await waitFor(() =>
+      expect(props.service.list).toHaveBeenLastCalledWith(
+        "category=all&client_id=client_a",
+        expect.any(AbortSignal),
+      ),
+    );
+    rerender(
+      <DocumentsPage
+        {...props}
+        v2Presentation
+        clientId="client_a"
+        financialCenterVisible
+      />,
+    );
+    expect(
+      screen.queryByLabelText("Empresa", { selector: "select" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Conferência" }));
+    expect(screen.getByText("Conferência de movimentos")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Voltar à listagem" }));
+    expect(
+      screen.getByRole("button", { name: "Preparar entrega ZIP" }),
+    ).toBeVisible();
+  });
+
   it("reinicia a paginação e oculta resultados antigos ao mudar filtros sem recarregar clientes", async () => {
     const props = services();
     const list = vi.mocked(props.service.list);

@@ -1,7 +1,10 @@
 import { DocumentsPage } from "@/components/documents/documents-page";
 import { documentCategories } from "@/domain/documents-navigation";
 import type { DocumentCategory } from "@/data/documents-service";
-import { financialCenterVisible } from "@/config/product-visibility";
+import {
+  financialCenterVisible,
+  proV2PreviewEnabled,
+} from "@/config/product-visibility";
 
 export default async function Page({
   searchParams,
@@ -24,6 +27,7 @@ export default async function Page({
       batchId={batch}
       month={value("month")}
       accountId={value("account")}
+      v2Presentation={proV2PreviewEnabled}
       financialCenterVisible={financialCenterVisible}
       initialView={
         ["conference", "files", "delivery"].includes(value("view"))

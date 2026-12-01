@@ -32,6 +32,12 @@ export function MovementsPage({ clientId }: { clientId: string }) {
   } | null>(null);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const lastOrigin = useRef<HTMLButtonElement | null>(null);
+  const [previousCursors, setPreviousCursors] = useState(
+    new Map<string, string>(),
+  );
+  const pageScope = new URLSearchParams(request);
+  pageScope.delete("cursor");
+  const cursorKey = (cursor: string) => `${clientId}:${pageScope}:${cursor}`;
   const data = snapshot?.key === key ? snapshot.data : undefined;
   const error = snapshot?.key === key ? snapshot.error : undefined;
   const metadata =
@@ -176,7 +182,7 @@ export function MovementsPage({ clientId }: { clientId: string }) {
     amount === null ? "Não consolidado" : financialMoney(amount, currency);
 
   return (
-    <main className={styles.page}>
+    <main className={`${styles.page} ${styles.movementsPage}`}>
       <header className={styles.heading}>
         <div>
           <h1>Movimentações</h1>
@@ -423,15 +429,37 @@ export function MovementsPage({ clientId }: { clientId: string }) {
             {query.has("cursor") && (
               <button
                 className={styles.button}
-                onClick={() => filter("cursor", "")}
+                onClick={() =>
+                  filter(
+                    "cursor",
+                    previousCursors.get(cursorKey(query.get("cursor")!)) ?? "",
+                  )
+                }
               >
-                Primeira página
+                {previousCursors.has(cursorKey(query.get("cursor")!))
+                  ? "Página anterior"
+                  : "Primeira página"}
               </button>
             )}
+            {query.has("cursor") &&
+              previousCursors.get(cursorKey(query.get("cursor")!)) && (
+                <button
+                  className={styles.button}
+                  onClick={() => filter("cursor", "")}
+                >
+                  Primeira página
+                </button>
+              )}
             <button
               className={styles.button}
               disabled={!data.next_cursor}
               onClick={() => {
+                setPreviousCursors((values) =>
+                  new Map(values).set(
+                    cursorKey(data.next_cursor!),
+                    query.get("cursor") ?? "",
+                  ),
+                );
                 const next = financialQuery(queryString);
                 next.set("cursor", data.next_cursor!);
                 next.delete("source");
