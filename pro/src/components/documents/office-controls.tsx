@@ -21,10 +21,12 @@ export function OfficeDocumentControls({
   item,
   onSaved,
   reviewInConverter = false,
+  originalInParent = false,
 }: {
   item: DocumentItem;
   onSaved(): void;
   reviewInConverter?: boolean;
+  originalInParent?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -56,11 +58,13 @@ export function OfficeDocumentControls({
   };
   return (
     <section aria-label={`Conferência de ${item.filename}`}>
-      <p>
-        {item.expires_at?.startsWith("9999-")
-          ? "Guardado enquanto o plano estiver pago."
-          : `Disponível até ${new Date(item.expires_at).toLocaleString("pt-BR")}.`}
-      </p>
+      {!originalInParent && (
+        <p>
+          {item.expires_at?.startsWith("9999-")
+            ? "Guardado enquanto o plano estiver pago."
+            : `Disponível até ${new Date(item.expires_at).toLocaleString("pt-BR")}.`}
+        </p>
+      )}
       {item.manual_association && <p>Cliente associado manualmente.</p>}
       {!item.movement_start_date && <p>Período a confirmar</p>}
       {!item.is_bank && item.movement_start_date && (
@@ -79,7 +83,7 @@ export function OfficeDocumentControls({
           {new Date(item.verification.updated_at).toLocaleString("pt-BR")}.
         </p>
       )}
-      {/\.pdf$/i.test(item.filename) && (
+      {!originalInParent && /\.pdf$/i.test(item.filename) && (
         <button className="secondary-button" onClick={() => setOpen(!open)}>
           {open ? "Fechar PDF" : "Ver PDF original"}
         </button>

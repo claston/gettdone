@@ -1,0 +1,25 @@
+{
+  "suite": "workspace",
+  "scenarios": [
+    {
+      "name": "smoke_pro_workspace",
+      "returncode": 0,
+      "elapsed_seconds": 37.529
+    },
+    {
+      "name": "smoke_pro_idle_navigation",
+      "returncode": 0,
+      "elapsed_seconds": 9.116
+    },
+    {
+      "name": "smoke_pro_organization",
+      "returncode": 0,
+      "elapsed_seconds": 11.219
+    },
+    {
+      "name": "smoke_document_preparation",
+      "returncode": 0,
+      "elapsed_seconds": 5.166
+    }
+  ]
+}

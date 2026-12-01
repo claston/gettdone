@@ -47,6 +47,11 @@ def run(url, manifest_path, output):
             page.get_by_role("button", name="Consultar extrato-1081-1-novembro.pdf", exact=True).click()
             dialog = page.get_by_role("dialog")
             expect(dialog).to_be_visible()
+            expect(dialog.get_by_role("heading", name="Conferência documental")).to_be_visible()
+            expect(dialog.get_by_role("region", name="Identificação e conferência", exact=True)).to_be_visible()
+            page.screenshot(path=str(output / f"after-{size}-conferencia-dados.png"))
+            if size == "mobile":
+                dialog.get_by_role("button", name="Original", exact=True).click()
             dialog.get_by_role("button", name="Ver PDF original", exact=True).click()
             expect(dialog.locator(".react-pdf__Page__canvas")).to_be_visible()
             with page.expect_download() as download:
@@ -54,6 +59,11 @@ def run(url, manifest_path, output):
             data = Path(download.value.path()).read_bytes()
             assert data.startswith(b"%PDF"), "Original download must be a real PDF"
             page.screenshot(path=str(output / f"after-{size}-documento-original.png"))
+            if size == "mobile":
+                dialog.get_by_role("button", name="Dados do documento", exact=True).click()
+                expect(dialog.get_by_role("region", name="Identificação e conferência", exact=True)).to_be_visible()
+                dialog.get_by_role("button", name="Original", exact=True).click()
+                expect(dialog.locator(".react-pdf__Page__canvas")).to_be_visible()
             page.keyboard.press("Escape")
             expect(page.get_by_role("dialog")).to_have_count(0)
             expect(search).to_have_value("1081")
@@ -65,7 +75,8 @@ def run(url, manifest_path, output):
             page.screenshot(path=str(output / f"after-{size}-entrega.png"))
             page.get_by_role("button", name="Voltar à listagem", exact=True).click()
             expect(page.get_by_role("table")).to_be_visible()
-            page.get_by_role("button", name="Conferência", exact=True).click()
+            page.get_by_text("Outras consultas", exact=True).click()
+            page.get_by_role("button", name="Relações documentais", exact=True).click()
             expect(page.get_by_role("heading", name="Movimentações e seus documentos", exact=True)).to_be_visible()
             expect(page.get_by_text("Nenhum documento relacionado a esta movimentação.", exact=True)).to_have_count(1)
             page.screenshot(path=str(output / f"after-{size}-conferencia.png"))

@@ -264,6 +264,12 @@ def run(base):
             page.get_by_role("link", name="Padaria corrigida", exact=True).click()
             expect(page).to_have_url(base + "/documents?client=client_browser")
             expect(page.get_by_role("status").filter(has_text="Carregando documentos…")).to_be_visible()
+            # Rendering the loading state precedes the request effect. Pump the
+            # browser events until the intercepted request actually arrives.
+            for _ in range(200):
+                if held_documents:
+                    break
+                page.wait_for_timeout(25)
             loading["documents"] = False
             assert len(held_documents) == 1
             route = held_documents.pop()

@@ -67,6 +67,50 @@ function services(items = [file]) {
 }
 
 describe("Documentos", () => {
+  it("oferece conferência pelo arquivo e mantém relações como consulta opcional", async () => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.setAttribute("open", "");
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.removeAttribute("open");
+    };
+    render(
+      <DocumentsPage
+        {...services()}
+        clientId="client_a"
+        financialCenterVisible
+        v2Presentation
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Conferência" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Consultar documento.pdf" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", { name: "Conferência documental" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("region", {
+        name: "Identificação e conferência",
+      }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("link", { name: "Revisar dados extraídos" }),
+    ).toHaveAttribute(
+      "href",
+      expect.stringContaining("/review/batch_a/job_a?return_to="),
+    );
+    expect(
+      within(dialog).getByText("Detalhes do documento").parentElement,
+    ).toHaveAttribute("open");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Voltar aos documentos" }),
+    );
+    expect(screen.getByRole("table")).toBeVisible();
+  });
   it("não troca o documento aberto por outro quando a origem deixa de estar disponível", async () => {
     HTMLDialogElement.prototype.showModal = function () {
       this.setAttribute("open", "");
@@ -154,7 +198,10 @@ describe("Documentos", () => {
     expect(
       screen.queryByLabelText("Empresa", { selector: "select" }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Conferência" }));
+    fireEvent.click(screen.getByText("Outras consultas"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Relações documentais" }),
+    );
     expect(screen.getByText("Conferência de movimentos")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Voltar à listagem" }));
     expect(
