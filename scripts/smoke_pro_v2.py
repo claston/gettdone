@@ -133,7 +133,7 @@ def run(url, api_url, dsn, manifest_path, output):
                 expect(warning_link).to_have_attribute("href", f"/documents?client={first}")
                 page.screenshot(path=str(output / "desktop-totais-parciais.png"), full_page=True)
                 warning_link.click()
-                expect(page.get_by_role("heading", name="Arquivos recebidos", exact=True)).to_be_visible()
+                expect(page.get_by_role("heading", name="Documentos", exact=True)).to_be_visible()
                 assert f"client={first}" in page.url
             finally:
                 source_visible(True)
@@ -141,7 +141,7 @@ def run(url, api_url, dsn, manifest_path, output):
             expect(page.get_by_text("69 movimentações no recorte", exact=True)).to_be_visible()
             page.get_by_role("button", name="Próxima página", exact=False).click()
             expect(page.get_by_text("19 registros nesta página", exact=True)).to_be_visible()
-            page.get_by_role("button", name="Primeira página", exact=True).click()
+            page.get_by_role("button", name="Página anterior", exact=True).click()
             expect(page.get_by_text("50 registros nesta página", exact=True)).to_be_visible()
             page.get_by_role("button", name="Todas as contas", exact=True).click()
             account_checkbox = page.locator("#v2-account-options input").first
@@ -173,7 +173,7 @@ def run(url, api_url, dsn, manifest_path, output):
             expect(page.get_by_role("button", name="1 conta selecionada", exact=True)).to_be_visible()
             assert page.url == retained
             page.get_by_role("link", name="Documentos", exact=True).click()
-            expect(page.get_by_role("heading", name="Arquivos recebidos", exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", name="Documentos", exact=True)).to_be_visible()
             page.get_by_role("link", name="Financeiro", exact=True).click()
             expect(page.get_by_role("button", name="1 conta selecionada", exact=True)).to_be_visible()
             with page.expect_response(

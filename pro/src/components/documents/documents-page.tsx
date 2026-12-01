@@ -5,6 +5,9 @@ import { OfficeDocumentControls, OfficePackage } from "./office-controls";
 import { officeService, type RetentionPolicy } from "@/data/office-service";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { DocumentTable, DocumentDialog } from "../pro-v2/document-table";
+import { searchDocuments } from "@/domain/document-presentation";
+import v2 from "../pro-v2/pro-v2.module.css";
 import {
   organizationService,
   type OrganizationCatalog,
@@ -44,7 +47,9 @@ export function DocumentsPage({
   organization = organizationService,
   financialCenterVisible = false,
   initialView,
+  v2Presentation = false,
 }: {
+  v2Presentation?: boolean;
   clientId?: string;
   category?: DocumentCategory;
   batchId?: string;
@@ -56,6 +61,11 @@ export function DocumentsPage({
   initialView?: "conference" | "files" | "delivery";
 }) {
   const router = useRouter();
+  const [search, setSearch] = useState("");
+  const [searchPage, setSearchPage] = useState(0);
+  const [officeCompany, setOfficeCompany] = useState("");
+  const effectiveClient = clientId || officeCompany;
+
   const [manualSelection, setManualSelection] = useState<{
     key: string;
     ids: string[];
@@ -103,9 +113,14 @@ export function DocumentsPage({
   if (month) query.set("month", month);
   if (accountId) query.set("account_id", accountId);
   if (batchId) query.set("batch_id", batchId);
-  else if (clientId === "unassigned") query.set("unassigned", "true");
-  else if (clientId) query.set("client_id", clientId);
-  const filterKey = query.toString();
+  else if (effectiveClient === "unassigned") query.set("unassigned", "true");
+  else if (effectiveClient) query.set("client_id", effectiveClient);
+  const filterKey = `${query.toString()}:${search.trim()}`;
+  const [searchFilter, setSearchFilter] = useState(filterKey);
+  if (searchFilter !== filterKey) {
+    setSearchFilter(filterKey);
+    if (searchPage !== 0) setSearchPage(0);
+  }
   // Discard previous-filter state so returning to it starts a fresh list.
   if (pagination && pagination.key !== filterKey) setPagination(null);
   if (comparison && comparison.key !== filterKey) setComparison(null);
@@ -120,9 +135,14 @@ export function DocumentsPage({
     comparison?.key === filterKey ? comparison.document : null;
   if (cursors.at(-1)) query.set("cursor", cursors.at(-1)!);
   const request = query.toString();
-  const key = request;
+  const key = `${request}:${search.trim()}`;
   const current = snapshot?.key === key ? snapshot : null;
   const items = useAvailableImports(current?.data?.items, documentAvailability);
+  if (current?.data && searchPage > 0 && searchPage * 30 >= items.length)
+    setSearchPage(Math.max(0, Math.ceil(items.length / 30) - 1));
+  const displayedItems = search.trim()
+    ? items.slice(searchPage * 30, (searchPage + 1) * 30)
+    : items;
   const ready = (item: DocumentItem) =>
     item.status === "completed" &&
     item.context.client_id === clientId &&
@@ -148,7 +168,8 @@ export function DocumentsPage({
     activeView,
   );
   const selectedFile =
-    items.find((item) => item.job_id === selectedDocument) ?? items[0];
+    items.find((item) => item.job_id === selectedDocument) ??
+    (v2Presentation ? undefined : items[0]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -183,23 +204,36 @@ export function DocumentsPage({
   }, [organization, attempt]);
   useEffect(() => {
     const abort = new AbortController();
-    void service
-      .list(request, abort.signal)
-      .then((data) => {
-        if (!abort.signal.aborted) setSnapshot({ key, data });
-      })
-      .catch((caught) => {
-        if (!abort.signal.aborted)
-          setSnapshot({
-            key,
-            error:
-              caught instanceof Error
-                ? caught.message
-                : "Não foi possível consultar os documentos.",
+    const timer = window.setTimeout(
+      () => {
+        const result =
+          v2Presentation && search.trim()
+            ? searchDocuments(service, request, search, abort.signal).then(
+                (items) => ({ items, next_cursor: null }),
+              )
+            : service.list(request, abort.signal);
+        void result
+          .then((data) => {
+            if (!abort.signal.aborted) setSnapshot({ key, data });
+          })
+          .catch((caught) => {
+            if (!abort.signal.aborted)
+              setSnapshot({
+                key,
+                error:
+                  caught instanceof Error && !(caught instanceof TypeError)
+                    ? caught.message
+                    : "Não foi possível consultar os documentos.",
+              });
           });
-      });
-    return () => abort.abort();
-  }, [service, request, key, attempt]);
+      },
+      search.trim() ? 250 : 0,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      abort.abort();
+    };
+  }, [service, request, key, attempt, search, v2Presentation]);
   useEffect(() => {
     const update = () => {
       if (!upload && document.visibilityState === "visible")
@@ -256,8 +290,78 @@ export function DocumentsPage({
     }
   };
   return (
-    <main className={`standard-page ${styles.page}`}>
+    <main
+      className={
+        v2Presentation
+          ? `${v2.page} ${v2.documentsPage}`
+          : `standard-page ${styles.page}`
+      }
+    >
+      {v2Presentation && (
+        <header className={v2.heading}>
+          <h1>Documentos</h1>
+          <div className={v2.documentActions}>
+            {scoped && (
+              <>
+                {activeView !== "files" && (
+                  <button
+                    className={v2.button}
+                    onClick={() => setView("files")}
+                  >
+                    Voltar à listagem
+                  </button>
+                )}
+                {canConfer && activeView !== "conference" && (
+                  <button
+                    className={v2.button}
+                    onClick={() => setView("conference")}
+                  >
+                    Conferência
+                  </button>
+                )}
+                {activeView !== "delivery" && (
+                  <button
+                    className={v2.button}
+                    onClick={() => setView("delivery")}
+                  >
+                    Preparar entrega ZIP
+                  </button>
+                )}
+              </>
+            )}
+            <button
+              className={v2.button}
+              disabled={refreshing || upload}
+              onClick={() => void refresh()}
+            >
+              {refreshing ? "Atualizando…" : "Atualizar"}
+            </button>
+            {!upload && !retention?.read_only && (
+              <button
+                className={v2.primary}
+                disabled={scoped && !client}
+                onClick={() => setUpload(true)}
+              >
+                Enviar documentos
+              </button>
+            )}
+          </div>
+        </header>
+      )}
+      {v2Presentation &&
+        retention &&
+        !retention.read_only &&
+        (retention.retained_while_paid || retention.delete_after) && (
+          <details className={v2.retention}>
+            <summary>Disponibilidade e retenção</summary>
+            <p>
+              Seus documentos ficam guardados enquanto o plano estiver pago e
+              por 30 dias após o término.
+            </p>
+          </details>
+        )}
       {retention &&
+        (!v2Presentation || retention.read_only) &&
         (retention.retained_while_paid || retention.delete_after) && (
           <p role="status" className={styles.notice}>
             {retention.read_only
@@ -265,7 +369,7 @@ export function DocumentsPage({
               : "Seus documentos ficam guardados enquanto o plano estiver pago e por 30 dias após o término."}
           </p>
         )}
-      {scoped && (
+      {scoped && !v2Presentation && (
         <>
           <nav className={styles.breadcrumb} aria-label="Localização">
             <Link href="/dashboard">Clientes</Link>
@@ -307,53 +411,57 @@ export function DocumentsPage({
           </nav>
         </>
       )}
-      <header
-        className={
-          activeView === "conference" ? styles.conferenceToolbar : "page-title"
-        }
-      >
-        {activeView !== "conference" && (
-          <div>
-            {scoped ? (
-              <h2>
-                {activeView === "delivery"
-                  ? "Preparar entrega"
-                  : "Arquivos recebidos"}
-              </h2>
-            ) : (
-              <h1>Documentos</h1>
-            )}
-            <p>
-              {scoped
-                ? activeView === "delivery"
-                  ? "Selecione os arquivos e confira o conteúdo antes de baixar."
-                  : "Selecione um arquivo para consultar, conferir ou organizar."
-                : "Consulte os documentos do escritório e organize os arquivos por cliente."}
-            </p>
-          </div>
-        )}
-        <div className={styles.actions}>
-          <button
-            className="secondary-button"
-            disabled={refreshing || upload}
-            onClick={() => void refresh()}
-            aria-label={
-              refreshing ? "Atualizando documentos" : "Atualizar documentos"
-            }
-          >
-            {refreshing ? "Atualizando…" : "Atualizar"}
-          </button>
-          {!upload && !retention?.read_only && (
-            <button
-              className="primary-button"
-              disabled={scoped && !client}
-              onClick={() => setUpload(true)}
-            >
-              Importar documentos
-            </button>
+      {!v2Presentation && (
+        <header
+          className={
+            activeView === "conference"
+              ? styles.conferenceToolbar
+              : "page-title"
+          }
+        >
+          {activeView !== "conference" && (
+            <div>
+              {scoped ? (
+                <h2>
+                  {activeView === "delivery"
+                    ? "Preparar entrega"
+                    : "Arquivos recebidos"}
+                </h2>
+              ) : (
+                <h1>Documentos</h1>
+              )}
+              <p>
+                {scoped
+                  ? activeView === "delivery"
+                    ? "Selecione os arquivos e confira o conteúdo antes de baixar."
+                    : "Selecione um arquivo para consultar, conferir ou organizar."
+                  : "Consulte os documentos do escritório e organize os arquivos por cliente."}
+              </p>
+            </div>
           )}
-        </div>
-      </header>
+          <div className={styles.actions}>
+            <button
+              className="secondary-button"
+              disabled={refreshing || upload}
+              onClick={() => void refresh()}
+              aria-label={
+                refreshing ? "Atualizando documentos" : "Atualizar documentos"
+              }
+            >
+              {refreshing ? "Atualizando…" : "Atualizar"}
+            </button>
+            {!upload && !retention?.read_only && (
+              <button
+                className="primary-button"
+                disabled={scoped && !client}
+                onClick={() => setUpload(true)}
+              >
+                Importar documentos
+              </button>
+            )}
+          </div>
+        </header>
+      )}
       {catalogError && (
         <p role="alert">
           {catalogError}{" "}
@@ -365,7 +473,7 @@ export function DocumentsPage({
           </button>
         </p>
       )}
-      {catalog && (
+      {catalog && !v2Presentation && (
         <details className={styles.clientPicker} open={!scoped}>
           <summary>{scoped ? "Trocar cliente" : "Selecionar cliente"}</summary>
           <div className={styles.fields}>
@@ -390,7 +498,100 @@ export function DocumentsPage({
           </div>
         </details>
       )}
-      <div className={`${styles.fields} ${styles.workFilters}`}>
+      <div
+        className={
+          v2Presentation
+            ? v2.documentFilters
+            : `${styles.fields} ${styles.workFilters}`
+        }
+      >
+        {v2Presentation && activeView !== "conference" && (
+          <label className={v2.documentSearch}>
+            Pesquisar arquivos
+            <input
+              type="search"
+              placeholder="Nome do arquivo"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setSearchPage(0);
+              }}
+            />
+          </label>
+        )}
+        {v2Presentation && !clientId && (
+          <label>
+            Empresa
+            <select
+              value={officeCompany}
+              disabled={upload}
+              onChange={(event) => {
+                setOfficeCompany(event.target.value);
+                setSearchPage(0);
+              }}
+            >
+              <option value="">Todas as empresas</option>
+              <option value="unassigned">Sem empresa associada</option>
+              {catalog?.clients.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {v2Presentation && activeView !== "conference" && (
+          <label>
+            Tipo
+            <select
+              value={category}
+              onChange={(event) => {
+                setSearchPage(0);
+                router.push(
+                  documentsUrl(
+                    clientId,
+                    event.target.value as DocumentCategory,
+                    batchId,
+                    month,
+                    accountId,
+                    activeView,
+                  ),
+                  { scroll: false },
+                );
+              }}
+            >
+              {Object.entries(documentCategories).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {v2Presentation && (
+          <label>
+            Período
+            <input
+              aria-label="Mês dos documentos"
+              type="month"
+              value={month === "unknown" ? "" : month}
+              onChange={(event) => {
+                setSearchPage(0);
+                router.push(
+                  documentsUrl(
+                    clientId,
+                    category,
+                    batchId,
+                    event.target.value,
+                    accountId,
+                    activeView,
+                  ),
+                  { scroll: false },
+                );
+              }}
+            />
+          </label>
+        )}
         {scoped && (
           <label>
             Conta{" "}
@@ -421,41 +622,84 @@ export function DocumentsPage({
             </select>
           </label>
         )}
-        <MonthFilter
-          month={month}
-          onChange={(value) =>
-            router.push(
-              documentsUrl(
+        {!v2Presentation && (
+          <MonthFilter
+            month={month}
+            onChange={(value) =>
+              router.push(
+                documentsUrl(
+                  clientId,
+                  category,
+                  batchId,
+                  value,
+                  accountId,
+                  activeView,
+                ),
+                { scroll: false },
+              )
+            }
+            unknownHref={documentsUrl(
+              clientId,
+              category,
+              batchId,
+              "unknown",
+              accountId,
+              "files",
+            )}
+            allHref={documentsUrl(
+              clientId,
+              category,
+              batchId,
+              "",
+              accountId,
+              activeView,
+            )}
+            allLabel={
+              activeView === "conference"
+                ? "Mês mais recente"
+                : "Todos os meses"
+            }
+          />
+        )}
+        {v2Presentation && (
+          <>
+            <Link
+              scroll={false}
+              className={v2.textButton}
+              href={documentsUrl(
                 clientId,
                 category,
                 batchId,
-                value,
+                "unknown",
                 accountId,
                 activeView,
-              ),
-              { scroll: false },
-            )
-          }
-          unknownHref={documentsUrl(
-            clientId,
-            category,
-            batchId,
-            "unknown",
-            accountId,
-            "files",
-          )}
-          allHref={documentsUrl(
-            clientId,
-            category,
-            batchId,
-            "",
-            accountId,
-            activeView,
-          )}
-          allLabel={
-            activeView === "conference" ? "Mês mais recente" : "Todos os meses"
-          }
-        />
+              )}
+              aria-current={month === "unknown" ? "page" : undefined}
+            >
+              Período a confirmar
+            </Link>
+            {(search ||
+              month ||
+              category !== "all" ||
+              officeCompany ||
+              accountId) && (
+              <button
+                className={v2.textButton}
+                onClick={() => {
+                  setSearch("");
+                  setSearchPage(0);
+                  setOfficeCompany("");
+                  router.push(
+                    documentsUrl(clientId, "all", batchId, "", "", activeView),
+                    { scroll: false },
+                  );
+                }}
+              >
+                Limpar filtros
+              </button>
+            )}
+          </>
+        )}
       </div>
       {batchId && (
         <div className={styles.notice}>
@@ -494,26 +738,28 @@ export function DocumentsPage({
         />
       )}
       {activeView !== "conference" && (
-        <div className={styles.results}>
-          <nav className={styles.filters} aria-label="Tipos de documento">
-            {Object.entries(documentCategories).map(([value, label]) => (
-              <Link
-                key={value}
-                scroll={false}
-                href={documentsUrl(
-                  clientId,
-                  value as DocumentCategory,
-                  batchId,
-                  month,
-                  accountId,
-                  activeView,
-                )}
-                aria-current={category === value ? "page" : undefined}
-              >
-                {label}
-              </Link>
-            ))}
-          </nav>
+        <div className={v2Presentation ? v2.documentResults : styles.results}>
+          {!v2Presentation && (
+            <nav className={styles.filters} aria-label="Tipos de documento">
+              {Object.entries(documentCategories).map(([value, label]) => (
+                <Link
+                  key={value}
+                  scroll={false}
+                  href={documentsUrl(
+                    clientId,
+                    value as DocumentCategory,
+                    batchId,
+                    month,
+                    accountId,
+                    activeView,
+                  )}
+                  aria-current={category === value ? "page" : undefined}
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
+          )}
           {!current ? (
             <p role="status">Carregando documentos…</p>
           ) : current.error ? (
@@ -578,6 +824,65 @@ export function DocumentsPage({
                     </div>
                   ))}
                 </div>
+              ) : v2Presentation ? (
+                <>
+                  <p className={v2.documentCount}>
+                    {displayedItems.length}{" "}
+                    {displayedItems.length === 1
+                      ? "arquivo nesta página"
+                      : "arquivos nesta página"}
+                    {search.trim()
+                      ? ` · ${items.length} ${items.length === 1 ? "resultado" : "resultados"} na pesquisa`
+                      : ""}
+                  </p>
+                  <DocumentTable
+                    items={displayedItems}
+                    catalog={catalog}
+                    scoped={scoped}
+                    onOpen={(item) => {
+                      setSelectedDocument(item.job_id);
+                      setFileDetail(true);
+                    }}
+                  />
+                  {fileDetail && selectedFile && (
+                    <DocumentDialog
+                      key={selectedFile.job_id}
+                      item={selectedFile}
+                      onClose={() => setFileDetail(false)}
+                    >
+                      {canConfer &&
+                        ["receipts", "invoices"].includes(
+                          selectedFile.category,
+                        ) &&
+                        selectedFile.context.client_id === clientId &&
+                        selectedFile.status === "completed" && (
+                          <button
+                            className={v2.button}
+                            onClick={() => {
+                              setComparison({
+                                key: filterKey,
+                                document: selectedFile,
+                              });
+                              setFileDetail(false);
+                              setView("conference");
+                            }}
+                          >
+                            Comparar com movimentação
+                          </button>
+                        )}
+                      <DocumentRow
+                        contextual
+                        item={selectedFile}
+                        catalog={catalog}
+                        organization={organization}
+                        client={batchId ? client : undefined}
+                        returnTo={returnTo}
+                        readOnly={retention?.read_only}
+                        onSaved={() => setAttempt((value) => value + 1)}
+                      />
+                    </DocumentDialog>
+                  )}
+                </>
               ) : (
                 <div
                   className={`${conferenceStyles.layout} ${fileDetail ? conferenceStyles.detailOpen : ""}`}
@@ -684,8 +989,31 @@ export function DocumentsPage({
                     : "Nenhum documento encontrado nesta lista com os filtros selecionados."}
                 </p>
               )}
-              <div className={styles.pagination}>
-                {cursors.length > 1 && (
+              <div
+                className={v2Presentation ? v2.pagination : styles.pagination}
+              >
+                {v2Presentation && (
+                  <span>
+                    Página {search.trim() ? searchPage + 1 : cursors.length}
+                  </span>
+                )}
+                {search.trim() && searchPage > 0 && (
+                  <button
+                    className={v2.button}
+                    onClick={() => setSearchPage((page) => page - 1)}
+                  >
+                    Página anterior
+                  </button>
+                )}
+                {search.trim() && (searchPage + 1) * 30 < items.length && (
+                  <button
+                    className={v2.button}
+                    onClick={() => setSearchPage((page) => page + 1)}
+                  >
+                    Próxima página
+                  </button>
+                )}
+                {!search.trim() && cursors.length > 1 && (
                   <button
                     className="secondary-button"
                     onClick={() => setCursors((values) => values.slice(0, -1))}
@@ -693,7 +1021,7 @@ export function DocumentsPage({
                     Página anterior
                   </button>
                 )}
-                {current.data?.next_cursor && (
+                {!search.trim() && current.data?.next_cursor && (
                   <button
                     className="secondary-button"
                     onClick={() =>
@@ -723,6 +1051,7 @@ function DocumentRow({
   returnTo,
   onSaved,
   readOnly = false,
+  contextual = false,
 }: {
   item: DocumentItem;
   catalog: OrganizationCatalog | null;
@@ -731,8 +1060,10 @@ function DocumentRow({
   returnTo: string;
   onSaved(): void;
   readOnly?: boolean;
+  contextual?: boolean;
 }) {
-  const expired = item.is_expired;
+  const expired =
+    item.is_expired || ["expired", "unavailable"].includes(item.status);
   const assigned = catalog?.clients.find(
     (value) => value.id === item.context.client_id,
   );
@@ -741,8 +1072,12 @@ function DocumentRow({
   );
   return (
     <article className={styles.document} aria-label={item.filename}>
-      <p className={styles.type}>{documentCategories[item.category]}</p>
-      <h3>{item.filename}</h3>
+      {!contextual && (
+        <>
+          <p className={styles.type}>{documentCategories[item.category]}</p>
+          <h3>{item.filename}</h3>
+        </>
+      )}
       <p>
         {assigned?.name ?? "Cliente a confirmar"}
         {account ? ` · conta final ${account.account_number.slice(-4)}` : ""}

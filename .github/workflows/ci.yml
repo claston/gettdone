@@ -176,6 +176,7 @@ jobs:
                   raise SystemExit("Preview failed to start: " + endpoint)
           PY
           python scripts/smoke_pro_v2.py --database-url "$V2_TEST_DSN"
+          python scripts/smoke_pro_v2_documents.py --url http://127.0.0.1:3187
 
       - name: Preserve synthetic browser evidence
         if: always()
@@ -194,6 +195,7 @@ jobs:
             tmp/ofx70-browser.xml
             tmp/pro-v2-preview/screenshots/
             tmp/pro-v2-preview/*.log
+            tmp/pro-v2-refinement/screenshots/
           if-no-files-found: ignore
 
   # Keep the required check and worker release contract unchanged. A skipped

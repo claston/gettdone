@@ -16,12 +16,13 @@ def main():
     parser.add_argument("--database-url", required=True)
     parser.add_argument("--port", type=int, default=8087)
     parser.add_argument("--frontend", default="http://127.0.0.1:3187")
+    parser.add_argument("--runtime-directory", type=Path, default=ROOT / "tmp/pro-v2-preview/runtime")
     args = parser.parse_args()
     from tests.pro_v2_runtime import preview_runtime
 
     with preview_runtime(
         args.database_url,
-        ROOT / "tmp/pro-v2-preview/runtime",
+        args.runtime_directory,
         frontend_origin=args.frontend,
     ) as runtime:
 
@@ -51,7 +52,7 @@ def main():
             return await call_next(request)
 
         print(f"Synthetic preview API: http://127.0.0.1:{args.port}", flush=True)
-        print("Manifest: tmp/pro-v2-preview/runtime/manifest.json", flush=True)
+        print(f"Manifest: {args.runtime_directory / 'manifest.json'}", flush=True)
         uvicorn.run(runtime.app, host="127.0.0.1", port=args.port, log_level="warning")
 
 

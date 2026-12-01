@@ -1,0 +1,54 @@
+{
+  "before": {
+    "desktop": {
+      "tableHeight": 550,
+      "fullyVisibleRows": 12,
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      }
+    },
+    "laptop": {
+      "tableHeight": 318,
+      "fullyVisibleRows": 6,
+      "viewport": {
+        "width": 1366,
+        "height": 768
+      }
+    },
+    "large": {
+      "tableHeight": 560,
+      "fullyVisibleRows": 13,
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      }
+    }
+  },
+  "after": {
+    "desktop": {
+      "tableHeight": 570.015625,
+      "fullyVisibleRows": 15,
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      }
+    },
+    "laptop": {
+      "tableHeight": 338.015625,
+      "fullyVisibleRows": 8,
+      "viewport": {
+        "width": 1366,
+        "height": 768
+      }
+    },
+    "large": {
+      "tableHeight": 650.015625,
+      "fullyVisibleRows": 17,
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      }
+    }
+  }
+}

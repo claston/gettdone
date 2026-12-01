@@ -6,6 +6,7 @@ export type DocumentCategory =
   "all" | "statements" | "invoices" | "receipts" | "unclassified";
 export interface DocumentItem extends OrganizedConversion {
   category: DocumentCategory;
+  document_type?: string;
   expires_at: string;
   source?: string;
   verification?: ManualVerification;
