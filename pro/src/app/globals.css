@@ -2490,3 +2490,30 @@ kbd {
   max-width: 100%;
   box-sizing: border-box;
 }
+.sequential-workspace .workspace-header h1 { max-width: 32rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sequence-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; padding: .75rem 1rem; background: #f3f6fa; border-bottom: 1px solid #dce3eb; }
+.sequence-controls span { color: #536273; margin-right: auto; }
+.sequential-workspace .conversion-panel { width: 220px; }
+@media (max-width: 700px) {
+  .sequential-workspace .workspace-header h1 { max-width: 85vw; }
+  .sequence-controls { gap: .5rem; }
+  .sequence-controls strong { width: 100%; }
+  .sequential-workspace .conversion-panel { display: none; }
+}
+.sequential-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) 40px; min-width: 0; }
+.sequential-workspace .workspace-header, .sequential-workspace .workspace-alerts, .sequential-workspace .workspace-body, .sequential-workspace .workspace-footer { grid-column: 1; }
+.sequential-workspace .workspace-header { min-height: 84px; grid-template-columns: minmax(200px, 1fr) auto; padding: 12px 20px; gap: 16px; }
+.sequential-workspace .batch-progress { display: none; }
+.sequential-workspace .workspace-header h1 { font-size: 1rem; }
+.sequential-workspace .workspace-alerts > p { padding: .4rem 1.25rem; margin: 0; font-size: .875rem; }
+.sequential-workspace .workspace-body { display: flex; min-height: 0; }
+.sequence-controls select { max-width: 24rem; padding: .5rem; border: 1px solid #ccd5df; border-radius: .4rem; }
+.work-results { overflow: auto; padding: 1.5rem; width: 100%; background: white; }
+.work-result { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: .8rem 0; border-bottom: 1px solid #dce3eb; }
+.work-result label { flex: 1; }
+.work-result small { width: 100%; }
+@media (max-width: 900px) {
+  .sequential-workspace .workspace-header { display: flex; flex-wrap: wrap; }
+  .sequential-workspace .workspace-header .header-actions { width: 100%; flex-wrap: wrap; }
+  .sequence-controls select { max-width: 100%; }
+}

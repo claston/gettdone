@@ -57,6 +57,8 @@ export interface Conversion {
     message: string;
   } | null;
   canonical?: boolean;
+  analysisId?: string;
+  financialLifecycle?: string;
   expiresAt?: string;
   statementBalanceCheck?: BalanceCheck;
   ocrBalanceMatches?: boolean;

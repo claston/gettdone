@@ -7,13 +7,26 @@ export function reviewReturnTo(value: unknown): string {
   } catch {
     return fallback;
   }
-  if (url.origin === "https://ofx.local" && url.pathname === "/documents") {
+  if (
+    url.origin === "https://ofx.local" &&
+    ["/documents", "/work"].includes(url.pathname)
+  ) {
     const query = new URLSearchParams();
-    for (const key of ["client", "type", "batch", "month", "account", "view"]) {
+    for (const key of [
+      "client",
+      "type",
+      "batch",
+      "month",
+      "account",
+      "view",
+      "q",
+      "state",
+      "order",
+    ]) {
       const item = url.searchParams.get(key);
       if (item) query.set(key, item);
     }
-    return `/documents${query.size ? `?${query}` : ""}`;
+    return `${url.pathname}${query.size ? `?${query}` : ""}`;
   }
   if (
     url.origin === "https://ofx.local" &&

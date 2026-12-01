@@ -1,5 +1,6 @@
 "use client";
 import { ConflictRecovery } from "./conflict-recovery";
+import { IncorporationPanel } from "../pro-v2/incorporation-panel";
 
 import {
   AlertCircle,
@@ -73,6 +74,15 @@ interface WorkspaceScreenProps {
   pollIntervalMs?: number;
   returnTo?: string;
   conversionHref?: (id: string) => string;
+  sequence?: {
+    ids: string[];
+    clientNames: Record<string, string>;
+    onActive(id: string): void;
+    onDeferred(id: string): void;
+    onReturn(): void;
+    pages?: Record<string, number>;
+    onPages?(pages: Record<string, number>): void;
+  };
 }
 
 const statusContent: Record<
@@ -370,6 +380,7 @@ export function WorkspaceScreen({
   returnTo,
   conversionHref,
   clientMode = false,
+  sequence,
 }: WorkspaceScreenProps) {
   const session = useOptionalProSession();
   const activeRepository = repository ?? resolveWorkspaceRepository(dataMode);
@@ -399,11 +410,18 @@ export function WorkspaceScreen({
     reviewBasePath,
     pollIntervalMs,
     preservedConversionHref,
+    sequence?.ids,
   );
   const [navigatorCollapsed, setNavigatorCollapsed] = useState(false);
+  const [showResults, setShowResults] = useState(false);
   const [focusMode, setFocusMode] = useState(true);
   const [groupByPage, setGroupByPage] = useState(false);
-  const [pages, setPages] = useState<Record<string, number>>({});
+  const [pages, setPages] = useState<Record<string, number>>(
+    sequence?.pages ?? {},
+  );
+  useEffect(() => {
+    sequence?.onPages?.(pages);
+  }, [pages, sequence]);
   const [navigation, setNavigation] = useState<
     (PdfNavigationRequest & { id: string }) | null
   >(null);
@@ -424,6 +442,28 @@ export function WorkspaceScreen({
       emitWorkspaceEvent(activeRepository, "suspicious_filter_used");
   }, [transactionFilter, activeRepository]);
   const activeConversion = controller.activeConversion;
+  const activeSequenceId = activeConversion?.id;
+  useEffect(() => {
+    if (activeSequenceId) sequence?.onActive(activeSequenceId);
+  }, [activeSequenceId, sequence]);
+  const [navigationError, setNavigationError] = useState("");
+  const navigateSequence = async (direction: number, defer = false) => {
+    if (!sequence || !activeConversion || controller.actionBusy) return;
+    setNavigationError("");
+    try {
+      await controller.flushSaves();
+      if (defer) sequence.onDeferred(activeConversion.id);
+      const next =
+        sequence.ids[sequence.ids.indexOf(activeConversion.id) + direction];
+      if (next) controller.selectConversion(next);
+    } catch (error) {
+      setNavigationError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível salvar. Tente novamente.",
+      );
+    }
+  };
   const preparationKey =
     activeConversion &&
     ["READY", "NEEDS_REVIEW", "REVIEWED", "EXPORTED"].includes(
@@ -478,9 +518,12 @@ export function WorkspaceScreen({
       if (controller.actionBusy || controller.exportState === "EXPORTING")
         return;
       if (event.altKey && ["PageDown", "PageUp"].includes(event.key)) {
-        const ordered = sortConversionsForReview(
-          controller.batch?.conversions ?? [],
-        );
+        const conversions = controller.batch?.conversions ?? [];
+        const ordered = sequence
+          ? sequence.ids.flatMap((id) =>
+              conversions.filter((item) => item.id === id),
+            )
+          : sortConversionsForReview(conversions);
         const index = ordered.findIndex(
           (row) => row.id === controller.activeConversion?.id,
         );
@@ -533,7 +576,7 @@ export function WorkspaceScreen({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [controller, marking, readOnly, confirmReview]);
+  }, [controller, marking, readOnly, confirmReview, sequence]);
 
   if (controller.loadState === "LOADING") {
     return (
@@ -632,37 +675,67 @@ export function WorkspaceScreen({
   );
 
   return (
-    <main className={`workspace ${focusMode ? "focus-mode" : ""}`}>
-      <ReviewRail
-        userName={
-          dataMode === "demo"
-            ? "Usuário de demonstração"
-            : (session?.user.name ?? "Usuário PRO")
-        }
-      />
+    <main
+      className={`workspace ${focusMode ? "focus-mode" : ""} ${sequence ? "sequential-workspace" : ""}`}
+    >
+      {!sequence && (
+        <ReviewRail
+          userName={
+            dataMode === "demo"
+              ? "Usuário de demonstração"
+              : (session?.user.name ?? "Usuário PRO")
+          }
+        />
+      )}
       <header className="workspace-header">
         <div className="batch-heading">
-          <Link href={reviewReturnTo(returnTo)} className="back-link">
-            <ChevronLeft size={16} />{" "}
-            {reviewReturnTo(returnTo).startsWith("/demo/financial/") ||
-            reviewReturnTo(returnTo).startsWith("/financial/")
-              ? "Voltar à Central Financeira"
-              : reviewReturnTo(returnTo).startsWith("/documents")
-                ? "Voltar aos documentos"
-                : clientMode || returnTo === "/dashboard"
-                  ? "Clientes"
-                  : returnTo
-                    ? reviewReturnTo(returnTo).startsWith("/works/")
-                      ? "Voltar ao trabalho"
-                      : "Voltar ao Conversor"
-                    : "Lotes"}
-          </Link>
+          {sequence ? (
+            <button
+              className="secondary-button"
+              onClick={async () => {
+                try {
+                  await controller.flushSaves();
+                  sequence.onReturn();
+                } catch (error) {
+                  setNavigationError(
+                    error instanceof Error
+                      ? error.message
+                      : "Não foi possível salvar.",
+                  );
+                }
+              }}
+            >
+              Voltar à fila
+            </button>
+          ) : (
+            <Link href={reviewReturnTo(returnTo)} className="back-link">
+              <ChevronLeft size={16} />{" "}
+              {reviewReturnTo(returnTo).startsWith("/demo/financial/") ||
+              reviewReturnTo(returnTo).startsWith("/financial/")
+                ? "Voltar à Central Financeira"
+                : reviewReturnTo(returnTo).startsWith("/documents")
+                  ? "Voltar aos documentos"
+                  : clientMode || returnTo === "/dashboard"
+                    ? "Clientes"
+                    : returnTo
+                      ? reviewReturnTo(returnTo).startsWith("/works/")
+                        ? "Voltar ao trabalho"
+                        : "Voltar ao Conversor"
+                      : "Lotes"}
+            </Link>
+          )}
           <div>
-            <span className="eyebrow">{batch.clientName}</span>
+            <span className="eyebrow">
+              {sequence && activeConversion
+                ? sequence.clientNames[activeConversion.id]
+                : batch.clientName}
+            </span>
             <h1>
-              {reviewReturnTo(returnTo).startsWith("/documents")
-                ? "Revisão de documentos"
-                : batch.name}
+              {sequence
+                ? activeConversion?.fileName
+                : reviewReturnTo(returnTo).startsWith("/documents")
+                  ? "Revisão de documentos"
+                  : batch.name}
             </h1>
           </div>
           {dataMode === "demo" && (
@@ -682,12 +755,14 @@ export function WorkspaceScreen({
           <span className="pending-copy">{pending} pendências</span>
         </div>
         <div className="header-actions">
-          <span className="quota">
-            Cota{" "}
-            <strong>
-              {batch.quota.used}/{batch.quota.limit}
-            </strong>
-          </span>
+          {!sequence && (
+            <span className="quota">
+              Cota{" "}
+              <strong>
+                {batch.quota.used}/{batch.quota.limit}
+              </strong>
+            </span>
+          )}
           <SaveIndicator
             status={controller.saveStatus}
             error={controller.saveError}
@@ -734,18 +809,20 @@ export function WorkspaceScreen({
           >
             <PanelLeftClose size={17} />
           </button>
-          <button
-            className="secondary-button"
-            onClick={() => void controller.exportBatch()}
-            disabled={busy}
-          >
-            <Download size={15} />{" "}
-            {controller.exportState === "EXPORTING"
-              ? "Preparando…"
-              : clientMode
-                ? "Exportar extratos"
-                : "Exportar lote"}
-          </button>
+          {!sequence && (
+            <button
+              className="secondary-button"
+              onClick={() => void controller.exportBatch()}
+              disabled={busy}
+            >
+              <Download size={15} />{" "}
+              {controller.exportState === "EXPORTING"
+                ? "Preparando…"
+                : clientMode
+                  ? "Exportar extratos"
+                  : "Exportar lote"}
+            </button>
+          )}
           <button
             className="primary-button"
             onClick={() => void confirmReview()}
@@ -758,17 +835,102 @@ export function WorkspaceScreen({
                   !preparation.draft?.client_id ||
                   preparation.policy?.read_only ||
                   preparation.busy)) ||
-              !canReview ||
+              (!sequence && !canReview) ||
               !["READY", "NEEDS_REVIEW"].includes(activeConversion.status)
             }
           >
             <CheckCircle2 size={16} />{" "}
-            {preparationMode ? "Confirmar e próximo" : "Marcar revisado"}
+            {sequence || preparationMode
+              ? "Confirmar e próximo"
+              : "Marcar revisado"}
           </button>
         </div>
       </header>
 
       <div className="workspace-alerts">
+        {sequence && activeConversion?.canonical && (
+          <p role="status">
+            {["prepared", "candidate"].includes(
+              activeConversion.financialLifecycle ?? "",
+            )
+              ? "Resultado preparado. Revisar e baixar não altera o Financeiro."
+              : "Este resultado participa do Financeiro. As correções alteram as movimentações financeiras."}
+          </p>
+        )}
+        {navigationError && <p role="alert">{navigationError}</p>}
+        {sequence && activeConversion && (
+          <div className="sequence-controls">
+            <select
+              aria-label="Documento da sequência"
+              value={activeConversion.id}
+              onChange={(event) =>
+                controller.selectConversion(event.target.value)
+              }
+            >
+              {sequence.ids.map((id) => (
+                <option key={id} value={id}>
+                  {batch.conversions.find((item) => item.id === id)?.fileName ??
+                    id}
+                </option>
+              ))}
+            </select>
+            <strong>
+              Documento {sequence.ids.indexOf(activeConversion.id) + 1} de{" "}
+              {sequence.ids.length}
+            </strong>
+            <span>
+              {sequence.ids.length -
+                sequence.ids.indexOf(activeConversion.id) -
+                1}{" "}
+              {sequence.ids.length -
+                sequence.ids.indexOf(activeConversion.id) -
+                1 ===
+              1
+                ? "restante"
+                : "restantes"}{" "}
+              na sequência
+            </span>
+            <button
+              className="secondary-button"
+              disabled={busy || sequence.ids[0] === activeConversion.id}
+              onClick={() => void navigateSequence(-1)}
+            >
+              Anterior
+            </button>
+            <button
+              className="secondary-button"
+              disabled={busy || sequence.ids.at(-1) === activeConversion.id}
+              onClick={() => void navigateSequence(1)}
+            >
+              Próximo
+            </button>
+            <button
+              className="secondary-button"
+              disabled={busy}
+              onClick={() => void navigateSequence(1, true)}
+            >
+              Deixar para depois
+            </button>
+            <button
+              className="primary-button"
+              disabled={busy}
+              onClick={async () => {
+                try {
+                  await controller.flushSaves();
+                  setShowResults(true);
+                } catch (error) {
+                  setNavigationError(
+                    error instanceof Error
+                      ? error.message
+                      : "Não foi possível salvar.",
+                  );
+                }
+              }}
+            >
+              Resultados e downloads
+            </button>
+          </div>
+        )}
         {batch.conversions.length > 0 &&
           reviewed === batch.conversions.length && (
             <div className="workspace-complete" role="status">
@@ -834,324 +996,360 @@ export function WorkspaceScreen({
         )}
       </div>
       <div className="workspace-body" inert={busy}>
-        <ConversionNavigator
-          documentMode={reviewReturnTo(returnTo).startsWith("/documents")}
-          clientMode={clientMode}
-          conversions={batch.conversions}
-          activeId={activeConversion?.id ?? ""}
-          collapsed={navigatorCollapsed}
-          onCollapse={() => setNavigatorCollapsed((value) => !value)}
-          onSelect={(id) => {
-            setNavigation(null);
-            setReading(null);
-            setMarking(null);
-            setMarkError(null);
-            setEditingDocument(null);
-            setTransactionFilter("ALL");
-            controller.selectConversion(id);
-          }}
-          onNext={() => {
-            setNavigation(null);
-            setReading(null);
-            setMarking(null);
-            setMarkError(null);
-            setEditingDocument(null);
-            setTransactionFilter("ALL");
-            controller.goToNextPending();
-          }}
-        />
-        {activeConversion ? (
-          <ReviewPanels>
-            <DocumentViewer
-              key={`viewer-${activeConversion.id}`}
-              conversion={activeConversion}
-              repository={activeRepository}
-              navigation={activeNavigation}
-              review={
-                readOnly ||
-                (activeConversion.financialDocument &&
-                  ["bank_receipt", "fiscal_invoice"].includes(
-                    activeConversion.financialDocument.document_type,
-                  ))
-                  ? undefined
-                  : {
-                      transactions: filterTransactions(
-                        activeConversion.transactions,
-                        transactionFilter,
-                      ),
-                      selectedId: activeNavigation?.transactionId,
-                      drawingFor,
-                      paused: editingDocument === activeConversion.id,
-                      onSelect: selectPdfTransaction,
-                      onStartDrawing: () => {
-                        if (
-                          selectedTransaction &&
-                          !selectedTransaction.isDeleted
-                        ) {
-                          setMarkError(null);
-                          setEditingDocument(null);
-                          setMarking({
-                            document: activeConversion.id,
-                            transactionId: selectedTransaction.id,
-                          });
-                        }
-                      },
-                      onCancelDrawing: () => {
-                        setMarking(null);
-                        setMarkError(null);
-                      },
-                      onCreateRegion: (region) =>
-                        changeReviewRegions([
-                          ...(selectedTransaction?.reviewRegions ?? []),
-                          region,
-                        ]),
-                      onClearRegions: () => changeReviewRegions([]),
-                    }
-              }
-              onReadingPosition={(position) => {
-                if (drawingFor) return;
-                const id = `${activeConversion.id}:${activeConversion.pdf?.url}`;
-                setReading({ ...position, id });
-                setNavigation((current) =>
-                  current?.id === id &&
-                  (current.origin === "grid" ||
-                    current.origin === "pdf-selection")
-                    ? {
-                        ...current,
-                        origin: "pdf",
-                        scroll: false,
-                        token: current.token + 1,
-                      }
-                    : current,
-                );
-              }}
-              onAvailability={(available) =>
-                setReadyDocument(
-                  available
-                    ? `${activeConversion.id}:${activeConversion.pdf?.url}`
-                    : null,
-                )
-              }
-              page={pages[activeConversion.id] ?? 1}
-              setPage={(page) =>
-                setPages((current) => ({
-                  ...current,
-                  [activeConversion.id]: page,
-                }))
-              }
-            />
-            {activeConversion.status === "FAILED" ? (
-              <section className="transactions-panel viewer-state error">
-                <RotateCcw size={28} />
-                {isFiscalInvoiceFailure(
-                  activeConversion.errorCode,
-                  activeConversion.errorMessage,
-                ) ? (
-                  <FiscalConversionImport
-                    key={activeConversion.id}
-                    conversionId={activeConversion.id}
-                    filename={activeConversion.fileName}
-                    loadDocument={activeRepository.loadDocument?.bind(
-                      activeRepository,
-                    )}
-                  />
-                ) : activeConversion.errorCode === "upload_failed" ? (
-                  <>
-                    <h3>Falha no envio do arquivo</h3>
-                    <p>
-                      Selecione este arquivo novamente em Nova conversão. Os
-                      demais arquivos do lote continuam sendo processados.
-                    </p>
-                    <Link className="primary-button" href="/conversions">
-                      Enviar arquivo novamente
-                    </Link>
-                  </>
-                ) : activeConversion.ocrMode === "pro" ? (
-                  <>
-                    <h3>Conversão PRO interrompida</h3>
-                    <p>
-                      {activeConversion.errorMessage ??
-                        "Não foi possível concluir a leitura deste PDF."}
-                    </p>
-                    <p>
-                      Uma nova leitura exige um novo envio e pode consumir
-                      páginas. Confira o motivo da falha antes de reenviar.
-                    </p>
-                    <Link className="primary-button" href="/conversions">
-                      Enviar PDF em nova conversão
-                    </Link>
-                  </>
-                ) : (
-                  <>
-                    <h3>Conversão interrompida</h3>
-                    <p>
-                      {activeConversion.errorMessage ??
-                        "Tente processar este arquivo novamente sem bloquear o restante do lote."}
-                    </p>
-                    <button
-                      className="primary-button"
-                      onClick={() => void controller.retryConversion()}
-                    >
-                      Tentar novamente
-                    </button>
-                  </>
-                )}
-              </section>
-            ) : activeConversion.status === "PROCESSING" ? (
-              <section className="transactions-panel viewer-state">
-                <LoaderCircle className="spin" size={28} />
-                <h3>Aguardando lançamentos</h3>
-                <p>
-                  Esta tela atualiza o lote automaticamente.{" "}
-                  {activeConversion.pdf
-                    ? "O PDF original continua disponível para consulta."
-                    : "Os lançamentos aparecerão aqui ao concluir o processamento."}
-                </p>
-                {controller.refreshError && (
-                  <p className="refresh-error" role="alert">
-                    {controller.refreshError}
-                  </p>
-                )}
-                <button
-                  className="secondary-button"
-                  onClick={() => void controller.refreshBatch()}
-                  disabled={controller.refreshState === "REFRESHING"}
-                >
-                  <RefreshCw
-                    size={15}
-                    className={
-                      controller.refreshState === "REFRESHING"
-                        ? "spin"
-                        : undefined
-                    }
-                  />
-                  {controller.refreshState === "REFRESHING"
-                    ? "Atualizando…"
-                    : "Atualizar agora"}
-                </button>
-              </section>
-            ) : activeConversion.financialDocument &&
-              ["bank_receipt", "fiscal_invoice"].includes(
-                activeConversion.financialDocument.document_type,
-              ) ? (
-              <DocumentEvidenceReview
-                report={activeConversion.financialDocument}
-              />
-            ) : activeConversion.financialDocument ? (
-              <FinancialReportReview
-                key={activeConversion.id}
-                report={activeConversion.financialDocument}
-                downloadUrl={activeConversion.downloadUrl}
-                onSource={(id) => {
-                  const event = activeConversion.financialDocument?.events.find(
-                    (item) => item.event_id === id,
-                  );
-                  const page = event?.source_refs[0]?.page;
-                  if (!page) return;
-                  setMarking(null);
+        {sequence && showResults ? (
+          <IncorporationPanel
+            conversions={batch.conversions}
+            flush={controller.flushSaves}
+            onAccepted={controller.refreshBatch}
+            onClose={() => {
+              setShowResults(false);
+              void controller.refreshBatch();
+            }}
+          />
+        ) : (
+          <>
+            {!sequence && (
+              <ConversionNavigator
+                documentMode={reviewReturnTo(returnTo).startsWith("/documents")}
+                clientMode={clientMode}
+                conversions={batch.conversions}
+                activeId={activeConversion?.id ?? ""}
+                collapsed={navigatorCollapsed}
+                onCollapse={() => setNavigatorCollapsed((value) => !value)}
+                onSelect={(id) => {
+                  setNavigation(null);
                   setReading(null);
-                  setPages((current) => ({
-                    ...current,
-                    [activeConversion.id]: page,
-                  }));
-                  setNavigation((current) => ({
-                    page,
-                    regions: [],
-                    origin: "grid",
-                    id: `${activeConversion.id}:${activeConversion.pdf?.url}`,
-                    token: (current?.token ?? 0) + 1,
-                  }));
+                  setMarking(null);
+                  setMarkError(null);
+                  setEditingDocument(null);
+                  setTransactionFilter("ALL");
+                  controller.selectConversion(id);
+                }}
+                onNext={() => {
+                  setNavigation(null);
+                  setReading(null);
+                  setMarking(null);
+                  setMarkError(null);
+                  setEditingDocument(null);
+                  setTransactionFilter("ALL");
+                  controller.goToNextPending();
                 }}
               />
-            ) : (
-              <fieldset disabled={readOnly} style={{ display: "contents" }}>
-                <TransactionGrid
-                  key={`grid-${activeConversion.id}`}
+            )}
+            {activeConversion ? (
+              <ReviewPanels>
+                <DocumentViewer
+                  key={`viewer-${activeConversion.id}`}
                   conversion={activeConversion}
-                  onUpdate={controller.updateField}
-                  onAdd={controller.addTransaction}
-                  onRemove={controller.removeTransaction}
-                  onRestore={controller.restoreTransaction}
-                  groupByPage={groupByPage}
-                  onGroupChange={setGroupByPage}
-                  filterValue={transactionFilter}
-                  onFilterChange={(value) => {
-                    setTransactionFilter(value);
-                    setMarking(null);
-                    setMarkError(null);
-                    setReading(null);
-                  }}
-                  onSelectTransaction={(id, editing) =>
-                    selectPdfTransaction(id, undefined, editing)
+                  repository={activeRepository}
+                  navigation={activeNavigation}
+                  review={
+                    readOnly ||
+                    (activeConversion.financialDocument &&
+                      ["bank_receipt", "fiscal_invoice"].includes(
+                        activeConversion.financialDocument.document_type,
+                      ))
+                      ? undefined
+                      : {
+                          transactions: filterTransactions(
+                            activeConversion.transactions,
+                            transactionFilter,
+                          ),
+                          selectedId: activeNavigation?.transactionId,
+                          drawingFor,
+                          paused: editingDocument === activeConversion.id,
+                          onSelect: selectPdfTransaction,
+                          onStartDrawing: () => {
+                            if (
+                              selectedTransaction &&
+                              !selectedTransaction.isDeleted
+                            ) {
+                              setMarkError(null);
+                              setEditingDocument(null);
+                              setMarking({
+                                document: activeConversion.id,
+                                transactionId: selectedTransaction.id,
+                              });
+                            }
+                          },
+                          onCancelDrawing: () => {
+                            setMarking(null);
+                            setMarkError(null);
+                          },
+                          onCreateRegion: (region) =>
+                            changeReviewRegions([
+                              ...(selectedTransaction?.reviewRegions ?? []),
+                              region,
+                            ]),
+                          onClearRegions: () => changeReviewRegions([]),
+                        }
                   }
-                  onEditingChange={(editing) =>
-                    setEditingDocument(editing ? activeConversion.id : null)
-                  }
-                  syncPaused={Boolean(drawingFor)}
-                  selectedFromPdf={activeNavigation?.origin === "pdf-selection"}
-                  activePage={
-                    activeConversion.pdf &&
-                    (activeConversion.pdf.url.startsWith("/mock-statement") ||
-                      readyDocument ===
-                        `${activeConversion.id}:${activeConversion.pdf.url}`)
-                      ? (pages[activeConversion.id] ?? 1)
-                      : null
-                  }
-                  onLocateTransaction={(transactionId, options) => {
-                    setMarking(null);
-                    const transaction = activeConversion.transactions.find(
-                      (row) => row.id === transactionId,
+                  onReadingPosition={(position) => {
+                    if (drawingFor) return;
+                    const id = `${activeConversion.id}:${activeConversion.pdf?.url}`;
+                    setReading({ ...position, id });
+                    setNavigation((current) =>
+                      current?.id === id &&
+                      (current.origin === "grid" ||
+                        current.origin === "pdf-selection")
+                        ? {
+                            ...current,
+                            origin: "pdf",
+                            scroll: false,
+                            token: current.token + 1,
+                          }
+                        : current,
                     );
-                    const target = transaction && sourceLocation(transaction);
-                    if (!target) return;
-                    if (options?.scroll !== false)
-                      setPages((current) => ({
-                        ...current,
-                        [activeConversion.id]: target.page,
-                      }));
-                    setNavigation((current) => ({
-                      ...target,
-                      ...options,
-                      origin: options?.origin ?? "grid",
-                      id: `${activeConversion.id}:${activeConversion.pdf?.url}`,
-                      token: (current?.token ?? 0) + 1,
-                    }));
                   }}
-                  locatedTransactionId={activeNavigation?.transactionId}
-                  onClearSource={() => {
-                    setNavigation(null);
-                    setMarking(null);
-                  }}
-                  followPdf={activeNavigation?.origin !== "grid"}
-                  readingPosition={
-                    reading?.id ===
-                    `${activeConversion.id}:${activeConversion.pdf?.url}`
-                      ? reading
-                      : undefined
+                  onAvailability={(available) =>
+                    setReadyDocument(
+                      available
+                        ? `${activeConversion.id}:${activeConversion.pdf?.url}`
+                        : null,
+                    )
                   }
-                  onSourcePage={(page) => {
-                    setMarking(null);
-                    setReading(null);
+                  page={pages[activeConversion.id] ?? 1}
+                  setPage={(page) =>
                     setPages((current) => ({
                       ...current,
                       [activeConversion.id]: page,
-                    }));
-                    setNavigation((current) => ({
-                      id: `${activeConversion.id}:${activeConversion.pdf?.url}`,
-                      page,
-                      regions: [],
-                      token: (current?.token ?? 0) + 1,
-                    }));
-                  }}
+                    }))
+                  }
                 />
-              </fieldset>
+                {activeConversion.status === "FAILED" ? (
+                  <section className="transactions-panel viewer-state error">
+                    <RotateCcw size={28} />
+                    {isFiscalInvoiceFailure(
+                      activeConversion.errorCode,
+                      activeConversion.errorMessage,
+                    ) ? (
+                      <FiscalConversionImport
+                        key={activeConversion.id}
+                        conversionId={activeConversion.id}
+                        filename={activeConversion.fileName}
+                        loadDocument={activeRepository.loadDocument?.bind(
+                          activeRepository,
+                        )}
+                      />
+                    ) : activeConversion.errorCode === "upload_failed" ? (
+                      <>
+                        <h3>Falha no envio do arquivo</h3>
+                        <p>
+                          Selecione este arquivo novamente em Nova conversão. Os
+                          demais arquivos do lote continuam sendo processados.
+                        </p>
+                        <Link className="primary-button" href="/conversions">
+                          Enviar arquivo novamente
+                        </Link>
+                      </>
+                    ) : activeConversion.ocrMode === "pro" ? (
+                      <>
+                        <h3>Conversão PRO interrompida</h3>
+                        <p>
+                          {activeConversion.errorMessage ??
+                            "Não foi possível concluir a leitura deste PDF."}
+                        </p>
+                        <p>
+                          Uma nova leitura exige um novo envio e pode consumir
+                          páginas. Confira o motivo da falha antes de reenviar.
+                        </p>
+                        <Link className="primary-button" href="/conversions">
+                          Enviar PDF em nova conversão
+                        </Link>
+                      </>
+                    ) : (
+                      <>
+                        <h3>Conversão interrompida</h3>
+                        <p>
+                          {activeConversion.errorMessage ??
+                            "Tente processar este arquivo novamente sem bloquear o restante do lote."}
+                        </p>
+                        <button
+                          className="primary-button"
+                          onClick={() => void controller.retryConversion()}
+                        >
+                          Tentar novamente
+                        </button>
+                      </>
+                    )}
+                  </section>
+                ) : activeConversion.status === "PROCESSING" ? (
+                  <section className="transactions-panel viewer-state">
+                    <LoaderCircle className="spin" size={28} />
+                    <h3>Aguardando lançamentos</h3>
+                    <p>
+                      Esta tela atualiza o lote automaticamente.{" "}
+                      {activeConversion.pdf
+                        ? "O PDF original continua disponível para consulta."
+                        : "Os lançamentos aparecerão aqui ao concluir o processamento."}
+                    </p>
+                    {controller.refreshError && (
+                      <p className="refresh-error" role="alert">
+                        {controller.refreshError}
+                      </p>
+                    )}
+                    <button
+                      className="secondary-button"
+                      onClick={() => void controller.refreshBatch()}
+                      disabled={controller.refreshState === "REFRESHING"}
+                    >
+                      <RefreshCw
+                        size={15}
+                        className={
+                          controller.refreshState === "REFRESHING"
+                            ? "spin"
+                            : undefined
+                        }
+                      />
+                      {controller.refreshState === "REFRESHING"
+                        ? "Atualizando…"
+                        : "Atualizar agora"}
+                    </button>
+                  </section>
+                ) : sequence &&
+                  ["support_document", "unknown"].includes(
+                    activeConversion.documentType ?? "",
+                  ) ? (
+                  <section className="transactions-panel">
+                    <div className="panel-toolbar">
+                      <h2>Conferir documento</h2>
+                    </div>
+                    <p>
+                      Confira o documento original. A confirmação registra sua
+                      conferência documental.
+                    </p>
+                    <p>{activeConversion.fileName}</p>
+                  </section>
+                ) : activeConversion.financialDocument &&
+                  ["bank_receipt", "fiscal_invoice"].includes(
+                    activeConversion.financialDocument.document_type,
+                  ) ? (
+                  <DocumentEvidenceReview
+                    report={activeConversion.financialDocument}
+                  />
+                ) : activeConversion.financialDocument ? (
+                  <FinancialReportReview
+                    key={activeConversion.id}
+                    report={activeConversion.financialDocument}
+                    downloadUrl={activeConversion.downloadUrl}
+                    onSource={(id) => {
+                      const event =
+                        activeConversion.financialDocument?.events.find(
+                          (item) => item.event_id === id,
+                        );
+                      const page = event?.source_refs[0]?.page;
+                      if (!page) return;
+                      setMarking(null);
+                      setReading(null);
+                      setPages((current) => ({
+                        ...current,
+                        [activeConversion.id]: page,
+                      }));
+                      setNavigation((current) => ({
+                        page,
+                        regions: [],
+                        origin: "grid",
+                        id: `${activeConversion.id}:${activeConversion.pdf?.url}`,
+                        token: (current?.token ?? 0) + 1,
+                      }));
+                    }}
+                  />
+                ) : (
+                  <fieldset disabled={readOnly} style={{ display: "contents" }}>
+                    <TransactionGrid
+                      key={`grid-${activeConversion.id}`}
+                      conversion={activeConversion}
+                      onUpdate={controller.updateField}
+                      onAdd={controller.addTransaction}
+                      onRemove={controller.removeTransaction}
+                      onRestore={controller.restoreTransaction}
+                      groupByPage={groupByPage}
+                      onGroupChange={setGroupByPage}
+                      filterValue={transactionFilter}
+                      onFilterChange={(value) => {
+                        setTransactionFilter(value);
+                        setMarking(null);
+                        setMarkError(null);
+                        setReading(null);
+                      }}
+                      onSelectTransaction={(id, editing) =>
+                        selectPdfTransaction(id, undefined, editing)
+                      }
+                      onEditingChange={(editing) =>
+                        setEditingDocument(editing ? activeConversion.id : null)
+                      }
+                      syncPaused={Boolean(drawingFor)}
+                      selectedFromPdf={
+                        activeNavigation?.origin === "pdf-selection"
+                      }
+                      activePage={
+                        activeConversion.pdf &&
+                        (activeConversion.pdf.url.startsWith(
+                          "/mock-statement",
+                        ) ||
+                          readyDocument ===
+                            `${activeConversion.id}:${activeConversion.pdf.url}`)
+                          ? (pages[activeConversion.id] ?? 1)
+                          : null
+                      }
+                      onLocateTransaction={(transactionId, options) => {
+                        setMarking(null);
+                        const transaction = activeConversion.transactions.find(
+                          (row) => row.id === transactionId,
+                        );
+                        const target =
+                          transaction && sourceLocation(transaction);
+                        if (!target) return;
+                        if (options?.scroll !== false)
+                          setPages((current) => ({
+                            ...current,
+                            [activeConversion.id]: target.page,
+                          }));
+                        setNavigation((current) => ({
+                          ...target,
+                          ...options,
+                          origin: options?.origin ?? "grid",
+                          id: `${activeConversion.id}:${activeConversion.pdf?.url}`,
+                          token: (current?.token ?? 0) + 1,
+                        }));
+                      }}
+                      locatedTransactionId={activeNavigation?.transactionId}
+                      onClearSource={() => {
+                        setNavigation(null);
+                        setMarking(null);
+                      }}
+                      followPdf={activeNavigation?.origin !== "grid"}
+                      readingPosition={
+                        reading?.id ===
+                        `${activeConversion.id}:${activeConversion.pdf?.url}`
+                          ? reading
+                          : undefined
+                      }
+                      onSourcePage={(page) => {
+                        setMarking(null);
+                        setReading(null);
+                        setPages((current) => ({
+                          ...current,
+                          [activeConversion.id]: page,
+                        }));
+                        setNavigation((current) => ({
+                          id: `${activeConversion.id}:${activeConversion.pdf?.url}`,
+                          page,
+                          regions: [],
+                          token: (current?.token ?? 0) + 1,
+                        }));
+                      }}
+                    />
+                  </fieldset>
+                )}
+              </ReviewPanels>
+            ) : (
+              <div className="viewer-state">
+                <FileText size={28} />
+                <h3>Selecione uma conversão</h3>
+              </div>
             )}
-          </ReviewPanels>
-        ) : (
-          <div className="viewer-state">
-            <FileText size={28} />
-            <h3>Selecione uma conversão</h3>
-          </div>
+          </>
         )}
       </div>
 

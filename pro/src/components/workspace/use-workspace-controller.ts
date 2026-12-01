@@ -60,7 +60,8 @@ export interface WorkspaceController {
   retryLoad(): void;
   retryAction(prepareReview?: (conversionId: string) => Promise<number>): void;
   dismissExport(): void;
-  selectConversion(id: string): void;
+  selectConversion(id: string): void | Promise<void>;
+  flushSaves(): Promise<void>;
   updateField(
     transactionId: string,
     field: TransactionField,
@@ -99,6 +100,7 @@ export function useWorkspaceController(
   reviewBasePath = "/review",
   pollIntervalMs = 2500,
   conversionHref?: (id: string) => string,
+  sequenceIds?: string[],
 ): WorkspaceController {
   const [batch, setBatch] = useState<Batch | null>(null);
   const [activeId, setActiveId] = useState(initialConversionId ?? "");
@@ -692,26 +694,59 @@ export function useWorkspaceController(
 
   const selectConversion = useCallback(
     (id: string) => {
-      if (id !== activeId)
-        emitWorkspaceEvent(repository, "conversion_selected");
-      setActiveId(id);
-      setActionError(null);
-      if (typeof window !== "undefined") {
-        window.history.replaceState(
-          null,
-          "",
-          conversionHref?.(id) ?? `${reviewBasePath}/${batchId}/${id}`,
-        );
-      }
+      const activate = () => {
+        if (id !== activeId)
+          emitWorkspaceEvent(repository, "conversion_selected");
+        setActiveId(id);
+        setActionError(null);
+        if (typeof window !== "undefined") {
+          window.history.replaceState(
+            null,
+            "",
+            conversionHref?.(id) ?? `${reviewBasePath}/${batchId}/${id}`,
+          );
+        }
+      };
+      if (sequenceIds && activeId !== id) {
+        if (actionLock.current || exportPromise.current) return;
+        actionLock.current = true;
+        setActionBusy(true);
+        return persist(activeId)
+          .then((saved) => {
+            if (saved) activate();
+            else
+              setActionError(
+                "Não foi possível salvar. Confira as alterações antes de trocar de documento.",
+              );
+          })
+          .finally(() => {
+            actionLock.current = false;
+            setActionBusy(false);
+          });
+      } else activate();
     },
-    [batchId, reviewBasePath, activeId, repository, conversionHref],
+    [
+      batchId,
+      reviewBasePath,
+      activeId,
+      repository,
+      conversionHref,
+      sequenceIds,
+      persist,
+    ],
   );
 
   const goToNextPending = useCallback(() => {
     if (!batch || !activeConversion) return;
-    const next = nextPendingConversion(batch.conversions, activeConversion.id);
+    const next = sequenceIds
+      ? batch.conversions.find(
+          (item) =>
+            item.id ===
+            sequenceIds[sequenceIds.indexOf(activeConversion.id) + 1],
+        )
+      : nextPendingConversion(batch.conversions, activeConversion.id);
     if (next) selectConversion(next.id);
-  }, [activeConversion, batch, selectConversion]);
+  }, [activeConversion, batch, selectConversion, sequenceIds]);
 
   const changeDocumentType = useCallback(
     async (documentType: string) => {
@@ -757,13 +792,17 @@ export function useWorkspaceController(
       )
         return;
       const status = saveStatusesRef.current[activeConversion.id] ?? "IDLE";
-      if (["DIRTY", "SAVING", "ERROR"].includes(status)) return;
+      if (!sequenceIds && ["DIRTY", "SAVING", "ERROR"].includes(status)) return;
       actionLock.current = true;
       lastAction.current = "review";
       lastPreparation.current = prepareReview;
       setActionBusy(true);
       setActionError(null);
       try {
+        if (sequenceIds && !(await persist(activeConversion.id)))
+          throw new Error(
+            "Não foi possível salvar. Confira as alterações antes de confirmar a revisão.",
+          );
         const contextVersion = await prepareReview?.(activeConversion.id);
         await repository.markReviewed(activeConversion.id, contextVersion);
         emitWorkspaceEvent(repository, "conversion_reviewed");
@@ -793,11 +832,20 @@ export function useWorkspaceController(
         }
         const currentBatch = batchRef.current;
         if (currentBatch) {
-          const next = nextPendingConversion(
-            currentBatch.conversions,
-            activeConversion.id,
-          );
-          if (next) selectConversion(next.id);
+          const next = sequenceIds
+            ? currentBatch.conversions.find(
+                (item) =>
+                  item.id ===
+                  sequenceIds[sequenceIds.indexOf(activeConversion.id) + 1],
+              )
+            : nextPendingConversion(
+                currentBatch.conversions,
+                activeConversion.id,
+              );
+          if (next) {
+            actionLock.current = false;
+            await selectConversion(next.id);
+          }
         }
       } catch (error) {
         setActionError(
@@ -810,7 +858,14 @@ export function useWorkspaceController(
         setActionBusy(false);
       }
     },
-    [activeConversion, repository, selectConversion, batchId],
+    [
+      activeConversion,
+      repository,
+      selectConversion,
+      batchId,
+      sequenceIds,
+      persist,
+    ],
   );
 
   const retryConversion = useCallback(async () => {
@@ -943,6 +998,7 @@ export function useWorkspaceController(
       retryAction,
       dismissExport,
       selectConversion,
+      flushSaves,
       updateField,
       setReviewRegions,
       addTransaction,
@@ -988,6 +1044,7 @@ export function useWorkspaceController(
       saveErrors,
       saveStatuses,
       selectConversion,
+      flushSaves,
       undo,
       updateField,
       setReviewRegions,
