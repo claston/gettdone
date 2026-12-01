@@ -540,6 +540,48 @@
 .documentDialog h2 {
   overflow-wrap: anywhere;
 }
+.documentDialog {
+  width: min(1360px, calc(100vw - 32px));
+}
+.documentSplit {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.2fr);
+  gap: 20px;
+  align-items: start;
+}
+.documentFields,
+.documentOriginal {
+  min-width: 0;
+}
+.documentFields {
+  padding-right: 20px;
+  border-right: 1px solid #dce6ed;
+}
+.documentOriginal {
+  background: #f4f7f9;
+  padding: 12px;
+}
+.documentTabs {
+  display: none;
+}
+@media (max-width: 700px) {
+  .documentSplit {
+    display: block;
+  }
+  .documentFields {
+    border-right: 0;
+    padding-right: 0;
+  }
+  .documentTabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .documentSplit[data-panel="data"] .documentOriginal,
+  .documentSplit[data-panel="original"] .documentFields {
+    display: none;
+  }
+}
 .documentBody :global(.primary-button),
 .documentsPage :global(.primary-button) {
   background: #2c624e;

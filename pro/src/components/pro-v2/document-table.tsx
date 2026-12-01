@@ -132,6 +132,7 @@ export function DocumentDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [blob, setBlob] = useState<Blob>();
+  const [mobilePanel, setMobilePanel] = useState<"data" | "original">("data");
   const abort = useRef<AbortController | null>(null);
   const available =
     !item.is_expired && !["unavailable", "expired"].includes(item.status);
@@ -174,6 +175,7 @@ export function DocumentDialog({
       else {
         setBlob(value);
         setPreview(true);
+        setMobilePanel("original");
         setAttempt((n) => n + 1);
       }
     } catch (caught) {
@@ -198,7 +200,10 @@ export function DocumentDialog({
       }}
     >
       <header>
-        <h2>{item.filename}</h2>
+        <div>
+          <h2>Conferência documental</h2>
+          <p>{item.filename}</p>
+        </div>
         <button
           className={styles.iconButton}
           aria-label="Fechar documento"
@@ -208,52 +213,87 @@ export function DocumentDialog({
         </button>
       </header>
       <div className={styles.documentBody}>
-        <div className={styles.documentActions}>
-          {pdf && (
-            <>
-              <button
-                className={styles.button}
-                disabled={busy}
-                onClick={() =>
-                  preview ? setPreview(false) : void original(false)
-                }
-              >
-                {preview ? "Fechar prévia" : "Ver PDF original"}
-              </button>
-              <button
-                className={styles.button}
-                disabled={busy}
-                onClick={() => void original(true)}
-              >
-                Baixar original
-              </button>
-            </>
-          )}
+        <nav className={styles.documentTabs} aria-label="Consulta do documento">
+          <button
+            className={styles.button}
+            aria-pressed={mobilePanel === "data"}
+            onClick={() => setMobilePanel("data")}
+          >
+            Dados do documento
+          </button>
+          <button
+            className={styles.button}
+            aria-pressed={mobilePanel === "original"}
+            onClick={() => setMobilePanel("original")}
+          >
+            Original
+          </button>
+        </nav>
+        <div className={styles.documentSplit} data-panel={mobilePanel}>
+          <section
+            className={styles.documentFields}
+            aria-label="Identificação e conferência"
+          >
+            {children}
+          </section>
+          <section
+            className={styles.documentOriginal}
+            aria-label="Original do documento"
+          >
+            <div className={styles.documentActions}>
+              {pdf && (
+                <>
+                  <button
+                    className={styles.button}
+                    disabled={busy}
+                    onClick={() =>
+                      preview ? setPreview(false) : void original(false)
+                    }
+                  >
+                    {preview ? "Fechar prévia" : "Ver PDF original"}
+                  </button>
+                  <button
+                    className={styles.button}
+                    disabled={busy}
+                    onClick={() => void original(true)}
+                  >
+                    Baixar original
+                  </button>
+                </>
+              )}
+            </div>
+            {error && <p role="alert">{error}</p>}
+            {busy && <p role="status">Carregando original…</p>}
+            {!available && (
+              <p role="status">
+                O documento está indisponível para consulta e download.
+              </p>
+            )}
+            {available && (
+              <p>
+                {item.expires_at.startsWith("9999-")
+                  ? "Guardado enquanto o plano estiver pago."
+                  : `Disponível até ${new Date(item.expires_at).toLocaleString("pt-BR")}.`}
+              </p>
+            )}
+            {available && preview && blob && (
+              <Pdf
+                key={attempt}
+                blob={blob}
+                initialPage={1}
+                reload={() => void original(false)}
+                hint="Consulte o documento original."
+              />
+            )}
+            {!preview && available && (
+              <p>
+                {pdf
+                  ? "Abra o PDF para comparar com os dados do documento."
+                  : "A visualização do original neste formato não está disponível."}
+              </p>
+            )}
+          </section>
         </div>
-        {error && <p role="alert">{error}</p>}
-        {busy && <p role="status">Carregando original…</p>}
-        {!available && (
-          <p role="status">
-            O documento está indisponível para consulta e download.
-          </p>
-        )}
-        {available && (
-          <p>
-            {item.expires_at.startsWith("9999-")
-              ? "Guardado enquanto o plano estiver pago."
-              : `Disponível até ${new Date(item.expires_at).toLocaleString("pt-BR")}.`}
-          </p>
-        )}
-        {available && preview && blob && (
-          <Pdf
-            key={attempt}
-            blob={blob}
-            initialPage={1}
-            reload={() => void original(false)}
-            hint="Consulte o documento original."
-          />
-        )}
-        {children}
       </div>
       <footer>
         <button className={styles.button} onClick={onClose}>

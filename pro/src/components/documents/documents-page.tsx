@@ -312,12 +312,15 @@ export function DocumentsPage({
                   </button>
                 )}
                 {canConfer && activeView !== "conference" && (
-                  <button
-                    className={v2.button}
-                    onClick={() => setView("conference")}
-                  >
-                    Conferência
-                  </button>
+                  <details>
+                    <summary className={v2.button}>Outras consultas</summary>
+                    <button
+                      className={v2.button}
+                      onClick={() => setView("conference")}
+                    >
+                      Relações documentais
+                    </button>
+                  </details>
                 )}
                 {activeView !== "delivery" && (
                   <button
@@ -1095,14 +1098,19 @@ function DocumentRow({
           className="primary-button"
           href={`${item.review_url}?return_to=${encodeURIComponent(returnTo)}`}
         >
-          {readOnly ? "Consultar documento" : "Revisar importação"}
+          {readOnly
+            ? "Consultar documento"
+            : contextual
+              ? "Revisar dados extraídos"
+              : "Revisar importação"}
         </Link>
       )}
       {!expired && (
-        <details>
+        <details open={contextual || undefined}>
           <summary>Detalhes do documento</summary>
           <ConversionOrganization
             embedded
+            compact={contextual}
             item={{ ...item, review_url: null }}
             catalog={catalog ?? { clients: [], accounts: [], periods: [] }}
             service={organization}
@@ -1117,6 +1125,7 @@ function DocumentRow({
             item={item}
             onSaved={onSaved}
             reviewInConverter
+            originalInParent={contextual}
           />
         </details>
       )}

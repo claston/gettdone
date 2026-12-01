@@ -37,6 +37,7 @@ export function ConversionOrganization({
   returnTo,
   documentMode = false,
   embedded = false,
+  compact = false,
   onCatalogChanged = async () => {},
 }: {
   item: OrganizedConversion;
@@ -50,6 +51,7 @@ export function ConversionOrganization({
   returnTo?: string;
   documentMode?: boolean;
   embedded?: boolean;
+  compact?: boolean;
   onCatalogChanged?(): Promise<void>;
 }) {
   const [draft, setDraft] = useState(item.context);
@@ -91,10 +93,13 @@ export function ConversionOrganization({
   };
   const Container = embedded ? "div" : "article";
   return (
-    <Container className={styles.conversion} aria-label={item.filename}>
+    <Container
+      className={compact ? undefined : styles.conversion}
+      aria-label={item.filename}
+    >
       <div className={styles.conversionHeader}>
         <div>
-          <h3>{item.filename}</h3>
+          {!compact && <h3>{item.filename}</h3>}
           {showOrganization && onSelect && (
             <label className={styles.selection}>
               <input
