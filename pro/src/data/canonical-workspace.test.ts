@@ -37,17 +37,33 @@ it("does not cache a remote version withheld by an unsaved draft", async () => {
   const fetcher = vi.fn<typeof fetch>(async (url, init) => {
     if (!String(url).includes("conversion-batches")) return json({});
     tags.push(new Headers(init?.headers).get("If-None-Match"));
-    return new Response(JSON.stringify({ ...batch, jobs: [{ ...batch.jobs[0], result: { analysis: current } }] }), {
-      headers: { ETag: `W/"v${current.version}"` },
-    });
+    return new Response(
+      JSON.stringify({
+        ...batch,
+        jobs: [{ ...batch.jobs[0], result: { analysis: current } }],
+      }),
+      {
+        headers: { ETag: `W/"v${current.version}"` },
+      },
+    );
   });
   const repository = createHttpWorkspaceRepository({ apiUrl: "/", fetcher });
   const first = (await repository.getBatch("batch")).conversions[0];
   repository.lockSnapshot!("job");
-  current = { ...analysis, version: 2, preview_transactions: [{ ...row, description: "Remote" }] };
-  expect((await repository.getBatch("batch")).conversions[0].transactions[0].description).toBe("Original");
+  current = {
+    ...analysis,
+    version: 2,
+    preview_transactions: [{ ...row, description: "Remote" }],
+  };
+  expect(
+    (await repository.getBatch("batch")).conversions[0].transactions[0]
+      .description,
+  ).toBe("Original");
   await repository.saveTransactions("job", first.transactions);
-  expect((await repository.getBatch("batch")).conversions[0].transactions[0].description).toBe("Remote");
+  expect(
+    (await repository.getBatch("batch")).conversions[0].transactions[0]
+      .description,
+  ).toBe("Remote");
   expect(tags).toEqual([null, 'W/"v1"', null]);
 });
 
@@ -89,7 +105,7 @@ it("recovers a client document from a later page through its source batch", asyn
   const first = (await repository.getBatch("client")).conversions[0];
   const draft = [{ ...first.transactions[0], description: "Rascunho" }];
   await expect(repository.saveTransactions("job", draft)).rejects.toThrow(
-    "outra sessão",
+    "Suas edições continuam na tela",
   );
   const comparison = await repository.prepareConflict!("job");
   expect(comparison.baseline[0].description).toBe("Original");
@@ -173,7 +189,7 @@ it("preserves a conflicted draft and requires explicit comparison before retryin
   const first = (await repository.getBatch("batch")).conversions[0];
   const draft = [{ ...first.transactions[0], description: "Rascunho" }];
   await expect(repository.saveTransactions("job", draft)).rejects.toThrow(
-    "outra sessão",
+    "Suas edições continuam na tela",
   );
   await expect(repository.saveTransactions("job", draft)).rejects.toThrow(
     "Compare",
@@ -183,6 +199,6 @@ it("preserves a conflicted draft and requires explicit comparison before retryin
   expect(draft[0].description).toBe("Rascunho");
   repository.acceptConflict!("job");
   await expect(repository.saveTransactions("job", draft)).rejects.toThrow(
-    "outra sessão",
+    "Suas edições continuam na tela",
   );
 });

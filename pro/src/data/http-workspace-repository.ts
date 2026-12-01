@@ -28,6 +28,7 @@ interface HttpWorkspaceRepositoryOptions {
   apiUrl: string;
   fetcher?: typeof fetch;
   clientId?: string;
+  selection?: Array<{ jobId: string; batchId: string }>;
 }
 
 interface ApiTransaction {
@@ -81,6 +82,7 @@ function publicFailureMessage(job: ApiJob): string | undefined {
 }
 
 interface ApiAnalysis {
+  financial_lifecycle?: string;
   document_type?: string;
   document_type_history?: Conversion["documentTypeHistory"];
   review_guidance?: Conversion["reviewGuidance"];
@@ -134,6 +136,7 @@ interface ApiBatch {
 }
 
 interface ConversionContext {
+  editingContext?: "preparation" | "financial";
   dirty?: boolean;
   pendingReview?: string;
   version?: number;
@@ -235,16 +238,26 @@ export function createHttpWorkspaceRepository(
       },
     });
     if (!response.ok && !(allowNotModified && response.status === 304)) {
-      let message = `Falha na API (${response.status}).`;
+      let message = "Não foi possível concluir esta ação. Tente novamente.";
       try {
         const payload = (await response.json()) as { detail?: unknown };
-        if (typeof payload.detail === "string") message = payload.detail;
+        const legacyMessages: Record<string, string> = {
+          "Analysis not found": "Este resultado não está disponível.",
+          "Access denied for this analysis.":
+            "Não foi possível acessar este resultado com sua sessão. Entre novamente na sua conta.",
+          "Analysis changed since last load. Refresh and try again.":
+            "O resultado mudou. Atualize o documento antes de continuar.",
+          "Missing or invalid identity context. Start an anonymous session or authenticate.":
+            "Sua sessão não está disponível. Entre novamente na sua conta.",
+        };
+        if (typeof payload.detail === "string")
+          message = legacyMessages[payload.detail] ?? payload.detail;
       } catch {
         // Keep the safe status-based message when the response is not JSON.
       }
       if (response.status === 409 && path.startsWith("/api/pro/convert-edits/"))
         message =
-          "Este documento foi alterado em outra sessão. Suas edições continuam na tela; confira a outra sessão antes de recarregar.";
+          "O documento ou seu acesso mudou. Suas edições continuam na tela; confira a versão atual antes de recarregar.";
       throw new ApiRequestError(message, response.status);
     }
     return response;
@@ -408,15 +421,47 @@ export function createHttpWorkspaceRepository(
       : `/api/pro/conversion-batches/${encodeURIComponent(batchId)}`;
     const cachedBatch = batches.get(batchId);
     const validator = cachedBatch ? validators.get(batchId) : undefined;
-    const response = await request(
-      readPath,
-      {
-        signal,
-        cache: "no-store",
-        headers: validator ? { "If-None-Match": validator } : {},
-      },
-      Boolean(validator),
-    );
+    const response = options.selection
+      ? await (async () => {
+          const payloads = await Promise.all(
+            [...new Set(options.selection!.map((item) => item.batchId))].map(
+              async (id) => {
+                const result = await request(
+                  `/api/pro/conversion-batches/${encodeURIComponent(id)}`,
+                  { signal, cache: "no-store" },
+                );
+                return (await result.json()) as ApiBatch;
+              },
+            ),
+          );
+          const jobs = options.selection!.map((item) => {
+            const job = payloads
+              .find((batch) => batch.batch_id === item.batchId)
+              ?.jobs.find((job) => job.job_id === item.jobId);
+            if (
+              !job ||
+              (job.expires_at && Date.parse(job.expires_at) <= Date.now())
+            )
+              throw new Error(
+                "Um documento da seleção não está mais disponível. Volte à fila e confira a seleção.",
+              );
+            return { ...job, source_batch_id: item.batchId };
+          });
+          return Response.json({
+            batch_id: batchId,
+            jobs,
+            client_name: "Seleção de trabalho",
+          });
+        })()
+      : await request(
+          readPath,
+          {
+            signal,
+            cache: "no-store",
+            headers: validator ? { "If-None-Match": validator } : {},
+          },
+          Boolean(validator),
+        );
     if (signal?.aborted || version !== proSessionCacheVersion())
       throw new DOMException("Session changed", "AbortError");
     if (response.status === 304) return batches.get(batchId) ?? cachedBatch!;
@@ -459,7 +504,11 @@ export function createHttpWorkspaceRepository(
     const period = resolveBatchPeriod(conversions);
     const batch: Batch = {
       id: payload.batch_id,
-      name: options.clientId ? "Extratos do cliente" : `Lote ${period}`,
+      name: options.selection
+        ? "Revisão de documentos"
+        : options.clientId
+          ? "Extratos do cliente"
+          : `Lote ${period}`,
       clientName: payload.client_name ?? "Workspace OFX Simples PRO",
       period,
       createdAt: payload.created_at ?? new Date().toISOString(),
@@ -711,6 +760,7 @@ export function createHttpWorkspaceRepository(
         serverOrder,
         body: JSON.stringify({
           operation_id: operationId,
+          editing_context: context.editingContext,
           edits,
           expected_updated_at: context.updatedAt,
           ...(context.version
@@ -781,6 +831,7 @@ export function createHttpWorkspaceRepository(
           method: "POST",
           body: JSON.stringify({
             ...JSON.parse(context.pendingReview ?? "{}"),
+            editing_context: context.editingContext,
             ...(preparationContextVersion === undefined
               ? {}
               : {
@@ -904,6 +955,11 @@ function mapConversion({
       (analysis?.version ?? 0) <= context.version);
   if (!keepContext) {
     context = {
+      editingContext: analysis?.financial_lifecycle
+        ? analysis.financial_lifecycle === "accepted"
+          ? "financial"
+          : "preparation"
+        : undefined,
       version:
         analysis?.authority === "postgres_v1" ? analysis.version : undefined,
       movementIds: analysis?.movement_ids,
@@ -962,6 +1018,8 @@ function mapConversion({
   );
   return {
     canonical: analysis?.authority === "postgres_v1",
+    analysisId: analysisId ?? undefined,
+    financialLifecycle: analysis?.financial_lifecycle,
     id: job.job_id,
     expiresAt: job.expires_at,
     batchId,
