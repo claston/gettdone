@@ -1,0 +1,138 @@
+{
+  "date": "2026-12-01",
+  "backend_full": {
+    "total": 5967,
+    "passed": 5958,
+    "failed": 0,
+    "errors": 0,
+    "skipped_or_xfailed": [
+      {
+        "test": "backend.tests.test_canonical_pro_browser.test_two_editors_compare_reapply_and_refresh",
+        "reason": "Requires running local PRO build (OFX70_BROWSER_URL)"
+      },
+      {
+        "test": "backend.tests.test_conversion_pro_migration.test_postgres_pro_upgrade_keeps_old_writers_and_retained_rollback",
+        "reason": "isolated local PostgreSQL DSN not configured"
+      },
+      {
+        "test": "backend.tests.test_document_conference_browser.test_compare_confirm_reopen_undo_and_mobile",
+        "reason": "Requires PRO build with financial center enabled"
+      },
+      {
+        "test": "backend.tests.test_financial_center_browser.test_calendar_editor_return_and_refresh",
+        "reason": "Requires running local PRO build (OFX74_BROWSER_URL)"
+      },
+      {
+        "test": "backend.tests.test_office_browser.test_client_month_select_preview_and_download_current_package",
+        "reason": "Requires local PRO build (OFX70_BROWSER_URL)"
+      },
+      {
+        "test": "backend.tests.test_pro_fiscal_browser.test_invoice_link_and_separate_classification_in_browser",
+        "reason": "Requires local PRO build (PRO_FISCAL_BROWSER_URL)"
+      },
+      {
+        "test": "backend.tests.test_synthetic_pdf_corpus.test_native_text_synthetic_corpus_runs_through_real_pdf_pipeline[date_and_amount_formats]",
+        "reason": "known gap: Generic inline rows do not yet recognize ISO date prefixes.; expected=3 actual=2 matched=2 false_positives=0 recall=0.667 precision=1.000"
+      },
+      {
+        "test": "backend.tests.test_synthetic_pdf_corpus.test_native_text_synthetic_corpus_runs_through_real_pdf_pipeline[tabular_credit_debit]",
+        "reason": "known gap: Unforced layout inference can select the zero-valued debit column.; expected=2 actual=2 matched=1 false_positives=1 recall=0.500 precision=0.500"
+      },
+      {
+        "test": "backend.tests.test_synthetic_pdf_corpus.test_scanned_synthetic_pdf_runs_through_real_ocr_pipeline",
+        "reason": "Tesseract binary is not installed"
+      }
+    ],
+    "pytest_seconds": 1638.19,
+    "run": {
+      "workers": 1,
+      "available_memory_mb": 732,
+      "command": [
+        "C:\\Users\\erica\\OneDrive\\Documentos\\gettdone\\backend\\venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "-q",
+        "-n",
+        "0",
+        "--dist=worksteal",
+        "--durations=20",
+        "--junitxml",
+        "C:\\Users\\erica\\OneDrive\\Documentos\\gettdone\\tmp\\pro-work-preview\\final-tests\\20261201T165914Z-f7fd428f\\junit.xml",
+        "--basetemp",
+        "C:\\Users\\erica\\AppData\\Local\\Temp\\gettdone-pytest-run-qout28b9"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 1644.39
+    }
+  },
+  "final_contract_and_legacy_pro_migration": {
+    "total": 20,
+    "passed": 20,
+    "failed": 0,
+    "errors": 0,
+    "skipped_or_xfailed": [],
+    "pytest_seconds": 82.56
+  },
+  "frontend": {
+    "source": "tmp/pro-work-preview/frontend-final.json",
+    "files_passed": 90,
+    "tests_passed": 566,
+    "final_repository_and_sequence_subset_passed": 56,
+    "ci_message_assertion_regressions_passed": 10
+  },
+  "browser": {
+    "status": "passed",
+    "financial_before": 87,
+    "financial_after": 88,
+    "browser_errors": [],
+    "mocked_requests": 0,
+    "selected_documents": 4,
+    "support_documents_reviewed": 1,
+    "fixture_documents": 20,
+    "accepted_movement_visible": true,
+    "original_opened_from_financial": true,
+    "unreviewed_result_blocks_confirmation": true,
+    "unconfirmed_coverage_warning_visible": true
+  },
+  "browser_upload": {
+    "status": "passed",
+    "uploaded_documents": 2,
+    "converted_documents": 2,
+    "financial_unchanged": true,
+    "mocked_requests": 0,
+    "browser_errors": []
+  },
+  "http": [
+    {
+      "journey": "upload_two_csv_real_worker_and_download",
+      "status": "passed",
+      "jobs": [
+        "job_0098d7675c634673a8c026ae",
+        "job_34dcf00bf58f46baa694e6e7"
+      ]
+    },
+    {
+      "route": "GET /report/{analysis_id}",
+      "status": 200
+    },
+    {
+      "route": "POST /analyze",
+      "status": 405,
+      "reason": "Existing disabled route; no reactivation"
+    },
+    {
+      "route": "GET /report/an_unknown",
+      "status": 404
+    },
+    {
+      "route": "POST /financial-incorporations/preview unknown source",
+      "status": 404
+    }
+  ],
+  "build": "Next optimized build with TypeScript passed",
+  "lint": {
+    "ruff": "passed",
+    "eslint_errors": 0,
+    "preexisting_eslint_warnings": 3
+  }
+}

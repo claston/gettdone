@@ -1,0 +1,27 @@
+[
+  {
+    "journey": "upload_two_csv_real_worker_and_download",
+    "status": "passed",
+    "jobs": [
+      "job_0098d7675c634673a8c026ae",
+      "job_34dcf00bf58f46baa694e6e7"
+    ]
+  },
+  {
+    "route": "GET /report/{analysis_id}",
+    "status": 200
+  },
+  {
+    "route": "POST /analyze",
+    "status": 405,
+    "reason": "Existing disabled route; no reactivation"
+  },
+  {
+    "route": "GET /report/an_unknown",
+    "status": 404
+  },
+  {
+    "route": "POST /financial-incorporations/preview unknown source",
+    "status": 404
+  }
+]
