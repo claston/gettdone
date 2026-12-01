@@ -134,6 +134,12 @@ function Navigation({ children }: { children: ReactNode }) {
           active: pathname === "/documents",
         },
       ];
+  nav.push({
+    href: `/work${clientId ? `?client=${encodeURIComponent(clientId)}` : ""}`,
+    label: "Trabalho",
+    icon: FolderOpen,
+    active: pathname === "/work",
+  });
   function closeMenu() {
     setMobile(false);
     toggle.current?.focus();
@@ -257,7 +263,11 @@ function Navigation({ children }: { children: ReactNode }) {
               onChange={(event) => {
                 const target = event.target.value;
                 if (!target) return;
-                if (pathname === "/documents") {
+                if (pathname === "/work") {
+                  const next = new URLSearchParams(query);
+                  next.set("client", target);
+                  router.push(`/work?${next}`);
+                } else if (pathname === "/documents") {
                   const next = new URLSearchParams();
                   next.set("client", target);
                   if (month) next.set("month", month);
