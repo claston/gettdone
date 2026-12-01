@@ -1,0 +1,168 @@
+"""Version-bound consent over existing canonical UUIDs, never another ledger."""
+from collections import defaultdict
+from datetime import datetime, timedelta
+from decimal import Decimal
+from uuid import uuid4
+
+from psycopg.types.json import Jsonb
+
+from app.application.canonical_pro import CanonicalProService
+from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError
+from app.application.financial_preparation import acceptance_blockers, acceptance_fingerprint
+
+
+class FinancialIncorporations:
+    def __init__(self, repository):
+        self.repo = repository
+
+    def _owner(self, conn, actor, *, write=True):
+        owner = conn.execute(f'''SELECT o.id FROM {self.repo.p}pro_organizations o
+            JOIN {self.repo.p}users u ON u.id=o.owner_user_id AND u.is_active
+            JOIN {self.repo.p}financial_preparation_capabilities c ON c.organization_id=o.id
+            WHERE o.owner_user_id=%s''', (actor,)).fetchone()
+        if not owner:
+            raise AnalysisNotFoundError
+        # Same coordination as fiscal allocation, before any source row lock.
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                     (self.repo.schema + ":pro-fiscal:" + owner["id"],))
+        active = conn.execute(f'''SELECT u.id FROM {self.repo.p}users u JOIN {self.repo.p}pro_organizations o
+            ON o.owner_user_id=u.id WHERE u.id=%s AND u.is_active AND o.id=%s FOR SHARE OF u,o''',
+            (actor, owner["id"])).fetchone()
+        if not active:
+            raise AnalysisNotFoundError
+        CanonicalProService(self.repo, None).assert_entitled(conn, actor, read_only=not write, lock=write)
+        return owner["id"]
+
+    def _collect(self, conn, actor, org, identifiers):
+        if not identifiers or len(identifiers) > 100 or len(set(identifiers)) != len(identifiers):
+            raise ValueError("Selecione de 1 a 100 resultados diferentes.")
+        p = self.repo.p
+        rows = conn.execute(f'''SELECT a.*,l.state,l.version AS lifecycle_version,j.batch_id,
+                j.document->>'filename' AS filename,x.version AS context_version,c.name AS client_name
+            FROM {p}canonical_analyses a JOIN {p}canonical_analysis_lifecycle l ON l.analysis_id=a.analysis_id
+            JOIN {p}conversion_jobs j ON j.job_id=a.job_id AND j.result_analysis_id=a.analysis_id
+            JOIN {p}conversion_batches b ON b.batch_id=j.batch_id
+            LEFT JOIN {p}pro_conversion_contexts x ON x.job_id=a.job_id AND x.organization_id=a.organization_id
+            LEFT JOIN {p}pro_clients c ON c.id=a.client_id AND c.organization_id=a.organization_id
+            WHERE a.analysis_id=ANY(%s) AND a.organization_id=%s AND b.identity_id=%s
+                AND b.identity_type='user' AND j.identity->>'identity_id'=%s AND j.status='completed'
+                AND j.pro_document_purged_at IS NULL
+                AND x.client_id IS NOT DISTINCT FROM a.client_id
+                AND LEAST(a.expires_at,j.expires_at,b.expires_at)>clock_timestamp()
+            ORDER BY a.analysis_id FOR SHARE OF a,j,b''', (identifiers, org, actor, actor)).fetchall()
+        if len(rows) != len(identifiers):
+            raise AnalysisNotFoundError
+        financial = conn.execute(f'''SELECT m.id,m.version,a.version AS analysis_version,m.account_id,
+                m.movement_date,m.analysis_id FROM {p}bank_movements m
+            JOIN {p}canonical_analyses a ON a.analysis_id=m.analysis_id
+            JOIN {p}canonical_analysis_lifecycle l ON l.analysis_id=a.analysis_id
+            WHERE m.organization_id=%s AND l.state IN ('accepted','legacy_accepted') AND NOT m.is_deleted
+                AND a.expires_at>clock_timestamp() ORDER BY m.id''', (org,)).fetchall()
+        candidates = []
+        for row in rows:
+            movements = self.repo._movements(conn, row["analysis_id"])
+            members = [{"id": str(m["id"]), "version": m["version"], "account_id": m["account_id"],
+                        "date": m["movement_date"].isoformat(), "amount": str(m["amount"]), "source": m["provenance"]}
+                       for m in movements if not m["is_deleted"]]
+            candidate = {"analysis_id": row["analysis_id"], "job_id": row["job_id"], "batch_id": row["batch_id"],
+                         "filename": row["filename"], "version": row["version"], "state": row["state"],
+                         "lifecycle_version": row["lifecycle_version"], "context_version": row["context_version"],
+                         "client_id": row["client_id"], "client_name": row["client_name"], "currency": row["currency"],
+                         "reviewed": bool(row["metadata"].get("reviewed_at")), "movements": members,
+                         "expires_at": row["expires_at"].isoformat(),
+                         "excluded": [{"id": str(m["id"]), "reason": "removed_in_review"} for m in movements if m["is_deleted"]],
+                         "warnings": sorted({str(w) for m in movements for w in m["attributes"].get("warning_types", [])}),
+                         "opening_balance": row["metadata"].get("opening_balance"),
+                         "closing_balance": row["metadata"].get("closing_balance"), "coverage": "unconfirmed"}
+            candidate["accounts"] = conn.execute(f'''SELECT id,name,bank_code,branch,account_number FROM {p}pro_accounts
+                WHERE organization_id=%s AND client_id=%s AND id=ANY(%s) ORDER BY id''',
+                (org, row["client_id"], sorted({m["account_id"] for m in members if m["account_id"]}))).fetchall()
+            candidate["movement_period"] = {"start": min((m["date"] for m in members), default=None),
+                                            "end": max((m["date"] for m in members), default=None)}
+            candidate["net_amount"] = str(sum((Decimal(m["amount"]) for m in members), Decimal("0.00")))
+            candidate["ambiguous"] = bool(set(candidate["warnings"]) & {
+                "unreadable_date", "unreadable_amount", "ambiguous_sign", "ambiguous_account"})
+            candidates.append(candidate)
+        for candidate in candidates:
+            for account in {m["account_id"] for m in candidate["movements"] if m["account_id"]}:
+                dates = [m["date"] for m in candidate["movements"] if m["account_id"] == account]
+                others = defaultdict(list)
+                for movement in financial:
+                    if movement["account_id"] == account and movement["analysis_id"] != candidate["analysis_id"]:
+                        others[movement["analysis_id"]].append(movement["movement_date"].isoformat())
+                for other in candidates:
+                    if other is not candidate:
+                        others[other["analysis_id"]].extend(m["date"] for m in other["movements"] if m["account_id"] == account)
+                if any(period and min(dates) <= max(period) and min(period) <= max(dates) for period in others.values()):
+                    candidate["overlap"] = True
+            candidate["blockers"] = acceptance_blockers(candidate)
+        revision = [{**m, "id": str(m["id"]), "movement_date": m["movement_date"].isoformat()} for m in financial]
+        return candidates, acceptance_fingerprint(candidates, revision)
+
+    def preview(self, actor, identifiers):
+        with self.repo._connect() as conn:
+            org = self._owner(conn, actor)
+            candidates, fingerprint = self._collect(conn, actor, org, identifiers)
+            now = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
+            expires = min(now + timedelta(minutes=15), *(datetime.fromisoformat(c["expires_at"]) for c in candidates))
+            token = uuid4().hex
+            payload = {"token": token, "documents": candidates, "expires_at": expires.isoformat(),
+                       "can_confirm": not any(c["blockers"] for c in candidates)}
+            conn.execute(f'''INSERT INTO {self.repo.p}financial_acceptance_previews
+                (token,organization_id,actor_id,request_hash,payload,expires_at) VALUES(%s,%s,%s,%s,%s,%s)''',
+                (token, org, actor, fingerprint, Jsonb(payload), expires))
+            return payload
+
+    def confirm(self, actor, token, operation_id):
+        if not operation_id or len(operation_id) > 128:
+            raise ValueError("Identificador da confirmação inválido.")
+        p = self.repo.p
+        with self.repo._connect() as conn:
+            org = self._owner(conn, actor)
+            receipt = conn.execute(f'''SELECT * FROM {p}financial_acceptance_operations
+                WHERE organization_id=%s AND operation_id=%s''', (org, operation_id)).fetchone()
+            if receipt:
+                if receipt["actor_id"] != actor or receipt["request_hash"] != token:
+                    raise AnalysisEditConflictError
+                self._collect(conn, actor, org, receipt["response"]["analysis_ids"])
+                return receipt["response"]
+            preview = conn.execute(f'''SELECT * FROM {p}financial_acceptance_previews
+                WHERE token=%s AND organization_id=%s AND actor_id=%s AND expires_at>clock_timestamp()''',
+                (token, org, actor)).fetchone()
+            if not preview:
+                raise AnalysisEditConflictError
+            identifiers = [c["analysis_id"] for c in preview["payload"]["documents"]]
+            candidates, fingerprint = self._collect(conn, actor, org, identifiers)
+            if fingerprint != preview["request_hash"] or any(c["blockers"] for c in candidates):
+                raise AnalysisEditConflictError
+            now = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
+            if now >= preview["expires_at"]:
+                raise AnalysisEditConflictError
+            CanonicalProService(self.repo, None).assert_entitled(conn, actor)
+            response = {"operation_id": operation_id, "actor_id": actor, "accepted_at": now.isoformat(),
+                        "analysis_ids": identifiers, "documents": candidates,
+                        "accepted_count": sum(len(c["movements"]) for c in candidates)}
+            conn.execute(f'''INSERT INTO {p}financial_acceptance_operations
+                (organization_id,operation_id,actor_id,request_hash,response) VALUES(%s,%s,%s,%s,%s)''',
+                (org, operation_id, actor, token, Jsonb(response)))
+            for candidate in candidates:
+                for movement in candidate["movements"]:
+                    conn.execute(f'''INSERT INTO {p}financial_acceptance_members
+                        (organization_id,analysis_id,movement_id,operation_id,accepted_version,movement_version)
+                        VALUES(%s,%s,%s,%s,%s,%s)''',
+                        (org, candidate["analysis_id"], movement["id"], operation_id, candidate["version"], movement["version"]))
+                conn.execute(f'''UPDATE {p}canonical_analysis_lifecycle SET state='accepted',version=version+1,
+                    accepted_version=%s WHERE analysis_id=%s''', (candidate["version"], candidate["analysis_id"]))
+                conn.execute(f'''UPDATE {p}canonical_analyses SET read_enabled=TRUE,edit_enabled=TRUE,ui_enabled=TRUE
+                    WHERE analysis_id=%s''', (candidate["analysis_id"],))
+            return response
+
+    def receipt(self, actor, operation_id):
+        with self.repo._connect() as conn:
+            org = self._owner(conn, actor, write=False)
+            row = conn.execute(f'''SELECT response FROM {self.repo.p}financial_acceptance_operations
+                WHERE organization_id=%s AND operation_id=%s AND actor_id=%s''', (org, operation_id, actor)).fetchone()
+            if not row:
+                raise AnalysisNotFoundError
+            self._collect(conn, actor, org, row["response"]["analysis_ids"])
+            return row["response"]

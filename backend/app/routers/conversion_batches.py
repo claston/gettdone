@@ -75,6 +75,7 @@ class CreateConversionBatchRequest(BaseModel):
 
 
 class ConversionBatchIdentityRequest(BaseModel):
+    editing_context: Literal["preparation", "financial"] | None = None
     preparation_context_version: int | None = Field(default=None, ge=1, strict=True)
     expected_version: int | None = Field(default=None, ge=1, strict=True)
     operation_id: str | None = Field(default=None, max_length=100)
@@ -614,6 +615,7 @@ def review_conversion_job(
         canonical = resolve_canonical(identity, record.result.analysis_id) if record.result else None
         if canonical:
             saved = canonical.canonical.edit(canonical.scope, [], mark_reviewed=True,
+                editing_context=request.editing_context,
                 expected_version=request.expected_version, expected_updated_at=request.expected_updated_at,
                 operation_id=request.operation_id)
             return Response(content=json.dumps({"job_id": job_id, "reviewed_at": saved["reviewed_at"],

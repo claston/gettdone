@@ -100,6 +100,7 @@ class ConvertEditPatch(BaseModel):
 
 
 class ConvertEditsRequest(BaseModel):
+    editing_context: Literal["preparation", "financial"] | None = None
     document_type: Literal['bank_statement', 'bank_receipt', 'fiscal_invoice'] | None = None
     expected_version: int | None = Field(default=None, ge=1, strict=True)
     expected_movement_versions: dict[str, int] | None = None
