@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "financial_before": 87,
+  "financial_after": 88,
+  "browser_errors": [],
+  "mocked_requests": 0,
+  "selected_documents": 4,
+  "support_documents_reviewed": 1,
+  "fixture_documents": 20,
+  "accepted_movement_visible": true,
+  "original_opened_from_financial": true,
+  "unreviewed_result_blocks_confirmation": true,
+  "unconfirmed_coverage_warning_visible": true
+}
