@@ -74,10 +74,11 @@
     "pytest_seconds": 82.56
   },
   "frontend": {
-    "source": "vitest terminal output",
+    "source": "tmp/pro-work-preview/frontend-final.json",
     "files_passed": 90,
     "tests_passed": 566,
-    "final_repository_and_sequence_subset_passed": 56
+    "final_repository_and_sequence_subset_passed": 56,
+    "ci_message_assertion_regressions_passed": 10
   },
   "browser": {
     "status": "passed",

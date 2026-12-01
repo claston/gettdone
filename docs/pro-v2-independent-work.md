@@ -100,7 +100,7 @@ No Codex Windows, esses comandos pytest/runner devem ser executados fora do sand
 | Verificação | Evidência |
 | --- | --- |
 | Backend completo | **5958 passed, 7 skipped, 2 xfailed**, 1638,19 s (27 min 18 s), runner com um processo escolhido automaticamente. A execução anterior encontrou um erro de downgrade vazio; a correção passou nos 23 testes canônicos e nesta repetição completa. |
-| Frontend completo | 90 arquivos, **566 testes aprovados**. A primeira execução teve 565 aprovados e um timeout na demonstração; o caso isolado e a repetição completa passaram. |
+| Frontend completo | Validação final: 90 arquivos, **566 testes aprovados**, zero falhas; JSON em `tmp/pro-work-preview/frontend-final.json`. A CI identificou três expectativas antigas após a revisão das mensagens; foram atualizadas sem remover as verificações de conflito, preservação de edição e invalidação de cache. Os dez testes desses arquivos e a suíte completa passaram novamente. |
 | Contrato novo e migration PRO | Consolidação final: **20 passed em 82,56 s** — cinco testes puros, 14 casos PostgreSQL do contrato e uma migration PRO anterior. Inclui concorrência, prévia obsoleta, isolamento, reprocessamento, rollback/re-upgrade, carência e expurgo. A guarda após adoção tardia/desativação foi reproduzida falhando antes da correção. XML: `tmp/pro-work-preview/final-contract-junit.xml`. |
 | Regressão canônica | **23 passed**, 154,26 s; inclui downgrade/re-upgrade vazio e bloqueio de rollback inseguro. Recuperação de legado: **24 passed**, 143,60 s. Serviço canônico: **9 passed**. |
 | Build | Build Next otimizado com TypeScript concluído; `/work` e `/work-review` presentes. |
