@@ -7,7 +7,7 @@ import {
 export interface BatchUploadService {
   createAndSubmit(
     files: File[],
-    context?: { clientId: string },
+    context?: { clientId: string; purpose?: "financial_import" },
   ): Promise<{ batchId: string }>;
   getProOptions?(): Promise<ProConversionOptions>;
   preparePro?(file: File): Promise<ProConversionEstimate>;
@@ -73,7 +73,7 @@ export function createBatchUploadService(
   const uploadBatch = async (
     files: File[],
     pro = false,
-    context?: { clientId: string },
+    context?: { clientId: string; purpose?: "financial_import" },
   ) => {
     if (!files.length || files.length > 12) {
       throw new Error("Selecione entre 1 e 12 arquivos.");
@@ -125,6 +125,7 @@ export function createBatchUploadService(
         },
         body: JSON.stringify({
           files: fileContracts,
+          ...(context?.purpose ? { purpose: context.purpose } : {}),
           ...(pro ? { ocr_mode: "pro" } : {}),
         }),
       },
@@ -141,7 +142,7 @@ export function createBatchUploadService(
     const uploads = prepared.uploads ?? [];
     if (uploads.length !== files.length) {
       throw new Error(
-        "O backend não retornou instruções para todos os arquivos.",
+        "Não foi possível preparar todos os arquivos para envio. Tente novamente.",
       );
     }
 
@@ -243,7 +244,7 @@ export function createBatchUploadService(
       throw new Error(
         await readApiError(
           submittedResponse,
-          "Os arquivos foram enviados, mas o lote não entrou na fila.",
+          "Não foi possível iniciar o processamento dos arquivos. Tente novamente.",
         ),
       );
     }

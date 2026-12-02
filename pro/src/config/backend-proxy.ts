@@ -14,6 +14,7 @@ const workspaceRoutes = [
   "/api/pro/documents/:path*",
   "/api/pro/receipts/:path*",
   "/api/pro/financial-center/:path*",
+  "/api/pro/financial-incorporations/:path*",
   "/api/pro/works/:path*",
   "/api/pro/organization/catalog",
   "/api/pro/organization/clients/:path*",

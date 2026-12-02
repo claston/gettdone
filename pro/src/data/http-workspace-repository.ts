@@ -81,6 +81,7 @@ function publicFailureMessage(job: ApiJob): string | undefined {
 }
 
 interface ApiAnalysis {
+  financial_lifecycle?: string;
   document_type?: string;
   document_type_history?: Conversion["documentTypeHistory"];
   review_guidance?: Conversion["reviewGuidance"];
@@ -134,6 +135,7 @@ interface ApiBatch {
 }
 
 interface ConversionContext {
+  editingContext?: "preparation" | "financial";
   dirty?: boolean;
   pendingReview?: string;
   version?: number;
@@ -235,12 +237,26 @@ export function createHttpWorkspaceRepository(
       },
     });
     if (!response.ok && !(allowNotModified && response.status === 304)) {
-      let message = `Falha na API (${response.status}).`;
+      let message = "Não foi possível concluir esta ação. Tente novamente.";
       try {
         const payload = (await response.json()) as { detail?: unknown };
-        if (typeof payload.detail === "string") message = payload.detail;
+        const messages: Record<string, string> = {
+          "Conversion batch not found.":
+            "Este envio não está disponível para sua conta. Confira sua sessão e o endereço aberto.",
+          "Conversion job not found.":
+            "Este arquivo não está disponível neste envio.",
+          "An authenticated user session is required.":
+            "Entre novamente na sua conta para continuar.",
+          "Analysis not found": "Este resultado não está disponível.",
+          "Access denied for this analysis.":
+            "Não foi possível acessar este resultado com sua sessão. Entre novamente na sua conta.",
+          "Analysis changed since last load. Refresh and try again.":
+            "O resultado mudou. Atualize o documento antes de continuar.",
+        };
+        if (typeof payload.detail === "string")
+          message = messages[payload.detail] ?? payload.detail;
       } catch {
-        // Keep the safe status-based message when the response is not JSON.
+        // Keep the customer-facing fallback when the response is not JSON.
       }
       if (response.status === 409 && path.startsWith("/api/pro/convert-edits/"))
         message =
@@ -711,6 +727,7 @@ export function createHttpWorkspaceRepository(
         serverOrder,
         body: JSON.stringify({
           operation_id: operationId,
+          editing_context: context.editingContext,
           edits,
           expected_updated_at: context.updatedAt,
           ...(context.version
@@ -781,6 +798,7 @@ export function createHttpWorkspaceRepository(
           method: "POST",
           body: JSON.stringify({
             ...JSON.parse(context.pendingReview ?? "{}"),
+            editing_context: context.editingContext,
             ...(preparationContextVersion === undefined
               ? {}
               : {
@@ -904,6 +922,11 @@ function mapConversion({
       (analysis?.version ?? 0) <= context.version);
   if (!keepContext) {
     context = {
+      editingContext: analysis?.financial_lifecycle
+        ? analysis.financial_lifecycle === "accepted"
+          ? "financial"
+          : "preparation"
+        : undefined,
       version:
         analysis?.authority === "postgres_v1" ? analysis.version : undefined,
       movementIds: analysis?.movement_ids,
@@ -962,6 +985,8 @@ function mapConversion({
   );
   return {
     canonical: analysis?.authority === "postgres_v1",
+    analysisId: analysisId ?? undefined,
+    financialLifecycle: analysis?.financial_lifecycle,
     id: job.job_id,
     expiresAt: job.expires_at,
     batchId,

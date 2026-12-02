@@ -7,6 +7,7 @@ export default defineConfig([
   ...nextTs,
   globalIgnores([
     ".next/**",
+    ".next-*/**",
     "coverage/**",
     "next-env.d.ts",
     "public/pdfjs/**",
