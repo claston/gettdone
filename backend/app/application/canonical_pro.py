@@ -23,14 +23,15 @@ class CanonicalProService:
         self.repository = repository
         self.artifacts = CanonicalArtifactService(repository, objects)
 
-    def assert_entitled(self, conn, actor_id, *, read_only=False):
+    def assert_entitled(self, conn, actor_id, *, read_only=False, lock=False):
         repo = self.repository
         plan = conn.execute(f'''SELECT 1 FROM {repo.p}user_plan_subscriptions s
             JOIN {repo.p}plan_versions p ON p.id = s.plan_version_id
             WHERE s.user_id=%s AND s.status='active' AND p.batch_conversion_enabled
                 AND p.code = ANY(%s)
                 AND (s.ended_at IS NULL OR s.ended_at::timestamptz > CURRENT_TIMESTAMP)
-                AND (p.code <> 'escritorio_documentos' OR s.ended_at IS NOT NULL)''', (actor_id, sorted(PAID_PLANS))).fetchone()
+                AND (p.code <> 'escritorio_documentos' OR s.ended_at IS NOT NULL)
+                {'FOR SHARE OF s,p' if lock else ''}''', (actor_id, sorted(PAID_PLANS))).fetchone()
         if not plan and read_only:
             plan = conn.execute(f'''SELECT 1 FROM {repo.p}pro_document_retention_accounts
                 WHERE owner_id=%s AND delete_after>CURRENT_TIMESTAMP''', (actor_id,)).fetchone()
@@ -56,11 +57,17 @@ class CanonicalProService:
         with repo._connect() as conn:
             self.assert_entitled(conn, scope.actor_id, read_only=True)
             analysis, _ = repo._analysis(conn, scope, for_read=True)
-            if not analysis["read_enabled"]:
+            lifecycle = conn.execute(f'''SELECT * FROM {repo.p}canonical_analysis_lifecycle
+                WHERE analysis_id=%s''', (scope.analysis_id,)).fetchone()
+            explicit = lifecycle and lifecycle["intent"] == "explicit"
+            prepared = explicit and lifecycle["state"] in {"prepared", "candidate"}
+            if not analysis["read_enabled"] and not prepared:
                 raise AnalysisEditConflictError
             result = repo._snapshot(conn, analysis)
-            result["canonical_edit_enabled"] = analysis["edit_enabled"]
-            result["canonical_ui_enabled"] = analysis["ui_enabled"]
+            result["canonical_edit_enabled"] = bool(analysis["edit_enabled"] or prepared)
+            result["canonical_ui_enabled"] = bool(analysis["ui_enabled"] or prepared)
+            if explicit:
+                result["financial_lifecycle"] = lifecycle["state"]
             repo._unexpired(conn, scope)
             return result
 
@@ -127,6 +134,9 @@ class CanonicalCompletion:
                 or identity.plan_code not in PAID_PLANS):
             return
         repo = self.repository
+        explicit = conn.execute(f'''SELECT 1 FROM {repo.p}conversion_jobs j
+            WHERE j.job_id=%s AND j.product='pro' AND j.financial_intent='explicit' ''',
+            (record.job.job_id,)).fetchone()
         # Identify within completion, before selecting authority. The cohort must
         # already exist; this does not enable ingestion or migrate exposed jobs.
         selected = conn.execute(f'''SELECT c.* FROM {repo.p}canonical_pro_cohorts c
@@ -136,8 +146,9 @@ class CanonicalCompletion:
             receive_in_transaction(repo, conn, record)
         cohort = conn.execute(f'''SELECT c.*, x.client_id FROM {repo.p}canonical_pro_cohorts c
             JOIN {repo.p}pro_organizations o ON o.id = c.organization_id
-            JOIN {repo.p}pro_conversion_contexts x ON x.organization_id = o.id AND x.job_id = %s
-            WHERE o.owner_user_id = %s''', (record.job.job_id, identity.identity_id)).fetchone()
+            LEFT JOIN {repo.p}pro_conversion_contexts x ON x.organization_id = o.id AND x.job_id = %s
+            WHERE o.owner_user_id = %s AND (x.job_id IS NOT NULL OR %s)''',
+            (record.job.job_id, identity.identity_id, bool(explicit))).fetchone()
         if not cohort or not (cohort["ingestion_enabled"] or cohort["shadow_enabled"]):
             if self.storage.get_canonical_completion(record.result.analysis_id) is not None:
                 raise ConnectionError("Canonical adoption is paused for a pending completion")
@@ -190,7 +201,7 @@ class CanonicalCompletion:
                 AND LEAST(a.expires_at,j.expires_at,b.expires_at)>clock_timestamp()
             ORDER BY a.created_at,a.analysis_id LIMIT 1 FOR UPDATE OF a''',
             (scope.organization_id, scope.client_id, scope.analysis_id, record.job.document.sha256_hex,
-             record.job.document.file_type, identity.identity_id)).fetchone() if cohort["ui_enabled"] else None
+             record.job.document.file_type, identity.identity_id)).fetchone() if cohort["ui_enabled"] and not explicit else None
         if repeated:
             snapshot = repo._snapshot(conn, repeated)
             payload = {**(record.result.payload or {}), "analysis": snapshot, "authority": "postgres_v1",

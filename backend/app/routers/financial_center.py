@@ -36,7 +36,7 @@ def month(client_id: str, month: str | None = Query(default=None, pattern=r"^20\
     except AnalysisNotFoundError:
         raise HTTPException(404, "Cliente ou conta não disponível.") from None
     except AnalysisAccessDeniedError:
-        raise HTTPException(403, "A consulta exige acesso ativo ao PRO. A degustação ainda não dispõe de movimentos canônicos.") from None
+        raise HTTPException(403, "Seu acesso atual não permite consultar o Financeiro. Confira seu plano.") from None
     except AnalysisEditConflictError:
         raise HTTPException(409, "O acesso aos documentos mudou. Atualize a consulta.") from None
     except ValueError:
