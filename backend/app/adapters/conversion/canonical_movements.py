@@ -61,6 +61,10 @@ class PostgresMovementRepository:
             self.failure_hook(stage)
 
     def _source(self, conn, scope, *, for_read=False):
+        # Reads also lock source rows. Coordinate before those locks, as consent
+        # does, so a concurrent preview cannot invert source/organization order.
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                     (self.schema + ":pro-fiscal:" + scope.organization_id,))
         columns = "j.job_id" if for_read else "j.*"
         source = conn.execute(f"""SELECT {columns}, b.expires_at AS batch_expires_at
             FROM {self.p}conversion_jobs j JOIN {self.p}conversion_batches b ON b.batch_id = j.batch_id
@@ -288,6 +292,7 @@ class PostgresMovementRepository:
     def apply(self, scope: MovementScope, edits: list[dict], *, expected_version: int | None = None, operation_id: str,
               channel: str, expected_updated_at: str | None = None, expected_movement_versions: dict | None = None,
               mark_reviewed: bool = False, require_edit_enabled: bool = False, **overrides):
+        editing_context = overrides.pop("editing_context", None)
         if not operation_id or len(operation_id) > 128 or not channel or len(channel) > 80:
             raise ValueError("An operation identity and source channel are required")
         if expected_version is not None and (
@@ -309,11 +314,20 @@ class PostgresMovementRepository:
                     exact_amount(patch[name])
             if patch.get("date") is not None:
                 date.fromisoformat(patch["date"])
-        request_hash = _hash({"edits": edits, "expected_version": expected_version, "expected_updated_at": expected_updated_at,
+        request_hash = _hash({**({"editing_context": editing_context} if editing_context is not None else {}),
+                              "edits": edits, "expected_version": expected_version, "expected_updated_at": expected_updated_at,
                               "overrides": overrides, "mark_reviewed": mark_reviewed,
                               "movement_versions": expected_movement_versions, "channel": channel})
         with self._connect() as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                         (self.schema + ":pro-fiscal:" + scope.organization_id,))
             analysis, source = self._analysis(conn, scope)
+            lifecycle = conn.execute(f'''SELECT intent,state FROM {self.p}canonical_analysis_lifecycle
+                WHERE analysis_id=%s''', (scope.analysis_id,)).fetchone()
+            if lifecycle and lifecycle["intent"] == "explicit":
+                expected_context = "financial" if lifecycle["state"] == "accepted" else "preparation"
+                if editing_context != expected_context:
+                    raise AnalysisEditConflictError
             if require_edit_enabled:
                 plan = conn.execute(f'''SELECT s.id FROM {self.p}user_plan_subscriptions s
                     JOIN {self.p}plan_versions p ON p.id = s.plan_version_id
@@ -342,7 +356,8 @@ class PostgresMovementRepository:
                 return legacy_receipt
             if expected_version is None and not expected_updated_at:
                 raise AnalysisEditConflictError
-            if require_edit_enabled and not (analysis["read_enabled"] and analysis["edit_enabled"]):
+            prepared = lifecycle and lifecycle["intent"] == "explicit" and lifecycle["state"] in {"prepared", "candidate"}
+            if require_edit_enabled and not (prepared or (analysis["read_enabled"] and analysis["edit_enabled"])):
                 raise AnalysisEditConflictError
             if expected_version is not None and analysis["version"] != expected_version:
                 raise AnalysisEditConflictError

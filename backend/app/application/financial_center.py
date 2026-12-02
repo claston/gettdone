@@ -30,7 +30,7 @@ class FinancialCenterService:
             # All queries share a snapshot. No per-movement queries or JSON ledger.
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             conn.execute("SET LOCAL statement_timeout = '10s'")
-            CanonicalProService(repo, None).assert_entitled(conn, actor_id)
+            CanonicalProService(repo, None).assert_entitled(conn, actor_id, read_only=True)
             client = conn.execute(f'''SELECT c.id,c.name,c.tax_id,c.organization_id
                 FROM {repo.p}pro_clients c JOIN {repo.p}pro_organizations o ON o.id=c.organization_id
                 JOIN {repo.p}users u ON u.id=o.owner_user_id AND u.is_active
@@ -51,6 +51,8 @@ class FinancialCenterService:
                 JOIN {repo.p}conversion_batches b ON b.batch_id=j.batch_id
                 JOIN {repo.p}pro_conversion_contexts x ON x.job_id=a.job_id AND x.organization_id=a.organization_id
                 WHERE a.organization_id=%(org)s AND a.client_id=%(client)s AND x.client_id=a.client_id
+                    AND EXISTS (SELECT 1 FROM {repo.p}canonical_analysis_lifecycle l
+                        WHERE l.analysis_id=a.analysis_id AND l.state IN ('accepted','legacy_accepted'))
                     AND j.status='completed' AND b.identity_type='user' AND b.identity_id=%(actor)s
                     AND j.identity->>'identity_type'='user' AND j.identity->>'identity_id'=%(actor)s
                     AND LEAST(a.expires_at,j.expires_at,b.expires_at)>clock_timestamp()'''
@@ -141,7 +143,7 @@ class FinancialCenterService:
             # A fresh snapshot catches revocation, expiry or suspension that
             # committed while we were aggregating. Never fall back to cached rows.
             with repo._connect() as check:
-                CanonicalProService(repo, None).assert_entitled(check, actor_id)
+                CanonicalProService(repo, None).assert_entitled(check, actor_id, read_only=True)
                 active = check.execute(f'''SELECT 1 FROM {repo.p}users u JOIN {repo.p}pro_organizations o
                     ON o.owner_user_id=u.id WHERE u.id=%s AND u.is_active AND o.id=%s''', (actor_id, org)).fetchone()
                 if not active:
