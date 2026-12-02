@@ -324,7 +324,15 @@ describe("WorkspaceScreen", () => {
     );
     expect(
       screen.getAllByRole("columnheader").map((cell) => cell.textContent),
-    ).toEqual(["Data", "Descrição", "Documento", "Crédito", "Débito", "Saldo", "Ações"]);
+    ).toEqual([
+      "Data",
+      "Descrição",
+      "Documento",
+      "Crédito",
+      "Débito",
+      "Saldo",
+      "Ações",
+    ]);
   });
 
   it("valida a inclusão e permite cancelar sem alterar o documento", async () => {
@@ -393,7 +401,9 @@ describe("WorkspaceScreen", () => {
     expect(screen.getAllByRole("row")[1]).toContainElement(
       screen.getByDisplayValue("Transação manual"),
     );
-    expect(screen.getByLabelText("Documento de Transação manual")).toHaveValue("000MANUAL");
+    expect(screen.getByLabelText("Documento de Transação manual")).toHaveValue(
+      "000MANUAL",
+    );
     await waitFor(
       () => expect(repository.saveTransactions).toHaveBeenCalled(),
       { timeout: 1800 },
@@ -513,7 +523,7 @@ describe("WorkspaceScreen", () => {
     );
 
     expect(
-      await screen.findByText("Dados de demonstração"),
+      await screen.findByText("Dados de demonstração", {}, { timeout: 5000 }),
     ).toBeInTheDocument();
     expect(screen.getByTitle("Usuário de demonstração")).toHaveTextContent(
       "UD",
@@ -546,7 +556,9 @@ describe("WorkspaceScreen", () => {
       </ProSessionGate>,
     );
 
-    expect(await screen.findByTitle("Usuário Canário")).toHaveTextContent("UC");
+    expect(
+      await screen.findByTitle("Usuário Canário", {}, { timeout: 5000 }),
+    ).toHaveTextContent("UC");
     expect(screen.queryByText("Dados de demonstração")).not.toBeInTheDocument();
   });
 

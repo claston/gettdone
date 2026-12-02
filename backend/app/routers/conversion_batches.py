@@ -68,6 +68,7 @@ class ConversionBatchFileRequest(BaseModel):
 
 
 class CreateConversionBatchRequest(BaseModel):
+    purpose: Literal["conversion", "financial_import"] = "conversion"
     files: list[ConversionBatchFileRequest] = Field(min_length=1, max_length=12)
     anonymous_fingerprint: str | None = Field(default=None, max_length=500)
     user_token: str | None = Field(default=None, max_length=500)
@@ -75,6 +76,7 @@ class CreateConversionBatchRequest(BaseModel):
 
 
 class ConversionBatchIdentityRequest(BaseModel):
+    editing_context: Literal["preparation", "financial"] | None = None
     preparation_context_version: int | None = Field(default=None, ge=1, strict=True)
     expected_version: int | None = Field(default=None, ge=1, strict=True)
     operation_id: str | None = Field(default=None, max_length=100)
@@ -257,6 +259,10 @@ def create_conversion_batch(
             )
             raise HTTPException(status_code=429, detail="O limite mensal da Conversão PRO foi atingido.")
         mode_options["ocr_mode"] = "pro"
+    if request.purpose == "financial_import":
+        if mode_options.get("product") != "pro":
+            raise HTTPException(400, "A importação financeira exige acesso à Central.")
+        mode_options["financial_intent"] = "explicit"
     try:
         required_units = len(request.files) if identity.quota_mode == "conversion" else 1
         from app.application.office_billing import STRUCTURED_FORMATS, office_billing
@@ -499,6 +505,7 @@ def get_conversion_batch(
 def get_conversion_job_document(
     batch_id: str,
     job_id: str,
+    download: bool = Query(default=False),
     anonymous_fingerprint: str | None = Query(default=None, max_length=500),
     user_token: str | None = Query(default=None, max_length=500),
     authorization: str | None = Header(default=None),
@@ -529,7 +536,7 @@ def get_conversion_job_document(
     record = next((item for item in snapshot.jobs if item.job.job_id == job_id), None)
     if (
         record is None
-        or record.job.document.file_type != "pdf"
+        or (record.job.document.file_type != "pdf" and not download)
         or record.expires_at <= datetime.now(timezone.utc)
     ):
         raise HTTPException(status_code=404, detail="Conversion document not found.")
@@ -544,10 +551,10 @@ def get_conversion_job_document(
     filename = Path(document.filename).name or "extrato.pdf"
     return Response(
         content=document.raw_bytes,
-        media_type="application/pdf",
+        media_type="application/octet-stream" if download else "application/pdf",
         headers={
             "Cache-Control": "private, no-store",
-            "Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}",
+            "Content-Disposition": f"{'attachment' if download else 'inline'}; filename*=UTF-8''{quote(filename)}",
             "X-Content-Type-Options": "nosniff",
         },
     )
@@ -614,6 +621,7 @@ def review_conversion_job(
         canonical = resolve_canonical(identity, record.result.analysis_id) if record.result else None
         if canonical:
             saved = canonical.canonical.edit(canonical.scope, [], mark_reviewed=True,
+                editing_context=request.editing_context,
                 expected_version=request.expected_version, expected_updated_at=request.expected_updated_at,
                 operation_id=request.operation_id)
             return Response(content=json.dumps({"job_id": job_id, "reviewed_at": saved["reviewed_at"],

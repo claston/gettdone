@@ -609,7 +609,8 @@ class ProFiscalService:
                      JOIN {self.repo.p}canonical_analyses oa ON oa.analysis_id=other.analysis_id
                      WHERE other.organization_id=m.organization_id AND other.client_id=m.client_id
                      AND other.account_id IS NOT DISTINCT FROM m.account_id AND other.movement_date=m.movement_date
-                     AND NOT other.is_deleted AND oa.expires_at>clock_timestamp()) AS possible_duplicate
+                     AND NOT other.is_deleted AND oa.read_enabled AND oa.ui_enabled
+                     AND oa.expires_at>clock_timestamp()) AS possible_duplicate
                 FROM {self.repo.p}bank_movements m
                 JOIN {self.repo.p}canonical_analyses a ON a.analysis_id=m.analysis_id
                 JOIN {self.repo.p}conversion_jobs j ON j.job_id=a.job_id AND j.result_analysis_id=a.analysis_id

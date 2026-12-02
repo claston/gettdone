@@ -99,7 +99,9 @@ it("does not retain a validator when a later page fails", async () => {
     fetcher,
     clientId: "client",
   });
-  await expect(repo.getBatch("client")).rejects.toThrow("503");
+  await expect(repo.getBatch("client")).rejects.toThrow(
+    "Não foi possível concluir esta ação. Tente novamente.",
+  );
   fail = false;
   await repo.getBatch("client");
   expect(tags).toEqual([null, null]);

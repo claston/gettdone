@@ -1,0 +1,54 @@
+{
+    "run":  "evidence-19b22fbb",
+    "environment":  "loopback API + PostgreSQL; synthetic data; local upload/queue adapters",
+    "before_confirmation_count":  0,
+    "accepted_count":  7,
+    "receipt_id":  "e4424547-aeaf-4d43-ae8d-0896a3c72e4b",
+    "accepted_at":  "2026-12-02T00:39:55.017139-03:00",
+    "documents":  [
+                      {
+                          "filename":  "novembro.csv",
+                          "version":  3,
+                          "movement_period":  {
+                                                  "start":  "2026-11-02",
+                                                  "end":  "2026-11-02"
+                                              },
+                          "net_amount":  "200.00"
+                      },
+                      {
+                          "filename":  "janeiro-fevereiro.pdf",
+                          "version":  3,
+                          "movement_period":  {
+                                                  "start":  "2026-01-01",
+                                                  "end":  "2026-02-01"
+                                              },
+                          "net_amount":  "60.00"
+                      },
+                      {
+                          "filename":  "outubro.csv",
+                          "version":  4,
+                          "movement_period":  {
+                                                  "start":  "2026-10-02",
+                                                  "end":  "2026-10-03"
+                                              },
+                          "net_amount":  "105.50"
+                      }
+                  ],
+    "javascript_errors":  [
+
+                          ],
+    "http_status_counts":  [
+                               {
+                                   "Name":  "200",
+                                   "Count":  79
+                               },
+                               {
+                                   "Name":  "201",
+                                   "Count":  3
+                               },
+                               {
+                                   "Name":  "202",
+                                   "Count":  1
+                               }
+                           ]
+}

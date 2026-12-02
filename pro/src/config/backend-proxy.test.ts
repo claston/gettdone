@@ -55,6 +55,11 @@ describe("buildBackendProxyRewrites", () => {
             "https://api.ofxsimples.com.br/api/pro/financial-center/:path*",
         },
         {
+          source: "/api/pro/financial-incorporations/:path*",
+          destination:
+            "https://api.ofxsimples.com.br/api/pro/financial-incorporations/:path*",
+        },
+        {
           source: "/api/pro/works/:path*",
           destination: "https://api.ofxsimples.com.br/api/pro/works/:path*",
         },
