@@ -16,6 +16,14 @@ O guard exige o pacote corrigido e OpenSSL 3.5.10 efetivamente carregado,
 mantendo os controles de TLS e arquitetura. As exceções antigas permanecem
 expiradas e limitadas à versão antiga; nenhuma foi prorrogada ou ampliada.
 
+O rebuild sem cache também revelou que glibc 2.43-7 havia saído do espelho
+móvel de Sid. A origem de glibc e zlib foi fixada no
+[snapshot oficial de 26/10/2026](https://snapshot.debian.org/archive/debian/20261026T022331Z/),
+cujo índice contém as quatro versões exatas já usadas pelo worker.
+`check-valid-until=no` vale somente para esse índice histórico: assinatura Debian
+e hashes dos pacotes continuam obrigatórios. Trixie Security conserva sua
+validação de validade e fornece os pacotes corrigidos de OpenSSL e zstd.
+
 CI e deploy continuam exigindo canário real, evidência do runtime e scan de
 HIGH/CRITICAL, inclusive achados sem correção. As seções seguintes preservam
 o histórico das avaliações temporárias; não descrevem o pacote atual.

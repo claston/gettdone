@@ -48,6 +48,8 @@ def test_worker_debian_ci_tests_the_canonical_production_image_on_every_main_pus
 def test_worker_images_replace_vulnerable_zstd_with_signed_security_package(name):
     dockerfile = (ROOT / name).read_text(encoding="utf-8")
     assert "signed-by=/usr/share/keyrings/debian-archive-keyring.gpg" in dockerfile
+    assert "https://snapshot.debian.org/archive/debian/20261026T022331Z/ sid main" in dockerfile
+    assert "https://deb.debian.org/debian sid main" not in dockerfile
     assert "https://security.debian.org/debian-security trixie-security main" in dockerfile
     assert "libzstd1=1.5.7+dfsg-1+deb13u1" in dockerfile
     install = next(line for line in dockerfile.splitlines() if "dpkg -i" in line)
