@@ -32,9 +32,9 @@ def check(browser, width):
             overview_queries.append(course_id)
             request.fulfill(json={"course_id": "dcne" if scenario["legacy_api"] else course_id,
                                  "summary": {}, "checkout_funnel": {}, "commercial_interest": [], "course_funnel": [
-                {"source": "conversao", "cta_view_people": 100 if course_id == "powerbi" else 287,
-                 "cta_click_people": 20 if course_id == "powerbi" else 1, "page_view_people": 18,
-                 "outbound_click_people": 9, "cta_ctr": 20, "page_ctr": 50},
+                {"source": "conversao", "cta_view_people": {"reforma": 120, "powerbi": 100, "dcne": 287}[course_id],
+                 "cta_click_people": {"reforma": 30, "powerbi": 20, "dcne": 1}[course_id], "page_view_people": 18,
+                 "outbound_click_people": 9, "cta_ctr": {"reforma": 25, "powerbi": 20, "dcne": 0.35}[course_id], "page_ctr": 50},
                 {"source": "pagina", "page_view_people": 10, "outbound_click_people": 1, "page_ctr": 10},
                 {"source": "email", "page_view_people": 0, "outbound_click_people": 0, "page_ctr": None},
             ]})
@@ -54,13 +54,15 @@ def check(browser, width):
         page.locator("#privacy-deny").click()
     funnel = page.locator("#dashboard-course-funnel")
     expect(funnel.locator(".metric-card")).to_have_count(6)
-    expect(funnel).to_contain_text("20 / 100 pessoas")
+    expect(funnel).to_contain_text("30 / 120 pessoas")
     expect(funnel).to_contain_text("9 / 18 visitantes")
-    assert overview_queries[-1] == "powerbi"
+    assert overview_queries[-1] == "reforma"
     page.locator("#dashboard-course-id").select_option("dcne")
     expect(funnel).to_contain_text("1 / 287 pessoas")
     page.locator("#dashboard-course-id").select_option("powerbi")
     expect(funnel).to_contain_text("20 / 100 pessoas")
+    page.locator("#dashboard-course-id").select_option("reforma")
+    expect(funnel).to_contain_text("30 / 120 pessoas")
     page.locator("#dashboard-course-source").select_option("pagina")
     expect(funnel.locator(".metric-card")).to_have_count(3)
     expect(funnel).to_contain_text("1 / 10 visitantes")
@@ -73,25 +75,28 @@ def check(browser, width):
     page.locator("section[aria-labelledby='dashboard-course-title']").screenshot(path=str(OUTPUT / f"admin-funnel-{width}.png"))
     page.locator("#dashboard-course-visitors-btn").click()
     expect(page.locator("#active-users-course-interest")).to_have_value("visited")
-    expect(page.locator("#active-users-course-id")).to_have_value("powerbi")
+    expect(page.locator("#active-users-course-id")).to_have_value("reforma")
     expect(page.locator("#active-users-period")).to_have_value("1")
     card = page.locator("#active-users-list .order-card").first
-    expect(card.locator(".badge", has_text="Visitou o curso")).to_be_visible()
+    expect(card.locator(".badge", has_text="Visitou a página da oferta")).to_be_visible()
     expect(card.locator(".badge", has_text="Clicou para ver a oferta")).to_be_visible()
     expect(card).to_contain_text("Sem consentimento de marketing")
-    expect(card).to_contain_text("Última visita ao curso")
+    expect(card).to_contain_text("Última visita à página da oferta")
     assert queries[-1]["course_interest"] == ["visited"] and queries[-1]["days"] == ["1"]
-    assert queries[-1]["course_id"] == ["powerbi"]
+    assert queries[-1]["course_id"] == ["reforma"]
     with page.expect_request(lambda request: "course_interest=outbound" in request.url):
         page.locator("#active-users-course-interest").select_option("outbound")
-    expect(card).to_contain_text("Visitas ao curso")
+    expect(card).to_contain_text("Visitas à página da oferta")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Horizontal overflow"
     card.screenshot(path=str(OUTPUT / f"admin-course-visitor-{width}.png"))
     page.locator("#active-users-course-id").select_option("dcne")
     expect(card).to_be_visible()
     assert queries[-1]["course_id"] == ["dcne"]
-    scenario["legacy_api"] = True
     page.locator("#active-users-course-id").select_option("powerbi")
+    expect(card).to_be_visible()
+    assert queries[-1]["course_id"] == ["powerbi"]
+    scenario["legacy_api"] = True
+    page.locator("#active-users-course-id").select_option("reforma")
     expect(page.locator("#active-users-status")).to_contain_text("ainda não estão disponíveis")
     expect(page.locator("#active-users-list .order-card")).to_have_count(0)
     page.locator('[data-admin-section="dashboard"]').click()

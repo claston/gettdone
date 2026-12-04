@@ -145,14 +145,15 @@ def test_overview_rejects_authenticated_non_admin(sample):
 
 
 @pytest.mark.parametrize("source", ["conversao", "pagina", "email"])
-@pytest.mark.parametrize("course_id", ["dcne", "powerbi"])
+@pytest.mark.parametrize("course_id", ["dcne", "powerbi", "reforma"])
 def test_course_metrics_nonempty_sql_and_filtered_visitors(sample, source, course_id):
     identity = sample.resolve_identity(anonymous_fingerprint="course-synthetic-browser", user_token=None)
     events = ["course_page_view", "course_outbound_click"]
     if source == "conversao":
         events = ["course_cta_view", "course_cta_click", *events]
-    course_path = "/curso-excel-powerbi.html" if course_id == "powerbi" else "/curso-notas-explicativas.html"
-    cta_path = "/ofx-convert.html?course=powerbi" if course_id == "powerbi" else "/ofx-convert.html"
+    course_path = {"dcne": "/curso-notas-explicativas.html", "powerbi": "/curso-excel-powerbi.html",
+                       "reforma": "/kit-reforma-tributaria.html"}[course_id]
+    cta_path = "/ofx-convert.html" + (f"?course={course_id}" if course_id != "dcne" else "")
     for _ in range(2):
         for event in events:
             path = cta_path if event.startswith("course_cta_") else f"{course_path}?from={source}"

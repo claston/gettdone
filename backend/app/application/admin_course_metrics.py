@@ -2,7 +2,11 @@
 from hashlib import sha256
 
 SOURCES = ("conversao", "pagina", "email")
-COURSE_PATHS = {"dcne": "/curso-notas-explicativas.html", "powerbi": "/curso-excel-powerbi.html"}
+COURSE_PATHS = {
+    "dcne": "/curso-notas-explicativas.html",
+    "powerbi": "/curso-excel-powerbi.html",
+    "reforma": "/kit-reforma-tributaria.html",
+}
 
 
 def _course_cte(service, *, start_at, end_at, identity_type, course_id):
@@ -14,7 +18,7 @@ def _course_cte(service, *, start_at, end_at, identity_type, course_id):
     # translates qmark placeholders for PostgreSQL.
     course_path = COURSE_PATHS[course_id]
     # Untagged converter events remain exclusively in the historical DCNE campaign.
-    suffix = "?course=powerbi" if course_id == "powerbi" else ""
+    suffix = f"?course={course_id}" if course_id != "dcne" else ""
     converter_paths = tuple(path + suffix for path in (
         "/ofx-convert.html", "/converter-pdf-para-ofx.html", "/converter-pdf-para-excel.html"))
     paths = (*converter_paths, *(f"{course_path}?from={source}" for source in ("conversao", "email")),

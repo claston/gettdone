@@ -142,7 +142,7 @@ def admin_me(
 @router.get("/admin/dashboard/overview", response_model=AdminOverviewResponse)
 def get_admin_overview(
     response: Response,
-    course_id: str = Query(default="dcne", pattern="^(dcne|powerbi)$"),
+    course_id: str = Query(default="dcne", pattern="^(dcne|powerbi|reforma)$"),
     days: int = Query(default=30, ge=1, le=90),
     identity_type: str = Query(default="all", pattern="^(all|registered|anonymous)$"),
     x_admin_token: str | None = Header(default=None),
@@ -160,7 +160,7 @@ def get_admin_overview(
 @router.get("/admin/dashboard", response_model=AdminDashboardResponse)
 def get_admin_dashboard(
     response: Response,
-    course_id: str = Query(default="dcne", pattern="^(dcne|powerbi)$"),
+    course_id: str = Query(default="dcne", pattern="^(dcne|powerbi|reforma)$"),
     days: int = Query(default=30, ge=1, le=90),
     identity_type: str = Query(default="all", pattern="^(all|registered|anonymous)$"),
     x_admin_token: str | None = Header(default=None),
@@ -223,7 +223,7 @@ def download_admin_dashboard_attention(
 @router.get("/admin/active-users", response_model=AdminActiveUserListResponse)
 def list_active_users_for_admin(
     response: Response,
-    course_id: str = Query(default="dcne", pattern="^(dcne|powerbi)$"),
+    course_id: str = Query(default="dcne", pattern="^(dcne|powerbi|reforma)$"),
     days: int = Query(default=30, ge=1, le=90),
     identity_type: str = Query(default="all", pattern="^(all|registered|anonymous)$"),
     prospect_only: bool = Query(default=False),

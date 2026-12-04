@@ -14,6 +14,10 @@ OUTPUT = ROOT / "tmp/course-promotion-preview"
 
 def check(browser, filename, width, identity):
     context = browser.new_context(viewport={"width": width, "height": 960})
+    # Seed before the script reads storage: the old campaign cannot suppress the kit.
+    context.add_init_script("""if (location.origin === 'http://127.0.0.1:8099') {
+        sessionStorage.setItem('ofx_course_cta_seen_powerbi_v1', JSON.stringify(['an_course']));
+    }""")
     events, feedback, errors = [], [], []
     scenario = {"telemetry_down": False}
     user = {"email": "synthetic@example.invalid", "name": "Synthetic", "plan_code": "free",
@@ -98,25 +102,25 @@ def check(browser, filename, width, identity):
         assert sum(e["event_type"] == "course_cta_view" for e in events) == 1, events
         assert not feedback, "Hidden survey must not register an unanswered impression"
         with page.expect_popup() as opened:
-            card.get_by_role("link", name="Conhecer Excel e Power BI").click()
+            card.get_by_role("link", name="Conhecer o kit").click()
         landing = opened.value
         landing.on("pageerror", lambda error: errors.append(str(error)))
-        expect(landing.get_by_role("heading", level=1)).to_contain_text("Dê forma aos seus dados.")
+        expect(landing.get_by_role("heading", level=1)).to_contain_text("Reforma Tributária: materiais visuais para seus clientes.")
         expect(landing.locator(".course-disclosure")).to_contain_text("comissão")
         offer = landing.locator("#course-offer-link")
-        expect(offer).to_have_attribute("href", "https://go.hotmart.com/V107857392F?src=ofxs%7Cconversao%7Cpowerbi")
+        expect(offer).to_have_attribute("href", "https://go.hotmart.com/T107857309M?src=ofxs%7Cconversao%7Creforma")
         expect(offer).to_have_attribute("rel", "sponsored noopener noreferrer")
         assert landing.evaluate("document.documentElement.scrollWidth <= innerWidth")
         scenario["telemetry_down"] = True
         with landing.expect_popup() as destination:
             offer.click()
         destination.value.wait_for_load_state()
-        assert parse_qs(urlparse(destination.value.url).query)["src"] == ["ofxs|conversao|powerbi"]
+        assert parse_qs(urlparse(destination.value.url).query)["src"] == ["ofxs|conversao|reforma"]
         destination.value.close()
         assert {e["event_type"] for e in events} == {
             "course_cta_view", "course_cta_click", "course_page_view", "course_outbound_click"}, events
         for event in events:
-            expected_path = f"/{filename}?course=powerbi" if event["event_type"].startswith("course_cta_") else "/curso-excel-powerbi.html?from=conversao"
+            expected_path = f"/{filename}?course=reforma" if event["event_type"].startswith("course_cta_") else "/kit-reforma-tributaria.html?from=conversao"
             assert event["page_path"] == expected_path, event
         if identity == "anonymous" and filename == "converter-pdf-para-ofx.html":
             OUTPUT.mkdir(parents=True, exist_ok=True)
@@ -147,7 +151,8 @@ def check_sources(browser):
 
     context.route("**/*", route)
     courses = (("curso-notas-explicativas.html", "D87342786L", "dcne"),
-               ("curso-excel-powerbi.html", "V107857392F", "powerbi"))
+               ("curso-excel-powerbi.html", "V107857392F", "powerbi"),
+               ("kit-reforma-tributaria.html", "T107857309M", "reforma"))
     for filename, hotlink, campaign in courses:
         for query, expected in (("", "pagina"), ("?from=email", "email"), ("?from=private@example.invalid&src=bad", "pagina")):
             page.goto(f"{BASE}/{filename}" + query)

@@ -852,7 +852,7 @@
     const source = dashboardCourseSource?.value || "conversao";
     const row = courseFunnel.find(function (item) { return item.source === source; });
     if (!row) {
-      dashboardCourseNode.appendChild(createTextElement("p", "muted", "Indicadores do curso indisponíveis."));
+      dashboardCourseNode.appendChild(createTextElement("p", "muted", "Indicadores da oferta indisponíveis."));
       return;
     }
     if (source === "conversao") {
@@ -861,7 +861,7 @@
       appendMetricCard(dashboardCourseNode, "CTR da chamada", row.cta_ctr == null ? "—" : formatPercent(row.cta_ctr),
         `${formatInteger(row.cta_click_people)} / ${formatInteger(row.cta_view_people)} pessoas`, "clean");
     }
-    appendMetricCard(dashboardCourseNode, "Visitaram o curso", formatInteger(row.page_view_people), "visita à nossa página", "");
+    appendMetricCard(dashboardCourseNode, "Visitaram a página da oferta", formatInteger(row.page_view_people), "visita à nossa página", "");
     appendMetricCard(dashboardCourseNode, "Clicaram para ver a oferta", formatInteger(row.outbound_click_people), "entre os visitantes da página", "");
     appendMetricCard(dashboardCourseNode, "CTR da página", row.page_ctr == null ? "—" : formatPercent(row.page_ctr),
       `${formatInteger(row.outbound_click_people)} / ${formatInteger(row.page_view_people)} visitantes`, "clean");
@@ -1169,7 +1169,7 @@
     });
     const days = String(dashboardPeriodNode.value || "30");
     const identityType = String(dashboardIdentityTypeNode.value || "all");
-    const courseId = dashboardCourseId?.value || "powerbi";
+    const courseId = dashboardCourseId?.value || "reforma";
     setDashboardStatus("Carregando indicadores...", null);
     if (dashboardRefreshBtn) dashboardRefreshBtn.disabled = true;
     try {
@@ -1622,7 +1622,7 @@
     const identityType = String(activeUsersIdentityTypeNode?.value || "all");
     const prospectOnly = activeUsersProspectOnlyNode?.checked ? "true" : "false";
     const courseInterest = activeUsersCourseInterestNode?.value || "all";
-    const courseId = activeUsersCourseIdNode?.value || "powerbi";
+    const courseId = activeUsersCourseIdNode?.value || "reforma";
     activeUsersListNode.replaceChildren();
     activeUsersSummaryNode?.replaceChildren();
     activeUsersEmptyNode.classList.add("hidden");
@@ -1639,7 +1639,7 @@
         return;
       }
       if ((payload.course_id || "dcne") !== courseId) {
-        setActiveUsersStatus("Os indicadores deste curso ainda não estão disponíveis. Atualize após a publicação do serviço.", "error");
+        setActiveUsersStatus("Os indicadores desta oferta ainda não estão disponíveis. Tente novamente mais tarde.", "error");
         return;
       }
       const items = Array.isArray(payload.items) ? payload.items : [];
@@ -1950,7 +1950,7 @@
       const badges = document.createElement("div");
       badges.className = "pill-row";
       badges.appendChild(createTextElement("span", "badge", isRegistered ? "Cadastrada" : "Anônima"));
-      if (Number(user.course_page_views) > 0) badges.appendChild(createTextElement("span", "badge", "Visitou o curso"));
+      if (Number(user.course_page_views) > 0) badges.appendChild(createTextElement("span", "badge", "Visitou a página da oferta"));
       if (Number(user.course_outbound_clicks) > 0) badges.appendChild(createTextElement("span", "badge released", "Clicou para ver a oferta"));
       badges.appendChild(
         createTextElement(
@@ -1986,8 +1986,8 @@
       appendLabeledParagraph(grid, "Visitas a planos", formatInteger(user.plans_page_views));
       appendLabeledParagraph(grid, "Cliques em plano", formatInteger(user.plan_cta_clicks));
       appendLabeledParagraph(grid, "Entradas no checkout", formatInteger(user.checkout_entries));
-      appendLabeledParagraph(grid, "Visitas ao curso", formatInteger(user.course_page_views));
-      appendLabeledParagraph(grid, "Última visita ao curso", formatDateTime(user.last_course_page_view_at));
+      appendLabeledParagraph(grid, "Visitas à página da oferta", formatInteger(user.course_page_views));
+      appendLabeledParagraph(grid, "Última visita à página da oferta", formatDateTime(user.last_course_page_view_at));
       appendLabeledParagraph(grid, "Cliques para ver a oferta", formatInteger(user.course_outbound_clicks));
       appendLabeledParagraph(grid, "Último clique na oferta", formatDateTime(user.last_course_outbound_click_at));
       appendLabeledParagraph(grid, "Recorrente no conversor", user.is_returning ? "Sim" : "Não");
@@ -2303,7 +2303,7 @@
     if (activeUsersIdentityTypeNode) activeUsersIdentityTypeNode.value = dashboardIdentityTypeNode?.value || "all";
     if (activeUsersProspectOnlyNode) activeUsersProspectOnlyNode.checked = false;
     if (activeUsersCourseInterestNode) activeUsersCourseInterestNode.value = "visited";
-    if (activeUsersCourseIdNode) activeUsersCourseIdNode.value = dashboardCourseId?.value || "powerbi";
+    if (activeUsersCourseIdNode) activeUsersCourseIdNode.value = dashboardCourseId?.value || "reforma";
     activeUsersOffset = 0;
     setActiveAdminSection("active-users");
     void loadActiveUsers();
