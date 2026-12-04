@@ -1,7 +1,7 @@
-"""Record guardrails for the reviewed, temporary QUIC-server non-applicability assessment.
+"""Require patched OpenSSL and retain the reviewed Lambda client guardrails.
 
-This does not patch OpenSSL or prove arbitrary code unreachable. It detects drift
-from the reviewed Lambda client architecture; see docs/worker-openssl-security.md.
+The Dockerfiles install the corrected Debian packages. Architecture checks detect
+drift, not arbitrary code unreachability; see docs/worker-openssl-security.md.
 """
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
-EXPECTED_PACKAGE = "3.5.7-1~deb13u3"
-EXPECTED_RUNTIME = "3.5.7"
+EXPECTED_PACKAGE = "3.5.10-1~deb13u1"
+EXPECTED_RUNTIME = "3.5.10"
 ASSESSMENT = "lambda-client-no-quic-server-v1"
 REVIEWED_DISTRIBUTIONS = {
     "annotated-types": "0.8.0", "awslambdaric": "4.2.2", "boto3": "1.39.8", "botocore": "1.39.17",

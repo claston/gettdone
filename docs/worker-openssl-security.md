@@ -1,5 +1,27 @@
 # OpenSSL: avaliações temporárias de aplicabilidade no worker
 
+## Correção binária em 04/12/2026
+
+A validação do PR #659 bloqueou CVE-2026-107494 e CVE-2026-124709 após a
+expiração das exceções abaixo. O Debian agora disponibiliza
+`libssl3t64=3.5.10-1~deb13u1`, corrigido para
+[CVE-2026-107494](https://security-tracker.debian.org/tracker/CVE-2026-107494) e
+[CVE-2026-124709](https://security-tracker.debian.org/tracker/CVE-2026-124709),
+conforme DSA-6682-1.
+
+Os dois Dockerfiles do worker instalam esse pacote e o
+`openssl-provider-legacy` da mesma versão a partir de índices Debian assinados.
+O runtime recebe os binários, licenças, inventário e checksums autênticos.
+O guard exige o pacote corrigido e OpenSSL 3.5.10 efetivamente carregado,
+mantendo os controles de TLS e arquitetura. As exceções antigas permanecem
+expiradas e limitadas à versão antiga; nenhuma foi prorrogada ou ampliada.
+
+CI e deploy continuam exigindo canário real, evidência do runtime e scan de
+HIGH/CRITICAL, inclusive achados sem correção. As seções seguintes preservam
+o histórico das avaliações temporárias; não descrevem o pacote atual.
+Rollback de código deve preservar essa atualização de segurança ou usar outra
+imagem que também passe o gate vigente.
+
 ## Incidente e alcance
 
 Em 21/11/2026, a [release 44906846907](https://github.com/claston/gettdone/actions/runs/44906846907)
