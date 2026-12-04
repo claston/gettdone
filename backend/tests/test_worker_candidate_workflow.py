@@ -54,7 +54,7 @@ def test_worker_images_replace_vulnerable_zstd_with_signed_security_package(name
     assert "/build/libzstd1_*.deb" in install
     # Copy the patched binaries with their authentic package inventory into runtime.
     package_copy = dockerfile.split("for package in", 1)[1].split("done", 1)[0]
-    assert "libzstd1; do" in package_copy
+    assert "libzstd1" in package_copy.split("; do", 1)[0].split()
     assert "dpkg-deb -x /build/${package}_*.deb /runtime-libs" in package_copy
     assert 'dpkg-query -s "$package"' in package_copy
     assert 'dpkg-query --control-path "$package" md5sums' in package_copy
