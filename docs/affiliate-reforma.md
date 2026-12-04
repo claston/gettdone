@@ -102,6 +102,17 @@ outras duas ofertas permanecem consultáveis no admin.
 - Rodar a suíte completa pelo runner, Ruff, lint de texto UTF-8/mojibake,
   lint de navegação e verificação sintática dos scripts JavaScript.
 
+A CI da PR #659 revelou uma incompatibilidade de dependências: instalações
+novas resolviam `opentelemetry-api==1.46.0`, cujo `get_logger` deixou de aceitar
+os argumentos posicionais usados por `fastapi==0.163.1`. Até `/health`
+falhava antes de alcançar a rota. O problema foi reproduzido com o teste
+existente `test_health_api.py` usando 1.46.0 em uma pasta isolada.
+`requirements-runtime.txt` fixa a versão compatível 1.45.2, também usada pelo
+venv da validação inicial. A restrição vale para produção e CI, sem desligar
+telemetria nem alterar o framework ou as regras de conversão. Reavaliar essa
+restrição ao atualizar o FastAPI; a [mudança incompatível está documentada
+na versão 1.46.0](https://github.com/open-telemetry/opentelemetry-python/releases/tag/v1.46.0).
+
 Publicar primeiro o backend compatível. Em seguida publicar o frontend,
 incluindo a página, a capa e todas as referências atualizadas ao script v7.
 Conferir as três opções no admin, o fluxo de download e o Hotlink após o deploy.
