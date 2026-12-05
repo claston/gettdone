@@ -3,12 +3,33 @@
 
   // Disable this experiment to restore the existing conversion survey.
   const ENABLED = true;
-  const courseId = window.location.pathname === "/curso-notas-explicativas.html" ? "dcne" : "powerbi";
-  const COURSE_PATH = courseId === "dcne" ? "/curso-notas-explicativas.html" : "/curso-excel-powerbi.html";
+  const ACTIVE_COURSE_ID = "reforma";
+  const COURSES = {
+    dcne: { path: "/curso-notas-explicativas.html" },
+    powerbi: {
+      path: "/curso-excel-powerbi.html",
+      image: "/assets/powerbi-dashboard-preview.svg",
+      title: "Aprenda a transformar planilhas em dashboards.",
+      description: "Organize dados e crie relatórios visuais com o curso de Excel e Power BI da Expert Cursos.",
+      action: "Conhecer Excel e Power BI",
+    },
+    reforma: {
+      path: "/kit-reforma-tributaria.html",
+      image: "/assets/kit-reforma-tributaria.png",
+      title: "Reforma Tributária: materiais visuais para seus clientes.",
+      description: "Conheça o kit da Amplicode com mais de 70 infográficos para redes sociais e atendimento.",
+      action: "Conhecer o kit",
+    },
+  };
+  const activeCourse = COURSES[ACTIVE_COURSE_ID];
+  const courseId = Object.keys(COURSES).find(function (id) {
+    return COURSES[id].path === window.location.pathname;
+  }) || ACTIVE_COURSE_ID;
+  const COURSE_PATH = COURSES[courseId].path;
   const SOURCES = { conversao: `ofxs|conversao|${courseId}`, email: `ofxs|email|${courseId}`, pagina: `ofxs|pagina|${courseId}` };
-  const ctaPath = `${window.location.pathname}?course=powerbi`;
+  const ctaPath = `${window.location.pathname}?course=${ACTIVE_COURSE_ID}`;
   const session = window.OfxSession;
-  const seenKey = "ofx_course_cta_seen_powerbi_v1";
+  const seenKey = `ofx_course_cta_seen_${ACTIVE_COURSE_ID}_v1`;
   let seen = new Set();
   try {
     const stored = JSON.parse(window.sessionStorage.getItem(seenKey) || "[]");
@@ -109,7 +130,7 @@
       panel.setAttribute("aria-labelledby", "course-promotion-title");
       const portrait = document.createElement("img");
       portrait.className = "course-promotion-image";
-      portrait.src = "/assets/powerbi-dashboard-preview.svg";
+      portrait.src = activeCourse.image;
       portrait.alt = "";
       portrait.width = 112;
       portrait.height = 112;
@@ -118,15 +139,15 @@
       content.className = "course-promotion-content";
       const title = document.createElement("h3");
       title.id = "course-promotion-title";
-      title.textContent = "Aprenda a transformar planilhas em dashboards.";
+      title.textContent = activeCourse.title;
       const description = document.createElement("p");
-      description.textContent = "Organize dados e crie relatórios visuais com o curso de Excel e Power BI da Expert Cursos.";
+      description.textContent = activeCourse.description;
       const link = document.createElement("a");
       link.className = "btn btn-secondary";
-      link.href = `${COURSE_PATH}?from=conversao`;
+      link.href = `${activeCourse.path}?from=conversao`;
       link.target = "_blank";
       link.rel = "noopener";
-      link.textContent = "Conhecer Excel e Power BI";
+      link.textContent = activeCourse.action;
       trackLink(link, "course_cta_click", ctaPath, recordVisibleImpression);
       content.append(title, description, link);
       panel.append(portrait, content);

@@ -1,7 +1,8 @@
 # Curso parceiro após a conversão gratuita
 
-> A oferta selecionada passou a ser Excel e Power BI. Consulte
-> [a implementação atual, medição e implantação](affiliate-powerbi.md).
+> A oferta selecionada passou a ser o Kit de Infográficos da Reforma Tributária.
+> Consulte [a implementação atual, medição e implantação](affiliate-reforma.md).
+> A campanha de [Excel e Power BI](affiliate-powerbi.md) também foi preservada.
 > O restante deste documento registra a apresentação anterior da Descomplicont;
 > sua página, Hotlink e histórico permanecem disponíveis para compatibilidade.
 

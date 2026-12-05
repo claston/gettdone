@@ -48,13 +48,15 @@ def test_worker_debian_ci_tests_the_canonical_production_image_on_every_main_pus
 def test_worker_images_replace_vulnerable_zstd_with_signed_security_package(name):
     dockerfile = (ROOT / name).read_text(encoding="utf-8")
     assert "signed-by=/usr/share/keyrings/debian-archive-keyring.gpg" in dockerfile
+    assert "https://snapshot.debian.org/archive/debian/20261026T022331Z/ sid main" in dockerfile
+    assert "https://deb.debian.org/debian sid main" not in dockerfile
     assert "https://security.debian.org/debian-security trixie-security main" in dockerfile
     assert "libzstd1=1.5.7+dfsg-1+deb13u1" in dockerfile
     install = next(line for line in dockerfile.splitlines() if "dpkg -i" in line)
     assert "/build/libzstd1_*.deb" in install
     # Copy the patched binaries with their authentic package inventory into runtime.
     package_copy = dockerfile.split("for package in", 1)[1].split("done", 1)[0]
-    assert "libzstd1; do" in package_copy
+    assert "libzstd1" in package_copy.split("; do", 1)[0].split()
     assert "dpkg-deb -x /build/${package}_*.deb /runtime-libs" in package_copy
     assert 'dpkg-query -s "$package"' in package_copy
     assert 'dpkg-query --control-path "$package" md5sums' in package_copy

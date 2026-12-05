@@ -10,7 +10,7 @@ from tests.ocr_conversion_http_helpers import public_client
 pytestmark = pytest.mark.real_http
 
 
-@pytest.mark.parametrize("course_id", ["dcne", "powerbi"])
+@pytest.mark.parametrize("course_id", ["dcne", "powerbi", "reforma"])
 def test_course_tracking_and_existing_downloads_over_http(tmp_path, course_id):
     with public_client(tmp_path) as client:
         assert client.post("/telemetry/events", json={"event_type": "course_cta_view"}).status_code == 401
@@ -19,8 +19,9 @@ def test_course_tracking_and_existing_downloads_over_http(tmp_path, course_id):
         response = client.post("/convert", files={"file": ("synthetic.csv", raw, "text/csv")})
         assert response.status_code == 200, response.text
         identifier = response.json()["analysis"]["analysis_id"]
-        course_path = "/curso-excel-powerbi.html" if course_id == "powerbi" else "/curso-notas-explicativas.html"
-        cta_path = "/ofx-convert.html?course=powerbi" if course_id == "powerbi" else "/ofx-convert.html"
+        course_path = {"dcne": "/curso-notas-explicativas.html", "powerbi": "/curso-excel-powerbi.html",
+                       "reforma": "/kit-reforma-tributaria.html"}[course_id]
+        cta_path = "/ofx-convert.html" + (f"?course={course_id}" if course_id != "dcne" else "")
         for event in ("course_cta_view", "course_cta_click", "course_page_view", "course_outbound_click"):
             response = client.post("/telemetry/events", json={
                 "event_type": event, "page_path": cta_path if event.startswith("course_cta_") else f"{course_path}?from=conversao",
@@ -46,7 +47,7 @@ def test_course_tracking_and_existing_downloads_over_http(tmp_path, course_id):
         assert visitors["total"] == 1
         assert visitors["items"][0]["course_page_views"] == 1
         assert visitors["items"][0]["course_outbound_clicks"] == 1
-        other_course = "dcne" if course_id == "powerbi" else "powerbi"
-        other = client.get(f"/admin/dashboard/overview?days=1&course_id={other_course}").json()
-        assert other["course_funnel"][0]["cta_view_people"] == 0
-        assert other["course_funnel"][0]["page_view_people"] == 0
+        for other_course in {"dcne", "powerbi", "reforma"} - {course_id}:
+            other = client.get(f"/admin/dashboard/overview?days=1&course_id={other_course}").json()
+            assert other["course_funnel"][0]["cta_view_people"] == 0
+            assert other["course_funnel"][0]["page_view_people"] == 0

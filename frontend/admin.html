@@ -107,11 +107,12 @@
       <section class="dashboard-block" aria-labelledby="dashboard-course-title">
         <div class="dashboard-block-heading">
           <div>
-            <h3 id="dashboard-course-title">Interesse no curso parceiro</h3>
-            <p class="muted compact">Pessoas distintas por curso, origem e período, excluindo administradores. Anônimos representam navegadores.</p>
+            <h3 id="dashboard-course-title">Interesse na oferta parceira</h3>
+            <p class="muted compact">Pessoas distintas por oferta, origem e período, excluindo administradores. Anônimos representam navegadores.</p>
           </div>
-          <label>Curso
+          <label>Oferta
             <select id="dashboard-course-id">
+              <option value="reforma">Reforma Tributária · Kit de infográficos</option>
               <option value="powerbi">Excel e Power BI</option>
               <option value="dcne">Descomplicont · Notas explicativas</option>
             </select>
@@ -124,7 +125,7 @@
             </select>
           </label>
         </div>
-        <div id="dashboard-course-funnel" class="dashboard-summary" aria-label="Funil do curso parceiro"></div>
+        <div id="dashboard-course-funnel" class="dashboard-summary" aria-label="Funil da oferta parceira"></div>
         <p class="muted compact">Os CTRs consideram cliques posteriores à exposição ou visita, na mesma origem e período. A saída para a Hotmart não confirma uma compra.</p>
         <button id="dashboard-course-visitors-btn" class="ghost" type="button">Ver visitantes de todas as origens</button>
       </section>
@@ -335,7 +336,7 @@
       <div class="panel-top">
         <div>
           <h2>Usuários ativos e potencial de compra</h2>
-          <p class="muted">Pessoas com conversões no período. Os filtros do curso também incluem visitantes sem conversões. O perfil de compra considera o uso do conversor.</p>
+          <p class="muted">Pessoas com conversões no período. Os filtros da oferta também incluem visitantes sem conversões. O perfil de compra considera o uso do conversor.</p>
         </div>
         <div class="actions">
           <label>
@@ -359,16 +360,17 @@
             <input id="active-users-prospect-only" type="checkbox" />
             Apenas sem plano pago
           </label>
-          <label>Curso dos indicadores de interesse
+          <label>Oferta dos indicadores de interesse
             <select id="active-users-course-id">
+              <option value="reforma">Reforma Tributária · Kit de infográficos</option>
               <option value="powerbi">Excel e Power BI</option>
               <option value="dcne">Descomplicont · Notas explicativas</option>
             </select>
           </label>
-          <label>Interesse no curso
+          <label>Interesse na oferta
             <select id="active-users-course-interest">
               <option value="all">Todos os usuários ativos</option>
-              <option value="visited">Visitou o curso</option>
+              <option value="visited">Visitou a página da oferta</option>
               <option value="outbound">Clicou para ver a oferta</option>
             </select>
           </label>
@@ -462,6 +464,6 @@
     </section>
   </main>
   <script src="./plan-commercial.js?v=1"></script>
-  <script src="./admin.js?v=27"></script>
+  <script src="./admin.js?v=28"></script>
 </body>
 </html>

@@ -1,5 +1,9 @@
 # Oferta de Excel e Power BI
 
+> A chamada ativa após a conversão passou para o kit da Reforma Tributária.
+> Consulte [affiliate-reforma.md](affiliate-reforma.md). Esta página registra
+> a campanha de Power BI, cujo conteúdo e histórico continuam disponíveis.
+
 ## Experiência e conteúdo
 
 A chamada após a conversão gratuita indica o combo **Excel e Power BI da

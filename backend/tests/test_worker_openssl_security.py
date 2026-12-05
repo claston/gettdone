@@ -87,13 +87,13 @@ def test_package_inventory_rejects_old_or_duplicate_records(tmp_path, checker):
     status = tmp_path / "var/lib/dpkg/status.d"
     status.mkdir(parents=True)
     package = status / "libssl3t64"
-    package.write_text("Package: libssl3t64\nVersion: 3.5.7-1~deb13u3\n", encoding="utf-8")
+    package.write_text("Package: libssl3t64\nVersion: 3.5.10-1~deb13u1\n", encoding="utf-8")
     checker.verify_package(tmp_path)
     (status / "duplicate").write_bytes(package.read_bytes())
     with pytest.raises(RuntimeError):
         checker.verify_package(tmp_path)
     (status / "duplicate").unlink()
-    package.write_text("Package: libssl3t64\nVersion: 3.5.6\n", encoding="utf-8")
+    package.write_text("Package: libssl3t64\nVersion: 3.5.7-1~deb13u3\n", encoding="utf-8")
     with pytest.raises(RuntimeError):
         checker.verify_package(tmp_path)
 
