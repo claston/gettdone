@@ -1,6 +1,6 @@
-# OFX Simples — UX Lab — Experimentos 01, 02, E.1 e E.2
+# OFX Simples — UX Lab — Experimentos 01, 02, E.1, E.2 e 3
 
-Sete protótipos navegáveis. **E.2 integra Conversor, Documentos, Clientes e Financeiro**, com conversão independente e importação opcional dos resultados. E1-A e E1-B continuam como referência financeira. A, B, C e D permanecem disponíveis para comparação; D não foi aprovado e foi preservado como registro do experimento. Projeto independente: não importa código, configurações, dados nem serviços do produto existente. O diretório `experiment-01` foi mantido para preservar os comandos do laboratório.
+Oito protótipos navegáveis. **Experimento 3 combina a fila de trabalho do modelo A com a consulta de movimentações E1-A**: importar documentos, identificar, conferir e enviar explicitamente ao Financeiro. E.2 permanece como comparação da experiência anterior com conversor. A, B, C, D, E1-A e E1-B também continuam disponíveis; D não foi aprovado e foi preservado como registro do experimento. Projeto independente: não importa código, configurações, dados nem serviços do produto existente. O diretório `experiment-01` foi mantido para preservar os comandos do laboratório.
 
 ## Executar
 
@@ -16,6 +16,7 @@ Abra **http://127.0.0.1:5173**. A página inicial permite escolher a alternativa
 
 | Rota                | Modelo de trabalho       | Como experimentar                                                                     |
 | ------------------- | ------------------------ | ------------------------------------------------------------------------------------- |
+| `/e3`               | Documentos → Financeiro   | Trabalhe na fila global, confira, envie os dados e revise a origem pela consulta financeira. |
 | `/e2`               | Experiência integrada    | Converta, revise e baixe; importe quando desejar e consulte os originais em Documentos. |
 | `/e1/a`             | Movimentações            | Pesquise, filtre, agrupe, corrija e exporte as linhas da consulta.                     |
 | `/e1/b`             | Financeiro               | Compare meses e contas; clique em um total para chegar às movimentações e ao extrato. |
@@ -33,6 +34,22 @@ npm run preview
 ```
 
 O endereço do preview será informado no terminal. Não é necessário configurar variáveis de ambiente, contas ou credenciais. Depois de instalar as dependências, o laboratório funciona sem acesso à internet. Nenhum documento é enviado a um servidor.
+
+## Experimentar o Experimento 3
+
+Abra **http://127.0.0.1:5173/e3**. Para manter este preview em outra porta, execute `npm run dev -- --port 5183 --strictPort` e abra **http://127.0.0.1:5183/e3**.
+
+1. Na **Central de Documentos**, use **Continuar trabalho**. Confira a primeira movimentação de Flora com o PDF original e corrija a diferença de R$ 50,00. **Confirmar e próximo** conclui a conferência e avança na fila; os dados ainda não foram enviados ao Financeiro.
+2. Em **Conferidos**, selecione o extrato de novembro do Café Aurora e escolha **Enviar para…**. A prévia mostra empresa, conta, período, saldos e os 37 movimentos. Confirme o envio e escolha **Ver no Financeiro**.
+3. A **Central Financeira** abre a consulta de movimentações no contexto de Aurora/novembro. **Extratos** mostra apenas os documentos enviados. A conta ainda sem extrato deixa a cobertura parcial explícita.
+4. Abra uma movimentação e escolha **Revisar documento de origem**. Ajuste a descrição, informe o motivo e confirme a correção no Financeiro. Antes dessa confirmação, a consulta conserva a versão anterior. **Histórico** mostra os ajustes e o original permanece intacto.
+5. Volte à Central de Documentos e use **Importar documentos** para receber os dois novos exemplos de extratos. Nota, comprovante e contrato também podem ser organizados e conferidos; não geram movimentos bancários neste experimento.
+
+**Exportar como** fica na revisão do documento. A consulta financeira também exporta suas linhas. Não há menu de conversor, troca de produto nem documentos dentro de um menu de cliente. **Reiniciar Experimento 3** restaura somente E3, após confirmação. No celular, use **Menu** e alterne **Dados / Original** durante a revisão.
+
+Os exemplos usam extração simulada. O recebimento de arquivos reais preserva o original, mas **não extrai dados nem executa OCR**. E3 usa `ofx-ux-lab-e3-v1`, isolado dos demais experimentos, sem backend ou transmissão externa.
+
+[Decisões, fluxo, limites e capturas de E3](docs/EXPERIMENT-03.md) · [Roteiros automatizados](tests/work.spec.ts)
 
 ## Experimentar E.2
 
@@ -140,6 +157,7 @@ O Playwright inicia e encerra seu próprio Vite em `127.0.0.1:4175`. Não execut
 - [Roteiros de D](tests/central.spec.ts): os dez cenários, relações manuais e inversas, desfazer, descoberta progressiva, duplicidade, busca, retomada, isolamento do conversor, conteúdo dos downloads e capturas em desktop/celular.
 - [Roteiros de E.1](tests/finance.spec.ts): busca, agrupamentos, colunas, seleção, exportação de todas as páginas, correções reversíveis, original preservado, cobertura, importação repetida, detalhamento de totais, retomada e ausência de chamadas externas.
 - [Roteiros de E.2](tests/integrated.spec.ts): conversão independente, correção e importação, conta nova, retorno ao Financeiro, duplicidade, documentos sem movimentos, originais preservados, upload real sem extração, clientes, detalhamento, retomada, isolamento de E.1 e capturas.
+- [Roteiros de E3](tests/work.spec.ts): fila global, identificação, conferência sem incorporação, envio explícito, seleção mista, revisão pela origem, correção com motivo, importação, duplicidade, retomada, exportação contextual, reset isolado e capturas.
 - [Capturas automatizadas](tests/screenshots.spec.ts): início, A/B/C, revisão, pasta do cliente e exportação em desktop (1440 × 1000) e celular (390 × 664, Chromium com emulação de dispositivo).
 - `npm run screenshots` atualiza somente as capturas.
 - `npx playwright show-report` abre o relatório da última execução.
@@ -153,6 +171,8 @@ Para executar somente E.1, use `npx playwright test tests/finance.spec.ts`. Para
 
 Para executar somente E.2, use `npx playwright test tests/integrated.spec.ts`. Para suas 17 capturas, use `npx playwright test tests/integrated.spec.ts --grep capturas`.
 
+Para executar somente E3, use `npm run test:e2e -- tests/work.spec.ts`. Para suas oito capturas, acrescente `--grep capturas`.
+
 ## Organização mínima
 
 Validação do Experimento 01 em 29/11/2026, Windows com Node **22.23.5** e Chromium **145**: **4 testes unitários e 22 cenários Playwright passaram**; TypeScript, build, ESLint e scan de UTF-8/mojibake concluídos. Foram registradas **21 capturas**. O build informa um aviso de tamanho de bundle pelas bibliotecas locais de PDF e Excel; isso não impede a execução do experimento. A adaptação móvel é validada em emulação Chromium, não em dispositivos físicos ou Safari.
@@ -160,6 +180,8 @@ Validação do Experimento 01 em 29/11/2026, Windows com Node **22.23.5** e Chro
 `src/data.ts` contém a base e as regras simples do experimento; `App.tsx` contém as três experiências; `Review.tsx` faz a conferência; `PdfPreview.tsx` mostra o original; `TransferDialogs.tsx` cuida do envio e da preparação; `files.ts` cria PDFs e downloads. React, TypeScript, Vite e Lucide, com CSS local e controles nativos acessíveis. Sem biblioteca de UI adicional: as três alternativas têm necessidades visuais distintas e controles simples.
 
 Todos os arquivos do laboratório estão nesta pasta. Removê-la reverte o experimento sem alterar o produto em produção.
+
+E3 está em `src/work`: `WorkApp.tsx` organiza as duas áreas; `Documents.tsx` apresenta a fila; `Review.tsx` confere documentos; `Transfers.tsx` recebe arquivos e confirma envios; `Financial.tsx` reutiliza a tabela do E1-A; `model.ts` separa preparação e movimentos aceitos; `files.ts` preserva originais e exporta dados. Não reutiliza o frontend financeiro de produção nem modifica A, E1-A ou E.2.
 
 D está em `src/central`: `Central.tsx` organiza as quatro entradas; `Investigation.tsx` mantém a investigação no contexto; `model.ts` concentra exemplos e regras locais; `Origin.tsx` e `files.ts` preservam as fontes e geram downloads. Não há dependências novas nem alterações no backend de produção.
 
