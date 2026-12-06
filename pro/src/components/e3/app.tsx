@@ -294,18 +294,25 @@ export function E3App() {
                     search,
                     client,
                     status: tab,
-                    offset: String(offset),
+                    offset: "0",
                   });
-                  const current = await request<WorkPage>(
-                    `/api/pro/document-work?${q}`,
-                  );
+                  let current: WorkPage;
+                  let next;
+                  do {
+                    current = await request<WorkPage>(
+                      `/api/pro/document-work?${q}`,
+                    );
+                    next = current.items.find(
+                      (d) =>
+                        d.analysis_id !== review &&
+                        d.status === "completed" &&
+                        ["identity", "pending"].includes(d.work_status),
+                    );
+                    if (next || current.next_offset === null) break;
+                    q.set("offset", String(current.next_offset));
+                  } while (true);
                   setData(current);
-                  const next = current.items.find(
-                    (d) =>
-                      d.analysis_id !== review &&
-                      d.status === "completed" &&
-                      ["identity", "pending"].includes(d.work_status),
-                  );
+                  setOffset(Number(q.get("offset")));
                   navigate({
                     review: next?.analysis_id ?? null,
                     movement: null,

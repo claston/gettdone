@@ -14,10 +14,16 @@ const mocks = vi.hoisted(() => ({
   preview: vi.fn(),
   confirm: vi.fn(),
   push: vi.fn(),
+  query: "",
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(mocks.query),
+}));
+vi.mock("./review", () => ({
+  Review: ({ complete }: { complete(): Promise<void> }) => (
+    <button onClick={() => void complete()}>Confirmar e próximo</button>
+  ),
 }));
 vi.mock("@/components/pro-session-gate", () => ({
   useProSession: () => ({ user: { name: "Teste" }, logout: vi.fn() }),
@@ -41,6 +47,7 @@ vi.mock("./api", async (original) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.query = "";
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
     configurable: true,
     value() {
@@ -68,6 +75,56 @@ beforeEach(() => {
     counts: { pending: 1, identity: 1, all: 1 },
     next_offset: null,
   });
+});
+
+it("continues the same filtered queue when its next pending document is on another page", async () => {
+  mocks.query = "tab=all&client=client-a";
+  mocks.request.mockImplementation((path: string) => {
+    const query = new URL(path, "http://localhost").searchParams;
+    return Promise.resolve({
+      items:
+        query.get("offset") === "50"
+          ? [
+              {
+                analysis_id: "next-document",
+                filename: "Novembro.pdf",
+                job_id: "next-job",
+                status: "completed",
+                work_status: "pending",
+              },
+            ]
+          : Array.from({ length: 50 }, (_, i) => ({
+              analysis_id: `reviewed-${i}`,
+              job_id: `job-${i}`,
+              filename: "Conferido.pdf",
+              status: "completed",
+              work_status: "reviewed",
+            })),
+      total: 51,
+      counts: { all: 51, pending: 1 },
+      next_offset: query.get("offset") === "50" ? null : 50,
+    });
+  });
+  const view = render(<E3App />);
+  fireEvent.change(screen.getByLabelText("Buscar documento ou cliente"), {
+    target: { value: "novembro" },
+  });
+  mocks.query += "&review=current";
+  view.rerender(<E3App />);
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar e próximo" }));
+  await waitFor(() =>
+    expect(mocks.push).toHaveBeenCalledWith(
+      expect.stringContaining("review=next-document"),
+    ),
+  );
+  const secondPage = mocks.request.mock.calls.find(([path]) =>
+    String(path).includes("offset=50"),
+  );
+  expect(secondPage).toBeDefined();
+  const query = new URL(secondPage![0], "http://localhost").searchParams;
+  expect(query.get("client")).toBe("client-a");
+  expect(query.get("search")).toBe("novembro");
+  expect(query.get("status")).toBe("all");
 });
 
 it("keeps the queue behind an import dialog and shows submission failures inside it", async () => {

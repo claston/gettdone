@@ -351,6 +351,11 @@ class PostgresMovementRepository:
             if operation_id in (analysis["metadata"].get("legacy_edit_operations") or {}) and (
                     mark_reviewed or expected_version is not None or expected_movement_versions):
                 raise AnalysisEditConflictError
+            if (overrides.get('document_type') and lifecycle
+                    and lifecycle['state'] in {'accepted', 'legacy_accepted'}
+                    and (editing_context == 'financial' or lifecycle['intent'] == 'explicit')):
+                raise ValueError('Este documento já está no Financeiro. '
+                                 'A alteração de tipo exige revisar sua utilização antes de continuar.')
             legacy_receipt = self._legacy_receipt(conn, analysis, operation_id, edits=edits,
                                                   expected_updated_at=expected_updated_at, overrides=overrides)
             if legacy_receipt is not None:
@@ -418,14 +423,47 @@ class PostgresMovementRepository:
                     # No extracted PDF geometry is fabricated for manual rows.
                     if not row.get("transaction_id"):
                         row["transaction_id"] = f"txn_{uuid4().hex}"
-                    movement = self._insert_row(conn, scope, row, ordinal, analysis["currency"], baseline=False)
+                    destination = None
+                    if editing_context is not None:
+                        patch = next((item for item in edits if item.get('action') == 'insert'
+                                      and item.get('transaction_id') == row['transaction_id']), {})
+                        anchor_id = patch.get('anchor_transaction_id')
+                        anchor = by_id.get(anchor_id) if anchor_id else None
+                        if anchor_id and (anchor is None or anchor['is_deleted']):
+                            raise ValueError('Escolha um movimento ativo deste documento como referência para a conta.')
+                        if anchor:
+                            destination = anchor['account_id']
+                        else:
+                            destinations = {m['account_id'] for m in original if not m['is_deleted']}
+                            if len(destinations) > 1:
+                                raise ValueError('Escolha um movimento de referência para identificar a conta da inclusão.')
+                            destination = next(iter(destinations), None)
+                        if editing_context == 'financial' and destination is None:
+                            raise ValueError('A inclusão no Financeiro precisa de uma conta identificada neste documento.')
+                    movement = self._insert_row(conn, scope, row, ordinal, analysis["currency"],
+                                                baseline=False, account_id=destination)
                 elif before != row or old["review_state"] != review_state:
+                    destination = old['account_id']
+                    if editing_context is not None and old['is_deleted'] and not row.get('is_deleted') and destination is None:
+                        patch = next((item for item in edits if item.get('row_id') == row['transaction_id']), {})
+                        anchor_id = patch.get('anchor_transaction_id')
+                        anchor = by_id.get(anchor_id) if anchor_id else None
+                        if anchor_id and (anchor is None or anchor['is_deleted']):
+                            raise ValueError('Escolha um movimento ativo deste documento como referência para a conta.')
+                        if anchor:
+                            destination = anchor['account_id']
+                        else:
+                            destinations = {m['account_id'] for m in original if not m['is_deleted']}
+                            if len(destinations) == 1:
+                                destination = next(iter(destinations))
+                        if editing_context == 'financial' and destination is None:
+                            raise ValueError('Escolha a conta para restaurar este movimento no Financeiro.')
                     changed = conn.execute(f"""UPDATE {self.p}bank_movements SET movement_date = %s, amount = %s,
                         description = %s, is_deleted = %s, attributes = %s, ordinal = %s, version = version + 1,
-                        review_state = %s WHERE id = %s AND version = %s RETURNING *""",
+                        review_state = %s, account_id = %s WHERE id = %s AND version = %s RETURNING *""",
                         (date.fromisoformat(row["date"]), exact_amount(row["amount"]), row["description"],
                          bool(row.get("is_deleted")), Jsonb({k: v for k, v in row.items() if k not in _TYPED}),
-                         ordinal, review_state, old["id"], old["version"])).fetchone()
+                         ordinal, review_state, destination, old["id"], old["version"])).fetchone()
                     if changed is None:
                         raise AnalysisEditConflictError
                     movement = changed
@@ -437,8 +475,10 @@ class PostgresMovementRepository:
                     (analysis_id,movement_id,version,operation_id,actor_id,channel,before_value,after_value)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (scope.analysis_id, movement["id"], movement["version"], operation_id, scope.actor_id, channel,
-                     Jsonb({"row": before, "review_state": old["review_state"]}) if before else None,
-                     Jsonb({"row": row, "review_state": movement["review_state"]})))
+                     Jsonb({"row": before, "review_state": old["review_state"],
+                            "account_id": old['account_id']}) if before else None,
+                     Jsonb({"row": row, "review_state": movement["review_state"],
+                            "account_id": movement['account_id']})))
             updated = conn.execute(f"""UPDATE {self.p}canonical_analyses SET version = version + 1, metadata = %s
                 WHERE analysis_id = %s AND version = %s RETURNING *""",
                 (Jsonb(self._metadata(content)), scope.analysis_id, analysis["version"])).fetchone()

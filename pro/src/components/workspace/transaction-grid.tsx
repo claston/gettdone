@@ -127,6 +127,8 @@ export function TransactionGrid({
   syncPaused = false,
   selectedFromPdf = false,
   activePage,
+  addDisabled = false,
+  onRequestRemove,
 }: {
   conversion: Conversion;
   onUpdate(
@@ -155,6 +157,8 @@ export function TransactionGrid({
   syncPaused?: boolean;
   selectedFromPdf?: boolean;
   activePage: number | null;
+  addDisabled?: boolean;
+  onRequestRemove?(transactionId: string): void;
 }) {
   const updateRef = useRef(onUpdate);
   useLayoutEffect(() => {
@@ -223,7 +227,7 @@ export function TransactionGrid({
       (selectedFromPdf || belongsToPage(row)),
   );
   const readingTarget =
-    !selectedFromPdf && readingPosition?.page === activePage
+    !selectedFromPdf && readingPosition && readingPosition.page === activePage
       ? transactionAtReadingPosition(visible, readingPosition)
       : undefined;
   const targetId =
@@ -413,12 +417,13 @@ export function TransactionGrid({
         </label>
         <button
           className="secondary-button small"
+          disabled={addDisabled}
           onClick={() => setAdding(true)}
         >
           <Plus size={14} /> Adicionar
         </button>
       </div>
-      {activePage !== null && !targetId && !sync.editing && (
+      {activePage != null && !targetId && !sync.editing && (
         <div className="page-sync-notice" role="status">
           {hasPageRows
             ? `Página ${activePage}: nenhum lançamento visível neste filtro`
@@ -722,8 +727,10 @@ export function TransactionGrid({
                             className="row-action"
                             aria-label={`Remover ${transaction.description}`}
                             onClick={() =>
-                              window.confirm("Remover este lançamento?") &&
-                              onRemove(transaction.id)
+                              onRequestRemove
+                                ? onRequestRemove(transaction.id)
+                                : window.confirm("Remover este lançamento?") &&
+                                  onRemove(transaction.id)
                             }
                           >
                             <Trash2 size={14} />

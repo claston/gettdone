@@ -16,10 +16,19 @@ class DocumentWork:
             cte = f'''WITH documents AS (
                 SELECT j.job_id,j.batch_id,j.document->>'filename' AS filename,j.status,
                     j.created_at,LEAST(j.expires_at,b.expires_at,a.expires_at) AS expires_at,
-                    a.analysis_id,a.version,a.client_id,c.name AS client_name,l.state AS lifecycle,
+                    COALESCE(a.analysis_id,CASE WHEN j.result_payload->'analysis'->'financial_document' IS NOT NULL
+                        AND j.result_payload->'analysis'->'financial_document'<>'null'::jsonb THEN j.result_analysis_id END) AS analysis_id,
+                    a.version,COALESCE(a.client_id,x.client_id) AS client_id,c.name AS client_name,l.state AS lifecycle,
+                    (a.analysis_id IS NOT NULL AND COALESCE(a.metadata->'financial_document','null'::jsonb)='null'::jsonb) AS can_send,
                     CASE WHEN l.state IN ('accepted','legacy_accepted') THEN 'sent'
                         WHEN j.status<>'completed' THEN 'processing'
-                        WHEN a.analysis_id IS NULL THEN 'unsupported'
+                        WHEN a.analysis_id IS NULL THEN CASE
+                            WHEN COALESCE(j.result_payload->'analysis'->'financial_document','null'::jsonb)='null'::jsonb THEN 'unsupported'
+                            WHEN x.client_id IS NULL THEN 'identity'
+                            WHEN j.result_payload->>'reviewed_at' IS NOT NULL
+                                AND j.result_payload->>'reviewed_at'>=COALESCE(j.result_payload->'analysis'->>'updated_at','')
+                                AND j.result_payload->>'reviewed_at'>=COALESCE(x.updated_at,'') THEN 'reviewed'
+                            ELSE 'pending' END
                         WHEN a.client_id IS NULL OR EXISTS(SELECT 1 FROM {repo.p}bank_movements m
                             WHERE m.analysis_id=a.analysis_id AND NOT m.is_deleted AND m.account_id IS NULL) THEN 'identity'
                         WHEN a.metadata->>'reviewed_at' IS NOT NULL THEN 'reviewed'
@@ -31,7 +40,8 @@ class DocumentWork:
                 LEFT JOIN {repo.p}canonical_analyses a ON a.analysis_id=j.result_analysis_id
                     AND a.job_id=j.job_id AND a.organization_id=o.id
                 LEFT JOIN {repo.p}canonical_analysis_lifecycle l ON l.analysis_id=a.analysis_id
-                LEFT JOIN {repo.p}pro_clients c ON c.id=a.client_id AND c.organization_id=o.id
+                LEFT JOIN {repo.p}pro_conversion_contexts x ON x.job_id=j.job_id AND x.organization_id=o.id
+                LEFT JOIN {repo.p}pro_clients c ON c.id=COALESCE(a.client_id,x.client_id) AND c.organization_id=o.id
                 WHERE b.identity_type='user' AND b.identity_id=%(actor)s
                     AND j.identity->>'identity_type'='user' AND j.identity->>'identity_id'=%(actor)s
                     AND j.financial_intent='explicit' AND j.pro_document_purged_at IS NULL

@@ -2,6 +2,7 @@ import { Check, ChevronRight, FileText, ListTodo } from "lucide-react";
 import { statusNames, type WorkItem, type WorkPage } from "./api";
 
 const canSelect = (document: WorkItem) =>
+  document.can_send !== false &&
   document.status === "completed" &&
   document.work_status === "reviewed" &&
   Boolean(document.analysis_id);

@@ -1,11 +1,35 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Review } from "./review";
+import type { PdfReviewControls } from "@/components/workspace/pdf-interactions";
+import type { PdfReadingPosition } from "@/components/workspace/source-location";
 const request = vi.hoisted(() => vi.fn());
 const identify = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 vi.mock("./api", () => ({ request }));
 vi.mock("./original", () => ({
-  Original: () => <div>Original preservado</div>,
+  Original: ({
+    review,
+    onReadingPosition,
+    page,
+  }: {
+    review?: PdfReviewControls;
+    page?: number;
+    onReadingPosition?(position: PdfReadingPosition): void;
+  }) => (
+    <div>
+      Original preservado
+      <output aria-label="Página do original">{page}</output>
+      <button onClick={() => review?.onSelect("stable", 1)}>
+        Selecionar no original
+      </button>
+      <button onClick={() => review?.onSelect("stable", 2)}>
+        Selecionar continuação na segunda página
+      </button>
+      <button onClick={() => onReadingPosition?.({ page: 1, fraction: 0.82 })}>
+        Continuar leitura do original
+      </button>
+    </div>
+  ),
 }));
 vi.mock("@/data/central-service", () => ({
   centralService: {
@@ -28,6 +52,21 @@ const doc = {
   history: [],
   opening_balance: null,
   closing_balance: null,
+  analysis: {
+    authority: "postgres_v1",
+    version: 4,
+    movement_ids: { stable: "m" },
+    movement_versions: { stable: 1 },
+    file_type: "csv",
+    preview_transactions: [
+      {
+        transaction_id: "stable",
+        date: "2026-10-02",
+        amount: 125.5,
+        description: "Original",
+      },
+    ],
+  },
   movements: [
     {
       id: "m",
@@ -60,6 +99,77 @@ describe("E3 financial correction", () => {
     );
     URL.createObjectURL = vi.fn(() => "blob:test");
     URL.revokeObjectURL = vi.fn();
+  });
+  it("resumes following the original after a PDF selection without changing transactions", async () => {
+    request.mockResolvedValue({
+      ...structuredClone(doc),
+      filename: "source.pdf",
+      analysis: {
+        ...doc.analysis,
+        file_type: "pdf",
+        preview_transactions: [
+          {
+            ...doc.analysis.preview_transactions[0],
+            source_page: 1,
+            source_regions: [
+              { page: 1, left: 0.1, top: 0.1, width: 0.5, height: 0.04 },
+              { page: 2, left: 0.1, top: 0.1, width: 0.5, height: 0.04 },
+            ],
+          },
+          {
+            ...doc.analysis.preview_transactions[0],
+            transaction_id: "later",
+            description: "Mais abaixo",
+            source_page: 1,
+            source_regions: [
+              { page: 1, left: 0.1, top: 0.8, width: 0.5, height: 0.04 },
+            ],
+          },
+        ],
+      },
+    });
+    render(
+      <Review
+        id="a"
+        catalog={{ clients: [], accounts: [], periods: [] }}
+        close={() => {}}
+        sent={() => {}}
+        onCatalog={() => {}}
+      />,
+    );
+    await screen.findByLabelText("Descrição de Original");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continuar leitura do original" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("Descrição de Mais abaixo").closest("tr"),
+      ).toHaveAttribute("aria-current", "true"),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Selecionar no original" }),
+    );
+    expect(
+      screen.getByLabelText("Descrição de Original").closest("tr"),
+    ).toHaveAttribute("aria-current", "true");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continuar leitura do original" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("Descrição de Mais abaixo").closest("tr"),
+      ).toHaveAttribute("aria-current", "true"),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Selecionar continuação na segunda página",
+      }),
+    );
+    expect(screen.getByLabelText("Página do original")).toHaveTextContent("2");
+    expect(
+      screen.getByLabelText("Descrição de Original").closest("tr"),
+    ).toHaveAttribute("aria-current", "true");
+    expect(request.mock.calls.filter(([, body]) => body)).toHaveLength(0);
   });
   it("keeps accounts with the same agency and number in different banks separate", async () => {
     request.mockResolvedValue({
@@ -159,7 +269,7 @@ describe("E3 financial correction", () => {
     expect(
       screen.getByRole("button", { name: "Confirmar e próximo" }),
     ).toBeDisabled();
-    expect(screen.getByLabelText("Descrição 1")).toBeDisabled();
+    expect(screen.getByLabelText("Descrição de Original")).toBeDisabled();
     fireEvent.change(
       screen.getByLabelText("Conta não identificada no arquivo"),
       {
@@ -195,7 +305,7 @@ describe("E3 financial correction", () => {
         onCatalog={() => {}}
       />,
     );
-    fireEvent.change(await screen.findByLabelText("Descrição 1"), {
+    fireEvent.change(await screen.findByLabelText("Descrição de Original"), {
       target: { value: "Corrigido" },
     });
     fireEvent.click(
@@ -208,16 +318,25 @@ describe("E3 financial correction", () => {
       screen.getByRole("button", { name: "Confirmar atualização" }),
     );
     await waitFor(() => expect(finish).toBeDefined());
-    expect(screen.getByLabelText("Descrição 1")).toBeDisabled();
+    expect(screen.getByLabelText("Descrição de Corrigido")).toBeDisabled();
     finish!({
       ...doc,
       version: 5,
       movements: [{ ...doc.movements[0], description: "Corrigido" }],
+      analysis: {
+        ...doc.analysis,
+        version: 5,
+        preview_transactions: [
+          { ...doc.analysis.preview_transactions[0], description: "Corrigido" },
+        ],
+      },
     });
     await waitFor(() =>
-      expect(screen.getByLabelText("Descrição 1")).toBeEnabled(),
+      expect(screen.getByLabelText("Descrição de Corrigido")).toBeEnabled(),
     );
-    expect(screen.getByLabelText("Descrição 1")).toHaveValue("Corrigido");
+    expect(screen.getByLabelText("Descrição de Corrigido")).toHaveValue(
+      "Corrigido",
+    );
   });
   it("advances the queue only after confirming and reading the committed document", async () => {
     const complete = vi.fn().mockResolvedValue(undefined);
@@ -286,7 +405,7 @@ describe("E3 financial correction", () => {
         onCatalog={() => {}}
       />,
     );
-    const input = await screen.findByLabelText("Descrição 1");
+    const input = await screen.findByLabelText("Descrição de Original");
     fireEvent.change(input, { target: { value: "Corrigido" } });
     expect(request.mock.calls.filter((c) => c[1])).toHaveLength(0);
     fireEvent.click(
@@ -321,7 +440,11 @@ describe("E3 financial correction", () => {
   it("keeps the draft and exposes a version conflict without claiming success", async () => {
     request.mockImplementation((_path, body) =>
       body
-        ? Promise.reject(new Error("Os dados mudaram. Atualize a consulta."))
+        ? Promise.reject(
+            Object.assign(new Error("Os dados mudaram. Atualize a consulta."), {
+              status: 409,
+            }),
+          )
         : Promise.resolve(structuredClone(doc)),
     );
     render(
@@ -333,7 +456,7 @@ describe("E3 financial correction", () => {
         onCatalog={() => {}}
       />,
     );
-    fireEvent.change(await screen.findByLabelText("Descrição 1"), {
+    fireEvent.change(await screen.findByLabelText("Descrição de Original"), {
       target: { value: "Meu rascunho" },
     });
     fireEvent.click(
@@ -348,6 +471,152 @@ describe("E3 financial correction", () => {
     expect(
       await screen.findByText("Os dados mudaram. Atualize a consulta."),
     ).toBeVisible();
-    expect(screen.getByLabelText("Descrição 1")).toHaveValue("Meu rascunho");
+    expect(screen.getByLabelText("Descrição de Meu rascunho")).toHaveValue(
+      "Meu rascunho",
+    );
+  });
+  it("autosaves preparation without incorporating it and uses the latest version for review", async () => {
+    let current = {
+      ...structuredClone(doc),
+      state: "prepared",
+      reviewed: false,
+      blockers: [],
+    };
+    request.mockImplementation((_path, body) => {
+      if (body) {
+        current = {
+          ...current,
+          version: current.version + 1,
+          reviewed: !!body.reviewed,
+          analysis: {
+            ...current.analysis,
+            version: current.version + 1,
+            preview_transactions: current.analysis.preview_transactions.map(
+              (row) => ({ ...row, ...body.edits[0] }),
+            ),
+          },
+        };
+        return Promise.resolve({});
+      }
+      return Promise.resolve(structuredClone(current));
+    });
+    render(
+      <Review
+        id="a"
+        catalog={{ clients: [], accounts: [], periods: [] }}
+        close={() => {}}
+        sent={() => {}}
+        onCatalog={() => {}}
+      />,
+    );
+    fireEvent.change(await screen.findByLabelText("Descrição de Original"), {
+      target: { value: "Preparado" },
+    });
+    await waitFor(
+      () =>
+        expect(request).toHaveBeenCalledWith(
+          "/api/pro/document-work/a",
+          expect.objectContaining({
+            editing_context: "preparation",
+            reviewed: false,
+          }),
+        ),
+      { timeout: 2500 },
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Confirmar e próximo" }),
+      ).toBeEnabled(),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar e próximo" }),
+    );
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "/api/pro/document-work/a",
+        expect.objectContaining({ expected_version: 5, reviewed: true }),
+      ),
+    );
+    expect(
+      request.mock.calls.some(([path]) =>
+        path.includes("financial-incorporations"),
+      ),
+    ).toBe(false);
+  });
+  it("resolves an unknown save with the same operation identity before unlocking edits", async () => {
+    let attempts = 0;
+    request.mockImplementation((path, body) => {
+      if (body) {
+        attempts++;
+        return attempts === 1
+          ? Promise.reject(new Error("Conexão interrompida"))
+          : Promise.resolve({});
+      }
+      if (path.includes("/operations/"))
+        return Promise.reject(
+          Object.assign(new Error("Ainda não confirmada"), { status: 404 }),
+        );
+      return Promise.resolve(structuredClone(doc));
+    });
+    render(
+      <Review
+        id="a"
+        catalog={{ clients: [], accounts: [], periods: [] }}
+        close={() => {}}
+        sent={() => {}}
+        onCatalog={() => {}}
+      />,
+    );
+    fireEvent.change(await screen.findByLabelText("Descrição de Original"), {
+      target: { value: "Corrigido" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar correção no Financeiro" }),
+    );
+    fireEvent.change(screen.getByLabelText("Motivo da correção"), {
+      target: { value: "Conferido no PDF" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar atualização" }),
+    );
+    await screen.findByText("Conexão interrompida");
+    expect(screen.getByLabelText("Descrição de Corrigido")).toBeDisabled();
+    expect(screen.getByLabelText("Motivo da correção")).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Exportar como" }),
+    ).toBeDisabled();
+    // The confirmation remains reviewable; retry does not issue a new command.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar atualização" }),
+    );
+    await waitFor(() => expect(attempts).toBe(2));
+    const writes = request.mock.calls.filter(([, body]) => body);
+    expect(writes[1][1]).toEqual(writes[0][1]);
+  });
+  it("excludes and restores a row locally without affecting Finance before confirmation", async () => {
+    render(
+      <Review
+        id="a"
+        catalog={{ clients: [], accounts: [], periods: [] }}
+        close={() => {}}
+        sent={() => {}}
+        onCatalog={() => {}}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remover Original" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Excluir movimento" }));
+    expect(screen.getByLabelText("Descrição de Original")).toHaveAttribute(
+      "readonly",
+    );
+    expect(request.mock.calls.filter(([, body]) => body)).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Restaurar Original" }));
+    expect(screen.getByLabelText("Descrição de Original")).not.toHaveAttribute(
+      "readonly",
+    );
+    expect(
+      screen.getByRole("button", { name: "Confirmar correção no Financeiro" }),
+    ).toBeDisabled();
   });
 });
