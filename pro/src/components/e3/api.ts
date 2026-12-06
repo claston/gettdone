@@ -4,6 +4,14 @@ import type { FinancialMonth } from "@/data/financial-center-service";
 const api = createProApiClient({
   apiUrl: process.env.NEXT_PUBLIC_API_URL ?? "/",
 });
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
 export async function request<T>(
   path: string,
   body?: unknown,
@@ -29,22 +37,29 @@ export async function request<T>(
         "Confira as datas e os filtros da consulta. O período deve ter até 12 meses.",
       );
     if (response.status === 409)
-      throw new Error(
-        "Os dados mudaram. Atualize a consulta antes de confirmar novamente.",
+      throw new RequestError(
+        "Os dados mudaram. Compare a versão salva com suas alterações antes de continuar.",
+        409,
       );
     if (response.status === 403)
-      throw new Error(
+      throw new RequestError(
         "Seu acesso não permite esta operação. Confira sua sessão e seu plano.",
+        403,
       );
     if (response.status === 404)
-      throw new Error(
+      throw new RequestError(
         "Este documento não está mais disponível para sua conta. Atualize a consulta.",
+        404,
       );
-    throw new Error("Não foi possível concluir a operação. Tente novamente.");
+    throw new RequestError(
+      "Não foi possível concluir a operação. Confira os dados e tente novamente.",
+      response.status,
+    );
   }
   return response.json() as Promise<T>;
 }
 export type WorkItem = {
+  can_send?: boolean;
   job_id: string;
   batch_id: string;
   filename: string;
@@ -65,21 +80,38 @@ export type Document = PreparedDocument & {
   batch_id: string;
   opening_balance: string | null;
   closing_balance: string | null;
+  imported_at?: string;
   history: Array<{
     operation_id: string;
     version: number;
     channel: string;
-    metadata_change: { reason?: string };
+    actor_name?: string;
+    metadata_change: {
+      reason?: string;
+      command?: string;
+      before?: { document_type?: string };
+      after?: { document_type?: string };
+    };
     created_at?: string;
     changes?: Array<{
       before_value: {
-        row?: { description?: string; amount?: string; date?: string };
+        row?: HistoryRow;
+        account_id?: string;
       } | null;
       after_value: {
-        row?: { description?: string; amount?: string; date?: string };
+        row?: HistoryRow;
+        account_id?: string;
       };
     }>;
   }>;
+};
+export type HistoryRow = {
+  description?: string;
+  amount?: string;
+  date?: string;
+  document_number?: string;
+  is_deleted?: boolean;
+  review_regions?: unknown[];
 };
 export type FinancialReport = FinancialMonth & {
   period: { start: string; end: string };

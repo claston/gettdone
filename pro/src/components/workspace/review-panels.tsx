@@ -8,11 +8,26 @@ import {
   type ReactNode,
 } from "react";
 
-export function ReviewPanels({ children }: { children: ReactNode }) {
+export function ReviewPanels({
+  children,
+  dataFirst = false,
+  className = "",
+  originalLabel = "PDF",
+}: {
+  children: ReactNode;
+  dataFirst?: boolean;
+  className?: string;
+  originalLabel?: string;
+}) {
   const container = useRef<HTMLDivElement>(null);
-  const [share, setShare] = useState(45);
+  const initial = dataFirst ? 53 : 45;
+  const [share, setShare] = useState(initial);
   const [collapsed, setCollapsed] = useState<"pdf" | "data" | null>(null);
   const panels = Children.toArray(children);
+  const left = dataFirst ? "data" : "pdf",
+    right = dataFirst ? "pdf" : "data";
+  const label = (panel: "data" | "pdf") =>
+    `${collapsed === panel ? "Mostrar" : "Recolher"} ${panel === "pdf" ? originalLabel : "lançamentos"}`;
   const changeShare = (value: number) => {
     setCollapsed(null);
     setShare(Math.max(25, Math.min(75, value)));
@@ -20,12 +35,12 @@ export function ReviewPanels({ children }: { children: ReactNode }) {
   return (
     <div
       ref={container}
-      className="review-stage resizable-panels"
+      className={`review-stage resizable-panels ${className}`}
       data-collapsed={collapsed ?? undefined}
       style={
         {
-          "--pdf-width": `${share}fr`,
-          "--data-width": `${100 - share}fr`,
+          "--pdf-width": `${dataFirst ? 100 - share : share}fr`,
+          "--data-width": `${dataFirst ? share : 100 - share}fr`,
         } as CSSProperties
       }
     >
@@ -33,31 +48,31 @@ export function ReviewPanels({ children }: { children: ReactNode }) {
       <div className="panel-divider">
         <button
           type="button"
-          aria-label={collapsed === "pdf" ? "Mostrar PDF" : "Recolher PDF"}
-          title={collapsed === "pdf" ? "Mostrar PDF" : "Recolher PDF"}
+          aria-label={label(left)}
+          title={label(left)}
           onClick={() =>
-            setCollapsed((value) => (value === "pdf" ? null : "pdf"))
+            setCollapsed((value) => (value === left ? null : left))
           }
         >
           ‹
         </button>
         <div
           role="separator"
-          aria-label="Ajustar largura do PDF e dos lançamentos"
+          aria-label={`Ajustar largura do ${originalLabel} e dos lançamentos`}
           aria-orientation="vertical"
           aria-valuemin={25}
           aria-valuemax={75}
           aria-valuenow={Math.round(share)}
           tabIndex={0}
           title="Arraste ou use as setas para ajustar. Clique duplo restaura."
-          onDoubleClick={() => changeShare(45)}
+          onDoubleClick={() => changeShare(initial)}
           onKeyDown={(event) => {
             const value = {
               ArrowLeft: share - 5,
               ArrowRight: share + 5,
               Home: 25,
               End: 75,
-              Enter: 45,
+              Enter: initial,
             }[event.key];
             if (value !== undefined) {
               event.preventDefault();
@@ -82,18 +97,10 @@ export function ReviewPanels({ children }: { children: ReactNode }) {
         </div>
         <button
           type="button"
-          aria-label={
-            collapsed === "data"
-              ? "Mostrar lançamentos"
-              : "Recolher lançamentos"
-          }
-          title={
-            collapsed === "data"
-              ? "Mostrar lançamentos"
-              : "Recolher lançamentos"
-          }
+          aria-label={label(right)}
+          title={label(right)}
           onClick={() =>
-            setCollapsed((value) => (value === "data" ? null : "data"))
+            setCollapsed((value) => (value === right ? null : right))
           }
         >
           ›

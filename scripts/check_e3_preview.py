@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 runtime = (ROOT / os.environ.get('CENTRAL_PREVIEW_PATH', 'tmp/e3-fidelity-preview/runtime')).resolve()
 assert runtime.is_relative_to((ROOT / 'tmp').resolve())
 manifest = json.loads((runtime / 'manifest.json').read_text(encoding='utf-8'))
-assert manifest['frontend'] == 'http://127.0.0.1:3204' and manifest['schema'].startswith('ofx69_test_')
+assert manifest['frontend'] in {'http://127.0.0.1:3204', 'http://127.0.0.1:3206'} and manifest['schema'].startswith('ofx69_test_')
 evidence = runtime.parent / 'evidence'
 evidence.mkdir(exist_ok=True)
 
@@ -74,10 +74,7 @@ with sync_playwright() as p:
         review_url = page.url
         assert not page.locator('.w-sidebar').is_visible()
         assert page.locator('.w-review-data').bounding_box()['x'] < page.locator('.w-review-original').bounding_box()['x']
-        assert page.locator('.w-review-data tbody tr').count() == 10
-        button('Próximos movimentos').click()
-        assert page.locator('.w-review-data tbody tr').count() == 2
-        button('Movimentos anteriores').click()
+        expect(page.get_by_role('table', name='Lançamentos extraídos').locator('tbody tr')).to_have_count(12)
         button('Cadastrar cliente').click()
         registration = page.get_by_role('dialog', name='Cadastrar cliente')
         registration.get_by_label('Nome', exact=True).fill('Empresa E3 ' + uuid4().hex[:6])
@@ -100,11 +97,11 @@ with sync_playwright() as p:
         expect(button('Salvar identificação')).to_be_enabled()
         review_url += '&client=' + client
         page.goto(review_url)
-        page.get_by_label('Descrição 1', exact=True).fill('Recebimento conferido E3')
+        page.get_by_label('Descrição de RECEBIMENTO E3', exact=True).fill('Recebimento conferido E3')
         button('Voltar à fila').click()
         expect(page.get_by_role('dialog', name='Sair da conferência')).to_be_visible()
         button('Continuar conferência').click()
-        expect(page.get_by_label('Descrição 1', exact=True)).to_have_value('Recebimento conferido E3')
+        expect(page.get_by_label('Descrição de Recebimento conferido E3', exact=True)).to_have_value('Recebimento conferido E3')
         button('Salvar alterações').click()
         expect(button('Salvar alterações')).not_to_be_visible()
         expect(page.locator('.w-review-original pre')).to_contain_text('Recebimento E3,125.50')
@@ -125,7 +122,7 @@ with sync_playwright() as p:
         shot('history-dialog')
         page.keyboard.press('Escape')
         button('Confirmar e próximo').click()
-        expect(page.get_by_label('Descrição 1', exact=True)).not_to_be_visible()
+        expect(page.get_by_label('Descrição de Recebimento conferido E3', exact=True)).not_to_be_visible()
         endpoint = manifest['frontend'] + f'/api/pro/financial-center/clients/{client}'
         before = page.request.get(endpoint + '?month=2026-10')
         assert before.status == 200 and before.json()['total'] == 0, before.text()
@@ -173,7 +170,7 @@ with sync_playwright() as p:
         button(name).click()
         expect(page.get_by_role('dialog', name='Extrato de origem')).to_be_visible()
         button('Revisar documento de origem', page.get_by_role('dialog', name='Extrato de origem')).click()
-        page.get_by_label('Descrição 1', exact=True).fill('Correção financeira E3')
+        page.get_by_label('Descrição de Recebimento conferido E3', exact=True).fill('Correção financeira E3')
         button('Confirmar correção no Financeiro').click()
         expect(page.get_by_role('dialog', name='Confirmar correção no Financeiro')).to_be_visible()
         before = page.request.get(endpoint + '?month=2026-10').json()
@@ -183,11 +180,11 @@ with sync_playwright() as p:
         with page.expect_response(lambda r: '/api/pro/document-work/' in r.url and r.request.method == 'POST') as corrected:
             button('Confirmar atualização').click()
         assert corrected.value.status == 200, corrected.value.text()
-        expect(page.get_by_label('Descrição 1', exact=True)).to_be_enabled()
+        expect(page.get_by_label('Descrição de Correção financeira E3', exact=True)).to_be_enabled()
         after = page.request.get(endpoint + '?month=2026-10').json()
         assert after['movements'][0]['description'] == 'Correção financeira E3'
         page.reload()
-        expect(page.get_by_label('Descrição 1', exact=True)).to_have_value('Correção financeira E3')
+        expect(page.get_by_label('Descrição de Correção financeira E3', exact=True)).to_have_value('Correção financeira E3')
         button('Exportar como').click()
         shot('export-dialog')
         with page.expect_download() as exported:
@@ -204,15 +201,15 @@ with sync_playwright() as p:
         movement = next(m for m in document['movements'] if m['source'].get('source_page') == 2)
         page.goto(manifest['frontend'] + '/central?area=finance&review=' + fixture['analysis_id'] + '&movement=' + movement['id'])
         expect(page.get_by_text('Página 2 de 3', exact=True)).to_be_visible()
-        page.locator('canvas.react-pdf__Page__canvas').wait_for()
+        page.locator('canvas.react-pdf__Page__canvas').first.wait_for()
         shot('review-pdf')
-        button('Aumentar zoom do PDF').click()
-        expect(page.get_by_text('125%', exact=True)).to_be_visible()
-        button('Próxima página do PDF').click()
+        button('Aumentar zoom').click()
+        expect(page.get_by_text('110%', exact=True)).to_be_visible()
+        button('Próxima página').click()
         expect(page.get_by_text('Página 3 de 3', exact=True)).to_be_visible()
         page.set_viewport_size({'width': 390, 'height': 844})
         button('Original').click()
-        page.locator('canvas.react-pdf__Page__canvas').wait_for()
+        page.locator('canvas.react-pdf__Page__canvas').first.wait_for()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         shot('original-pdf-mobile')
         button('Privacidade', page.locator('.w-review-footer')).click()
@@ -226,7 +223,7 @@ with sync_playwright() as p:
         (evidence / 'result.json').write_text(json.dumps({'before': 0, 'accepted': 12, 'after': after['total'],
             'correction_confirmed': True, 'original_preserved': True, 'modal_and_mobile_checks': True,
             'browser_errors': errors}, indent=2), encoding='utf-8')
-        print('E3: import, styled chooser, fullscreen review, pagination, modals, reports, correction, filters and mobile passed.')
+        print('E3: import, styled chooser, fullscreen review, continuous grid, modals, reports, correction, filters and mobile passed.')
     except Exception:
         shot('failure')
         (evidence / 'failure.txt').write_text(page.locator('body').inner_text(), encoding='utf-8')

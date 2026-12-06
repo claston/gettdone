@@ -1,23 +1,49 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import {
   Check,
   ChevronLeft,
-  ChevronRight,
   Clock,
   Download,
-  FileText,
+  Undo2,
   RefreshCw,
   Send,
 } from "lucide-react";
 import { centralService, importBlockers } from "@/data/central-service";
 import { type OrganizationCatalog } from "@/data/organization-service";
 import { decimalCents, financialMoney } from "@/data/financial-center-service";
-import { request, download, type Document } from "./api";
+import { request, download } from "./api";
 import { Modal } from "./modal";
 import { Original } from "./original";
 import { Registration } from "./registration";
 import { PrivacySettings } from "./privacy-settings";
+import {
+  reviewConversion,
+  reviewEdits,
+  type ReviewDocument,
+  type ReviewRow,
+} from "@/data/document-review";
+import {
+  validateTransactionField,
+  parseBrazilianCurrency,
+  type TransactionDraft,
+  type TransactionField,
+} from "@/domain/workspace";
+import { recoverDraft } from "@/domain/recover-draft";
+import { TransactionGrid } from "@/components/workspace/transaction-grid";
+import { DocumentTypeControl } from "@/components/workspace/document-type-control";
+import { DocumentEvidenceReview } from "@/components/workspace/document-evidence-review";
+import { FinancialReportReview } from "@/components/workspace/financial-report-review";
+import {
+  sourceLocation,
+  type PdfNavigationRequest,
+  type PdfReadingPosition,
+  type SourceSelectionOptions,
+} from "@/components/workspace/source-location";
+import type { PdfReviewControls } from "@/components/workspace/pdf-interactions";
+import { EvidenceReview, type EvidenceDocument } from "./evidence-review";
+import { ReviewHistory } from "./review-history";
+import { ReviewPanels } from "@/components/workspace/review-panels";
 export function Review({
   id,
   catalog,
@@ -39,8 +65,11 @@ export function Review({
   complete?(): Promise<void>;
   focusMovement?: string;
 }) {
-  const [doc, setDoc] = useState<Document | null>(null),
-    [rows, setRows] = useState<Document["movements"]>([]),
+  const [doc, setDoc] = useState<ReviewDocument | null>(null),
+    [evidenceDocument, setEvidenceDocument] = useState<EvidenceDocument | null>(
+      null,
+    ),
+    [rows, setRows] = useState<ReviewRow[]>([]),
     [client, setClient] = useState(""),
     [mapping, setMapping] = useState<Record<string, string>>({}),
     [error, setError] = useState(""),
@@ -54,46 +83,66 @@ export function Review({
     ),
     [discardReload, setDiscardReload] = useState(false),
     [originalPage, setOriginalPage] = useState(1),
-    [page, setPage] = useState(0),
-    [mobileOriginal, setMobileOriginal] = useState(false);
+    [mobileOriginal, setMobileOriginal] = useState(false),
+    [groupByPage, setGroupByPage] = useState(false),
+    [selected, setSelected] = useState<string>(),
+    [insertionAnchor, setInsertionAnchor] = useState(""),
+    [removal, setRemoval] = useState<string | null>(null),
+    [navigation, setNavigation] = useState<PdfNavigationRequest | null>(null),
+    [reading, setReading] = useState<PdfReadingPosition>(),
+    [drawing, setDrawing] = useState<string | null>(null),
+    [editing, setEditing] = useState(false),
+    [undo, setUndo] = useState<ReviewRow[][]>([]),
+    [conflict, setConflict] = useState(false),
+    [comparison, setComparison] = useState<ReviewDocument | null>(null);
+  const [pending, setPending] = useState<Record<string, unknown> | null>(null);
+  const running = useRef(false);
+  const applyDocument = useCallback((d: ReviewDocument) => {
+    setDoc(d);
+    setRows(reviewConversion(d).transactions);
+    setClient(d.client_id ?? "");
+    setMapping(
+      Object.fromEntries(d.movements.map((r) => [r.id, r.account_id ?? ""])),
+    );
+  }, []);
   useEffect(() => {
     const abort = new AbortController();
-    request<Document>(
-      `/api/pro/document-work/${encodeURIComponent(id)}`,
+    request<ReviewDocument | EvidenceDocument>(
+      `/api/pro/document-work/${encodeURIComponent(id)}/review`,
       undefined,
       abort.signal,
     )
       .then((d) => {
-        setDoc(d);
-        setRows(d.movements);
-        const index = d.movements.findIndex((m) => m.id === focusMovement);
-        setPage(Math.floor(Math.max(0, index) / 10));
-        setOriginalPage(
-          d.movements[Math.max(0, index)]?.source.source_page ?? 1,
+        if ("review_only" in d) {
+          setEvidenceDocument(d);
+          return;
+        }
+        applyDocument(d);
+        const target = Object.entries(d.analysis.movement_ids ?? {}).find(
+          ([, uuid]) => uuid === focusMovement,
+        )?.[0];
+        const row = reviewConversion(d).transactions.find(
+          (r) => r.id === target,
         );
-        setClient(d.client_id ?? "");
-        setMapping(
-          Object.fromEntries(
-            d.movements.map((r) => [r.id, r.account_id ?? ""]),
-          ),
-        );
+        if (row) {
+          setSelected(row.id);
+          const location = sourceLocation(row);
+          if (location) {
+            setOriginalPage(location.page);
+            setNavigation({ ...location, token: 1 });
+          }
+        }
         setError("");
       })
       .catch((e) => {
         if (!abort.signal.aborted) setError(e.message);
       });
     return () => abort.abort();
-  }, [id, focusMovement]);
+  }, [id, focusMovement, applyDocument]);
   const accepted =
     doc?.state === "accepted" || doc?.state === "legacy_accepted";
-  const dirty =
-    !!doc &&
-    rows.some(
-      (r, i) =>
-        r.date !== doc.movements[i].date ||
-        r.amount !== doc.movements[i].amount ||
-        r.description !== doc.movements[i].description,
-    );
+  const dirty = !!doc && reviewEdits(doc, rows).length > 0;
+  const unresolved = !!pending || conflict;
   const identityDirty =
     !!doc &&
     (client !== (doc.client_id ?? "") ||
@@ -101,9 +150,9 @@ export function Review({
         (r) => (mapping[r.id] ?? "") !== (r.account_id ?? ""),
       ));
   useEffect(() => {
-    onDirtyChange?.(dirty || identityDirty);
+    onDirtyChange?.(dirty || identityDirty || !!pending);
     const leaving = (event: BeforeUnloadEvent) => {
-      if (dirty || identityDirty) {
+      if (dirty || identityDirty || pending) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -113,73 +162,259 @@ export function Review({
       window.removeEventListener("beforeunload", leaving);
       onDirtyChange?.(false);
     };
-  }, [dirty, identityDirty, onDirtyChange]);
+  }, [dirty, identityDirty, pending, onDirtyChange]);
   async function run(
     action: () => Promise<unknown>,
     reload = true,
     after?: () => Promise<void>,
   ) {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setError("");
     try {
       await action();
       if (reload) {
-        // Keep inputs locked until the committed version has been read back.
-        // Otherwise a late refresh can replace a new user edit with old rows.
-        const committed = await request<Document>(
-          `/api/pro/document-work/${encodeURIComponent(id)}`,
+        const committed = await request<ReviewDocument>(
+          `/api/pro/document-work/${encodeURIComponent(id)}/review`,
         );
-        setDoc(committed);
-        setRows(committed.movements);
-        setClient(committed.client_id ?? "");
-        setMapping(
-          Object.fromEntries(
-            committed.movements.map((r) => [r.id, r.account_id ?? ""]),
-          ),
-        );
+        applyDocument(committed);
+        setPending(null);
+        setConflict(false);
       }
       await after?.();
+      return true;
     } catch (e) {
+      if (e && typeof e === "object" && "status" in e && e.status === 409) {
+        setConflict(true);
+        setPending(null);
+        setConfirm(false);
+      }
       setError(e instanceof Error ? e.message : "Não foi possível salvar.");
+      return false;
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }
-  async function save(reviewed = false) {
+  async function save(reviewed = false, documentType?: string) {
     if (!doc) return;
-    const edits = reviewed
-      ? []
-      : rows
-          .filter(
-            (r, i) =>
-              r.date !== doc.movements[i].date ||
-              r.amount !== doc.movements[i].amount ||
-              r.description !== doc.movements[i].description,
-          )
-          .map((r) => {
-            if (!/^-?\d+(\.\d{1,2})?$/.test(r.amount))
-              throw new Error("Informe um valor com até duas casas decimais.");
-            const amount = Number(r.amount);
-            return {
-              movement_id: r.id,
-              action: "update",
-              date: r.date,
-              description: r.description,
-              credit: amount >= 0 ? amount : 0,
-              debit: amount < 0 ? -amount : 0,
-            };
-          });
-    await request(`/api/pro/document-work/${id}`, {
+    const body = pending ?? {
       expected_version: doc.version,
       operation_id: crypto.randomUUID(),
       editing_context: accepted ? "financial" : "preparation",
       reason,
-      edits,
+      expected_movement_versions: doc.analysis.movement_versions,
+      edits: reviewed || documentType ? [] : reviewEdits(doc, rows),
       reviewed,
-    });
+      ...(documentType ? { document_type: documentType } : {}),
+    };
+    setPending(body);
+    try {
+      await request(`/api/pro/document-work/${id}`, body);
+    } catch (failure) {
+      // A lost response is not permission to create another operation.
+      const status =
+        failure && typeof failure === "object" && "status" in failure
+          ? failure.status
+          : null;
+      if (status === 409) throw failure;
+      if (typeof status === "number" && status >= 400 && status < 500) {
+        setPending(null);
+        throw failure;
+      }
+      try {
+        await request(
+          `/api/pro/document-work/${id}/operations/${body.operation_id}`,
+        );
+      } catch {
+        throw failure;
+      }
+    }
+    if (reviewed || documentType) setUndo([]);
     setConfirm(false);
   }
-  const groups = new Map<string, Document["movements"]>();
+  const autosave = useRef(() => {});
+  useEffect(() => {
+    autosave.current = () => {
+      void run(() => save());
+    };
+  });
+  useEffect(() => {
+    if (
+      accepted ||
+      !dirty ||
+      identityDirty ||
+      busy ||
+      error ||
+      conflict ||
+      editing ||
+      !doc?.client_id ||
+      doc.movements.some((r) => !r.account_id)
+    )
+      return;
+    const timer = setTimeout(() => autosave.current(), 700);
+    return () => clearTimeout(timer);
+  }, [
+    accepted,
+    dirty,
+    identityDirty,
+    busy,
+    error,
+    conflict,
+    editing,
+    rows,
+    doc,
+  ]);
+  const replaceRows = (next: ReviewRow[]) => {
+    if (busy || identityDirty || pending || conflict) return;
+    setUndo((old) => [...old.slice(-19), structuredClone(rows)]);
+    setRows(next);
+    setError("");
+  };
+  function update(rowId: string, field: TransactionField, value: string) {
+    if (busy || identityDirty || pending || conflict)
+      return "Resolva a gravação antes de editar.";
+    const invalid = validateTransactionField(field, value);
+    if (invalid) return invalid;
+    const row = rows.find((r) => r.id === rowId);
+    if (!row || row.isDeleted) return "Restaure o movimento antes de editar.";
+    if (field === "balance")
+      return "O saldo é verificado a partir do documento.";
+    const parsed =
+      field === "documentNumber"
+        ? value.trim() || null
+        : field === "date" || field === "description"
+          ? value
+          : parseBrazilianCurrency(value);
+    if (row[field] === parsed) return null;
+    if (
+      (field === "credit" || field === "debit") &&
+      (parsed === 0 ||
+        (parsed !== null && Number(parsed) < 0) ||
+        (parsed === null &&
+          row[field === "credit" ? "debit" : "credit"] === null))
+    )
+      return "Informe um valor positivo em crédito ou débito.";
+    replaceRows(
+      rows.map((r) =>
+        r.id !== rowId
+          ? r
+          : {
+              ...r,
+              [field]: parsed,
+              ...((field === "credit" || field === "debit") && parsed !== null
+                ? { [field === "credit" ? "debit" : "credit"]: null }
+                : {}),
+              fieldStates: { ...r.fieldStates, [field]: "EDITED" },
+            },
+      ),
+    );
+    return null;
+  }
+  function add(draft: TransactionDraft) {
+    const anchor =
+      rows.find(
+        (r) =>
+          r.id === insertionAnchor &&
+          !r.isDeleted &&
+          doc?.analysis.movement_ids?.[r.id],
+      ) ?? rows.find((r) => !r.isDeleted && doc?.analysis.movement_ids?.[r.id]);
+    const accounts = new Set(doc?.movements.map((r) => r.account_id));
+    if (accounts.size > 1 && insertionAnchor !== anchor?.id) {
+      setError("Escolha a conta para o novo movimento antes de adicionar.");
+      return;
+    }
+    const row: ReviewRow = {
+      ...draft,
+      id: `manual-${crypto.randomUUID()}`,
+      balance: null,
+      anchorId: anchor?.id,
+      statementAccount: anchor?.statementAccount,
+      fieldStates: {
+        date: "EDITED",
+        description: "EDITED",
+        documentNumber: "EDITED",
+        credit: "EDITED",
+        debit: "EDITED",
+        balance: "ORIGINAL",
+      },
+    };
+    replaceRows([...rows, row]);
+    setSelected(row.id);
+  }
+  function locate(rowId: string, options?: SourceSelectionOptions) {
+    const row = rows.find((r) => r.id === rowId);
+    if (!row) return;
+    setSelected(rowId);
+    setDrawing(null);
+    const location = sourceLocation(row);
+    if (location) {
+      if (options?.scroll !== false) setOriginalPage(location.page);
+      setNavigation((old) => ({
+        ...location,
+        ...options,
+        origin: options?.origin ?? "grid",
+        token: (old?.token ?? 0) + 1,
+      }));
+    }
+  }
+  function select(rowId: string, page = originalPage, fromEditor = false) {
+    const row = rows.find((r) => r.id === rowId);
+    if (!row || row.isDeleted) return;
+    setSelected(rowId);
+    setDrawing(null);
+    if (!fromEditor) setReading(undefined);
+    setOriginalPage(page);
+    setNavigation((old) => ({
+      ...(sourceLocation(row) ?? { transactionId: rowId, regions: [] }),
+      page,
+      scroll: false,
+      origin: fromEditor ? "pdf" : "pdf-selection",
+      token: (old?.token ?? 0) + 1,
+    }));
+  }
+  const selectedRow = rows.find((r) => r.id === selected);
+  const pdfReview: PdfReviewControls = {
+    transactions: rows,
+    selectedId: selected,
+    paused: busy || editing || identityDirty || conflict || !!pending,
+    drawingFor: drawing
+      ? {
+          id: drawing,
+          description: rows.find((r) => r.id === drawing)?.description ?? "",
+        }
+      : null,
+    onSelect: (rowId, page) => {
+      select(rowId, page);
+      setMobileOriginal(false);
+    },
+    onStartDrawing: () => {
+      if (selectedRow && !selectedRow.isDeleted) setDrawing(selectedRow.id);
+    },
+    onCancelDrawing: () => setDrawing(null),
+    onCreateRegion: (region) => {
+      if (drawing)
+        replaceRows(
+          rows.map((r) =>
+            r.id === drawing
+              ? {
+                  ...r,
+                  reviewRegions: [...(r.reviewRegions ?? []), region].slice(
+                    -50,
+                  ),
+                }
+              : r,
+          ),
+        );
+      setDrawing(null);
+    },
+    onClearRegions: () =>
+      replaceRows(
+        rows.map((r) => (r.id === selected ? { ...r, reviewRegions: [] } : r)),
+      ),
+  };
+  const groups = new Map<string, ReviewDocument["movements"]>();
   for (const row of doc?.movements ?? []) {
     const source = row.source.statement_account;
     const key = source
@@ -187,6 +422,17 @@ export function Review({
       : "Conta não identificada no arquivo";
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
+  if (evidenceDocument)
+    return (
+      <EvidenceReview
+        initial={evidenceDocument}
+        catalog={catalog}
+        close={close}
+        complete={complete}
+        onDirtyChange={onDirtyChange}
+        onCatalog={onCatalog}
+      />
+    );
   if (!doc)
     return (
       <div className="w-review">
@@ -201,6 +447,12 @@ export function Review({
         </p>
       </div>
     );
+  const conversion = {
+    ...reviewConversion(doc),
+    transactions: rows,
+    transactionCount: rows.filter((r) => !r.isDeleted).length,
+  };
+  const evidence = conversion.financialDocument;
   const balance = (value: string | null) =>
     value == null
       ? "Não identificado"
@@ -221,13 +473,16 @@ export function Review({
         </button>
         <div>
           <strong>{doc.filename}</strong>
-          <small>{doc.client_name || "Cliente a identificar"} · Extrato</small>
+          <small>
+            {doc.client_name || "Cliente a identificar"} ·{" "}
+            {evidence ? "Documento de apoio" : "Extrato"}
+          </small>
         </div>
         <button
           className="button"
           disabled={busy}
           onClick={() => {
-            if (dirty || identityDirty) setDiscardReload(true);
+            if (dirty || identityDirty || unresolved) setDiscardReload(true);
             else void run(() => Promise.resolve());
           }}
           aria-label="Atualizar consulta"
@@ -241,7 +496,7 @@ export function Review({
         </button>
         <button
           className="button"
-          disabled={busy || dirty || identityDirty}
+          disabled={busy || dirty || identityDirty || unresolved}
           onClick={() => setFormat(true)}
         >
           <Download size={16} />
@@ -262,7 +517,11 @@ export function Review({
           Original
         </button>
       </div>
-      <div className="w-review-grid">
+      <ReviewPanels
+        className="w-review-grid"
+        dataFirst
+        originalLabel="original"
+      >
         <section
           className={`w-review-data ${!mobileOriginal ? "mobile-active" : ""}`}
           aria-label="Dados do documento"
@@ -286,7 +545,7 @@ export function Review({
               <select
                 aria-label="Cliente"
                 value={client}
-                disabled={busy || accepted || dirty}
+                disabled={busy || accepted || dirty || unresolved}
                 onChange={(e) => {
                   setClient(e.target.value);
                   setMapping({});
@@ -319,7 +578,7 @@ export function Review({
                 {key}
                 <select
                   aria-label={key}
-                  disabled={busy || accepted || dirty || !client}
+                  disabled={busy || accepted || dirty || unresolved || !client}
                   value={
                     members.every(
                       (r) => mapping[r.id] === mapping[members[0].id],
@@ -352,14 +611,14 @@ export function Review({
             <div className="inline-actions e3-identification-actions">
               <button
                 className="text-button"
-                disabled={busy || dirty}
+                disabled={busy || dirty || unresolved}
                 onClick={() => setRegistration("client")}
               >
                 Cadastrar cliente
               </button>
               <button
                 className="text-button"
-                disabled={busy || dirty || !client}
+                disabled={busy || dirty || unresolved || !client}
                 onClick={() => setRegistration("account")}
               >
                 Cadastrar conta
@@ -369,9 +628,10 @@ export function Review({
                 disabled={
                   busy ||
                   dirty ||
+                  unresolved ||
                   !client ||
-                  !rows.length ||
-                  rows.some((r) => !mapping[r.id])
+                  (!doc.movements.length && !evidence) ||
+                  doc.movements.some((r) => !mapping[r.id])
                 }
                 onClick={() =>
                   void run(() =>
@@ -394,151 +654,160 @@ export function Review({
               Salve a identificação para continuar a conferência.
             </p>
           )}
-          {doc.blockers
-            .filter(
-              (b) =>
-                b !== "already_accepted" &&
-                !(b === "review_required" && !identityDirty),
-            )
-            .map((b) => (
-              <p className="w-notice" key={b}>
-                {importBlockers[b] ??
-                  "Confira os dados extraídos antes de continuar."}
-              </p>
-            ))}
-          {doc.warnings.length > 0 && (
-            <p className="w-notice">
-              A extração indicou pontos para revisão. Compare datas, valores e
-              contas com o original antes de confirmar.
-            </p>
+          {!evidence &&
+            doc.blockers
+              .filter(
+                (b) =>
+                  b !== "already_accepted" &&
+                  !(b === "review_required" && !identityDirty),
+              )
+              .map((b) => (
+                <p className="w-notice" key={b}>
+                  {importBlockers[b] ??
+                    "Confira os dados extraídos antes de continuar."}
+                </p>
+              ))}
+          <DocumentTypeControl
+            conversion={conversion}
+            disabled={busy || dirty || identityDirty || accepted || unresolved}
+            onChange={async (type) => {
+              if (!(await run(() => save(false, type))))
+                throw new Error(
+                  "Não foi possível alterar o tipo. Confira o aviso e tente novamente.",
+                );
+            }}
+          />
+          {!evidence && (
+            <div className="w-balance">
+              <div>
+                <small>Saldo inicial no extrato</small>
+                <strong>{balance(doc.opening_balance)}</strong>
+              </div>
+              <div>
+                <small>Saldo final no extrato</small>
+                <strong>{balance(doc.closing_balance)}</strong>
+              </div>
+            </div>
           )}
-          <div className="w-balance warning">
-            <div>
-              <small>Saldo inicial no extrato</small>
-              <strong>{balance(doc.opening_balance)}</strong>
-            </div>
-            <div>
-              <small>Saldo final no extrato</small>
-              <strong>{balance(doc.closing_balance)}</strong>
-            </div>
-            <div>
-              <small>Conferência de saldo</small>
-              <strong>Não confirmada</strong>
-            </div>
-          </div>
           <div className="w-section-heading">
             <h2>
-              Movimentos do extrato <span>{rows.length}</span>
+              {evidence ? "Dados do documento" : "Movimentos do extrato"}{" "}
+              <span>{rows.filter((r) => !r.isDeleted).length || ""}</span>
             </h2>
-            <small>
-              {dirty ? "Alterações ainda não salvas" : "Versão salva"}
-            </small>
+            <button
+              className="button"
+              disabled={
+                !undo.length || busy || identityDirty || conflict || !!pending
+              }
+              onClick={() => {
+                setRows(undo[undo.length - 1]);
+                setUndo((old) => old.slice(0, -1));
+                setError("");
+              }}
+            >
+              <Undo2 size={15} />
+              Desfazer
+            </button>
           </div>
-          <p className="w-scroll-hint">
-            Deslize a tabela para ver valores e origem.
-          </p>
-          <div className="w-grid-scroll">
-            <table className="w-edit-grid">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Descrição</th>
-                  <th>Valor ({doc.currency || "BRL"})</th>
-                  <th>Origem</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.slice(page * 10, (page + 1) * 10).map((r, index) => {
-                  const i = page * 10 + index;
-                  const change = (
-                    field: "date" | "description" | "amount",
-                    value: string,
-                  ) =>
-                    setRows((old) =>
-                      old.map((x) =>
-                        x.id === r.id ? { ...x, [field]: value } : x,
-                      ),
-                    );
-                  return (
-                    <tr
-                      key={r.id}
-                      className={r.id === focusMovement ? "highlight" : ""}
-                    >
-                      <td>
-                        <input
-                          aria-label={`Data ${i + 1}`}
-                          type="date"
-                          value={r.date}
-                          disabled={busy || identityDirty}
-                          onChange={(e) => change("date", e.target.value)}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          aria-label={`Descrição ${i + 1}`}
-                          value={r.description ?? ""}
-                          disabled={busy || identityDirty}
-                          onChange={(e) =>
-                            change("description", e.target.value)
-                          }
-                        />
-                      </td>
-                      <td>
-                        <input
-                          className={
-                            r.amount.startsWith("-") ? "debit" : "credit"
-                          }
-                          aria-label={`Valor ${i + 1}`}
-                          inputMode="decimal"
-                          value={r.amount.replace(".", ",")}
-                          disabled={busy || identityDirty}
-                          onChange={(e) =>
-                            change("amount", e.target.value.replace(",", "."))
-                          }
-                        />
-                      </td>
-                      <td>
-                        <button
-                          className="text-button"
-                          aria-label={`Ver origem do movimento ${i + 1}`}
-                          onClick={() => {
-                            setOriginalPage(r.source.source_page ?? 1);
-                            setMobileOriginal(true);
-                          }}
-                        >
-                          <FileText size={14} />
-                          {r.source.source_page ?? "Original"}
-                        </button>
-                      </td>
-                    </tr>
+          {!evidence && doc.accounts.length > 1 && (
+            <label className="e3-insertion-account">
+              Conta para inclusões e restaurações
+              <select
+                value={insertionAnchor}
+                disabled={busy || identityDirty || unresolved}
+                onChange={(event) => setInsertionAnchor(event.target.value)}
+              >
+                <option value="">Escolha a conta</option>
+                {doc.accounts.map((account) => {
+                  const member = doc.movements.find(
+                    (m) => m.account_id === account.id,
                   );
+                  const anchor = Object.entries(
+                    doc.analysis.movement_ids ?? {},
+                  ).find(([, uuid]) => uuid === member?.id)?.[0];
+                  return anchor ? (
+                    <option key={account.id} value={anchor}>
+                      {account.name} · {account.account_number}
+                    </option>
+                  ) : null;
                 })}
-              </tbody>
-            </table>
-          </div>
-          <div className="w-pagination">
-            <span>
-              {rows.length ? page * 10 + 1 : 0}–
-              {Math.min((page + 1) * 10, rows.length)} de {rows.length}{" "}
-              movimentos
-            </span>
-            <button
-              className="icon-button"
-              aria-label="Movimentos anteriores"
-              disabled={!page}
-              onClick={() => setPage((p) => p - 1)}
+              </select>
+            </label>
+          )}
+          {evidence ? (
+            ["bank_receipt", "fiscal_invoice", "support_document"].includes(
+              evidence.document_type,
+            ) ? (
+              <DocumentEvidenceReview report={evidence} />
+            ) : (
+              <FinancialReportReview report={evidence} />
+            )
+          ) : (
+            <fieldset
+              className="e3-review-editor"
+              disabled={busy || identityDirty || conflict || !!pending}
             >
-              <ChevronLeft size={18} />
-            </button>
-            <button
-              className="icon-button"
-              aria-label="Próximos movimentos"
-              disabled={(page + 1) * 10 >= rows.length}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              <ChevronRight size={18} />
-            </button>
-          </div>
+              <TransactionGrid
+                conversion={conversion}
+                onUpdate={update}
+                onAdd={add}
+                addDisabled={doc.accounts.length > 1 && !insertionAnchor}
+                onRequestRemove={setRemoval}
+                onRemove={(rowId) =>
+                  replaceRows(
+                    rows.map((r) =>
+                      r.id === rowId ? { ...r, isDeleted: true } : r,
+                    ),
+                  )
+                }
+                onRestore={(rowId) =>
+                  replaceRows(
+                    rows.map((r) =>
+                      r.id === rowId
+                        ? {
+                            ...r,
+                            isDeleted: false,
+                            anchorId: insertionAnchor || r.anchorId,
+                          }
+                        : r,
+                    ),
+                  )
+                }
+                groupByPage={groupByPage}
+                onGroupChange={setGroupByPage}
+                onSourcePage={(p) => {
+                  setReading(undefined);
+                  setDrawing(null);
+                  setOriginalPage(p);
+                  setMobileOriginal(true);
+                  setNavigation((old) => ({
+                    page: p,
+                    regions: [],
+                    token: (old?.token ?? 0) + 1,
+                  }));
+                }}
+                onLocateTransaction={(rowId, options) => {
+                  locate(rowId, options);
+                  if (options?.scroll !== false) setMobileOriginal(true);
+                }}
+                locatedTransactionId={selected}
+                onSelectTransaction={(rowId, fromEditor) =>
+                  select(rowId, undefined, fromEditor)
+                }
+                readingPosition={reading}
+                followPdf={navigation?.origin !== "grid"}
+                selectedFromPdf={navigation?.origin === "pdf-selection"}
+                activePage={conversion.pdf ? originalPage : null}
+                onEditingChange={setEditing}
+                syncPaused={busy || editing || drawing !== null}
+                onClearSource={() => {
+                  setSelected(undefined);
+                  setNavigation(null);
+                  setDrawing(null);
+                }}
+              />
+            </fieldset>
+          )}
           {accepted && (
             <p className="w-notice subtle">
               {dirty
@@ -556,9 +825,28 @@ export function Review({
             job={doc.job_id}
             filename={doc.filename}
             page={originalPage}
+            onPage={setOriginalPage}
+            navigation={navigation}
+            review={pdfReview}
+            onReadingPosition={(position) => {
+              if (drawing) return;
+              setReading(position);
+              setNavigation((current) =>
+                current &&
+                (current.origin === "grid" ||
+                  current.origin === "pdf-selection")
+                  ? {
+                      ...current,
+                      origin: "pdf",
+                      scroll: false,
+                      token: current.token + 1,
+                    }
+                  : current,
+              );
+            }}
           />
         </section>
-      </div>
+      </ReviewPanels>
       <footer className="w-review-footer">
         <div>
           <PrivacySettings />
@@ -580,10 +868,36 @@ export function Review({
           )}
         </div>
         <div className="inline-actions">
+          {error && !!pending && !conflict && (
+            <button
+              className="button"
+              disabled={busy}
+              onClick={() => void run(() => save())}
+            >
+              Tentar salvar novamente
+            </button>
+          )}
+          {conflict && (
+            <button
+              className="button"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  setComparison(
+                    await request<ReviewDocument>(
+                      `/api/pro/document-work/${id}/review`,
+                    ),
+                  );
+                }, false)
+              }
+            >
+              Comparar alterações
+            </button>
+          )}
           {accepted ? (
             <button
               className="button primary"
-              disabled={busy || !dirty || identityDirty}
+              disabled={busy || !dirty || identityDirty || unresolved}
               onClick={() => setConfirm(true)}
             >
               Confirmar correção no Financeiro
@@ -593,7 +907,7 @@ export function Review({
               {dirty && (
                 <button
                   className="button"
-                  disabled={busy || identityDirty}
+                  disabled={busy || identityDirty || unresolved}
                   onClick={() => void run(() => save())}
                 >
                   Salvar alterações
@@ -602,7 +916,7 @@ export function Review({
               {!doc.reviewed && (
                 <button
                   className="button primary"
-                  disabled={blocked}
+                  disabled={blocked || conflict || !!pending}
                   onClick={() => void run(() => save(true), true, complete)}
                 >
                   <Check size={17} />
@@ -614,22 +928,60 @@ export function Review({
                   <button className="button" disabled={busy} onClick={close}>
                     {back}
                   </button>
-                  <button
-                    className="button primary"
-                    disabled={
-                      busy || dirty || identityDirty || doc.blockers.length > 0
-                    }
-                    onClick={() => sent(id)}
-                  >
-                    <Send size={16} />
-                    Enviar para…
-                  </button>
+                  {!evidence && (
+                    <button
+                      className="button primary"
+                      disabled={
+                        busy ||
+                        dirty ||
+                        identityDirty ||
+                        unresolved ||
+                        doc.blockers.length > 0
+                      }
+                      onClick={() => sent(id)}
+                    >
+                      <Send size={16} />
+                      Enviar para…
+                    </button>
+                  )}
                 </>
               )}
             </>
           )}
         </div>
       </footer>
+      {removal && (
+        <Modal title="Excluir movimento" close={() => setRemoval(null)}>
+          <p>
+            O movimento será excluído dos dados preparados. O original e o
+            histórico serão preservados, e você poderá restaurá-lo.
+          </p>
+          {accepted && (
+            <p>
+              A exclusão só será aplicada ao Financeiro quando você confirmar a
+              correção.
+            </p>
+          )}
+          <div className="w-dialog-actions">
+            <button className="button" onClick={() => setRemoval(null)}>
+              Cancelar
+            </button>
+            <button
+              className="button primary"
+              onClick={() => {
+                replaceRows(
+                  rows.map((r) =>
+                    r.id === removal ? { ...r, isDeleted: true } : r,
+                  ),
+                );
+                setRemoval(null);
+              }}
+            >
+              Excluir movimento
+            </button>
+          </div>
+        </Modal>
+      )}
       {confirm && (
         <Modal
           title="Confirmar correção no Financeiro"
@@ -645,7 +997,7 @@ export function Review({
             <textarea
               value={reason}
               placeholder="O que foi corrigido e por quê?"
-              disabled={busy}
+              disabled={busy || !!pending}
               onChange={(e) => setReason(e.target.value)}
             />
           </label>
@@ -678,7 +1030,7 @@ export function Review({
           busy={busy}
           close={() => setFormat(false)}
         >
-          <p>Exporte os dados da versão conferida deste documento.</p>
+          <p>Exporte os dados da versão atual deste documento.</p>
           <div className="e3-export-options">
             {(
               [
@@ -686,25 +1038,30 @@ export function Review({
                 ["csv", "CSV"],
                 ["xlsx", "Excel"],
               ] as const
-            ).map(([type, label]) => (
-              <button
-                key={type}
-                className="button"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await download(
-                      `/convert-report/${id}?format=${type}&expected_version=${doc.version}`,
-                      doc.filename.replace(/\.[^.]+$/, "") + "." + type,
-                    );
-                    setFormat(false);
-                  }, false)
-                }
-              >
-                <Download size={18} />
-                {label}
-              </button>
-            ))}
+            )
+              .filter(
+                ([type]) =>
+                  !evidence || evidence.export.available_formats.includes(type),
+              )
+              .map(([type, label]) => (
+                <button
+                  key={type}
+                  className="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await download(
+                        `/convert-report/${id}?format=${type}&expected_version=${doc.version}`,
+                        doc.filename.replace(/\.[^.]+$/, "") + "." + type,
+                      );
+                      setFormat(false);
+                    }, false)
+                  }
+                >
+                  <Download size={18} />
+                  {label}
+                </button>
+              ))}
           </div>
           {error && (
             <p className="w-error" role="alert">
@@ -715,37 +1072,7 @@ export function Review({
       )}
       {history && (
         <Modal title="Histórico do documento" close={() => setHistory(false)}>
-          {doc.history.length ? (
-            doc.history.map((h) => (
-              <article className="e3-history-event" key={h.operation_id}>
-                <strong>
-                  {h.metadata_change.reason ||
-                    "Conferência ou identificação registrada"}
-                </strong>
-                <small>
-                  {h.created_at
-                    ? new Date(h.created_at).toLocaleString("pt-BR")
-                    : ""}{" "}
-                  · Versão {h.version}
-                </small>
-                {h.changes
-                  ?.filter((c) => c.before_value?.row && c.after_value.row)
-                  .map((c, i) => (
-                    <p key={i}>
-                      Antes: {c.before_value?.row?.date} ·{" "}
-                      {c.before_value?.row?.description} ·{" "}
-                      {c.before_value?.row?.amount}
-                      <br />
-                      Depois: {c.after_value.row?.date} ·{" "}
-                      {c.after_value.row?.description} ·{" "}
-                      {c.after_value.row?.amount}
-                    </p>
-                  ))}
-              </article>
-            ))
-          ) : (
-            <p>Nenhuma alteração registrada neste documento.</p>
-          )}
+          <ReviewHistory doc={doc} catalog={catalog} />
         </Modal>
       )}
       {discardReload && (
@@ -772,6 +1099,62 @@ export function Review({
           </div>
         </Modal>
       )}
+      {comparison && (
+        <Modal title="Comparar alterações" close={() => setComparison(null)}>
+          <p>
+            Confira sua alteração e a versão salva. Reaplicar preserva os outros
+            campos alterados por outra revisão.
+          </p>
+          <div className="w-grid-scroll">
+            <table className="w-edit-grid">
+              <thead>
+                <tr>
+                  <th>Suas alterações</th>
+                  <th>Versão salva</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const latest = reviewConversion(comparison).transactions.find(
+                    (r) => r.id === row.id,
+                  );
+                  const label = (r: ReviewRow) =>
+                    `${r.date} · ${r.description} · crédito ${r.credit ?? 0} · débito ${r.debit ?? 0} · documento ${r.documentNumber ?? "—"}${r.isDeleted ? " · excluído" : ""}`;
+                  return (
+                    <tr key={row.id}>
+                      <td>{label(row)}</td>
+                      <td>{latest ? label(latest) : "Inclusão local"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="w-dialog-actions">
+            <button className="button" onClick={() => setComparison(null)}>
+              Voltar ao rascunho
+            </button>
+            <button
+              className="button primary"
+              onClick={() => {
+                const next = recoverDraft(
+                  reviewConversion(doc).transactions,
+                  reviewConversion(comparison).transactions,
+                  rows,
+                );
+                applyDocument(comparison);
+                setRows(next);
+                setComparison(null);
+                setConflict(false);
+                setError("");
+                setUndo([]);
+              }}
+            >
+              Reaplicar minhas alterações
+            </button>
+          </div>
+        </Modal>
+      )}
       {registration && (
         <Registration
           kind={registration}
@@ -783,7 +1166,9 @@ export function Review({
               setClient(newId);
               setMapping({});
             } else if (groups.size === 1)
-              setMapping(Object.fromEntries(rows.map((r) => [r.id, newId])));
+              setMapping(
+                Object.fromEntries(doc.movements.map((r) => [r.id, newId])),
+              );
           }}
         />
       )}

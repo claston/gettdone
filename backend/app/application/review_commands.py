@@ -139,19 +139,19 @@ class ReviewCommandService(LegacyAnalysisState):
                     is_deleted=False,
                     review_regions=review_regions or [],
                 )
+                anchor_id = edit.get("anchor_transaction_id")
+                anchor = next((row for row in preview_rows if row.transaction_id == anchor_id), None) if anchor_id else None
+                if anchor_id and (anchor is None or anchor.is_deleted):
+                    raise ValueError("Escolha um lançamento ativo como referência para a inclusão.")
+                if any(row.statement_account for row in preview_rows):
+                    if anchor is None or not anchor.statement_account:
+                        raise InvalidFileContentError("Escolha um lançamento da conta de origem para inserir a nova linha.")
+                    new_row.statement_account = dict(anchor.statement_account)
+                    edited_account_blocks.add(anchor.statement_account.get("block_id"))
+                new_row.transaction_id = str(edit.get("transaction_id") or f"txn_{uuid4().hex}")
+                if any(row.transaction_id == new_row.transaction_id for row in preview_rows):
+                    raise ValueError("Transaction ID already exists.")
                 if all(row.source_sequence is not None for row in preview_rows):
-                    anchor_id = edit.get("anchor_transaction_id")
-                    anchor = next((row for row in preview_rows if row.transaction_id == anchor_id), None) if anchor_id else None
-                    if anchor_id and anchor is None:
-                        raise ValueError("Anchor transaction not found.")
-                    if any(row.statement_account for row in preview_rows):
-                        if anchor is None or not anchor.statement_account:
-                            raise InvalidFileContentError("Escolha um lançamento da conta de origem para inserir a nova linha.")
-                        new_row.statement_account = dict(anchor.statement_account)
-                        edited_account_blocks.add(anchor.statement_account["block_id"])
-                    new_row.transaction_id = str(edit.get("transaction_id") or f"txn_{uuid4().hex}")
-                    if any(row.transaction_id == new_row.transaction_id for row in preview_rows):
-                        raise ValueError("Transaction ID already exists.")
                     new_row.source_sequence = anchor.source_sequence if anchor else 0
                     new_row.source_subsequence = 1 + max(
                         (row.source_subsequence for row in preview_rows if row.source_sequence == new_row.source_sequence), default=0,
@@ -177,7 +177,7 @@ class ReviewCommandService(LegacyAnalysisState):
 
             if action == "delete":
                 if preview_rows[row_index].statement_account:
-                    edited_account_blocks.add(preview_rows[row_index].statement_account["block_id"])
+                    edited_account_blocks.add(preview_rows[row_index].statement_account.get("block_id"))
                 if row_index >= len(report_rows):
                     raise ValueError("row_id out of bounds.")
                 preview_rows[row_index].is_deleted = True
@@ -199,7 +199,7 @@ class ReviewCommandService(LegacyAnalysisState):
 
             report_target = report_rows[row_index]
             if report_target.statement_account:
-                edited_account_blocks.add(report_target.statement_account["block_id"])
+                edited_account_blocks.add(report_target.statement_account.get("block_id"))
             report_target.date = date
             report_target.description = description
             report_target.amount = amount
@@ -245,7 +245,8 @@ class ReviewCommandService(LegacyAnalysisState):
             opening_balance_seed = None
             if edited_account_blocks:
                 refresh_edited_account_rows(preview_rows, report_rows, edited_account_blocks)
-                content["pdf_processing_metrics"].update(financial_controls_validated=0, export_recommendation="review_recommended",
+                content.setdefault("pdf_processing_metrics", {}).update(
+                    financial_controls_validated=0, export_recommendation="review_recommended",
                     export_recommendation_reason="statement_account_edited", balance_validation_status="review_required")
         if opening_balance_seed is not None or not (content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable"):
             self._recalculate_running_balances(

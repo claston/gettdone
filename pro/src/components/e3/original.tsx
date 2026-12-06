@@ -4,28 +4,47 @@ import { useEffect, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { centralService } from "@/data/central-service";
 import { saveBlob } from "./api";
-const PdfViewer = dynamic(() => import("@/components/simple-pdf-viewer"), {
-  ssr: false,
-  loading: () => <p role="status">Carregando visualização…</p>,
-});
+import type {
+  PdfNavigationRequest,
+  PdfReadingPosition,
+} from "@/components/workspace/source-location";
+import type { PdfReviewControls } from "@/components/workspace/pdf-interactions";
+const PdfViewer = dynamic(
+  () => import("@/components/workspace/pdf-canvas-viewer"),
+  {
+    ssr: false,
+    loading: () => <p role="status">Carregando visualização…</p>,
+  },
+);
 
 export function Original({
   batch,
   job,
   filename,
   page = 1,
+  onPage,
+  navigation = null,
+  onReadingPosition,
+  review,
 }: {
   batch: string;
   job: string;
   filename: string;
   page?: number;
+  onPage?(page: number): void;
+  navigation?: PdfNavigationRequest | null;
+  onReadingPosition?(position: PdfReadingPosition): void;
+  review?: PdfReviewControls;
 }) {
   const [blob, setBlob] = useState<Blob | null>(null),
+    [url, setUrl] = useState(""),
     [text, setText] = useState(""),
     [error, setError] = useState(""),
     [retry, setRetry] = useState(0);
+  const [position, setPosition] = useState({ requested: page, current: page });
   useEffect(() => {
     let active = true;
+    let objectUrl: string | undefined;
     centralService
       .original(batch, job)
       .then(async (value) => {
@@ -33,6 +52,8 @@ export function Original({
           ? await value.text()
           : "";
         if (active) {
+          objectUrl = URL.createObjectURL(value);
+          setUrl(objectUrl);
           setBlob(value);
           setText(content);
           setError("");
@@ -44,6 +65,7 @@ export function Original({
       });
     return () => {
       active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [batch, job, filename, retry]);
   return (
@@ -72,11 +94,21 @@ export function Original({
       ) : /\.pdf$/i.test(filename) ? (
         <div className="e3-pdf">
           <PdfViewer
-            key={`${page}:${retry}`}
+            key={`${retry}:${onPage ? "controlled" : page}`}
             blob={blob}
-            initialPage={page}
-            reload={() => setRetry((n) => n + 1)}
-            hint="Compare os dados extraídos com o documento original."
+            url={url}
+            name={filename}
+            page={
+              onPage || position.requested !== page ? page : position.current
+            }
+            onPage={
+              onPage ?? ((current) => setPosition({ requested: page, current }))
+            }
+            navigation={navigation}
+            review={review}
+            onReadingPosition={onReadingPosition}
+            retry={() => setRetry((n) => n + 1)}
+            onAvailability={() => {}}
           />
         </div>
       ) : text ? (

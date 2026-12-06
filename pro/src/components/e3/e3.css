@@ -1990,7 +1990,7 @@
   flex-direction: column;
   min-height: 0;
 }
-.e3-pdf button {
+.e3-pdf button:not(.pdf-region-target) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2378,4 +2378,137 @@ body:has(.w-app) #privacy-preferences-link {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+.w-app .e3-review-editor {
+  margin: 0;
+  padding: 0;
+  border: 1px solid #e0e5ea;
+  border-radius: 8px;
+  min-width: 0;
+}
+.w-app .e3-review-editor .transactions-panel {
+  min-height: 320px;
+}
+.w-app .e3-review-editor .panel-toolbar {
+  min-height: 44px;
+  height: auto;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+}
+.w-app .e3-review-editor .table-scroll {
+  max-height: 58vh;
+}
+.w-app .e3-review-editor .transaction-table {
+  min-width: 850px;
+}
+.w-app .e3-review-editor:disabled {
+  opacity: 0.75;
+}
+.w-app .w-review-data .document-type-control {
+  margin: 12px 0;
+  font-size: 0.8125rem;
+}
+.w-app .w-review-data .document-type-control form {
+  padding: 12px;
+  background: #f5f6f9;
+}
+.w-app .w-original .pdf-toolbar {
+  flex-wrap: wrap;
+}
+.w-app .e3-pdf {
+  overflow: hidden;
+}
+.w-app .e3-pdf .pdf-stage {
+  min-height: 250px;
+}
+.w-app .e3-pdf > div:last-of-type {
+  min-height: 0;
+}
+.w-app .e3-pdf .pdf-controls {
+  flex-wrap: wrap;
+}
+.w-app .e3-review-editor label.transaction-search {
+  display: flex;
+}
+.w-app .e3-review-editor .transaction-search input {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  min-width: 0;
+}
+.w-app .e3-review-editor .transaction-table th,
+.w-app .e3-review-editor .transaction-table td {
+  padding: 5px 7px;
+  font-size: 0.75rem;
+}
+.w-app .e3-review-editor .transaction-table th:first-child {
+  width: 110px;
+}
+.w-app .e3-review-editor .transaction-table th:nth-child(2) {
+  width: 250px;
+}
+.w-app .e3-review-editor .editable-wrap input {
+  padding: 4px;
+  height: 30px;
+  font-size: 0.75rem;
+}
+.w-app .e3-review-editor .toolbar-title {
+  display: none;
+}
+.w-app .w-review-data .w-balance {
+  grid-template-columns: 1fr 1fr;
+  background: #f6f7fb;
+  border-color: #e3e6ed;
+}
+.w-app .w-review-data .w-balance > div:last-child {
+  grid-column: auto;
+}
+.w-app .e3-insertion-account {
+  margin-bottom: 12px;
+}
+.w-app .e3-pdf .pdf-controls,
+.w-app .e3-pdf .toolbar-title {
+  font-size: 0.75rem;
+}
+.w-app .w-review-grid.resizable-panels {
+  grid-template-columns: minmax(0, var(--data-width)) 16px minmax(
+      0,
+      var(--pdf-width)
+    );
+}
+.w-app .w-review-grid.resizable-panels > :first-child {
+  grid-column: 1;
+}
+.w-app .w-review-grid.resizable-panels > :last-child {
+  grid-column: 3;
+}
+.w-app .w-review-grid.resizable-panels .panel-divider {
+  display: flex;
+}
+.w-app .w-review-grid.resizable-panels[data-collapsed="pdf"] {
+  grid-template-columns: minmax(0, 1fr) 16px 0;
+}
+.w-app .w-review-grid.resizable-panels[data-collapsed="pdf"] > :last-child {
+  display: none;
+}
+.w-app .w-review-grid.resizable-panels[data-collapsed="data"] {
+  grid-template-columns: 0 16px minmax(0, 1fr);
+}
+.w-app .w-review-grid.resizable-panels[data-collapsed="data"] > :first-child {
+  display: none;
+}
+@media (max-width: 800px) {
+  .w-app .w-review-grid.resizable-panels,
+  .w-app .w-review-grid.resizable-panels[data-collapsed] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .w-app .w-review-grid.resizable-panels .panel-divider {
+    display: none;
+  }
+  .w-app .w-review-grid.resizable-panels > section {
+    grid-column: 1;
+  }
+  .w-app .w-review-grid.resizable-panels[data-collapsed] > .mobile-active {
+    display: block;
+  }
 }
