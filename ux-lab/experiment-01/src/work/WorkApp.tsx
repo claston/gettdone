@@ -196,30 +196,30 @@ export default function WorkApp() {
                 ))
               ) : (
                 <>
-                  <button
-                    className={
-                      state.financeView === "movements" ? "active" : ""
-                    }
-                    onClick={() => {
-                      patch({ financeView: "movements" });
-                      setMobile(false);
-                    }}
-                  >
-                    <ListTodo size={18} />
-                    Movimentações
-                  </button>
-                  <button
-                    className={
-                      state.financeView === "statements" ? "active" : ""
-                    }
-                    onClick={() => {
-                      patch({ financeView: "statements" });
-                      setMobile(false);
-                    }}
-                  >
-                    <Archive size={18} />
-                    Extratos
-                  </button>
+                  {(
+                    [
+                      ["monthly", "Resumo mensal"],
+                      ["movements", "Movimentações"],
+                      ["accounts", "Contas bancárias"],
+                      ["statements", "Extratos"],
+                    ] as const
+                  ).map(([view, label]) => (
+                    <button
+                      key={view}
+                      className={state.financeView === view ? "active" : ""}
+                      onClick={() => {
+                        patch({ financeView: view });
+                        setMobile(false);
+                      }}
+                    >
+                      {view === "statements" ? (
+                        <Archive size={18} />
+                      ) : (
+                        <ListTodo size={18} />
+                      )}
+                      {label}
+                    </button>
+                  ))}
                 </>
               )}
             </nav>
