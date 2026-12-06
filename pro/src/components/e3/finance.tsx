@@ -367,82 +367,96 @@ export function Finance({
             ))}
           </select>
         </label>
-        <label>
-          Período
-          <select
-            aria-label="Período no Financeiro"
-            value={
-              start &&
-              start === start.slice(0, 7) + "-01" &&
-              end === monthEnd(start.slice(0, 7))
-                ? start.slice(0, 7)
-                : "custom"
-            }
-            disabled={!data}
-            onChange={(e) => {
-              if (e.target.value !== "custom")
-                filter({
-                  start: e.target.value + "-01",
-                  end: monthEnd(e.target.value),
-                  from: null,
-                  until: null,
-                  source: null,
-                });
-            }}
-          >
-            <option value="custom">Intervalo personalizado</option>
-            {[
-              ...new Set([
-                ...(data
-                  ? Array.from({ length: 12 }, (_, i) => {
-                      const [y, m] = data.month.split("-").map(Number);
-                      return new Date(Date.UTC(y, m - 1 - i, 1))
-                        .toISOString()
-                        .slice(0, 7);
-                    })
-                  : []),
-                ...periods,
-              ]),
-            ]
-              .sort()
-              .reverse()
-              .map((m) => (
-                <option value={m} key={m}>
-                  {monthLabel(m)}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label>
-          De
-          <input
-            type="date"
-            aria-label="Data inicial"
-            onClick={openDatePicker}
-            value={start}
-            max={end || undefined}
-            disabled={!client}
-            onChange={(e) => {
-              if (e.target.value && e.target.value <= end)
-                filter({ start: e.target.value, end, from: null, until: null });
-            }}
-          />
-        </label>
-        <label>
-          Até
-          <input
-            type="date"
-            aria-label="Data final"
-            onClick={openDatePicker}
-            value={end}
-            min={start || undefined}
-            disabled={!client}
-            onChange={(e) => {
-              if (e.target.value && e.target.value >= start)
-                filter({ start, end: e.target.value, from: null, until: null });
-            }}
-          />
-        </label>
+        {client && (
+          <>
+            <label>
+              Período
+              <select
+                aria-label="Período no Financeiro"
+                value={
+                  start &&
+                  start === start.slice(0, 7) + "-01" &&
+                  end === monthEnd(start.slice(0, 7))
+                    ? start.slice(0, 7)
+                    : "custom"
+                }
+                disabled={!data}
+                onChange={(e) => {
+                  if (e.target.value !== "custom")
+                    filter({
+                      start: e.target.value + "-01",
+                      end: monthEnd(e.target.value),
+                      from: null,
+                      until: null,
+                      source: null,
+                    });
+                }}
+              >
+                <option value="custom">Intervalo personalizado</option>
+                {[
+                  ...new Set([
+                    ...(data
+                      ? Array.from({ length: 12 }, (_, i) => {
+                          const [y, m] = data.month.split("-").map(Number);
+                          return new Date(Date.UTC(y, m - 1 - i, 1))
+                            .toISOString()
+                            .slice(0, 7);
+                        })
+                      : []),
+                    ...periods,
+                  ]),
+                ]
+                  .sort()
+                  .reverse()
+                  .map((m) => (
+                    <option value={m} key={m}>
+                      {monthLabel(m)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              De
+              <input
+                type="date"
+                aria-label="Data inicial"
+                onClick={openDatePicker}
+                value={start}
+                max={end || undefined}
+                disabled={!client}
+                onChange={(e) => {
+                  if (e.target.value && e.target.value <= end)
+                    filter({
+                      start: e.target.value,
+                      end,
+                      from: null,
+                      until: null,
+                    });
+                }}
+              />
+            </label>
+            <label>
+              Até
+              <input
+                type="date"
+                aria-label="Data final"
+                onClick={openDatePicker}
+                value={end}
+                min={start || undefined}
+                disabled={!client}
+                onChange={(e) => {
+                  if (e.target.value && e.target.value >= start)
+                    filter({
+                      start,
+                      end: e.target.value,
+                      from: null,
+                      until: null,
+                    });
+                }}
+              />
+            </label>
+          </>
+        )}
       </div>
       {scopeAccounts.length > 0 && (
         <div className="w-account-filter">
