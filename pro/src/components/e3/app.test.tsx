@@ -161,7 +161,22 @@ it("offers a real next action and only sends reviewed documents after modal conf
     await screen.findByRole("button", { name: "Continuar trabalho" }),
   );
   expect(mocks.push).toHaveBeenCalledWith(expect.stringContaining("review=a"));
-  expect(screen.getByLabelText("Selecionar Extrato.csv")).toBeDisabled();
+  expect(
+    screen.queryByLabelText("Selecionar Extrato.csv"),
+  ).not.toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Identificar cliente e conta — Extrato.csv",
+    }),
+  );
+  expect(mocks.push).toHaveBeenLastCalledWith(
+    expect.stringContaining("review=a"),
+  );
+  expect(
+    screen.getByText(
+      "Selecione documentos conferidos para enviá-los à Central Financeira.",
+    ),
+  ).toBeVisible();
   fireEvent.click(screen.getByLabelText("Selecionar Conferido.csv"));
   fireEvent.click(screen.getByRole("button", { name: /Enviar para…/ }));
   const dialog = await screen.findByRole("dialog", {
