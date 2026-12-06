@@ -2,7 +2,16 @@ import { useState } from "react";
 import { FileText, FolderOpen, Download } from "lucide-react";
 import { MovementTable } from "../finance/MovementTable";
 import {
+  Amount,
+  Summary,
+  MonthlyReport,
+  BalanceReport,
+  type Drill,
+} from "../finance/Reports";
+import { Coverage, DrillDialog } from "./Reports";
+import {
   accounts,
+  allRows,
   companies,
   companyName,
   contextFor,
@@ -39,7 +48,10 @@ export function Financial({
     id: string;
     original: boolean;
   } | null>(null);
-  const movement = rows.find((r) => r.id === detail?.id);
+  const [drill, setDrill] = useState<Drill | null>(null);
+  const [source, setSource] = useState<string | null>(null);
+  const sourceDoc = s.docs.find((d) => d.sourceId === source);
+  const movement = allRows(finance).find((r) => r.id === detail?.id);
   const doc = movement
     ? s.docs.find((d) => d.sourceId === movement.sourceId)
     : null;
@@ -60,6 +72,8 @@ export function Financial({
   const changeContext = (p: Partial<Context>) => {
     patch({ context: { ...context, ...p } });
     setDetail(null);
+    setDrill(null);
+    setSource(null);
   };
   return (
     <div className="ef-app w-financial">
@@ -69,14 +83,25 @@ export function Financial({
             CENTRAL FINANCEIRA · {companyName(context.companyId).toUpperCase()}
           </span>
           <h1>
-            {s.financeView === "movements"
-              ? "Movimentações"
-              : "Extratos recebidos"}
+            {
+              {
+                monthly: "Resumo mensal",
+                movements: "Movimentações",
+                accounts: "Contas bancárias",
+                statements: "Extratos recebidos",
+              }[s.financeView]
+            }
           </h1>
           <p>
-            {s.financeView === "movements"
-              ? "Consulte os movimentos e volte ao documento quando precisar conferir."
-              : "Somente os extratos que você confirmou na Central de Documentos."}
+            {
+              {
+                monthly: "Entradas, saídas e saldos por mês.",
+                movements: "Movimentos recebidos, com acesso à origem.",
+                accounts: "Saldos e movimentos por conta bancária.",
+                statements:
+                  "Extratos enviados ao Financeiro e cobertura do período.",
+              }[s.financeView]
+            }
           </p>
         </div>
         <button
@@ -118,16 +143,21 @@ export function Financial({
           <select
             aria-label="Período no Financeiro"
             value={
-              context.from.slice(0, 7) === context.to.slice(0, 7)
-                ? context.from.slice(0, 7)
-                : "custom"
+              context.from === "2026-10-01" && context.to === "2026-11-30"
+                ? "oct-nov"
+                : context.from.slice(0, 7) === context.to.slice(0, 7)
+                  ? context.from.slice(0, 7)
+                  : "custom"
             }
             onChange={(e) => {
-              if (e.target.value !== "custom")
+              if (e.target.value === "oct-nov")
+                changeContext({ from: "2026-10-01", to: "2026-11-30" });
+              else if (e.target.value !== "custom")
                 changeContext(contextFor(context.companyId, e.target.value));
             }}
           >
             <option value="custom">Intervalo personalizado</option>
+            <option value="oct-nov">Outubro a novembro de 2026</option>
             {["2026-11", "2026-10", "2026-09", "2026-08"].map((m) => (
               <option key={m} value={m}>
                 {monthLabel(m)}
@@ -192,10 +222,22 @@ export function Financial({
       </div>
       <div className="w-finance-tabs">
         <button
+          className={s.financeView === "monthly" ? "active" : ""}
+          onClick={() => patch({ financeView: "monthly" })}
+        >
+          Resumo mensal
+        </button>
+        <button
           className={s.financeView === "movements" ? "active" : ""}
           onClick={() => patch({ financeView: "movements" })}
         >
           Movimentações <span>{rows.length}</span>
+        </button>
+        <button
+          className={s.financeView === "accounts" ? "active" : ""}
+          onClick={() => patch({ financeView: "accounts" })}
+        >
+          Contas bancárias
         </button>
         <button
           className={s.financeView === "statements" ? "active" : ""}
@@ -216,32 +258,80 @@ export function Financial({
           </button>
         </div>
       )}
+      {s.financeView === "monthly" && (
+        <>
+          <Summary state={finance} context={context} open={setDrill} />
+          <MonthlyReport state={finance} context={context} open={setDrill} />
+        </>
+      )}
+      {s.financeView === "accounts" && (
+        <BalanceReport
+          state={finance}
+          context={context}
+          open={setDrill}
+          source={setSource}
+        />
+      )}
       {s.financeView === "movements" ? (
         <>
           <div className="w-financial-summary">
             <div>
               <small>Saldo inicial do período</small>
-              <strong>
-                {balance.complete && balance.opening !== null
-                  ? money(balance.opening)
-                  : "Não disponível"}
-              </strong>
+              <Amount
+                value={balance.complete ? balance.opening : null}
+                label="Detalhar saldo inicial"
+                click={() =>
+                  setDrill({
+                    title: "Composição do saldo inicial",
+                    context,
+                    filter: {},
+                    balance: true,
+                  })
+                }
+              />
             </div>
             <div>
               <small>Entradas dos extratos recebidos</small>
-              <strong>{money(balance.totals.inflow)}</strong>
+              <Amount
+                value={balance.totals.inflow}
+                label="Detalhar entradas totais"
+                click={() =>
+                  setDrill({
+                    title: "Entradas dos extratos recebidos",
+                    context,
+                    filter: { direction: "in" },
+                  })
+                }
+              />
             </div>
             <div>
               <small>Saídas dos extratos recebidos</small>
-              <strong>{money(balance.totals.outflow)}</strong>
+              <Amount
+                value={balance.totals.outflow}
+                label="Detalhar saídas totais"
+                click={() =>
+                  setDrill({
+                    title: "Saídas dos extratos recebidos",
+                    context,
+                    filter: { direction: "out" },
+                  })
+                }
+              />
             </div>
             <div>
               <small>Saldo final do período</small>
-              <strong>
-                {balance.complete && balance.closing !== null
-                  ? money(balance.closing)
-                  : "Não disponível"}
-              </strong>
+              <Amount
+                value={balance.complete ? balance.closing : null}
+                label="Detalhar saldo final"
+                click={() =>
+                  setDrill({
+                    title: "Composição do saldo final",
+                    context,
+                    filter: {},
+                    balance: true,
+                  })
+                }
+              />
             </div>
           </div>
           <p className="w-scope-note">
@@ -261,8 +351,13 @@ export function Financial({
             }
           />
         </>
-      ) : (
+      ) : s.financeView === "statements" ? (
         <div className="w-statements">
+          <Coverage
+            state={finance}
+            context={context}
+            select={(ctx) => changeContext(ctx)}
+          />
           {sources.map((item) => (
             <article key={item.docId}>
               <div className="w-statement-heading">
@@ -336,6 +431,36 @@ export function Financial({
             </div>
           )}
         </div>
+      ) : null}
+      {drill && (
+        <DrillDialog
+          initial={drill}
+          state={finance}
+          close={() => setDrill(null)}
+          source={(id) => {
+            setDrill(null);
+            setSource(id);
+          }}
+          movement={(id, original) => {
+            setDrill(null);
+            setDetail({ id, original: Boolean(original) });
+          }}
+        />
+      )}
+      {sourceDoc && (
+        <Modal
+          title="Extrato de origem"
+          onClose={() => setSource(null)}
+          className="w-source-dialog"
+        >
+          <div className="w-dialog-body">
+            <strong>{sourceDoc.name}</strong>
+            <button className="button primary" onClick={() => open(sourceDoc)}>
+              Revisar documento de origem
+            </button>
+            <Original doc={sourceDoc} />
+          </div>
+        </Modal>
       )}
       {movement && doc && (
         <Modal

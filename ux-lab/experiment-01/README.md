@@ -51,6 +51,8 @@ Os exemplos usam extração simulada. O recebimento de arquivos reais preserva o
 
 [Decisões, fluxo, limites e capturas de E3](docs/EXPERIMENT-03.md) · [Roteiros automatizados](tests/work.spec.ts)
 
+O Financeiro também oferece **Resumo mensal**, **Contas bancárias** e **Cobertura dos extratos**, acessível em Extratos. Os totais abrem seus movimentos; os saldos abrem a composição por conta e o documento de origem. Escolha **Outubro a novembro de 2026** para comparar meses com dados recebidos e lacunas. Os cabeçalhos foram compactados para dar mais espaço às listas. [Testes dessas visões](tests/work-reports.spec.ts).
+
 ## Experimentar E.2
 
 Abra **http://127.0.0.1:5173/e2**. A visão do escritório contém **Clientes**, **Conversor** e **Documentos**. Ao abrir um cliente, o menu passa a oferecer **Financeiro** e **Documentos** daquela empresa. **Voltar à carteira de clientes** retorna ao escritório.
@@ -171,7 +173,7 @@ Para executar somente E.1, use `npx playwright test tests/finance.spec.ts`. Para
 
 Para executar somente E.2, use `npx playwright test tests/integrated.spec.ts`. Para suas 17 capturas, use `npx playwright test tests/integrated.spec.ts --grep capturas`.
 
-Para executar somente E3, use `npm run test:e2e -- tests/work.spec.ts`. Para suas oito capturas, acrescente `--grep capturas`.
+Para executar somente E3, use `npm run test:e2e -- tests/work.spec.ts tests/work-reports.spec.ts`. Para suas 14 capturas, acrescente `--grep capturas`.
 
 ## Organização mínima
 

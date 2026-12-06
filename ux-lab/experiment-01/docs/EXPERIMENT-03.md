@@ -11,11 +11,17 @@ Proposta navegável para validar a jornada antes da implementação do produto. 
 | Transformar o documento em dados utilizáveis | Revisor com original e campos lado a lado; identificação, movimentos, saldos e observações. |
 | Escolher onde usar os dados conferidos | Ação **Enviar para…**, com prévia e confirmação. Conferir e exportar não enviam ao Financeiro. |
 | Consultar o financeiro de um cliente | Movimentações do E1-A, com empresa, período, contas, busca, agrupamento, filtros, seleção e exportação. |
+| Entender entradas, saídas e saldos | **Resumo mensal** e **Contas bancárias**, com totais clicáveis que abrem a composição e os movimentos correspondentes. |
+| Saber quais períodos foram recebidos | Matriz de **Cobertura dos extratos** dentro de Extratos; cada célula filtra a lista por conta e período, inclusive quando não há documento recebido. |
 | Consultar os extratos aproveitados pelo financeiro | **Extratos** mostra somente os documentos efetivamente enviados. O acesso à Central de Documentos retorna à busca global, filtrada por cliente. |
 | Corrigir uma movimentação e entender sua origem | O detalhe abre o documento de origem. Uma correção exige motivo e confirmação antes de alterar os dados aceitos no Financeiro. |
 | Converter para outro formato | **Exportar como** dentro da revisão; exportação das linhas na consulta financeira. O produto Conversor não aparece nesta jornada. |
 
 Contábil e Fiscal são indicados como destinos futuros, sem ações que simulem integrações inexistentes. A troca de produto está fora deste experimento.
+
+Os cabeçalhos usam títulos de 20 px no desktop e 18 px no celular, com textos de apoio de 13 px e espaçamentos menores. Avisos de divergência e cobertura parcial continuam visíveis. A navegação financeira oferece **Resumo mensal → Movimentações → Contas bancárias → Extratos**, tanto no menu quanto nas abas.
+
+Em **Resumo mensal**, escolha **Outubro a novembro de 2026** para comparar os períodos. Clique em entradas/saídas para consultar as linhas; clique em um saldo para abrir sua composição por conta e o original. **Contas bancárias** inclui transferências nas entradas e saídas; o resumo mensal as apresenta separadamente. Apenas envios confirmados ao Financeiro alimentam essas consultas. Empresa, período, contas e visão escolhida são preservados ao revisar a origem.
 
 ## Fluxo demonstrado
 
@@ -66,6 +72,9 @@ No celular, **Menu** abre a navegação e o revisor alterna dados e original. No
 | Conferência e original | [Abrir](screenshots/desktop-e3-revisao.png) | [Abrir](screenshots/mobile-e3-revisao.png) |
 | Movimentações | [Abrir](screenshots/desktop-e3-movimentacoes.png) | [Abrir](screenshots/mobile-e3-movimentacoes.png) |
 | Extratos enviados | [Abrir](screenshots/desktop-e3-extratos.png) | [Abrir](screenshots/mobile-e3-extratos.png) |
+| Resumo mensal | [Abrir](screenshots/desktop-e3-resumo.png) | [Abrir](screenshots/mobile-e3-resumo.png) |
+| Contas bancárias | [Abrir](screenshots/desktop-e3-contas.png) | [Abrir](screenshots/mobile-e3-contas.png) |
+| Cobertura dos extratos | [Abrir](screenshots/desktop-e3-cobertura.png) | [Abrir](screenshots/mobile-e3-cobertura.png) |
 
 ## Verificação
 
@@ -82,6 +91,8 @@ Os testes de E3 cobrem separação entre conferência e envio, bloqueios, revis�
 O build mantém o aviso de tamanho de bundle pelas bibliotecas de PDF e Excel do laboratório. Não há dependências novas, mudanças de API, migrações ou alterações no produto em produção.
 
 Validação em **05/12/2026**, Windows e Chromium: **38 testes unitários e 124 cenários de navegação aprovados**. Após o ajuste final dos filtros de consulta e da fila no celular, os **24 cenários de E3 e das capturas gerais passaram novamente**. TypeScript/build, ESLint e verificação UTF-8/mojibake passaram. Preview local em `/e3` respondeu HTTP 200. Oito capturas próprias de E3 foram revisadas; as capturas da página inicial também incluem a nova entrada.
+
+Complemento das visões financeiras e compactação: **38 testes unitários e 28 cenários E3 em desktop/celular aprovados**, incluindo cobertura de múltiplos meses, ausência de extratos ainda não enviados, retomada da visão e revisão da origem. Build, ESLint e verificação de UTF-8 passaram. As 14 capturas de E3 refletem os cabeçalhos compactos e os relatórios adicionados.
 
 ## Questões para a próxima rodada com o produto
 

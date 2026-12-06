@@ -77,7 +77,7 @@ export type WorkState = {
   month: string;
   context: Context;
   table: TableFilter;
-  financeView: "movements" | "statements";
+  financeView: "monthly" | "movements" | "accounts" | "statements";
   review: {
     id: string;
     origin: "Documentos" | "Financeiro";
