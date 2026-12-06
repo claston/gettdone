@@ -29,10 +29,17 @@ def main():
     from app.workers.conversion_lambda import ConversionLambdaProcessor
     from tests.central_runtime import preview_runtime
 
-    root = ROOT / "tmp/e3-preview/runtime"
+    root = (ROOT / os.environ.get("CENTRAL_PREVIEW_PATH", "tmp/e3-preview/runtime")).resolve()
+    if not root.is_relative_to((ROOT / 'tmp').resolve()):
+        raise ValueError('Preview artifacts must remain inside the workspace tmp directory')
+    api_port = int(os.environ.get('CENTRAL_PREVIEW_PORT', '8103'))
+    web_port = int(os.environ.get('CENTRAL_PREVIEW_WEB_PORT', '3203'))
+    if not all(1024 <= port <= 65535 for port in (api_port, web_port)):
+        raise ValueError('Use unprivileged loopback ports')
+    api_origin, web_origin = f'http://127.0.0.1:{api_port}', f'http://127.0.0.1:{web_port}'
     dsn = os.environ.get("CENTRAL_PREVIEW_DATABASE_URL", "postgresql://ofxv2@127.0.0.1:55439/ofx69_test")
     with preview_runtime(dsn, root,
-                         frontend_origin="http://127.0.0.1:3203") as runtime:
+                         frontend_origin=web_origin) as runtime:
         repo = runtime.repository
         user = runtime.users[0]
         with repo._connect() as conn:
@@ -64,7 +71,7 @@ def main():
                 token = uuid4().hex
                 uploads[token] = document
                 return PreparedS3Upload(document=document, object_key=document.storage_key,
-                    upload_url=f"http://127.0.0.1:8103/preview-upload/{token}", upload_fields={}, expires_in_seconds=900)
+                    upload_url=f"{api_origin}/preview-upload/{token}", upload_fields={}, expires_in_seconds=900)
 
             def verify_uploaded(self, document):
                 runtime.store.load(document)
@@ -98,7 +105,7 @@ def main():
         (root / "manifest.json").write_text(json.dumps(runtime.manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         stop = root / "stop"
         stop.unlink(missing_ok=True)
-        server = uvicorn.Server(uvicorn.Config(runtime.app, host="127.0.0.1", port=8103, log_level="warning"))
+        server = uvicorn.Server(uvicorn.Config(runtime.app, host="127.0.0.1", port=api_port, log_level="warning"))
         finished = Event()
 
         def stop_requested():
@@ -107,7 +114,7 @@ def main():
                     server.should_exit = True
                     return
         Thread(target=stop_requested, daemon=True).start()
-        print("Writable synthetic API http://127.0.0.1:8103; web http://127.0.0.1:3203", flush=True)
+        print(f"Writable synthetic API {api_origin}; web {web_origin}", flush=True)
         try:
             server.run()
         finally:

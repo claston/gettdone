@@ -20,7 +20,11 @@ export type PreparedDocument = {
     amount: string;
     description?: string;
     source: {
-      statement_account?: { bank_branch?: string; account_number?: string };
+      statement_account?: {
+        bank_code?: string;
+        bank_branch?: string;
+        account_number?: string;
+      };
       source_page?: number;
     };
   }>;

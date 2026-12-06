@@ -21,6 +21,13 @@ export async function request<T>(
         }),
   });
   if (!response.ok) {
+    if (
+      response.status === 400 &&
+      path.startsWith("/api/pro/financial-center/")
+    )
+      throw new Error(
+        "Confira as datas e os filtros da consulta. O período deve ter até 12 meses.",
+      );
     if (response.status === 409)
       throw new Error(
         "Os dados mudaram. Atualize a consulta antes de confirmar novamente.",
@@ -75,6 +82,7 @@ export type Document = PreparedDocument & {
   }>;
 };
 export type FinancialReport = FinancialMonth & {
+  period: { start: string; end: string };
   total: number;
   reports: Array<{
     month: string;

@@ -16,8 +16,15 @@ class FinancialCenterService:
         self.repository = repository
 
     def month(self, actor_id, client_id, *, month=None, accounts=(), day=None, pending=False,
-              limit=50, cursor=None, search="", direction="all", end_month=None):
+              limit=50, cursor=None, search="", direction="all", end_month=None,
+              start_date=None, end_date=None, source="", currency=""):
         repo = self.repository
+        if (start_date is None) != (end_date is None):
+            raise ValueError("Informe as duas datas do período.")
+        if start_date is not None:
+            if end_date < start_date or not 2000 <= start_date.year <= end_date.year <= 2100:
+                raise ValueError("Período inválido.")
+            month, end_month = start_date.replace(day=1), end_date.replace(day=1)
         if (month is not None and (month.day != 1 or not 2000 <= month.year <= 2100)) or not 1 <= limit <= 100 or len(accounts) > 50:
             raise ValueError("Recorte inválido.")
         after_date, after_id = date.min, UUID(int=0)
@@ -80,13 +87,15 @@ class FinancialCenterService:
             if finish < month or (finish.year-month.year)*12+finish.month-month.month > 11 or direction not in {'all','in','out'}:
                 raise ValueError("Escolha um período de até 12 meses.")
             end = finish + timedelta(days=calendar.monthrange(finish.year, finish.month)[1])
-            length = (end-month).days
-            params.update(start=month, end=end, search=search, direction=direction)
+            query_start, query_end = start_date or month, end_date + timedelta(days=1) if end_date else end
+            length = (query_end-query_start).days
+            params.update(start=query_start, end=query_end, search=search, direction=direction, source=source, currency=currency)
             inactive = conn.execute(f'''WITH authorized AS ({accessible})
                 SELECT a.metadata->'document_parts' AS parts,r.source_json
                 FROM authorized a JOIN {repo.p}pro_received_statements r
                     ON r.job_id=a.job_id AND r.organization_id=a.organization_id
                 WHERE a.read_enabled AND a.ui_enabled
+                    AND (%(source)s='' OR a.analysis_id=%(source)s)
                     AND a.metadata->'pdf_processing_metrics'->>'statement_no_activity' IN ('true','1')
                     AND COALESCE(a.metadata->'pdf_processing_metrics'->>'partial_statement','false') NOT IN ('true','1')
                     AND NOT EXISTS (SELECT 1 FROM {repo.p}bank_movements m
@@ -100,7 +109,7 @@ class FinancialCenterService:
                 if not period or len(linked) != 1 or len(evidence.get("accounts") or [evidence]) != 1:
                     continue
                 for index in range(length):
-                    current = month + timedelta(days=index)
+                    current = query_start + timedelta(days=index)
                     if period["start_date"] <= current.isoformat() <= period["end_date"]:
                         inactive_days.setdefault(current, set()).update(linked)
             required_accounts = set(accounts) if accounts else {a["id"] for a in catalog}
@@ -111,6 +120,8 @@ class FinancialCenterService:
                 FROM {repo.p}bank_movements m JOIN authorized a ON a.analysis_id=m.analysis_id
                 WHERE a.read_enabled AND a.ui_enabled AND NOT m.is_deleted
                     AND m.movement_date>=%(start)s AND m.movement_date<%(end)s
+                    AND (%(source)s='' OR m.analysis_id=%(source)s)
+                    AND (%(currency)s='' OR m.currency=%(currency)s)
                     AND (%(search)s='' OR strpos(lower(m.description),lower(%(search)s))>0)
                     AND (%(direction)s='all' OR (%(direction)s='in' AND m.amount>0) OR (%(direction)s='out' AND m.amount<0))
                     AND (%(all_accounts)s OR COALESCE(m.account_id,'unidentified')=ANY(%(accounts)s))
@@ -178,7 +189,7 @@ class FinancialCenterService:
             days_by_date = {item["movement_date"]: item for item in summary}
             days = []
             for index in range(length):
-                current = month + timedelta(days=index)
+                current = query_start + timedelta(days=index)
                 item = days_by_date.get(current)
                 uncertain = bool(item and (item["duplicates"] or item["mixed_currency"]))
                 no_activity = (not item and bool(required_accounts)
@@ -197,7 +208,9 @@ class FinancialCenterService:
                 next_cursor = base64.urlsafe_b64encode(json.dumps([last["movement_date"].isoformat(), str(last["id"])]).encode()).decode()
             return {"client": {"id": client_id, "name": client["name"],
                                "tax_id": "••••" + (client["tax_id"] or "")[-4:] if client["tax_id"] else None},
-                    "month": month.strftime("%Y-%m"), "accounts": [
+                    "month": month.strftime("%Y-%m"),
+                    "period": {"start": query_start.isoformat(), "end": (query_end-timedelta(days=1)).isoformat()},
+                    "accounts": [
                         {"id": a["id"], "label": f'{a["bank_code"] or "Banco não informado"} · Conta ••{(a["account_number"] or "")[-4:]}'}
                         for a in catalog] + [{"id": "unidentified", "label": "Conta a confirmar"}],
                     "reports": reports, "statements": statements, "total": sum(r["count"] for r in reports),

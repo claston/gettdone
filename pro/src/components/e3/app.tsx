@@ -4,12 +4,17 @@ import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Archive,
+  Building2,
+  CalendarDays,
   CheckCheck,
+  FileText,
   Inbox,
   Layers2,
   ListTodo,
+  List,
   Menu,
   Send,
+  Search,
   Upload,
   X,
 } from "lucide-react";
@@ -28,6 +33,7 @@ import { request, saveBlob, type WorkPage } from "./api";
 import { Review } from "./review";
 import { Finance } from "./finance";
 import { Modal } from "./modal";
+import { PrivacySettings } from "./privacy-settings";
 import { ImportDocuments } from "./import-documents";
 import { DocumentQueue, NextDocument } from "./document-queue";
 const organization = createOrganizationService();
@@ -42,10 +48,10 @@ const tabs = [
   ["all", "Todos os documentos", Archive],
 ] as const;
 const views = [
-  ["monthly", "Resumo mensal"],
-  ["movements", "Movimentações"],
-  ["accounts", "Contas bancárias"],
-  ["statements", "Extratos"],
+  ["monthly", "Resumo mensal", CalendarDays],
+  ["movements", "Movimentações", List],
+  ["accounts", "Contas bancárias", Building2],
+  ["statements", "Extratos", FileText],
 ] as const;
 export function E3App() {
   const session = useProSession(),
@@ -74,13 +80,19 @@ export function E3App() {
     [operation, setOperation] = useState(""),
     [success, setSuccess] = useState(""),
     [files, setFiles] = useState<File[]>([]),
+    [pendingNavigation, setPendingNavigation] = useState<Record<
+      string,
+      string | null
+    > | null>(null),
     [importing, setImporting] = useState(false);
   function navigate(values: Record<string, string | null>) {
-    if (
-      unsaved &&
-      !window.confirm("Descartar as alterações ainda não confirmadas?")
-    )
+    if (unsaved) {
+      setPendingNavigation(values);
       return;
+    }
+    performNavigation(values);
+  }
+  function performNavigation(values: Record<string, string | null>) {
     const p = new URLSearchParams(query.toString());
     for (const [key, value] of Object.entries(values)) {
       if (value) p.set(key, value);
@@ -154,7 +166,7 @@ export function E3App() {
     });
   }
   return (
-    <div className="w-app">
+    <div className={`w-app ${review ? "is-review" : ""}`}>
       <div className="w-layout">
         {mobile && (
           <button
@@ -165,8 +177,12 @@ export function E3App() {
         )}
         <aside className={`w-sidebar ${mobile ? "open" : ""}`}>
           <Link href="/central" className="brand">
-            <Layers2 size={24} />
-            ofxsimples
+            <span className="brand-symbol">
+              <Layers2 size={22} />
+            </span>
+            <span>
+              ofx<span className="brand-light">simples</span>
+            </span>
           </Link>
           <button
             className="w-close-menu"
@@ -209,13 +225,14 @@ export function E3App() {
                     {data && <small>{data.counts[id] ?? 0}</small>}
                   </button>
                 ))
-              : views.map(([id, label]) => (
+              : views.map(([id, label, Icon]) => (
                   <button
                     key={id}
                     className={view === id ? "active" : ""}
                     onClick={() => navigate({ view: id, review: null })}
                   >
-                    {label}
+                    <Icon size={18} />
+                    <span>{label}</span>
                   </button>
                 ))}
           </nav>
@@ -225,6 +242,7 @@ export function E3App() {
               <small>Seu espaço de trabalho</small>
             </p>
             <button onClick={() => void run(session.logout)}>Sair</button>
+            <PrivacySettings />
           </div>
         </aside>
         <main className="w-main">
@@ -241,26 +259,57 @@ export function E3App() {
             </span>
           </div>
           <div className="w-content">
-            {error && !importing && !preview && (
+            {error && !review && !importing && !preview && (
               <p role="alert" className="e3-notice">
                 {error}
               </p>
             )}
-            {success && (
+            {success && !review && (
               <p role="status" className="e3-success">
-                {success}
+                <span>{success}</span>
+                <button
+                  className="icon-button"
+                  aria-label="Fechar aviso"
+                  onClick={() => setSuccess("")}
+                >
+                  <X size={16} />
+                </button>
               </p>
             )}
             {review ? (
               <Review
                 key={review}
                 id={review}
+                origin={area}
+                focusMovement={query.get("movement") ?? undefined}
                 catalog={catalog}
                 onDirtyChange={setUnsaved}
-                onCatalog={() => setRefresh((n) => n + 1)}
+                onCatalog={async () => setCatalog(await organization.catalog())}
                 close={() => {
-                  navigate({ review: null });
+                  navigate({ review: null, movement: null });
                   setRefresh((n) => n + 1);
+                }}
+                complete={async () => {
+                  const q = new URLSearchParams({
+                    search,
+                    client,
+                    status: tab,
+                    offset: String(offset),
+                  });
+                  const current = await request<WorkPage>(
+                    `/api/pro/document-work?${q}`,
+                  );
+                  setData(current);
+                  const next = current.items.find(
+                    (d) =>
+                      d.analysis_id !== review &&
+                      d.status === "completed" &&
+                      ["identity", "pending"].includes(d.work_status),
+                  );
+                  navigate({
+                    review: next?.analysis_id ?? null,
+                    movement: null,
+                  });
                 }}
                 sent={(id) => prepare([id])}
               />
@@ -275,12 +324,17 @@ export function E3App() {
                     client: id,
                     from: null,
                     until: null,
+                    start: null,
+                    end: null,
+                    source: null,
                     account: null,
                     q: null,
                     direction: null,
                   })
                 }
-                open={(id) => navigate({ review: id })}
+                open={(id, movement) =>
+                  navigate({ review: id, movement: movement ?? null })
+                }
               />
             ) : (
               <>
@@ -317,11 +371,12 @@ export function E3App() {
                     open={(id) => navigate({ review: id })}
                   />
                 )}
-                <div className="e3-filters">
-                  <label>
-                    Buscar documento ou cliente
+                <div className="w-filters">
+                  <label className="search-field">
+                    <Search size={17} />
                     <input
-                      placeholder="Nome do arquivo ou cliente"
+                      aria-label="Buscar documento ou cliente"
+                      placeholder="Buscar documento ou cliente…"
                       value={search}
                       onChange={(e) => {
                         setSearch(e.target.value);
@@ -330,20 +385,18 @@ export function E3App() {
                       }}
                     />
                   </label>
-                  <label>
-                    Cliente
-                    <select
-                      value={client}
-                      onChange={(e) => navigate({ client: e.target.value })}
-                    >
-                      <option value="">Todos os clientes</option>
-                      {catalog.clients.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <select
+                    aria-label="Filtrar cliente"
+                    value={client}
+                    onChange={(e) => navigate({ client: e.target.value })}
+                  >
+                    <option value="">Todos os clientes</option>
+                    {catalog.clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
                   <button
                     className="button"
                     onClick={() => setRefresh((n) => n + 1)}
@@ -461,6 +514,35 @@ export function E3App() {
                   })
                 }
               />
+            )}
+            {pendingNavigation && (
+              <Modal
+                title="Sair da conferência"
+                close={() => setPendingNavigation(null)}
+              >
+                <p>
+                  Há alterações ainda não salvas. Descartá-las para continuar?
+                </p>
+                <div className="w-dialog-actions">
+                  <button
+                    className="button"
+                    onClick={() => setPendingNavigation(null)}
+                  >
+                    Continuar conferência
+                  </button>
+                  <button
+                    className="button primary"
+                    onClick={() => {
+                      const next = pendingNavigation;
+                      setPendingNavigation(null);
+                      setUnsaved(false);
+                      performNavigation(next);
+                    }}
+                  >
+                    Descartar e continuar
+                  </button>
+                </div>
+              </Modal>
             )}
             {preview && (
               <Modal

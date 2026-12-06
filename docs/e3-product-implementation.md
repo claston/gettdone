@@ -23,7 +23,25 @@ As telas usam dados reais das APIs. Não há base sintética ou armazenamento fi
 
 A primeira implementação simplificou indevidamente a fila em uma tabela e apresentou importação/envio como blocos na página. Essa diferença não era uma limitação das APIs. A correção restaura os grupos por próxima ação, os cartões de documentos, a ação “Continuar trabalho”, a barra de seleção e as janelas sobrepostas de importação/envio do E3. Os títulos permanecem compactos.
 
-As janelas usam `dialog.showModal()`, mantêm a tela de origem, recebem o foco, fecham por Esc e devolvem o foco ao botão de origem. Durante o envio, o fechamento fica bloqueado; erros aparecem dentro da janela. Após importar, a consulta volta à fila sem filtros que ocultem os novos documentos. A confirmação financeira continua explícita e utiliza os mesmos contratos. Os grupos usam apenas estados disponíveis na API; não inventam diferenças financeiras nem acrescentam filtros sem suporte no servidor. A revisão detalhada e as demais diferenças ainda não têm paridade visual integral.
+As janelas usam `dialog.showModal()`, mantêm a tela de origem, recebem o foco, fecham por Esc e devolvem o foco ao botão de origem. Durante o envio, o fechamento fica bloqueado; erros aparecem dentro da janela. Após importar, a consulta volta à fila sem filtros que ocultem os novos documentos. A confirmação financeira continua explícita e utiliza os mesmos contratos. Os grupos usam apenas estados disponíveis na API; não inventam diferenças financeiras.
+
+### Revisão da experiência contra o protótipo
+
+O protótipo continua sendo o contrato de experiência. Os ajustes abaixo corrigem diferenças de apresentação e interação que não eram impostas pelas APIs. A comparação usa as telas E3 de `ux-lab/experiment-01/src/work/` e seus screenshots, incluindo os componentes financeiros compartilhados do laboratório.
+
+| Área | Implementação alinhada ao E3 |
+| --- | --- |
+| Estrutura e fila | Marca, ícones, títulos compactos, busca com ícone, cartões agrupados e próxima ação; o menu móvel permanece oculto no desktop. |
+| Importação | Janela sobre a fila, espaço entre ícone e texto, botão “Escolher arquivos” estilizado que abre o seletor real, lista dos arquivos, progresso e erros na própria janela. |
+| Conferência | Tela inteira, dados à esquerda e original à direita, identificação em duas colunas, saldos de origem, tabela editável com dez linhas por página e confirmação seguida do próximo documento da consulta. |
+| Original | PDF real com navegação, zoom e seleção de texto; origem do movimento abre sua página. CSV/OFX preservados podem ser lidos como texto e baixados. |
+| Janelas da revisão | Histórico, exportação OFX/CSV/Excel, cadastro de cliente/conta, descarte de rascunho e confirmação de correção com motivo. A versão salva precisa carregar antes de desbloquear ou avançar. |
+| Financeiro | Contexto comum de empresa, período, datas e contas; quatro abas e navegação lateral; resumo em cartões, mensal com meses nas colunas, posição por conta, cobertura e cartões dos extratos. |
+| Movimentações | Entradas e saídas separadas, busca e direção, paginação real, seleção, colunas opcionais, cópia/CSV e totais do filtro completo. Valores não dependem do tamanho da página. |
+| Composição e origem | Valores abrem uma janela com período, conta, direção e moeda próprios, preservando a URL da consulta principal. Detalhes levam ao original ou à revisão do movimento. |
+| Celular | Abas Dados/Original, cabeçalho compacto, rodapé de ação, rolagem localizada das tabelas e janelas dentro da largura disponível. O acesso à privacidade foi integrado à navegação/rodapé para não cobrir a confirmação. |
+
+Diferenças ainda existentes não constituem uma nova aprovação de experiência: filtros documentais por tipo/mês, observação de conferência, agrupamento/ordenação avançados, pagador/recebedor, categorização e exportação financeira entre páginas precisam de contratos próprios. A exportação de movimentações identifica explicitamente o escopo atual (página ou seleção da página); a exportação de um documento revisado continua completa. A classificação de tipos e a edição de período não são simuladas: a revisão apresenta o período observado nos movimentos e o tipo financeiro disponível. A experiência desses controles deve continuar seguindo o E3 quando as respectivas capacidades forem implementadas.
 
 ## Contratos
 
@@ -36,9 +54,9 @@ As janelas usam `dialog.showModal()`, mantêm a tela de origem, recebem o foco, 
 | Identificação versionada | `POST /api/pro/financial-incorporations/{analysis_id}/destination` |
 | Prévia e envio | `POST /api/pro/financial-incorporations/preview` e `/confirm` |
 | Comprovante | `GET /api/pro/financial-incorporations/receipts/{operation_id}` |
-| Financeiro | `GET /api/pro/financial-center/clients/{client_id}`, preservando parâmetros existentes e acrescentando `search`, `direction` e `end_month` |
+| Financeiro | `GET /api/pro/financial-center/clients/{client_id}`, preservando parâmetros existentes e acrescentando `search`, `direction`, `end_month`, `start_date`, `end_date`, `source` e `currency` |
 
-O contrato financeiro acrescenta `reports`, `statements` e `total`. Contas e moedas não são misturadas. O período tem limite de 12 meses. A visibilidade, a autorização, a expiração e a conferência da revisão continuam sendo verificadas no servidor. A preparação, a incorporação e a correção trabalham sobre a mesma autoridade de movimentos, sem criar um segundo livro financeiro editável.
+O contrato financeiro acrescenta `reports`, `statements`, `total` e `period` (datas inclusivas). Datas explícitas devem ser informadas em par e cobrir até 12 meses de calendário. O filtro por origem/moeda atua em SQL tanto sobre os movimentos quanto sobre suas agregações. A consulta principal fixa o período devolvido pela API para a tabela e os detalhes. Contas e moedas não são misturadas. A visibilidade, a autorização, a expiração e a conferência da revisão continuam sendo verificadas no servidor. A preparação, a incorporação e a correção trabalham sobre a mesma autoridade de movimentos, sem criar um segundo livro financeiro editável. Esta revisão de fidelidade não acrescenta migrações.
 
 ## Limites desta implementação
 
@@ -62,14 +80,12 @@ Rollback preferencial: desabilitar novas importações na capacidade persistida 
 
 ## Validação
 
-- `scripts/check_e3_preview.py`: navegador Chromium, APIs reais, PostgreSQL isolado, importação, identificação, edição, conferência sem incorporação, confirmação, consultas, correção com motivo, original preservado, recarga e navegação móvel.
-- `backend/tests/test_e3_product.py`: fila, autorização, totais independentes da paginação, motivo obrigatório e retenção das prévias/comprovantes.
-- `pro/src/components/e3/review.test.tsx`: confirmação explícita, motivo e preservação do rascunho em conflito.
-- Runner completo do backend: 5.943 passaram, 45 foram ignorados e 2 têm falha esperada. A única falha foi um acesso incorreto a um mapa no teste novo; após corrigir o teste, a execução dos cinco casos E3 e da compatibilidade da rota no navegador passou (6 testes). A execução completa não foi repetida após essa correção do teste.
-- Frontend: 84 arquivos / 542 testes passaram. A última aceitação no navegador encontrou um bloqueio indevido em “Salvar identificação”; o caso foi acrescentado ao teste existente, os quatro testes de revisão passaram novamente e o build foi refeito.
-- Ruff, TypeScript, build de produção, lint de texto/navegação e verificação de whitespace passaram. ESLint sem erros, com três avisos preexistentes em `public/privacy-consent.js`.
-- A especificação antiga cita `POST /analyze` e `GET /report/{analysis_id}`, que não são rotas desta base. Foram exercitados os contratos atuais de lote, revisão, envio, consulta, exportação e documento inexistente (404).
-- A aceitação final do build corrigido passou: zero movimentos antes da confirmação, dois depois, correção persistida, original preservado, exportação CSV e telas de 390 px sem transbordamento. Não houve erro JavaScript. Capturas e resultado sintético: [`evidence/e3-product/`](evidence/e3-product/).
-- Correção posterior de fidelidade da fila: 85 arquivos / 545 testes do frontend passaram (`--maxWorkers=2`, após um timeout de 5 s num teste preexistente durante a primeira execução concorrente). TypeScript, ESLint e build passaram. O navegador validou também diálogo modal nativo, fila sem deslocamento, Esc, devolução de foco, celular e envio confirmado. A expectativa antiga do menu em `smoke_received_statements.py` foi atualizada para a entrada da central e o cenário completo passou localmente; essa era a falha do job `pro-browser (workspace)` da primeira versão da PR.
+- Backend completo via runner oficial e PostgreSQL local descartável: **5945 passed, 45 skipped, 2 xfailed (1121.87 s)**. Runner com seleção completa, contagem automática de workers e temporário próprio limpo ao terminar. Casos focados de E3/Financeiro: **27 passed**.
+- Frontend completo: **87 arquivos / 548 testes passaram** (`vitest run --maxWorkers=2`). Após os últimos ajustes, os quatro arquivos de testes E3 passaram novamente (**11 testes**), incluindo identificação separada de contas com agência/número iguais em bancos distintos.
+- Build final de produção (`next build --webpack`) e TypeScript passaram. Ruff, ESLint dos componentes alterados, lint de texto e navegação, UTF-8/mojibake e whitespace passaram. ESLint completo sem erros, com três avisos preexistentes em `public/privacy-consent.js`.
+- `scripts/check_e3_preview.py` passou no Chromium com APIs e SQL reais, dados sintéticos e tela de 390 px. Verificou seletor de arquivos estilizado, janela sem deslocamento da fila, foco/Esc, cadastros em janelas, conferência em tela inteira, paginação, proteção do rascunho, confirmação e próximo, **zero movimentos antes e 12 depois** do envio, quatro visões financeiras, composição sem alterar contexto, aviso de cobertura e seu destino, correção com motivo, original preservado, recarga, CSV e filtros de data/origem/moeda. Caminhos negativos 400/404 passaram. PDF real foi aberto na página de origem, navegou/alterou zoom e foi consultado no celular. **Nenhum erro JavaScript**.
+- Os contratos históricos `POST /analyze` e `GET /report/{analysis_id}` não existem nesta base. Foram exercitados os contratos atuais de lote, revisão, envio, consulta, exportação e erro.
+- Resultado e capturas sintéticas: [`evidence/e3-fidelity/`](evidence/e3-fidelity/). As imagens `prototype-*` preservam a referência usada na comparação: [fila aprovada](evidence/e3-fidelity/prototype-desktop-e3-fila.png) / [fila implementada](evidence/e3-fidelity/documents.png), [revisão aprovada](evidence/e3-fidelity/prototype-desktop-e3-revisao.png) / [revisão com PDF real](evidence/e3-fidelity/review-pdf.png), [movimentações aprovadas](evidence/e3-fidelity/prototype-desktop-e3-movimentacoes.png) / [movimentações implementadas](evidence/e3-fidelity/movements.png).
 
-Ambiente local: executar `scripts/run_central_preview.py`, apontar `BACKEND_API_URL` para `http://127.0.0.1:8103`, `NEXT_PUBLIC_API_URL=/` e iniciar Next na porta 3203. As credenciais sintéticas e o identificador do schema são gravados em `tmp/e3-preview/runtime/manifest.json`. O runner aceita apenas banco local descartável; não utilizar esse fixture em produção.
+
+Ambiente local isolado da revisão de fidelidade: executar `scripts/run_central_preview.py` com `CENTRAL_PREVIEW_PATH=tmp/e3-fidelity-preview/runtime`, `CENTRAL_PREVIEW_PORT=8104` e `CENTRAL_PREVIEW_WEB_PORT=3204`. Compilar/iniciar Next com `NEXT_DIST_DIR=.next-e3-fidelity`, `BACKEND_API_URL=http://127.0.0.1:8104`, `NEXT_PUBLIC_API_URL=/`, porta 3204. As credenciais sintéticas e o identificador do schema ficam em `tmp/e3-fidelity-preview/runtime/manifest.json`. O teste `scripts/check_e3_preview.py` aceita apenas essa origem local. Os padrões do runner (8103/3203, `tmp/e3-preview/runtime`) continuam disponíveis para a prévia anterior. O runner aceita apenas banco local descartável; não utilizar esse fixture em produção nem encerrar uma instância com arquivos de teste do usuário para gerar screenshots.

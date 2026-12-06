@@ -43,6 +43,32 @@ def test_report_totals_do_not_depend_on_page_size(database):
     assert empty['reports'] == [] and empty['statements'] == [] and empty['total'] == 0
 
 
+def test_financial_dates_and_source_filter_match_totals_and_movements(database):
+    from tests.test_financial_center import add_document, adopt
+    repo, scope, *_ = database
+    repo.test_access.activate_user_plan(user_id=scope.actor_id, plan_code='essencial')
+    adopt(database)
+    record, content = add_document(database, suffix='other-source')
+    adopt(database, record, content)
+    service = FinancialCenterService(repo)
+    included = service.month(scope.actor_id, scope.client_id, start_date=date(2026,4,1),
+                             end_date=date(2026,4,1), source=scope.analysis_id)
+    assert included['total'] > 0
+    assert included['total'] == sum(r['count'] for r in included['reports'])
+    assert {m['source']['analysis_id'] for m in included['movements']} == {scope.analysis_id}
+    assert included['period'] == {'start':'2026-04-01','end':'2026-04-01'}
+    same_currency = service.month(scope.actor_id, scope.client_id, start_date=date(2026,4,1),
+                                  end_date=date(2026,4,1), source=scope.analysis_id, currency='BRL')
+    assert same_currency['total'] == included['total']
+    wrong_currency = service.month(scope.actor_id, scope.client_id, start_date=date(2026,4,1),
+                                   end_date=date(2026,4,1), currency='USD')
+    assert wrong_currency['total'] == 0 and wrong_currency['reports'] == []
+    excluded = service.month(scope.actor_id, scope.client_id, start_date=date(2026,4,2), end_date=date(2026,4,2))
+    assert excluded['total'] == 0 and excluded['statements'] == []
+    with pytest.raises(ValueError):
+        service.month(scope.actor_id, scope.client_id, start_date=date(2026,4,2), end_date=date(2026,4,1))
+
+
 def test_financial_correction_requires_reason_at_e3_boundary(database):
     from fastapi import HTTPException
 

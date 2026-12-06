@@ -1,9 +1,126 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileText,
+  FolderOpen,
+  Search,
+} from "lucide-react";
 import type { OrganizationCatalog } from "@/data/organization-service";
-import { decimalCents, financialMoney } from "@/data/financial-center-service";
-import { request, type FinancialReport } from "./api";
+import { Modal } from "./modal";
+import { Original } from "./original";
+import { Movements } from "./movements";
+import {
+  amount,
+  dateLabel,
+  monthLabel,
+  monthEnd,
+  months,
+  totals,
+  useFinancialData,
+  type Drill,
+  type FinancialMovement,
+} from "./financial-data";
+
+type Source = {
+  analysis_id: string;
+  batch_id: string;
+  job_id: string;
+  filename: string;
+};
+const titles: Record<string, string> = {
+  monthly: "Resumo mensal",
+  movements: "Movimentações",
+  accounts: "Contas bancárias",
+  statements: "Extratos recebidos",
+};
+function PageControls({
+  next,
+  previous,
+  first,
+  count,
+}: {
+  next?: () => void;
+  previous?: () => void;
+  first?: () => void;
+  count: number;
+}) {
+  return (
+    <div className="w-pagination">
+      <span>{count} movimentos nesta página</span>
+      {first && (
+        <button className="text-button" onClick={first}>
+          Primeira página
+        </button>
+      )}
+      <button
+        className="icon-button"
+        aria-label="Página anterior"
+        disabled={!previous}
+        onClick={previous}
+      >
+        <ChevronLeft size={18} />
+      </button>
+      <button
+        className="icon-button"
+        aria-label="Próxima página"
+        disabled={!next}
+        onClick={next}
+      >
+        <ChevronRight size={18} />
+      </button>
+    </div>
+  );
+}
+function Composition({
+  client,
+  drill,
+  close,
+  open,
+}: {
+  client: string;
+  drill: Drill;
+  close(): void;
+  open(m: FinancialMovement, original?: boolean): void;
+}) {
+  const [cursor, setCursor] = useState("");
+  const q = new URLSearchParams(drill.params);
+  q.set("limit", "50");
+  if (cursor) q.set("cursor", cursor);
+  const { data, error } = useFinancialData(client, q.toString());
+  return (
+    <Modal title={drill.title} close={close} className="e3-wide-dialog">
+      <p>
+        Movimentos que compõem este valor, com acesso ao documento de origem.
+      </p>
+      {error ? (
+        <p className="w-error" role="alert">
+          {error}
+        </p>
+      ) : !data ? (
+        <p role="status">Consultando composição…</p>
+      ) : (
+        <>
+          <p>
+            {dateLabel(data.period.start)} a {dateLabel(data.period.end)} ·{" "}
+            {data.total} movimentos
+          </p>
+          <Movements key={cursor} data={data} open={open} />
+          <PageControls
+            count={data.movements.length}
+            first={cursor ? () => setCursor("") : undefined}
+            next={
+              data.next_cursor ? () => setCursor(data.next_cursor!) : undefined
+            }
+          />
+        </>
+      )}
+    </Modal>
+  );
+}
 export function Finance({
   catalog,
   view,
@@ -15,164 +132,214 @@ export function Finance({
   view: string;
   client: string;
   setClient(id: string): void;
-  open(id: string): void;
+  open(id: string, movement?: string): void;
 }) {
   const router = useRouter(),
     query = useSearchParams();
-  const month = query.get("from") ?? "",
-    end = query.get("until") ?? "",
-    account = query.get("account") ?? "",
-    search = query.get("q") ?? "",
-    direction = query.get("direction") ?? "all";
-  const [cursor, setCursor] = useState(""),
-    [data, setData] = useState<FinancialReport | null>(null),
-    [error, setError] = useState(""),
-    [loading, setLoading] = useState(false),
-    [drill, setDrill] = useState(false);
-  function filter(values: Record<string, string>) {
-    const params = new URLSearchParams(query.toString());
-    for (const [key, value] of Object.entries(values)) {
-      if (value) params.set(key, value);
-      else params.delete(key);
-    }
-    router.replace(`/central?${params}`);
-    setCursor("");
+  const [page, setPage] = useState<{
+      key: string;
+      cursor: string;
+      history: string[];
+    }>({ key: "", cursor: "", history: [] }),
+    [drill, setDrill] = useState<Drill | null>(null),
+    [source, setSource] = useState<Source | null>(null),
+    [detail, setDetail] = useState<{
+      row: FinancialMovement;
+      original: boolean;
+    } | null>(null);
+  const accounts = query.getAll("account"),
+    queryKey = query.toString(),
+    search = query.get("q") || "",
+    direction = query.get("direction") || "all",
+    limit = query.get("size") || "25",
+    sourceId = query.get("source") || "";
+  const context = new URLSearchParams({ limit: "1" });
+  if (query.get("start") && query.get("end")) {
+    context.set("start_date", query.get("start")!);
+    context.set("end_date", query.get("end")!);
+  } else {
+    if (query.get("from")) context.set("month", query.get("from")!);
+    if (query.get("until")) context.set("end_month", query.get("until")!);
   }
-  const setMonth = (v: string) => filter({ from: v }),
-    setEnd = (v: string) => filter({ until: v }),
-    setAccount = (v: string) => filter({ account: v }),
-    setSearch = (v: string) => filter({ q: v }),
-    setDirection = (v: string) => filter({ direction: v });
-  useEffect(() => {
-    if (!client) return;
-    const abort = new AbortController();
-    // Discard totals from the previous server filter before loading another.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLoading(true);
-    setError("");
-    setData(null);
-    const q = new URLSearchParams({ search, direction, limit: "50" });
-    if (month) q.set("month", month);
-    if (end) q.set("end_month", end);
-    if (account) q.append("account", account);
-    if (cursor) q.set("cursor", cursor);
-    void request<FinancialReport>(
-      `/api/pro/financial-center/clients/${encodeURIComponent(client)}?${q}`,
-      undefined,
-      abort.signal,
-    )
-      .then(setData)
-      .catch((e) => {
-        if (!abort.signal.aborted) setError(e.message);
-      })
-      .finally(() => {
-        if (!abort.signal.aborted) setLoading(false);
-      });
-    return () => abort.abort();
-  }, [client, month, end, account, search, direction, cursor]);
-  const money = (v: string, currency: string) =>
-    financialMoney(decimalCents(v), currency);
-  const monthly = new Map<
-    string,
-    {
-      month: string;
-      currency: string;
-      inflows: bigint;
-      outflows: bigint;
-      net: bigint;
-      count: number;
-    }
-  >();
-  for (const r of data?.reports ?? []) {
-    const key = r.month + r.currency;
-    const old = monthly.get(key) ?? {
-      month: r.month,
-      currency: r.currency,
-      inflows: 0n,
-      outflows: 0n,
-      net: 0n,
-      count: 0,
-    };
-    monthly.set(key, {
-      ...old,
-      inflows: old.inflows + decimalCents(r.inflows),
-      outflows: old.outflows + decimalCents(r.outflows),
-      net: old.net + decimalCents(r.net),
-      count: old.count + r.count,
-    });
+  for (const id of accounts) context.append("account", id);
+  const contextResult = useFinancialData(client, context.toString());
+  const data = contextResult.data;
+  const start = query.get("start") || data?.period.start || "",
+    end = query.get("end") || data?.period.end || "";
+  const cursor = page.key === queryKey ? page.cursor : "";
+  const fixedContext = new URLSearchParams(context);
+  if (data?.period) {
+    fixedContext.set("start_date", data.period.start);
+    fixedContext.set("end_date", data.period.end);
   }
-  const titles: Record<string, string> = {
-    monthly: "Resumo mensal",
-    movements: "Movimentações",
-    accounts: "Contas bancárias",
-    statements: "Extratos",
-  };
-  function compose(period: string, kind: string, selectedAccount = "") {
-    filter({
-      from: period,
-      until: period,
-      direction: kind,
-      account: selectedAccount,
-    });
-    setCursor("");
-    setDrill(true);
-  }
-  const accountName = (id: string | null) =>
-    catalog.accounts.find((a) => a.id === id)?.name ?? "Conta a confirmar";
-  const lines = (
-    <div className="e3-table">
-      <table>
-        <thead>
-          <tr>
-            <th>Data</th>
-            <th>Descrição</th>
-            <th>Conta</th>
-            <th>Valor</th>
-            <th>Documento</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data?.movements.map((m) => (
-            <tr key={m.id}>
-              <td>{m.date.split("-").reverse().join("/")}</td>
-              <td>
-                {m.description}
-                {m.pending && <small> · Conferir</small>}
-              </td>
-              <td>{accountName(m.account_id)}</td>
-              <td className="e3-number">{money(m.amount, m.currency)}</td>
-              <td>
-                <button onClick={() => open(m.source.analysis_id)}>
-                  {m.source.filename}
-                  {m.source.page ? ` · p. ${m.source.page}` : ""}
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+  const tableParams = new URLSearchParams(fixedContext);
+  tableParams.set("limit", limit);
+  tableParams.set("search", search);
+  tableParams.set("direction", direction);
+  if (sourceId) tableParams.set("source", sourceId);
+  if (cursor) tableParams.set("cursor", cursor);
+  const table = useFinancialData(
+    client,
+    tableParams.toString(),
+    view === "movements" && !!data,
   );
+  const scopeAccounts = catalog.accounts.filter((a) => a.client_id === client);
+  if (data?.reports.some((r) => r.account_id === null))
+    scopeAccounts.push({
+      id: "unidentified",
+      client_id: client,
+      name: "Conta a confirmar",
+      bank_code: "",
+      branch: "",
+      account_number: "",
+    });
+  const selectedAccounts = scopeAccounts.filter(
+    (a) => !accounts.length || accounts.includes(a.id),
+  );
+  const name = (id: string | null) =>
+    catalog.accounts.find((a) => a.id === id)?.name || "Conta a confirmar";
+  const currencies = [...new Set(data?.reports.map((r) => r.currency))];
+  const periods = start && end ? months(start, end) : [];
+  function filter(values: Record<string, string | string[] | null>) {
+    const p = new URLSearchParams(query.toString());
+    for (const [key, value] of Object.entries(values)) {
+      p.delete(key);
+      if (Array.isArray(value)) value.forEach((v) => p.append(key, v));
+      else if (value) p.set(key, value);
+    }
+    router.replace(`/central?${p}`);
+    setPage({ key: "", cursor: "", history: [] });
+    setDrill(null);
+    setSource(null);
+    setDetail(null);
+  }
+  function compose(
+    title: string,
+    kind = "all",
+    month?: string,
+    account?: string | null,
+    currency?: string,
+  ) {
+    const params = new URLSearchParams(fixedContext);
+    params.set("direction", kind);
+    if (currency) params.set("currency", currency);
+    if (month) {
+      params.set("start_date", month + "-01" < start ? start : month + "-01");
+      params.set("end_date", monthEnd(month) > end ? end : monthEnd(month));
+    }
+    if (account) {
+      params.delete("account");
+      params.append("account", account);
+    }
+    setDrill({ title, params: params.toString() });
+  }
+  function showMovement(row: FinancialMovement, original = false) {
+    setDetail({ row, original });
+  }
+  const changeView = (next: string) => filter({ view: next });
+  const summary =
+    data &&
+    currencies.map((currency) => {
+      const t = totals(data.reports, currency);
+      return (
+        <div
+          className="ef-summary"
+          aria-label={`Resumo do período em ${currency}`}
+          key={currency}
+        >
+          <div>
+            <span>
+              Saldo inicial<small>{start && dateLabel(start)}</small>
+            </span>
+            <strong className="ef-unavailable">Não confirmado</strong>
+          </div>
+          <div>
+            <span>
+              Entradas<small>incluindo transferências · {currency}</small>
+            </span>
+            <button
+              className="ef-amount-link ef-in"
+              onClick={() =>
+                compose(
+                  "Entradas dos extratos recebidos",
+                  "in",
+                  undefined,
+                  undefined,
+                  currency,
+                )
+              }
+            >
+              {amount(t.inflows, currency)}
+            </button>
+          </div>
+          <div>
+            <span>
+              Saídas<small>incluindo transferências · {currency}</small>
+            </span>
+            <button
+              className="ef-amount-link"
+              onClick={() =>
+                compose(
+                  "Saídas dos extratos recebidos",
+                  "out",
+                  undefined,
+                  undefined,
+                  currency,
+                )
+              }
+            >
+              {amount(t.outflows, currency)}
+            </button>
+          </div>
+          <div>
+            <span>
+              Saldo final<small>{end && dateLabel(end)}</small>
+            </span>
+            <strong className="ef-unavailable">Não confirmado</strong>
+          </div>
+        </div>
+      );
+    });
   return (
-    <>
+    <div className="ef-app w-financial">
       <div className="w-page-heading">
         <div>
-          <h1>{titles[view]}</h1>
+          <span className="eyebrow">
+            CENTRAL FINANCEIRA
+            {client
+              ? ` · ${catalog.clients.find((c) => c.id === client)?.name || ""}`
+              : ""}
+          </span>
+          <h1>{titles[view] || titles.movements}</h1>
           <p>
-            Consulte os dados enviados ao Financeiro e seus documentos de
-            origem.
+            {
+              {
+                monthly: "Entradas, saídas e saldos por mês.",
+                movements: "Movimentos recebidos, com acesso à origem.",
+                accounts: "Saldos e movimentos por conta bancária.",
+                statements:
+                  "Extratos enviados ao Financeiro e cobertura do período.",
+              }[view]
+            }
           </p>
         </div>
+        <button
+          className="ef-button"
+          onClick={() =>
+            filter({ area: "documents", tab: "all", review: null })
+          }
+        >
+          <FolderOpen size={16} />
+          Ir à Central de Documentos
+        </button>
       </div>
-      <div className="e3-filters">
+      <div className="w-finance-context">
         <label>
-          Cliente
+          Empresa
           <select
+            aria-label="Cliente"
             value={client}
-            onChange={(e) => {
-              setClient(e.target.value);
-              setCursor("");
-            }}
+            onChange={(e) => setClient(e.target.value)}
           >
             <option value="">Selecione um cliente</option>
             {catalog.clients.map((c) => (
@@ -183,303 +350,698 @@ export function Finance({
           </select>
         </label>
         <label>
+          Período
+          <select
+            aria-label="Período no Financeiro"
+            value={
+              start &&
+              start === start.slice(0, 7) + "-01" &&
+              end === monthEnd(start.slice(0, 7))
+                ? start.slice(0, 7)
+                : "custom"
+            }
+            disabled={!data}
+            onChange={(e) => {
+              if (e.target.value !== "custom")
+                filter({
+                  start: e.target.value + "-01",
+                  end: monthEnd(e.target.value),
+                  from: null,
+                  until: null,
+                  source: null,
+                });
+            }}
+          >
+            <option value="custom">Intervalo personalizado</option>
+            {[
+              ...new Set([
+                ...(data
+                  ? Array.from({ length: 12 }, (_, i) => {
+                      const [y, m] = data.month.split("-").map(Number);
+                      return new Date(Date.UTC(y, m - 1 - i, 1))
+                        .toISOString()
+                        .slice(0, 7);
+                    })
+                  : []),
+                ...periods,
+              ]),
+            ]
+              .sort()
+              .reverse()
+              .map((m) => (
+                <option value={m} key={m}>
+                  {monthLabel(m)}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label>
           De
           <input
-            type="month"
-            value={month}
+            type="date"
+            aria-label="Data inicial"
+            value={start}
+            max={end || undefined}
+            disabled={!client}
             onChange={(e) => {
-              setMonth(e.target.value);
-              setCursor("");
+              if (e.target.value && e.target.value <= end)
+                filter({ start: e.target.value, end, from: null, until: null });
             }}
           />
         </label>
         <label>
           Até
           <input
-            type="month"
+            type="date"
+            aria-label="Data final"
             value={end}
+            min={start || undefined}
+            disabled={!client}
             onChange={(e) => {
-              setEnd(e.target.value);
-              setCursor("");
+              if (e.target.value && e.target.value >= start)
+                filter({ start, end: e.target.value, from: null, until: null });
             }}
           />
-        </label>
-        <label>
-          Conta
-          <select
-            value={account}
-            onChange={(e) => {
-              setAccount(e.target.value);
-              setCursor("");
-            }}
-          >
-            <option value="">Todas as contas</option>
-            {catalog.accounts
-              .filter((a) => a.client_id === client)
-              .map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label>
-          Buscar movimentação
-          <input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setCursor("");
-            }}
-          />
-        </label>
-        <label>
-          Movimentos
-          <select
-            value={direction}
-            onChange={(e) => {
-              setDirection(e.target.value);
-              setCursor("");
-            }}
-          >
-            <option value="all">Todos</option>
-            <option value="in">Entradas</option>
-            <option value="out">Saídas</option>
-          </select>
         </label>
       </div>
-      {error && (
-        <p role="alert" className="e3-notice">
-          {error}
+      {scopeAccounts.length > 0 && (
+        <div className="w-account-filter">
+          <span>Contas</span>
+          {scopeAccounts.map((a) => (
+            <label key={a.id}>
+              <input
+                type="checkbox"
+                checked={!accounts.length || accounts.includes(a.id)}
+                onChange={() => {
+                  const current = accounts.length
+                    ? accounts
+                    : scopeAccounts.map((x) => x.id);
+                  const next = current.includes(a.id)
+                    ? current.filter((id) => id !== a.id)
+                    : [...current, a.id];
+                  if (next.length) filter({ account: next, source: null });
+                }}
+              />
+              {a.name} · {a.account_number}
+            </label>
+          ))}
+        </div>
+      )}
+      <nav className="w-finance-tabs" aria-label="Visões financeiras">
+        {Object.entries(titles).map(([key, title]) => (
+          <button
+            key={key}
+            className={view === key ? "active" : ""}
+            onClick={() => changeView(key)}
+          >
+            {key === "statements" ? "Extratos" : title}
+            {key === "movements" && data && <span>{data.total}</span>}
+          </button>
+        ))}
+      </nav>
+      {contextResult.error && (
+        <p className="w-error" role="alert">
+          {contextResult.error}
         </p>
       )}
-      {loading && <p role="status">Consultando movimentos…</p>}
-      {!client && <p>Selecione o cliente para consultar seus movimentos.</p>}
+      {!client && (
+        <div className="empty-state">
+          <FolderOpen size={28} />
+          <h2>Selecione um cliente</h2>
+          <p>Consulte os movimentos e extratos enviados ao Financeiro.</p>
+        </div>
+      )}
+      {client && !data && !contextResult.error && (
+        <p role="status">Consultando movimentos…</p>
+      )}
       {data && (
         <>
-          <p className="e3-notice">
-            Cobertura dos extratos ainda não confirmada. Os totais representam
-            os movimentos disponíveis no período; não comprovam saldo completo,
-            receita ou lucro.
-          </p>
+          <div className="w-notice">
+            A cobertura dos extratos ainda não foi confirmada. Os totais
+            representam os movimentos disponíveis; o saldo consolidado não está
+            confirmado.{" "}
+            <button
+              className="text-button"
+              onClick={() => changeView("statements")}
+            >
+              Conferir extratos recebidos
+            </button>
+          </div>
           {(data.unavailable_sources > 0 || data.legacy_sources > 0) && (
-            <p className="e3-notice">
+            <p className="w-notice">
               Existem documentos deste cliente fora desta consulta. Os totais
               podem estar incompletos.
             </p>
           )}
-          <p>
-            {data.total}{" "}
-            {data.total === 1
-              ? "movimento encontrado"
-              : "movimentos encontrados"}{" "}
-            · {month || data.month}
-            {end ? ` a ${end}` : ""}
-          </p>
-          {view === "movements" ? (
-            lines
-          ) : view === "monthly" ? (
-            <div className="e3-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Mês</th>
-                    <th>Entradas</th>
-                    <th>Saídas</th>
-                    <th>Variação</th>
-                    <th>Saldo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...monthly.values()].map((r) => (
-                    <tr key={r.month + r.currency}>
-                      <td>
-                        {r.month} · {r.currency}
-                      </td>
-                      <td className="e3-number">
-                        <button onClick={() => compose(r.month, "in")}>
-                          {financialMoney(r.inflows, r.currency)}
-                        </button>
-                      </td>
-                      <td className="e3-number">
-                        <button onClick={() => compose(r.month, "out")}>
-                          {financialMoney(r.outflows, r.currency)}
-                        </button>
-                      </td>
-                      <td className="e3-number">
-                        <button onClick={() => compose(r.month, "all")}>
-                          {financialMoney(r.net, r.currency)}
-                        </button>
-                      </td>
-                      <td>Não confirmado</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p>
-                Entradas e saídas incluem transferências. A separação exige
-                identificação comprovada das duas pontas.
-              </p>
-            </div>
-          ) : view === "accounts" ? (
-            <div className="e3-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Conta</th>
-                    <th>Mês</th>
-                    <th>Entradas</th>
-                    <th>Saídas</th>
-                    <th>Variação</th>
-                    <th>Saldo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.reports.map((r) => (
-                    <tr key={r.month + r.account_id + r.currency}>
-                      <td>{accountName(r.account_id)}</td>
-                      <td>{r.month}</td>
-                      <td>
-                        <button
-                          onClick={() =>
-                            compose(
-                              r.month,
-                              "in",
-                              r.account_id ?? "unidentified",
-                            )
+          {(view === "monthly" || view === "movements") && summary}
+          {view === "monthly" &&
+            currencies.map((currency) => (
+              <section className="ef-monthly" key={currency}>
+                <div className="ef-section-heading">
+                  <h2>Resumo mensal</h2>
+                  <span>Valores em {currency} · movimentos recebidos</span>
+                </div>
+                <div
+                  className="ef-report-scroll"
+                  tabIndex={0}
+                  aria-label="Resumo mensal por período"
+                >
+                  <table className="ef-report-table">
+                    <thead>
+                      <tr>
+                        <th>Movimentação bancária</th>
+                        {periods.map((m) => (
+                          <th key={m}>
+                            {monthLabel(m)}
+                            <small>Cobertura não confirmada</small>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[
+                        ["Saldo inicial dos extratos", "opening"],
+                        ["Entradas", "in"],
+                        ["Saídas", "out"],
+                        ["Transferências recebidas", "transfer-in"],
+                        ["Transferências enviadas", "transfer-out"],
+                        ["Variação dos movimentos", "all"],
+                        ["Saldo final dos extratos", "closing"],
+                      ].map(([label, kind]) => (
+                        <tr
+                          key={kind}
+                          className={
+                            ["opening", "all", "closing"].includes(kind)
+                              ? "ef-total-row"
+                              : ""
                           }
                         >
-                          {money(r.inflows, r.currency)}
-                        </button>
-                      </td>
-                      <td>
-                        <button
-                          onClick={() =>
-                            compose(
-                              r.month,
-                              "out",
-                              r.account_id ?? "unidentified",
-                            )
-                          }
-                        >
-                          {money(r.outflows, r.currency)}
-                        </button>
-                      </td>
-                      <td>{money(r.net, r.currency)}</td>
-                      <td>Não confirmado</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <>
-              <h2>Cobertura dos extratos</h2>
-              <div className="e3-table">
-                <table>
+                          <th>{label}</th>
+                          {periods.map((m) => {
+                            const t = totals(
+                              data.reports.filter((r) => r.month === m),
+                              currency,
+                            );
+                            return (
+                              <td key={m}>
+                                {["in", "out", "all"].includes(kind) ? (
+                                  <button
+                                    className={`ef-amount-link ${kind === "in" ? "ef-in" : ""}`}
+                                    onClick={() =>
+                                      compose(
+                                        `${label} · ${monthLabel(m)}`,
+                                        kind,
+                                        m,
+                                        undefined,
+                                        currency,
+                                      )
+                                    }
+                                  >
+                                    {amount(
+                                      kind === "in"
+                                        ? t.inflows
+                                        : kind === "out"
+                                          ? t.outflows
+                                          : t.net,
+                                      currency,
+                                    )}
+                                  </button>
+                                ) : (
+                                  <span className="ef-unavailable">
+                                    {kind.startsWith("transfer")
+                                      ? "Ainda não separadas"
+                                      : "Não confirmado"}
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="ef-footnote">
+                  Entradas e saídas incluem transferências, ainda não separadas.
+                  A variação não equivale a lucro.
+                </p>
+              </section>
+            ))}
+          {view === "accounts" && (
+            <section className="ef-monthly">
+              <div className="ef-section-heading">
+                <h2>Posição por conta bancária</h2>
+                <span>
+                  {dateLabel(start)} a {dateLabel(end)}
+                </span>
+              </div>
+              <div
+                className="ef-report-scroll"
+                tabIndex={0}
+                aria-label="Saldos e movimentos por conta"
+              >
+                <table className="ef-report-table">
                   <thead>
                     <tr>
-                      <th>Conta</th>
-                      <th>Documentos no período</th>
-                      <th>Cobertura</th>
+                      <th>Conta bancária</th>
+                      <th>Saldo inicial</th>
+                      <th>Entradas</th>
+                      <th>Saídas</th>
+                      <th>Variação</th>
+                      <th>Saldo final</th>
+                      <th>Extratos</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {catalog.accounts
+                    {selectedAccounts
                       .filter(
                         (a) =>
-                          a.client_id === client &&
-                          (!account || a.id === account),
+                          !data.reports.some(
+                            (r) => (r.account_id ?? "unidentified") === a.id,
+                          ),
                       )
                       .map((a) => (
                         <tr key={a.id}>
-                          <td>{a.name}</td>
-                          <td>
-                            {new Set(
-                              data.statements
-                                .filter((s) => s.account_id === a.id)
-                                .map((s) => s.analysis_id),
-                            ).size || "Nenhum documento localizado"}
+                          <th>
+                            {a.name}
+                            <small>{a.account_number}</small>
+                          </th>
+                          <td colSpan={6}>
+                            Nenhum movimento recebido neste período. Saldos não
+                            confirmados.
                           </td>
-                          <td>Não confirmada</td>
                         </tr>
                       ))}
+                    {selectedAccounts.flatMap((a) =>
+                      [
+                        ...new Set(
+                          data.reports
+                            .filter(
+                              (r) => (r.account_id ?? "unidentified") === a.id,
+                            )
+                            .map((r) => r.currency),
+                        ),
+                      ].map((currency) => {
+                        const t = totals(
+                          data.reports.filter(
+                            (r) => (r.account_id ?? "unidentified") === a.id,
+                          ),
+                          currency,
+                        );
+                        return (
+                          <tr key={a.id + currency}>
+                            <th>
+                              {a.name}
+                              <small>
+                                {a.account_number} · {currency}
+                              </small>
+                            </th>
+                            <td>
+                              <span className="ef-unavailable">
+                                Não confirmado
+                              </span>
+                            </td>
+                            <td>
+                              <button
+                                className="ef-amount-link ef-in"
+                                onClick={() =>
+                                  compose(
+                                    `Entradas · ${a.name}`,
+                                    "in",
+                                    undefined,
+                                    a.id,
+                                    currency,
+                                  )
+                                }
+                              >
+                                {amount(t.inflows, currency)}
+                              </button>
+                            </td>
+                            <td>
+                              <button
+                                className="ef-amount-link"
+                                onClick={() =>
+                                  compose(
+                                    `Saídas · ${a.name}`,
+                                    "out",
+                                    undefined,
+                                    a.id,
+                                    currency,
+                                  )
+                                }
+                              >
+                                {amount(t.outflows, currency)}
+                              </button>
+                            </td>
+                            <td>
+                              <button
+                                className="ef-amount-link"
+                                onClick={() =>
+                                  compose(
+                                    `Movimentos · ${a.name}`,
+                                    "all",
+                                    undefined,
+                                    a.id,
+                                    currency,
+                                  )
+                                }
+                              >
+                                {amount(t.net, currency)}
+                              </button>
+                            </td>
+                            <td>
+                              <span className="ef-unavailable">
+                                Não confirmado
+                              </span>
+                            </td>
+                            <td>
+                              <button
+                                className="text-button"
+                                onClick={() =>
+                                  filter({
+                                    view: "statements",
+                                    account: [a.id],
+                                  })
+                                }
+                              >
+                                <FileText size={15} />
+                                Consultar
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      }),
+                    )}
                   </tbody>
                 </table>
               </div>
-              <h2>Extratos enviados</h2>
-              <div className="e3-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Documento</th>
-                      <th>Conta</th>
-                      <th>Movimentos observados</th>
-                      <th>Quantidade</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.statements.map((s) => (
-                      <tr key={s.analysis_id + s.account_id + s.currency}>
-                        <td>
-                          <button onClick={() => open(s.analysis_id)}>
-                            {s.filename}
-                          </button>
-                        </td>
-                        <td>{accountName(s.account_id)}</td>
-                        <td>
-                          {s.start} a {s.end}
-                        </td>
-                        <td>{s.count}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-          {data.total === 0 && (
-            <div className="e3-card">
-              Nenhum movimento encontrado. Confira o período e as contas, ou
-              envie um documento conferido pela Central de Documentos.
-            </div>
+            </section>
           )}
           {view === "movements" && (
-            <div className="e3-filters">
-              {cursor && (
-                <button className="button" onClick={() => setCursor("")}>
-                  Primeira página
-                </button>
+            <>
+              <p className="w-scope-note">
+                Entradas e saídas incluem transferências. Os filtros da tabela
+                alteram a lista; o resumo mantém o período e as contas
+                selecionadas.
+              </p>
+              <div className="ef-table-filters">
+                <label className="search-field">
+                  <Search size={16} />
+                  <input
+                    aria-label="Buscar movimentação"
+                    placeholder="Buscar descrição…"
+                    value={search}
+                    onChange={(e) => filter({ q: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Movimentos
+                  <select
+                    value={direction}
+                    onChange={(e) => filter({ direction: e.target.value })}
+                  >
+                    <option value="all">Todos</option>
+                    <option value="in">Entradas</option>
+                    <option value="out">Saídas</option>
+                  </select>
+                </label>
+                <label>
+                  Por página
+                  <select
+                    value={limit}
+                    onChange={(e) => filter({ size: e.target.value })}
+                  >
+                    <option>10</option>
+                    <option>25</option>
+                    <option>50</option>
+                    <option>100</option>
+                  </select>
+                </label>
+                {sourceId && (
+                  <button
+                    className="text-button"
+                    onClick={() => filter({ source: null })}
+                  >
+                    Limpar filtro do extrato
+                  </button>
+                )}
+              </div>
+              {table.error ? (
+                <p className="w-error" role="alert">
+                  {table.error}
+                </p>
+              ) : !table.data ? (
+                <p role="status">Consultando movimentos…</p>
+              ) : (
+                <>
+                  <Movements
+                    key={tableParams.toString()}
+                    data={table.data}
+                    open={showMovement}
+                  />
+                  <PageControls
+                    count={table.data.movements.length}
+                    first={
+                      cursor
+                        ? () =>
+                            setPage({ key: queryKey, cursor: "", history: [] })
+                        : undefined
+                    }
+                    previous={
+                      cursor && page.history.length
+                        ? () =>
+                            setPage({
+                              key: queryKey,
+                              cursor: page.history[page.history.length - 1],
+                              history: page.history.slice(0, -1),
+                            })
+                        : undefined
+                    }
+                    next={
+                      table.data.next_cursor
+                        ? () =>
+                            setPage({
+                              key: queryKey,
+                              cursor: table.data!.next_cursor!,
+                              history: [
+                                ...(page.key === queryKey ? page.history : []),
+                                cursor,
+                              ],
+                            })
+                        : undefined
+                    }
+                  />
+                </>
               )}
-              {data.next_cursor && (
-                <button
-                  className="button"
-                  onClick={() => setCursor(data.next_cursor!)}
+            </>
+          )}
+          {view === "statements" && (
+            <div className="w-statements">
+              <section className="w-coverage">
+                <h2>Cobertura dos extratos</h2>
+                <p>
+                  Selecione uma conta e um mês para consultar os documentos
+                  recebidos. Recebimento não comprova cobertura completa.
+                </p>
+                <div
+                  className="ef-report-scroll"
+                  tabIndex={0}
+                  aria-label="Cobertura por conta e mês"
                 >
-                  Próxima página
-                </button>
-              )}
+                  <table className="ef-report-table">
+                    <thead>
+                      <tr>
+                        <th>Conta bancária</th>
+                        {periods.map((m) => (
+                          <th key={m}>{monthLabel(m)}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedAccounts.map((a) => (
+                        <tr key={a.id}>
+                          <th>
+                            {a.name}
+                            <small>{a.account_number}</small>
+                          </th>
+                          {periods.map((m) => (
+                            <td key={m}>
+                              <button
+                                className="w-coverage-cell"
+                                onClick={() =>
+                                  filter({
+                                    account: [a.id],
+                                    start: m + "-01",
+                                    end: monthEnd(m),
+                                  })
+                                }
+                              >
+                                {data.statements.some(
+                                  (s) =>
+                                    s.account_id === a.id &&
+                                    s.start <= monthEnd(m) &&
+                                    s.end >= m + "-01",
+                                )
+                                  ? "Recebido · cobertura não confirmada"
+                                  : "Nenhum movimento recebido"}
+                              </button>
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+              {data.statements.map((s) => (
+                <article
+                  key={s.analysis_id + (s.account_id || "") + s.currency}
+                >
+                  <div className="w-statement-heading">
+                    <FileText size={23} />
+                    <div>
+                      <h2>
+                        <button onClick={() => setSource(s)}>
+                          {s.filename}
+                        </button>
+                      </h2>
+                      <p>
+                        {name(s.account_id)} · {dateLabel(s.start)} a{" "}
+                        {dateLabel(s.end)}
+                      </p>
+                    </div>
+                    <span className="badge green">Recebido</span>
+                  </div>
+                  <div className="w-statement-values">
+                    <span>{s.count} movimentos</span>
+                    <span>
+                      Saldo inicial <strong>Não confirmado</strong>
+                    </span>
+                    <span>
+                      Saldo final <strong>Não confirmado</strong>
+                    </span>
+                  </div>
+                  <div className="inline-actions">
+                    <button
+                      className="ef-button"
+                      onClick={() => open(s.analysis_id)}
+                    >
+                      Revisar documento de origem
+                    </button>
+                    <button className="ef-button" onClick={() => setSource(s)}>
+                      <Download size={15} />
+                      Original
+                    </button>
+                    <button
+                      className="ef-button"
+                      onClick={() =>
+                        filter({
+                          view: "movements",
+                          source: s.analysis_id,
+                          q: null,
+                          direction: null,
+                        })
+                      }
+                    >
+                      Ver movimentos
+                    </button>
+                  </div>
+                </article>
+              ))}
             </div>
           )}
-          {drill && (
-            <section className="e3-card" aria-label="Composição do total">
-              <h2>Composição do total</h2>
-              <button className="button" onClick={() => setDrill(false)}>
-                Fechar composição
-              </button>
-              {lines}
-              {data.next_cursor && (
-                <button
-                  className="button"
-                  onClick={() => setCursor(data.next_cursor!)}
-                >
-                  Mais movimentos
-                </button>
-              )}
-            </section>
+          {data.total === 0 && (
+            <div className="empty-state">
+              <FileText size={28} />
+              <h2>Nenhum movimento recebido neste período</h2>
+              <p>
+                Confira os filtros ou envie um documento conferido pela Central
+                de Documentos.
+              </p>
+            </div>
           )}
         </>
       )}
-    </>
+      {drill && (
+        <Composition
+          client={client}
+          drill={drill}
+          close={() => setDrill(null)}
+          open={(m, original) => {
+            setDrill(null);
+            showMovement(m, original);
+          }}
+        />
+      )}
+      {source && (
+        <Modal
+          title="Extrato de origem"
+          close={() => setSource(null)}
+          className="w-source-dialog"
+        >
+          <strong>{source.filename}</strong>
+          <button
+            className="button primary"
+            onClick={() => open(source.analysis_id)}
+          >
+            Revisar documento de origem
+          </button>
+          <Original
+            key={source.job_id}
+            batch={source.batch_id}
+            job={source.job_id}
+            filename={source.filename}
+          />
+        </Modal>
+      )}
+      {detail && (
+        <Modal
+          title="Movimentação e origem"
+          close={() => setDetail(null)}
+          className={detail.original ? "w-source-dialog" : ""}
+        >
+          <div className="w-movement-amount">
+            {amount(detail.row.amount, detail.row.currency)}
+          </div>
+          <h3>{detail.row.description}</h3>
+          <p>
+            {dateLabel(detail.row.date)} · {name(detail.row.account_id)}
+          </p>
+          <div className="w-notice subtle">
+            <strong>Documento de origem</strong>
+            <p>{detail.row.source.filename}</p>
+            <p>
+              O movimento é revisado no próprio extrato. O original e o
+              histórico são preservados.
+            </p>
+          </div>
+          <div className="w-dialog-actions">
+            <button
+              className="button"
+              onClick={() =>
+                setDetail({ ...detail, original: !detail.original })
+              }
+            >
+              {detail.original ? "Ocultar original" : "Ver original"}
+            </button>
+            <button
+              className="button primary"
+              onClick={() => open(detail.row.source.analysis_id, detail.row.id)}
+            >
+              Revisar documento de origem
+            </button>
+          </div>
+          {detail.original && (
+            <Original
+              key={detail.row.source.job_id}
+              batch={detail.row.source.batch_id}
+              job={detail.row.source.job_id}
+              filename={detail.row.source.filename}
+              page={detail.row.source.page ?? 1}
+            />
+          )}
+        </Modal>
+      )}
+    </div>
   );
 }
