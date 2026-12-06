@@ -22,6 +22,7 @@ import type { ProUser } from "@/data/pro-auth-service";
 const navigation = [
   { href: "/dashboard", label: "Clientes", icon: Building2 },
   { href: "/documents", label: "Documentos", icon: FolderOpen },
+  { href: "/central", label: "Central de Documentos", icon: FolderOpen },
   { href: "/conversions", label: "Conversor", icon: FileStack },
 ];
 

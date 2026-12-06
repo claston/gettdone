@@ -14,8 +14,8 @@ it("bloqueia o protótipo por padrão, inclusive acesso direto", async () => {
   const { default: Layout } = await import("./layout");
   expect(() => Layout({ children: "demo" })).toThrow("404");
 });
-it("permite apenas a demonstração quando explicitamente habilitada", async () => {
+it("mantém a tentativa descontinuada oculta mesmo com a configuração anterior", async () => {
   vi.stubEnv("PRO_FINANCIAL_CENTER_DEMO", "true");
   const { default: Layout } = await import("./layout");
-  expect(Layout({ children: "demo" })).toBe("demo");
+  expect(() => Layout({ children: "demo" })).toThrow("404");
 });
