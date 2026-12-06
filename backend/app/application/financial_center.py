@@ -15,7 +15,8 @@ class FinancialCenterService:
     def __init__(self, repository):
         self.repository = repository
 
-    def month(self, actor_id, client_id, *, month=None, accounts=(), day=None, pending=False, limit=50, cursor=None):
+    def month(self, actor_id, client_id, *, month=None, accounts=(), day=None, pending=False,
+              limit=50, cursor=None, search="", direction="all", end_month=None):
         repo = self.repository
         if (month is not None and (month.day != 1 or not 2000 <= month.year <= 2100)) or not 1 <= limit <= 100 or len(accounts) > 50:
             raise ValueError("Recorte inválido.")
@@ -75,7 +76,12 @@ class FinancialCenterService:
             length = calendar.monthrange(month.year, month.month)[1]
             if day is not None and not 1 <= day <= length:
                 raise ValueError("Dia inválido.")
-            params.update(start=month, end=month + timedelta(days=length))
+            finish = (end_month or month).replace(day=1)
+            if finish < month or (finish.year-month.year)*12+finish.month-month.month > 11 or direction not in {'all','in','out'}:
+                raise ValueError("Escolha um período de até 12 meses.")
+            end = finish + timedelta(days=calendar.monthrange(finish.year, finish.month)[1])
+            length = (end-month).days
+            params.update(start=month, end=end, search=search, direction=direction)
             inactive = conn.execute(f'''WITH authorized AS ({accessible})
                 SELECT a.metadata->'document_parts' AS parts,r.source_json
                 FROM authorized a JOIN {repo.p}pro_received_statements r
@@ -105,6 +111,8 @@ class FinancialCenterService:
                 FROM {repo.p}bank_movements m JOIN authorized a ON a.analysis_id=m.analysis_id
                 WHERE a.read_enabled AND a.ui_enabled AND NOT m.is_deleted
                     AND m.movement_date>=%(start)s AND m.movement_date<%(end)s
+                    AND (%(search)s='' OR strpos(lower(m.description),lower(%(search)s))>0)
+                    AND (%(direction)s='all' OR (%(direction)s='in' AND m.amount>0) OR (%(direction)s='out' AND m.amount<0))
                     AND (%(all_accounts)s OR COALESCE(m.account_id,'unidentified')=ANY(%(accounts)s))
             ), collisions AS (
                 SELECT account_id,movement_date FROM monthly
@@ -121,6 +129,23 @@ class FinancialCenterService:
                 COALESCE(sum(amount) FILTER (WHERE amount>0),0) AS inflows,
                 COALESCE(-sum(amount) FILTER (WHERE amount<0),0) AS outflows
                 FROM scoped GROUP BY movement_date ORDER BY movement_date''', params).fetchall()
+            # All reports cover the complete filter, independently of movement pagination.
+            reports = conn.execute(cte + """ SELECT to_char(movement_date,'YYYY-MM') AS month,
+                account_id,currency,count(*) AS count,sum(amount) AS net,
+                COALESCE(sum(amount) FILTER(WHERE amount>0),0) AS inflows,
+                COALESCE(-sum(amount) FILTER(WHERE amount<0),0) AS outflows
+                FROM scoped WHERE (NOT %(report_pending)s OR pending)
+                    AND (%(report_day)s::date IS NULL OR movement_date=%(report_day)s)
+                GROUP BY 1,account_id,currency ORDER BY 1,account_id,currency""",
+                {**params, 'report_pending': pending, 'report_day': date(month.year,month.month,day) if day else None}).fetchall()
+            statements = conn.execute(cte + """ SELECT analysis_id,job_id,batch_id,filename,account_id,currency,
+                min(movement_date) AS start,max(movement_date) AS end,count(*) AS count
+                FROM scoped GROUP BY analysis_id,job_id,batch_id,filename,account_id,currency
+                ORDER BY min(movement_date),analysis_id""", params).fetchall()
+            for report in reports:
+                for field in ('inflows','outflows','net'):
+                    report[field] = str(report[field])
+                report.update(opening_balance=None, closing_balance=None, coverage='unconfirmed')
             params.update(day=date(month.year, month.month, day) if day else None, pending=pending,
                           after_date=after_date, after_id=after_id, limit=limit+1)
             rows = conn.execute(cte + ''' SELECT * FROM scoped
@@ -175,6 +200,7 @@ class FinancialCenterService:
                     "month": month.strftime("%Y-%m"), "accounts": [
                         {"id": a["id"], "label": f'{a["bank_code"] or "Banco não informado"} · Conta ••{(a["account_number"] or "")[-4:]}'}
                         for a in catalog] + [{"id": "unidentified", "label": "Conta a confirmar"}],
+                    "reports": reports, "statements": statements, "total": sum(r["count"] for r in reports),
                     "days": days, "movements": [self._movement(row) for row in rows[:limit]],
                     "next_cursor": next_cursor, "coverage": "unknown", "financial_reconciliation": "not_implemented",
                     "unavailable_sources": visibility["unavailable"], "legacy_sources": legacy["count"],

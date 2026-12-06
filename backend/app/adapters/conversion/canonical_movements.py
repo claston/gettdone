@@ -293,6 +293,7 @@ class PostgresMovementRepository:
               channel: str, expected_updated_at: str | None = None, expected_movement_versions: dict | None = None,
               mark_reviewed: bool = False, require_edit_enabled: bool = False, **overrides):
         editing_context = overrides.pop("editing_context", None)
+        correction_reason = overrides.pop("correction_reason", "")
         if not operation_id or len(operation_id) > 128 or not channel or len(channel) > 80:
             raise ValueError("An operation identity and source channel are required")
         if expected_version is not None and (
@@ -315,6 +316,7 @@ class PostgresMovementRepository:
             if patch.get("date") is not None:
                 date.fromisoformat(patch["date"])
         request_hash = _hash({**({"editing_context": editing_context} if editing_context is not None else {}),
+                              **({"correction_reason": correction_reason} if correction_reason else {}),
                               "edits": edits, "expected_version": expected_version, "expected_updated_at": expected_updated_at,
                               "overrides": overrides, "mark_reviewed": mark_reviewed,
                               "movement_versions": expected_movement_versions, "channel": channel})
@@ -452,7 +454,8 @@ class PostgresMovementRepository:
                 (analysis_id,operation_id,request_hash,actor_id,channel,version,response,metadata_change)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
                 (scope.analysis_id, operation_id, request_hash, scope.actor_id, channel, updated["version"],
-                 Jsonb(response), Jsonb({"before": before_metadata, "after": self._metadata(content)})))
+                 Jsonb(response), Jsonb({"before": before_metadata, "after": self._metadata(content),
+                                        **({"reason": correction_reason} if correction_reason else {})})))
             self._hook("before_commit")
             self._unexpired(conn, scope)
         self._hook("after_commit")

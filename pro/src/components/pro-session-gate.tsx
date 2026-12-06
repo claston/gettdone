@@ -43,8 +43,12 @@ export function useOptionalProSession(): ProSessionContextValue | null {
 export function ProSessionGate({
   authService,
   children,
+  title = "Entre no OFX Simples PRO",
+  description = "Use sua conta cadastrada para validar o plano e liberar a conversão em lote.",
 }: {
   authService?: ProAuthService;
+  title?: string;
+  description?: string;
   children: ReactNode;
 }) {
   const defaultService = useMemo(
@@ -151,11 +155,8 @@ export function ProSessionGate({
         </span>
         <div>
           <span className="eyebrow">Acesso seguro</span>
-          <h1>Entre no OFX Simples PRO</h1>
-          <p>
-            Use sua conta cadastrada para validar o plano e liberar a conversão
-            em lote.
-          </p>
+          <h1>{title}</h1>
+          <p>{description}</p>
         </div>
 
         <form

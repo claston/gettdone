@@ -36,6 +36,7 @@ from app.routers.classification_shadow import router as classification_shadow_ro
 from app.routers.conversion_pro import router as conversion_pro_router
 from app.routers.document_conference import router as document_conference_router
 from app.routers.document_preparation import router as document_preparation_router
+from app.routers.document_work import router as document_work_router
 from app.routers.financial_center import router as financial_center_router
 from app.routers.financial_incorporations import router as financial_incorporations_router
 from app.routers.marketing import router as marketing_router
@@ -138,6 +139,7 @@ app.include_router(statement_works_router)
 app.include_router(received_statements_router)
 app.include_router(financial_center_router)
 app.include_router(financial_incorporations_router)
+app.include_router(document_work_router)
 app.include_router(document_conference_router)
 app.include_router(reconcile_router)
 app.include_router(report_router)
