@@ -37,6 +37,17 @@ const titles: Record<string, string> = {
   accounts: "Contas bancárias",
   statements: "Extratos recebidos",
 };
+function UnavailableBalance() {
+  return (
+    <details className="e3-balance-info">
+      <summary className="ef-unavailable">Saldo indisponível</summary>
+      <p>
+        Os saldos dos extratos ainda não são consolidados nesta consulta.
+        Consulte os valores identificados no documento de origem.
+      </p>
+    </details>
+  );
+}
 function PageControls({
   next,
   previous,
@@ -251,7 +262,7 @@ export function Finance({
             <span>
               Saldo inicial<small>{start && dateLabel(start)}</small>
             </span>
-            <strong className="ef-unavailable">Não confirmado</strong>
+            <UnavailableBalance />
           </div>
           <div>
             <span>
@@ -295,7 +306,7 @@ export function Finance({
             <span>
               Saldo final<small>{end && dateLabel(end)}</small>
             </span>
-            <strong className="ef-unavailable">Não confirmado</strong>
+            <UnavailableBalance />
           </div>
         </div>
       );
@@ -318,7 +329,7 @@ export function Finance({
                 movements: "Movimentos recebidos, com acesso à origem.",
                 accounts: "Saldos e movimentos por conta bancária.",
                 statements:
-                  "Extratos enviados ao Financeiro e cobertura do período.",
+                  "Consulte os extratos enviados ao Financeiro por conta e mês.",
               }[view]
             }
           </p>
@@ -476,17 +487,9 @@ export function Finance({
       )}
       {data && (
         <>
-          <div className="w-notice">
-            A cobertura dos extratos ainda não foi confirmada. Os totais
-            representam os movimentos disponíveis; o saldo consolidado não está
-            confirmado.{" "}
-            <button
-              className="text-button"
-              onClick={() => changeView("statements")}
-            >
-              Conferir extratos recebidos
-            </button>
-          </div>
+          <p className="ef-footnote">
+            Movimentos enviados ao Financeiro no período selecionado.
+          </p>
           {(data.unavailable_sources > 0 || data.legacy_sources > 0) && (
             <p className="w-notice">
               Existem documentos deste cliente fora desta consulta. Os totais
@@ -511,10 +514,7 @@ export function Finance({
                       <tr>
                         <th>Movimentação bancária</th>
                         {periods.map((m) => (
-                          <th key={m}>
-                            {monthLabel(m)}
-                            <small>Cobertura não confirmada</small>
-                          </th>
+                          <th key={m}>{monthLabel(m)}</th>
                         ))}
                       </tr>
                     </thead>
@@ -566,12 +566,12 @@ export function Finance({
                                       currency,
                                     )}
                                   </button>
-                                ) : (
+                                ) : kind.startsWith("transfer") ? (
                                   <span className="ef-unavailable">
-                                    {kind.startsWith("transfer")
-                                      ? "Ainda não separadas"
-                                      : "Não confirmado"}
+                                    Ainda não separadas
                                   </span>
+                                ) : (
+                                  <UnavailableBalance />
                                 )}
                               </td>
                             );
@@ -627,8 +627,8 @@ export function Finance({
                             <small>{a.account_number}</small>
                           </th>
                           <td colSpan={6}>
-                            Nenhum movimento recebido neste período. Saldos não
-                            confirmados.
+                            Nenhum movimento recebido neste período.
+                            <UnavailableBalance />
                           </td>
                         </tr>
                       ))}
@@ -657,9 +657,7 @@ export function Finance({
                               </small>
                             </th>
                             <td>
-                              <span className="ef-unavailable">
-                                Não confirmado
-                              </span>
+                              <UnavailableBalance />
                             </td>
                             <td>
                               <button
@@ -710,9 +708,7 @@ export function Finance({
                               </button>
                             </td>
                             <td>
-                              <span className="ef-unavailable">
-                                Não confirmado
-                              </span>
+                              <UnavailableBalance />
                             </td>
                             <td>
                               <button
@@ -838,15 +834,16 @@ export function Finance({
           {view === "statements" && (
             <div className="w-statements">
               <section className="w-coverage">
-                <h2>Cobertura dos extratos</h2>
+                <h2>Extratos por conta e mês</h2>
                 <p>
-                  Selecione uma conta e um mês para consultar os documentos
-                  recebidos. Recebimento não comprova cobertura completa.
+                  Consulte os extratos pelas datas dos movimentos enviados ao
+                  Financeiro. A lista não indica se todos os extratos do mês
+                  foram enviados.
                 </p>
                 <div
                   className="ef-report-scroll"
                   tabIndex={0}
-                  aria-label="Cobertura por conta e mês"
+                  aria-label="Extratos por conta e mês"
                 >
                   <table className="ef-report-table">
                     <thead>
@@ -866,25 +863,29 @@ export function Finance({
                           </th>
                           {periods.map((m) => (
                             <td key={m}>
-                              <button
-                                className="w-coverage-cell"
-                                onClick={() =>
-                                  filter({
-                                    account: [a.id],
-                                    start: m + "-01",
-                                    end: monthEnd(m),
-                                  })
-                                }
-                              >
-                                {data.statements.some(
-                                  (s) =>
-                                    s.account_id === a.id &&
-                                    s.start <= monthEnd(m) &&
-                                    s.end >= m + "-01",
-                                )
-                                  ? "Recebido · cobertura não confirmada"
-                                  : "Nenhum movimento recebido"}
-                              </button>
+                              {data.reports.some(
+                                (r) =>
+                                  (r.account_id ?? "unidentified") === a.id &&
+                                  r.month === m &&
+                                  r.count > 0,
+                              ) ? (
+                                <button
+                                  className="text-button"
+                                  onClick={() =>
+                                    filter({
+                                      account: [a.id],
+                                      start:
+                                        m + "-01" < start ? start : m + "-01",
+                                      end:
+                                        monthEnd(m) > end ? end : monthEnd(m),
+                                    })
+                                  }
+                                >
+                                  Ver extratos
+                                </button>
+                              ) : (
+                                <span>Sem movimentos na consulta</span>
+                              )}
                             </td>
                           ))}
                         </tr>
@@ -906,20 +907,20 @@ export function Finance({
                         </button>
                       </h2>
                       <p>
-                        {name(s.account_id)} · {dateLabel(s.start)} a{" "}
-                        {dateLabel(s.end)}
+                        {name(s.account_id)} · Movimentos de{" "}
+                        {dateLabel(s.start)} a {dateLabel(s.end)}
                       </p>
                     </div>
                     <span className="badge green">Recebido</span>
                   </div>
                   <div className="w-statement-values">
                     <span>{s.count} movimentos</span>
-                    <span>
-                      Saldo inicial <strong>Não confirmado</strong>
-                    </span>
-                    <span>
-                      Saldo final <strong>Não confirmado</strong>
-                    </span>
+                    <div>
+                      Saldo inicial <UnavailableBalance />
+                    </div>
+                    <div>
+                      Saldo final <UnavailableBalance />
+                    </div>
                   </div>
                   <div className="inline-actions">
                     <button
