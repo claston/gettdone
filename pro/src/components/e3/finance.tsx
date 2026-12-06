@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ChevronLeft,
@@ -31,6 +31,13 @@ type Source = {
   job_id: string;
   filename: string;
 };
+function openDatePicker(event: MouseEvent<HTMLInputElement>) {
+  try {
+    event.currentTarget.showPicker?.();
+  } catch {
+    // Keep native editing available when the browser cannot open its picker.
+  }
+}
 const titles: Record<string, string> = {
   monthly: "Resumo mensal",
   movements: "Movimentações",
@@ -411,6 +418,7 @@ export function Finance({
           <input
             type="date"
             aria-label="Data inicial"
+            onClick={openDatePicker}
             value={start}
             max={end || undefined}
             disabled={!client}
@@ -425,6 +433,7 @@ export function Finance({
           <input
             type="date"
             aria-label="Data final"
+            onClick={openDatePicker}
             value={end}
             min={start || undefined}
             disabled={!client}

@@ -2073,6 +2073,9 @@
   cursor: pointer;
   white-space: normal;
 }
+.w-financial input[type="date"]:enabled {
+  cursor: pointer;
+}
 .w-app .e3-balance-info p {
   max-width: 30ch;
   margin: 6px 0 0;
