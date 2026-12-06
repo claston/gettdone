@@ -27,6 +27,26 @@ with sync_playwright() as p:
         client=page.request.post(manifest['frontend']+'/api/pro/organization/clients',headers=headers,data={'name':'E3 '+uuid4().hex[:6],'trade_name':'','tax_id':None}).json()['id']
         account=page.request.post(manifest['frontend']+'/api/pro/organization/accounts',headers=headers,data={'client_id':client,'name':'Conta E3','bank_code':'001','branch':'1234','account_number':'9876'}).json()['id']
         page.get_by_role('button',name='Atualizar',exact=True).click()
+        queue_heading=page.get_by_role('heading',name='Menos pendências. Mais feito.')
+        heading_before=queue_heading.bounding_box()
+        page.get_by_role('button',name='Importar documentos',exact=True).click()
+        import_dialog=page.get_by_role('dialog',name='Importar documentos',exact=True)
+        expect(import_dialog).to_be_visible()
+        assert queue_heading.bounding_box()==heading_before, 'Opening import moved the queue'
+        assert import_dialog.evaluate('(d) => d.contains(document.activeElement)'), 'Dialog must own keyboard focus'
+        page.screenshot(path=str(evidence/'import-dialog.png'),full_page=True)
+        page.keyboard.press('Escape')
+        expect(import_dialog).not_to_be_visible()
+        expect(page.get_by_role('button',name='Importar documentos',exact=True)).to_be_focused()
+        page.set_viewport_size({'width':390,'height':844})
+        page.get_by_role('button',name='Importar documentos',exact=True).click()
+        expect(import_dialog).to_be_visible()
+        assert import_dialog.evaluate('(d) => d.scrollWidth <= d.clientWidth'), 'Mobile import dialog overflows'
+        page.keyboard.press('Tab')
+        assert import_dialog.evaluate('(d) => d.contains(document.activeElement)'), 'Dialog must retain keyboard focus'
+        page.screenshot(path=str(evidence/'import-dialog-mobile.png'),full_page=True)
+        page.keyboard.press('Escape')
+        page.set_viewport_size({'width':1440,'height':1000})
         page.get_by_role('button',name='Importar documentos',exact=True).click()
         name='extrato-e3-'+uuid4().hex[:6]+'.csv'
         original=b'date,description,amount\n2026-10-02,Recebimento E3,125.50\n2026-10-03,Pagamento E3,-25.25\n'
@@ -50,6 +70,8 @@ with sync_playwright() as p:
         assert before.status==200 and before.json()['total']==0,before.text()
         page.screenshot(path=str(evidence/'review.png'),full_page=True)
         page.get_by_role('button',name='Enviar para…',exact=True).click()
+        expect(page.get_by_role('dialog',name='Enviar para a Central Financeira')).to_be_visible()
+        page.screenshot(path=str(evidence/'send-dialog.png'),full_page=True)
         with page.expect_response(lambda r:r.url.endswith('/confirm') and r.request.method=='POST') as confirmed:
             page.get_by_role('button',name='Confirmar envio',exact=True).click()
         assert confirmed.value.status==200,confirmed.value.text()

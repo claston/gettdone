@@ -1,0 +1,175 @@
+import { Check, ChevronRight, FileText, ListTodo } from "lucide-react";
+import { statusNames, type WorkItem, type WorkPage } from "./api";
+
+export function NextDocument({
+  data,
+  open,
+}: {
+  data: WorkPage;
+  open(id: string): void;
+}) {
+  const next = data.items.find(
+    (d) =>
+      d.analysis_id &&
+      d.status === "completed" &&
+      ["identity", "pending"].includes(d.work_status),
+  );
+  if (!next) return null;
+  return (
+    <div className="next-task">
+      <div className="next-task-icon">
+        <ListTodo size={22} />
+      </div>
+      <div>
+        <span className="eyebrow">PRÓXIMA AÇÃO</span>
+        <strong>
+          {statusNames[next.work_status]} ·{" "}
+          {next.client_name || "Cliente a identificar"}
+        </strong>
+        <span>{next.filename}</span>
+      </div>
+      <button className="button" onClick={() => open(next.analysis_id!)}>
+        Continuar trabalho
+      </button>
+    </div>
+  );
+}
+
+export function DocumentQueue({
+  data,
+  tab,
+  selected,
+  select,
+  open,
+  original,
+  busy,
+  clearFilters,
+}: {
+  data: WorkPage;
+  tab: string;
+  selected: string[];
+  select(ids: string[]): void;
+  open(id: string): void;
+  original(d: WorkItem): void;
+  busy: boolean;
+  clearFilters(): void;
+}) {
+  const titles: Record<string, string> = {
+    identity: "A identificar",
+    reviewed: "Conferidos · escolha o próximo destino",
+    sent: "Enviados ao Financeiro",
+    all: "Todos os documentos",
+  };
+  const groupFor = (d: WorkItem) => {
+    if (d.status === "failed" || d.work_status === "unsupported")
+      return "Documentos sem movimentos preparados";
+    if (d.work_status === "identity") return "Identificar antes de conferir";
+    if (d.work_status === "processing") return "Em processamento";
+    return "Conferir documentos";
+  };
+  const groups =
+    tab === "pending"
+      ? [
+          "Identificar antes de conferir",
+          "Conferir documentos",
+          "Em processamento",
+          "Documentos sem movimentos preparados",
+        ].map((title) => ({
+          title,
+          items: data.items.filter((d) => groupFor(d) === title),
+        }))
+      : [{ title: titles[tab] ?? "Todos os documentos", items: data.items }];
+  return (
+    <div className="task-list" aria-label="Fila de documentos">
+      {groups
+        .filter((g) => g.items.length)
+        .map((group) => (
+          <section className="task-group" key={group.title}>
+            <h2>
+              {group.title}
+              <span>{group.items.length}</span>
+            </h2>
+            {group.items.map((d) => (
+              <div className="w-task" key={d.job_id}>
+                <input
+                  type="checkbox"
+                  aria-label={`Selecionar ${d.filename}`}
+                  disabled={
+                    busy || d.work_status !== "reviewed" || !d.analysis_id
+                  }
+                  checked={selected.includes(d.analysis_id ?? "")}
+                  onChange={(e) =>
+                    select(
+                      e.target.checked
+                        ? [...selected, d.analysis_id!]
+                        : selected.filter((id) => id !== d.analysis_id),
+                    )
+                  }
+                />
+                <span className="file-icon">
+                  <FileText size={22} />
+                </span>
+                {d.analysis_id ? (
+                  <button
+                    className="w-task-name"
+                    aria-label={d.filename}
+                    onClick={() => open(d.analysis_id!)}
+                  >
+                    <strong>{d.filename}</strong>
+                    <span>{d.client_name || "Cliente a identificar"}</span>
+                  </button>
+                ) : (
+                  <div className="w-task-name">
+                    <strong>{d.filename}</strong>
+                    <span>{d.client_name || "Cliente a identificar"}</span>
+                  </div>
+                )}
+                <span
+                  className={`badge ${["reviewed", "sent"].includes(d.work_status) ? "green" : "amber"}`}
+                >
+                  {["reviewed", "sent"].includes(d.work_status) && (
+                    <Check size={13} />
+                  )}
+                  {d.status === "failed"
+                    ? "Não foi possível extrair os dados"
+                    : statusNames[d.work_status]}
+                </span>
+                {d.analysis_id && (
+                  <button
+                    className="icon-button"
+                    aria-label={`Abrir ${d.filename}`}
+                    onClick={() => open(d.analysis_id!)}
+                  >
+                    <ChevronRight size={19} />
+                  </button>
+                )}
+                {d.work_status === "unsupported" && (
+                  <button
+                    className="button e3-original-action"
+                    disabled={busy}
+                    onClick={() => original(d)}
+                  >
+                    Baixar original
+                  </button>
+                )}
+              </div>
+            ))}
+          </section>
+        ))}
+      {!data.items.length && (
+        <div className="empty-state">
+          <Check size={30} />
+          <h2>
+            {tab === "pending"
+              ? "Nenhuma pendência nesta seleção"
+              : "Nenhum documento nesta seleção"}
+          </h2>
+          <p>Consulte todos os documentos ou ajuste os filtros da fila.</p>
+          <button className="button" onClick={clearFilters}>
+            Ver todos os documentos
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

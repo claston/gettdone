@@ -7,6 +7,166 @@
   color: #252934;
   font-size: 16px;
 }
+
+/* Shared presentation from the approved E3 queue and overlay dialogs. */
+.w-app .modal {
+  margin: auto;
+  border: 1px solid #e3e5eb;
+  border-radius: 12px;
+  padding: 0;
+  width: min(610px, calc(100vw - 32px));
+  max-height: 90dvh;
+  box-shadow: 0 24px 100px #17212e30;
+  background: #fff;
+  color: #252934;
+  overflow: auto;
+}
+.w-app .modal::backdrop {
+  background: #1d25336b;
+  backdrop-filter: blur(2px);
+}
+.w-app .modal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 25px 17px;
+  border-bottom: 1px solid #e6e8ee;
+}
+.w-app .modal-heading h2 {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.w-app .icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border-radius: 5px;
+}
+.w-app .icon-button:hover:not(:disabled) {
+  background: #f0eef8;
+}
+.w-app .next-task {
+  background: #f6f5fa;
+  border: 1px solid #e9e6f3;
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: 7px;
+}
+.w-app .next-task-icon {
+  background: #eae5f6;
+  color: #7161ad;
+  width: 39px;
+  height: 39px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+}
+.w-app .next-task > div:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.w-app .next-task > div > span:last-child:not(.eyebrow) {
+  font-size: 0.8125rem;
+  color: #777181;
+}
+.w-app .next-task > .button {
+  margin-left: auto;
+  white-space: nowrap;
+  color: #66548f;
+}
+.w-app .file-icon {
+  width: 40px;
+  height: 43px;
+  display: grid;
+  place-items: center;
+  background: #f0edf9;
+  color: #7765b2;
+  border-radius: 7px;
+}
+.w-app .badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  line-height: 1.4;
+}
+.w-app .badge.green {
+  background: #ecf7f0;
+  color: #357251;
+}
+.w-app .badge.amber {
+  background: #fff4e4;
+  color: #906524;
+}
+.w-app .selection-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 13px 18px;
+  gap: 16px;
+  background: #eeebf8;
+  font-size: 0.875rem;
+  color: #57458d;
+}
+.w-app .inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+.w-app .empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  color: #747b87;
+  background: #fff;
+  border: 1px solid #e6e8ee;
+  border-radius: 8px;
+}
+.w-app .e3-selected-files {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.w-task-name strong {
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .w-app .next-task {
+    flex-wrap: wrap;
+    padding: 14px;
+  }
+  .w-app .next-task > div:nth-child(2) {
+    flex: 1;
+  }
+  .w-app .next-task > .button {
+    width: 100%;
+  }
+  .w-app .next-task > div:nth-child(2) > span:last-child {
+    max-width: 100%;
+  }
+  .w-app .next-task strong {
+    overflow-wrap: anywhere;
+  }
+  .w-task-name strong {
+    white-space: normal;
+  }
+  .w-app .modal-heading {
+    padding: 18px;
+  }
+  .w-app .e3-original-action {
+    grid-column: 2 / 4;
+  }
+}
 .w-app button,
 .w-app input,
 .w-app select,

@@ -19,6 +19,12 @@ O E3 é a referência para a nova experiência. A tentativa anterior de Central 
 
 As telas usam dados reais das APIs. Não há base sintética ou armazenamento financeiro em localStorage no produto. O ambiente local de aceitação usa dados sintéticos e PostgreSQL descartável, mas utiliza as rotas, parsers, persistência e comandos reais; somente o transporte S3 e a fila cloud recebem adaptadores locais.
 
+### Fidelidade da fila ao E3
+
+A primeira implementação simplificou indevidamente a fila em uma tabela e apresentou importação/envio como blocos na página. Essa diferença não era uma limitação das APIs. A correção restaura os grupos por próxima ação, os cartões de documentos, a ação “Continuar trabalho”, a barra de seleção e as janelas sobrepostas de importação/envio do E3. Os títulos permanecem compactos.
+
+As janelas usam `dialog.showModal()`, mantêm a tela de origem, recebem o foco, fecham por Esc e devolvem o foco ao botão de origem. Durante o envio, o fechamento fica bloqueado; erros aparecem dentro da janela. Após importar, a consulta volta à fila sem filtros que ocultem os novos documentos. A confirmação financeira continua explícita e utiliza os mesmos contratos. Os grupos usam apenas estados disponíveis na API; não inventam diferenças financeiras nem acrescentam filtros sem suporte no servidor. A revisão detalhada e as demais diferenças ainda não têm paridade visual integral.
+
 ## Contratos
 
 | Operação | API |
@@ -64,5 +70,6 @@ Rollback preferencial: desabilitar novas importações na capacidade persistida 
 - Ruff, TypeScript, build de produção, lint de texto/navegação e verificação de whitespace passaram. ESLint sem erros, com três avisos preexistentes em `public/privacy-consent.js`.
 - A especificação antiga cita `POST /analyze` e `GET /report/{analysis_id}`, que não são rotas desta base. Foram exercitados os contratos atuais de lote, revisão, envio, consulta, exportação e documento inexistente (404).
 - A aceitação final do build corrigido passou: zero movimentos antes da confirmação, dois depois, correção persistida, original preservado, exportação CSV e telas de 390 px sem transbordamento. Não houve erro JavaScript. Capturas e resultado sintético: [`evidence/e3-product/`](evidence/e3-product/).
+- Correção posterior de fidelidade da fila: 85 arquivos / 545 testes do frontend passaram (`--maxWorkers=2`, após um timeout de 5 s num teste preexistente durante a primeira execução concorrente). TypeScript, ESLint e build passaram. O navegador validou também diálogo modal nativo, fila sem deslocamento, Esc, devolução de foco, celular e envio confirmado. A expectativa antiga do menu em `smoke_received_statements.py` foi atualizada para a entrada da central e o cenário completo passou localmente; essa era a falha do job `pro-browser (workspace)` da primeira versão da PR.
 
 Ambiente local: executar `scripts/run_central_preview.py`, apontar `BACKEND_API_URL` para `http://127.0.0.1:8103`, `NEXT_PUBLIC_API_URL=/` e iniciar Next na porta 3203. As credenciais sintéticas e o identificador do schema são gravados em `tmp/e3-preview/runtime/manifest.json`. O runner aceita apenas banco local descartável; não utilizar esse fixture em produção.

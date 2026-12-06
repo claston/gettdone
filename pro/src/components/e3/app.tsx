@@ -10,6 +10,7 @@ import {
   ListTodo,
   Menu,
   Send,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -23,9 +24,12 @@ import {
   type ImportPreview,
 } from "@/data/central-service";
 import { useProSession } from "@/components/pro-session-gate";
-import { request, saveBlob, statusNames, type WorkPage } from "./api";
+import { request, saveBlob, type WorkPage } from "./api";
 import { Review } from "./review";
 import { Finance } from "./finance";
+import { Modal } from "./modal";
+import { ImportDocuments } from "./import-documents";
+import { DocumentQueue, NextDocument } from "./document-queue";
 const organization = createOrganizationService();
 const upload = createBatchUploadService({
   apiUrl: process.env.NEXT_PUBLIC_API_URL ?? "/",
@@ -237,7 +241,7 @@ export function E3App() {
             </span>
           </div>
           <div className="w-content">
-            {error && (
+            {error && !importing && !preview && (
               <p role="alert" className="e3-notice">
                 {error}
               </p>
@@ -282,56 +286,36 @@ export function E3App() {
               <>
                 <div className="w-page-heading">
                   <div>
-                    <h1>Menos pendências. Mais feito.</h1>
+                    <span className="eyebrow">CENTRAL DE DOCUMENTOS</span>
+                    <h1>
+                      {tab === "reviewed"
+                        ? "Conferidos. Prontos para seguir."
+                        : tab === "sent"
+                          ? "O trabalho segue conectado."
+                          : tab === "all"
+                            ? "Seus documentos, em um lugar."
+                            : "Menos pendências. Mais feito."}
+                    </h1>
                     <p>
                       Identifique, confira e escolha onde utilizar os dados.
                     </p>
                   </div>
                   <button
                     className="button primary"
-                    onClick={() => setImporting((v) => !v)}
+                    onClick={() => {
+                      setError("");
+                      setImporting(true);
+                    }}
                   >
+                    <Upload size={17} />
                     Importar documentos
                   </button>
                 </div>
-                {importing && (
-                  <section className="e3-card">
-                    <h2>Importar documentos</h2>
-                    <p>
-                      Selecione até 12 extratos em PDF, OFX, CSV ou XLSX.
-                      Identifique o cliente e as contas após o processamento.
-                    </p>
-                    <input
-                      aria-label="Arquivos para importar"
-                      type="file"
-                      multiple
-                      accept=".pdf,.ofx,.csv,.xlsx"
-                      disabled={busy}
-                      onChange={(e) =>
-                        setFiles(Array.from(e.target.files ?? []))
-                      }
-                    />
-                    <p>{files.map((f) => f.name).join(" · ")}</p>
-                    <button
-                      className="button primary"
-                      disabled={busy || files.length < 1 || files.length > 12}
-                      onClick={() =>
-                        void run(async () => {
-                          await upload.createAndSubmit(files, {
-                            purpose: "financial_import",
-                          });
-                          setImporting(false);
-                          setFiles([]);
-                          setSuccess(
-                            "Arquivos recebidos. Acompanhe a preparação na sua fila.",
-                          );
-                          setRefresh((n) => n + 1);
-                        })
-                      }
-                    >
-                      {busy ? "Enviando…" : "Importar"}
-                    </button>
-                  </section>
+                {tab === "pending" && data && (
+                  <NextDocument
+                    data={data}
+                    open={(id) => navigate({ review: id })}
+                  />
                 )}
                 <div className="e3-filters">
                   <label>
@@ -366,109 +350,58 @@ export function E3App() {
                   >
                     Atualizar
                   </button>
-                  {selected.length > 0 && (
-                    <button
-                      className="button primary"
-                      disabled={busy}
-                      onClick={() => prepare(selected)}
-                    >
-                      Enviar para… ({selected.length})
-                    </button>
-                  )}
                 </div>
+                {selected.length > 0 && (
+                  <div className="selection-bar">
+                    <strong>
+                      {selected.length}{" "}
+                      {selected.length === 1 ? "selecionado" : "selecionados"}
+                    </strong>
+                    <div className="inline-actions">
+                      <button
+                        className="text-button"
+                        onClick={() => setSelected([])}
+                      >
+                        Limpar seleção
+                      </button>
+                      <button
+                        className="button primary"
+                        disabled={busy}
+                        onClick={() => prepare(selected)}
+                      >
+                        <Send size={16} /> Enviar para…
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {!data && !error ? (
                   <p role="status">Carregando documentos…</p>
                 ) : (
                   data && (
                     <>
-                      <div className="e3-table">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Selecionar</th>
-                              <th>Documento</th>
-                              <th>Cliente</th>
-                              <th>Próxima ação</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {data.items.map((d) => (
-                              <tr key={d.job_id}>
-                                <td>
-                                  <input
-                                    type="checkbox"
-                                    aria-label={`Selecionar ${d.filename}`}
-                                    disabled={
-                                      d.work_status !== "reviewed" ||
-                                      !d.analysis_id
-                                    }
-                                    checked={selected.includes(
-                                      d.analysis_id ?? "",
-                                    )}
-                                    onChange={(e) =>
-                                      setSelected((old) =>
-                                        e.target.checked
-                                          ? [...old, d.analysis_id!]
-                                          : old.filter(
-                                              (x) => x !== d.analysis_id,
-                                            ),
-                                      )
-                                    }
-                                  />
-                                </td>
-                                <td>
-                                  {d.analysis_id ? (
-                                    <button
-                                      onClick={() =>
-                                        navigate({ review: d.analysis_id })
-                                      }
-                                    >
-                                      {d.filename}
-                                    </button>
-                                  ) : (
-                                    d.filename
-                                  )}
-                                </td>
-                                <td>{d.client_name ?? "A identificar"}</td>
-                                <td>
-                                  {d.status === "failed"
-                                    ? "Não foi possível extrair os dados"
-                                    : statusNames[d.work_status]}
-                                  {d.work_status === "unsupported" && (
-                                    <p>
-                                      Este documento não possui movimentos
-                                      preparados para envio ao Financeiro.
-                                      <button
-                                        className="button"
-                                        disabled={busy}
-                                        onClick={() =>
-                                          void run(async () =>
-                                            saveBlob(
-                                              await centralService.original(
-                                                d.batch_id,
-                                                d.job_id,
-                                              ),
-                                              d.filename,
-                                            ),
-                                          )
-                                        }
-                                      >
-                                        Baixar original
-                                      </button>
-                                    </p>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      {data.total === 0 && (
-                        <div className="e3-card">
-                          Nenhum documento neste filtro. Importe um extrato ou
-                          ajuste sua busca.
-                        </div>
-                      )}
+                      <DocumentQueue
+                        data={data}
+                        tab={tab}
+                        selected={selected}
+                        select={setSelected}
+                        open={(id) => navigate({ review: id })}
+                        busy={busy}
+                        original={(d) =>
+                          void run(async () =>
+                            saveBlob(
+                              await centralService.original(
+                                d.batch_id,
+                                d.job_id,
+                              ),
+                              d.filename,
+                            ),
+                          )
+                        }
+                        clearFilters={() => {
+                          setSearch("");
+                          navigate({ tab: "all", client: null });
+                        }}
+                      />
                       <div className="e3-filters">
                         <span>
                           {data.total}{" "}
@@ -496,13 +429,48 @@ export function E3App() {
                 )}
               </>
             )}
+            {importing && (
+              <ImportDocuments
+                files={files}
+                setFiles={setFiles}
+                busy={busy}
+                error={error}
+                close={() => {
+                  setImporting(false);
+                  setFiles([]);
+                  setError("");
+                }}
+                submit={() =>
+                  void run(async () => {
+                    await upload.createAndSubmit(files, {
+                      purpose: "financial_import",
+                    });
+                    setImporting(false);
+                    setFiles([]);
+                    setSearch("");
+                    setSuccess(
+                      "Arquivos recebidos. Acompanhe a preparação na sua fila.",
+                    );
+                    navigate({
+                      area: "documents",
+                      tab: "pending",
+                      client: null,
+                      review: null,
+                    });
+                    setRefresh((n) => n + 1);
+                  })
+                }
+              />
+            )}
             {preview && (
-              <section
-                className="e3-card"
-                role="region"
-                aria-label="Confirmar envio"
+              <Modal
+                title="Enviar para a Central Financeira"
+                busy={busy}
+                close={() => {
+                  setPreview(null);
+                  setError("");
+                }}
               >
-                <h2>Enviar para a Central Financeira</h2>
                 <p>
                   Confira os documentos e confirme a inclusão de todos os seus
                   movimentos.
@@ -523,7 +491,12 @@ export function E3App() {
                     ))}
                   </div>
                 ))}
-                <div className="e3-filters">
+                {error && (
+                  <p className="w-error" role="alert">
+                    {error}
+                  </p>
+                )}
+                <div className="w-dialog-actions">
                   <button
                     className="button"
                     disabled={busy}
@@ -559,7 +532,7 @@ export function E3App() {
                     {busy ? "Confirmando…" : "Confirmar envio"}
                   </button>
                 </div>
-              </section>
+              </Modal>
             )}
           </div>
         </main>
