@@ -1,6 +1,51 @@
 import { Check, ChevronRight, FileText, ListTodo } from "lucide-react";
 import { statusNames, type WorkItem, type WorkPage } from "./api";
 
+const canSelect = (document: WorkItem) =>
+  document.status === "completed" &&
+  document.work_status === "reviewed" &&
+  Boolean(document.analysis_id);
+
+function DocumentStatus({
+  document,
+  open,
+  busy,
+}: {
+  document: WorkItem;
+  open(id: string): void;
+  busy: boolean;
+}) {
+  if (
+    document.status === "completed" &&
+    document.analysis_id &&
+    ["identity", "pending"].includes(document.work_status)
+  ) {
+    return (
+      <button
+        type="button"
+        className="badge amber w-task-action"
+        aria-label={`${statusNames[document.work_status]} — ${document.filename}`}
+        disabled={busy}
+        onClick={() => open(document.analysis_id!)}
+      >
+        {statusNames[document.work_status]}
+      </button>
+    );
+  }
+  return (
+    <span
+      className={`badge ${["reviewed", "sent"].includes(document.work_status) ? "green" : "amber"}`}
+    >
+      {["reviewed", "sent"].includes(document.work_status) && (
+        <Check size={13} />
+      )}
+      {document.status === "failed"
+        ? "Não foi possível extrair os dados"
+        : statusNames[document.work_status]}
+    </span>
+  );
+}
+
 export function NextDocument({
   data,
   open,
@@ -81,6 +126,11 @@ export function DocumentQueue({
       : [{ title: titles[tab] ?? "Todos os documentos", items: data.items }];
   return (
     <div className="task-list" aria-label="Fila de documentos">
+      {data.items.some(canSelect) && (
+        <p className="ef-footnote">
+          Selecione documentos conferidos para enviá-los à Central Financeira.
+        </p>
+      )}
       {groups
         .filter((g) => g.items.length)
         .map((group) => (
@@ -90,22 +140,26 @@ export function DocumentQueue({
               <span>{group.items.length}</span>
             </h2>
             {group.items.map((d) => (
-              <div className="w-task" key={d.job_id}>
-                <input
-                  type="checkbox"
-                  aria-label={`Selecionar ${d.filename}`}
-                  disabled={
-                    busy || d.work_status !== "reviewed" || !d.analysis_id
-                  }
-                  checked={selected.includes(d.analysis_id ?? "")}
-                  onChange={(e) =>
-                    select(
-                      e.target.checked
-                        ? [...selected, d.analysis_id!]
-                        : selected.filter((id) => id !== d.analysis_id),
-                    )
-                  }
-                />
+              <div
+                className={`w-task${canSelect(d) ? "" : " w-task-without-selection"}`}
+                key={d.job_id}
+              >
+                {canSelect(d) && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Selecionar ${d.filename}`}
+                    title="Selecionar para enviar ao Financeiro"
+                    disabled={busy}
+                    checked={selected.includes(d.analysis_id ?? "")}
+                    onChange={(e) =>
+                      select(
+                        e.target.checked
+                          ? [...selected, d.analysis_id!]
+                          : selected.filter((id) => id !== d.analysis_id),
+                      )
+                    }
+                  />
+                )}
                 <span className="file-icon">
                   <FileText size={22} />
                 </span>
@@ -124,16 +178,7 @@ export function DocumentQueue({
                     <span>{d.client_name || "Cliente a identificar"}</span>
                   </div>
                 )}
-                <span
-                  className={`badge ${["reviewed", "sent"].includes(d.work_status) ? "green" : "amber"}`}
-                >
-                  {["reviewed", "sent"].includes(d.work_status) && (
-                    <Check size={13} />
-                  )}
-                  {d.status === "failed"
-                    ? "Não foi possível extrair os dados"
-                    : statusNames[d.work_status]}
-                </span>
+                <DocumentStatus document={d} open={open} busy={busy} />
                 {d.analysis_id && (
                   <button
                     className="icon-button"
