@@ -139,8 +139,9 @@ with sync_playwright() as p:
         assert confirmed.value.json()['accepted_count'] == 12
         button('Recebimento conferido E3').wait_for()
         button('Fechar aviso').click()
-        expect(page.get_by_text('A cobertura dos extratos ainda não foi confirmada.', exact=False)).to_be_visible()
-        button('Conferir extratos recebidos').click()
+        expect(page.get_by_text('Movimentos enviados ao Financeiro no período selecionado.', exact=True)).to_be_visible()
+        expect(page.get_by_text('A cobertura dos extratos ainda não foi confirmada.', exact=False)).not_to_be_visible()
+        button('Extratos', page.get_by_role('navigation', name='Consulta financeira')).click()
         page.locator('.w-coverage').wait_for()
         button('Movimentações', page.get_by_role('navigation', name='Consulta financeira')).click()
         button('Recebimento conferido E3').wait_for()

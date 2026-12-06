@@ -7,13 +7,14 @@ import {
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { Finance } from "./finance";
-const mocks = vi.hoisted(() => ({ request: vi.fn(), replace: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
+  replace: vi.fn(),
+  query: "",
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mocks.replace }),
-  useSearchParams: () =>
-    new URLSearchParams(
-      "area=finance&client=c&view=monthly&start=2026-10-01&end=2026-10-31&account=a",
-    ),
+  useSearchParams: () => new URLSearchParams(mocks.query),
 }));
 vi.mock("./api", () => ({ request: mocks.request }));
 vi.mock("./original", () => ({
@@ -21,6 +22,8 @@ vi.mock("./original", () => ({
 }));
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.query =
+    "area=finance&client=c&view=monthly&start=2026-10-01&end=2026-10-31&account=a";
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
     configurable: true,
     value() {
@@ -54,6 +57,115 @@ beforeEach(() => {
     unavailable_sources: 0,
     legacy_sources: 0,
   });
+});
+
+const catalog = {
+  clients: [{ id: "c", name: "Cliente", trade_name: "", tax_id: null }],
+  accounts: [
+    {
+      id: "a",
+      client_id: "c",
+      name: "Conta",
+      bank_code: "001",
+      branch: "1",
+      account_number: "123",
+    },
+  ],
+  periods: [],
+};
+function finance(view = "monthly") {
+  return render(
+    <Finance
+      catalog={catalog}
+      client="c"
+      view={view}
+      setClient={() => {}}
+      open={() => {}}
+    />,
+  );
+}
+
+it.each(["reviewed", "unreviewed"])(
+  "does not turn unknown completeness into a review task (%s)",
+  async (review_state) => {
+    const base = await mocks.request();
+    mocks.request.mockResolvedValue({
+      ...base,
+      coverage: "unknown",
+      movements: [{ review_state }],
+    });
+    finance();
+    await screen.findByLabelText("Resumo do período em BRL");
+    expect(screen.queryByText(/cobertura/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/totais podem estar incompletos/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Movimentos enviados ao Financeiro no período selecionado.",
+      ),
+    ).toBeVisible();
+    expect(screen.getAllByText("Saldo indisponível").length).toBeGreaterThan(0);
+  },
+);
+
+it.each(["unavailable_sources", "legacy_sources"])(
+  "preserves the incomplete-totals warning for %s",
+  async (field) => {
+    const base = await mocks.request();
+    mocks.request.mockResolvedValue({ ...base, [field]: 1 });
+    finance();
+    expect(
+      await screen.findByText(
+        /Existem documentos deste cliente fora desta consulta/,
+      ),
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ir à Central de Documentos" }),
+    );
+    const query = new URL(mocks.replace.mock.calls[0][0], "http://localhost")
+      .searchParams;
+    expect(query.get("area")).toBe("documents");
+    expect(query.get("tab")).toBe("all");
+    expect(query.get("client")).toBe("c");
+  },
+);
+
+it("uses monthly movements rather than the first/last movement interval to link statements", async () => {
+  mocks.query =
+    "area=finance&client=c&view=statements&start=2026-10-15&end=2026-12-20&account=a";
+  const base = await mocks.request();
+  mocks.request.mockResolvedValue({
+    ...base,
+    reports: [base.reports[0], { ...base.reports[0], month: "2026-12" }],
+    statements: [
+      {
+        analysis_id: "an",
+        job_id: "j",
+        batch_id: "b",
+        filename: "Exemplo.pdf",
+        account_id: "a",
+        currency: "BRL",
+        start: "2026-10-15",
+        end: "2026-12-20",
+        count: 4,
+      },
+    ],
+  });
+  finance("statements");
+  const table = await screen.findByLabelText("Extratos por conta e mês");
+  expect(
+    within(table).getAllByRole("button", { name: "Ver extratos" }),
+  ).toHaveLength(2);
+  expect(within(table).getByText("Sem movimentos na consulta")).toBeVisible();
+  fireEvent.click(
+    within(table).getAllByRole("button", { name: "Ver extratos" })[0],
+  );
+  const query = new URL(mocks.replace.mock.calls[0][0], "http://localhost")
+    .searchParams;
+  expect(query.get("account")).toBe("a");
+  expect(query.get("start")).toBe("2026-10-15");
+  expect(query.get("end")).toBe("2026-10-31");
 });
 it("opens a composition in a dialog with the amount's period, account and currency, preserving the underlying query", async () => {
   render(

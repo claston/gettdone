@@ -36,7 +36,7 @@ O protótipo continua sendo o contrato de experiência. Os ajustes abaixo corrig
 | Conferência | Tela inteira, dados à esquerda e original à direita, identificação em duas colunas, saldos de origem, tabela editável com dez linhas por página e confirmação seguida do próximo documento da consulta. |
 | Original | PDF real com navegação, zoom e seleção de texto; origem do movimento abre sua página. CSV/OFX preservados podem ser lidos como texto e baixados. |
 | Janelas da revisão | Histórico, exportação OFX/CSV/Excel, cadastro de cliente/conta, descarte de rascunho e confirmação de correção com motivo. A versão salva precisa carregar antes de desbloquear ou avançar. |
-| Financeiro | Contexto comum de empresa, período, datas e contas; quatro abas e navegação lateral; resumo em cartões, mensal com meses nas colunas, posição por conta, cobertura e cartões dos extratos. |
+| Financeiro | Contexto comum de empresa, período, datas e contas; quatro abas e navegação lateral; resumo em cartões, mensal com meses nas colunas, posição por conta, grade de extratos por conta e mês e cartões dos extratos. |
 | Movimentações | Entradas e saídas separadas, busca e direção, paginação real, seleção, colunas opcionais, cópia/CSV e totais do filtro completo. Valores não dependem do tamanho da página. |
 | Composição e origem | Valores abrem uma janela com período, conta, direção e moeda próprios, preservando a URL da consulta principal. Detalhes levam ao original ou à revisão do movimento. |
 | Celular | Abas Dados/Original, cabeçalho compacto, rodapé de ação, rolagem localizada das tabelas e janelas dentro da largura disponível. O acesso à privacidade foi integrado à navegação/rodapé para não cobrir a confirmação. |
@@ -60,7 +60,9 @@ O contrato financeiro acrescenta `reports`, `statements`, `total` e `period` (da
 
 ## Limites desta implementação
 
-- Saldo consolidado e cobertura completa permanecem **não confirmados**. A existência de movimentos em um período não comprova que todos os extratos foram recebidos. Os saldos identificados no documento aparecem na revisão; não são promovidos automaticamente a saldo consolidado da empresa.
+- A completude do período permanece sem verificação automática. A interface informa discretamente o escopo dos totais e mantém os avisos condicionais de documentos fora da consulta. Não apresenta essa limitação como pendência de conferência.
+- “Extratos por conta e mês” usa os movimentos efetivos dos relatórios mensais para habilitar a consulta de documentos, preservando os limites do período selecionado. O intervalo entre o primeiro e o último movimento de um documento não comprova atividade nos meses intermediários. A grade não certifica que todos os extratos foram enviados.
+- Os saldos identificados no documento aparecem na revisão; não são promovidos automaticamente a saldo consolidado da empresa. As consultas mostram “Saldo indisponível”, com explicação expansível no próprio campo, acessível por teclado e toque. A revisão e o envio explícito ao Financeiro permanecem independentes dessa informação.
 - Entradas e saídas incluem transferências. O resumo não apresenta receita, despesa ou lucro inferidos. A identificação comprovada de transferências e a composição de saldos por blocos ainda precisam dos contratos de OFX-91/92.
 - O percurso completo desta entrega é para extratos. Notas e comprovantes não são convertidos artificialmente em movimentos bancários. A conferência estruturada desses tipos, os destinos contábil/fiscal, agrupamentos avançados e exportação de seleção entre vários documentos ainda não têm paridade com todas as possibilidades do laboratório.
 - A fila mostra as importações explícitas desta jornada; arquivos do conversor não são migrados automaticamente. Dados financeiros anteriores permanecem preservados e consultáveis segundo suas permissões existentes.
