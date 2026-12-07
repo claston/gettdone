@@ -2,11 +2,12 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from psycopg.errors import DeadlockDetected, LockNotAvailable
 from pydantic import BaseModel, Field
 
 from app.application.canonical_pro import CanonicalProService
-from app.application.document_work import DocumentWork
-from app.application.errors import AnalysisNotFoundError
+from app.application.document_work import DocumentDeletionBlocked, DocumentWork
+from app.application.errors import AnalysisAccessDeniedError, AnalysisNotFoundError
 from app.dependencies import get_async_conversion_report_service, get_conversion_batch_service, get_report_service
 from app.routers.financial_incorporations import invoke, service
 from app.routers.pro_organization import organization_owner, organization_service
@@ -15,6 +16,33 @@ from app.schemas import ConvertEditPatch
 
 router = APIRouter(prefix='/api/pro/document-work', tags=['Document work'])
 
+DELETION_MESSAGES = {
+    'sent': 'Este documento já foi enviado ao Financeiro. A exclusão está bloqueada.',
+    'linked': 'Este documento está vinculado a um lançamento e precisa permanecer disponível para consulta.',
+    'processing': 'Aguarde o processamento terminar para excluir este documento.',
+    'updated': 'O documento mudou. Atualize a consulta e confira antes de excluir.',
+    'busy': 'O documento está em uso. Atualize a consulta e tente excluir novamente.',
+}
+
+
+class DeleteDocumentRequest(BaseModel):
+    expected_version: int | None = Field(ge=1, strict=True)
+
+
+@router.post('/jobs/{job_id}/delete', dependencies=[Depends(require_pro_browser_request)])
+def delete_document(job_id: str, request: DeleteDocumentRequest, owner=Depends(organization_owner), adapter=Depends(service)):
+    try:
+        DocumentWork(adapter.repo).delete(owner, job_id, expected_version=request.expected_version)
+    except DocumentDeletionBlocked as exc:
+        code = str(exc)
+        raise HTTPException(409, detail={'code': code, 'message': DELETION_MESSAGES[code]}) from None
+    except (DeadlockDetected, LockNotAvailable):
+        raise HTTPException(409, detail={'code': 'busy', 'message': DELETION_MESSAGES['busy']}) from None
+    except AnalysisNotFoundError:
+        raise HTTPException(404, 'O documento não está disponível. Atualize a consulta.') from None
+    except AnalysisAccessDeniedError:
+        raise HTTPException(403, 'Seu acesso permite consultar o documento. A exclusão exige acesso ativo.') from None
+    return {'deleted': True}
 
 @router.get('')
 def queue(search: str = Query('', max_length=200), client: str = Query('', max_length=128),
@@ -50,6 +78,7 @@ def review_document(analysis_id: str, owner=Depends(organization_owner), adapter
                 AND j.pro_document_purged_at IS NULL AND LEAST(j.expires_at,b.expires_at)>clock_timestamp()
                 AND NOT EXISTS(SELECT 1 FROM {adapter.repo.p}canonical_analyses a WHERE a.analysis_id=j.result_analysis_id)''',
                 (analysis_id, owner, owner)).fetchone()
+        blocker = DocumentWork(adapter.repo).deletion_blocker(conn, row['job_id']) if row else None
     if row is None:
         raise HTTPException(404, 'Documento não disponível para revisão.')
     from app.routers.office_documents import current_record, owned_record
@@ -64,7 +93,8 @@ def review_document(analysis_id: str, owner=Depends(organization_owner), adapter
                     (not context.get('updated_at') or context['updated_at'] <= payload['reviewed_at']))
     return {'review_only': True, 'analysis_id': analysis_id, 'job_id': row['job_id'],
             'batch_id': record.job.batch_id, 'filename': record.job.document.filename,
-            'analysis': analysis, 'context': context, 'reviewed': reviewed, 'imported_at': row['created_at']}
+            'analysis': analysis, 'context': context, 'reviewed': reviewed, 'imported_at': row['created_at'],
+            'delete_blocker': blocker}
 
 
 def read_document(analysis_id, owner, adapter, *, full=False):
@@ -91,6 +121,7 @@ def read_document(analysis_id, owner, adapter, *, full=False):
                 analysis = conn.execute(f'SELECT * FROM {adapter.repo.p}canonical_analyses WHERE analysis_id=%s',
                                         (analysis_id,)).fetchone()
                 result['analysis'] = adapter.repo._snapshot(conn, analysis)
+                result['delete_blocker'] = DocumentWork(adapter.repo).deletion_blocker(conn, result['job_id'])
                 movements = {row['legacy_id']: row for row in adapter.repo._movements(conn, analysis_id)}
                 for row in result['analysis']['preview_transactions']:
                     baseline = movements[row['transaction_id']]['baseline'] or {}

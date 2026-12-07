@@ -148,6 +148,14 @@ export function E3App() {
     setRecentImport({ batchId, refresh: refresh + 1 });
     setRefresh((n) => n + 1);
   }
+  function finishDeletion(analysisId: string | null) {
+    setSelected((ids) => ids.filter((id) => id !== analysisId));
+    setQueue(null);
+    setSuccess("Documento removido da Central.");
+    if (review) performNavigation({ review: null, movement: null });
+    else if (offset && data && data.total - 1 <= offset) setOffset(offset - 50);
+    setRefresh((n) => n + 1);
+  }
   useEffect(() => {
     const abort = new AbortController();
     organization
@@ -336,6 +344,7 @@ export function E3App() {
                 focusMovement={query.get("movement") ?? undefined}
                 catalog={catalog}
                 onDirtyChange={setUnsaved}
+                onDeleted={() => finishDeletion(review)}
                 onReimported={(batchId) =>
                   showSubmittedImport(
                     batchId,
@@ -510,6 +519,9 @@ export function E3App() {
                         select={setSelected}
                         open={(id) => navigate({ review: id })}
                         busy={busy}
+                        onDeleted={(document) =>
+                          finishDeletion(document.analysis_id)
+                        }
                         original={(d) =>
                           void run(async () =>
                             saveBlob(

@@ -44,6 +44,7 @@ import type { PdfReviewControls } from "@/components/workspace/pdf-interactions"
 import { EvidenceReview, type EvidenceDocument } from "./evidence-review";
 import { ReviewHistory } from "./review-history";
 import { ReimportDocument } from "./reimport-document";
+import { DocumentDeletionMenu } from "./document-deletion-menu";
 import { ReviewPanels } from "@/components/workspace/review-panels";
 export function Review({
   id,
@@ -53,6 +54,7 @@ export function Review({
   onCatalog,
   onDirtyChange,
   onReimported,
+  onDeleted,
   origin = "documents",
   complete,
   focusMovement,
@@ -64,6 +66,7 @@ export function Review({
   onCatalog(): void | Promise<void>;
   onDirtyChange?(dirty: boolean): void;
   onReimported?(batchId: string): void;
+  onDeleted?(): void;
   origin?: string;
   complete?(): Promise<void>;
   focusMovement?: string;
@@ -435,6 +438,7 @@ export function Review({
         onDirtyChange={onDirtyChange}
         onCatalog={onCatalog}
         onReimported={onReimported}
+        onDeleted={onDeleted}
       />
     );
   if (!doc)
@@ -515,6 +519,14 @@ export function Review({
             <Download size={16} />
             Exportar como
           </button>
+          {onDeleted && (
+            <DocumentDeletionMenu
+              document={{ ...doc, created_at: doc.imported_at }}
+              busy={busy}
+              hasDraft={dirty || identityDirty || unresolved || editing}
+              onDeleted={onDeleted}
+            />
+          )}
         </div>
       </header>
       <div className="w-mobile-tabs">

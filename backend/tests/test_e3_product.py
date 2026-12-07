@@ -1,6 +1,10 @@
+from dataclasses import asdict, replace
 from datetime import date
+from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
+from psycopg.types.json import Jsonb
 
 from app.application.canonical_pro import CanonicalProService
 from app.application.document_work import DocumentWork
@@ -95,6 +99,133 @@ def test_work_detail_is_owner_scoped(database):
     with pytest.raises(HTTPException) as exc:
         document(scope.analysis_id, owner='different-owner', adapter=adapter)
     assert exc.value.status_code==404
+
+
+def test_delete_exact_import_blocks_old_reads_and_reuses_physical_cleanup(database, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from app.adapters.conversion.document_store import FilesystemConversionDocumentStore
+    from app.application.canonical_artifacts import CanonicalCleanupService
+    from app.application.canonical_pro import canonical_objects
+    from app.application.conversion.uploaded_document import ingest_uploaded_document
+    from app.application.paid_document_cleanup import PaidDocumentCleanup
+    from app.application.storage_service import TempAnalysisStorage
+    from app.routers.document_work import document
+    repo, _, _, _, batches, _ = database
+    scope, _ = prepare(database)
+    other, _ = prepare(database)
+    originals = FilesystemConversionDocumentStore(root_dir=tmp_path / 'originals')
+    raw = ingest_uploaded_document('same.csv', b'date,description,amount\n2026-01-01,Teste,10\n')
+    references = [originals.store(raw), originals.store(raw)]
+    records = [batches.get(scope.job_id), batches.get(other.job_id)]
+    with repo._connect() as conn:
+        for record, ref in zip(records, references, strict=True):
+            conn.execute(f"UPDATE {repo.p}conversion_jobs SET document=%s WHERE job_id=%s",
+                         (Jsonb(asdict(ref)), record.job.job_id))
+    storage = TempAnalysisStorage(tmp_path / 'results')
+    for result in (scope, other):
+        local = storage.root_dir / result.analysis_id
+        local.mkdir()
+        (local / 'converted.csv').write_bytes(b'test')
+    work = DocumentWork(repo)
+    assert work.delete(scope.actor_id, scope.job_id, expected_version=1) is None
+    assert work.delete(scope.actor_id, scope.job_id, expected_version=1) is None
+    assert [d['job_id'] for d in work.list(scope.actor_id)['items']] == [other.job_id]
+    with pytest.raises(HTTPException) as unavailable:
+        document(scope.analysis_id, owner=scope.actor_id, adapter=FinancialIncorporations(repo))
+    assert unavailable.value.status_code == 404
+    assert batches.get(scope.job_id).status.value == 'expired'
+    assert originals.load(references[0]).raw_bytes == raw.raw_bytes
+
+    monkeypatch.setenv('DATABASE_URL', DSN)
+    monkeypatch.setenv('DATABASE_SCHEMA', repo.schema)
+    config = Config()
+    config.set_main_option('script_location', str(Path(__file__).resolve().parents[1] / 'alembic'))
+    command.downgrade(config, '20261201_01')
+    with repo._connect() as conn:
+        conn.execute(f"""UPDATE {repo.p}conversion_jobs SET status='completed',
+            expires_at=clock_timestamp()+interval '1 day' WHERE job_id=%s""", (scope.job_id,))
+        conn.execute(f"DELETE FROM {repo.p}conversion_jobs WHERE job_id=%s", (scope.job_id,))
+    assert batches.get(scope.job_id).status.value == 'expired'
+
+    assert CanonicalCleanupService(repo, canonical_objects(storage), storage).run() == 1
+    assert PaidDocumentCleanup(repo, originals, storage).run() == 1
+    assert PaidDocumentCleanup(repo, originals, storage).run() == 0
+    with pytest.raises(FileNotFoundError):
+        originals.load(references[0])
+    assert originals.load(references[1]).raw_bytes == raw.raw_bytes
+    assert not (storage.root_dir / scope.analysis_id).exists()
+    assert (storage.root_dir / other.analysis_id / 'converted.csv').exists()
+    command.upgrade(config, 'head')
+    assert work.delete(scope.actor_id, scope.job_id, expected_version=1) is None
+
+
+def test_failed_job_deletion_keeps_other_files_in_same_batch(database):
+    from app.application.conversion.conversion_batch import ConversionBatch
+    from app.application.document_work import DocumentDeletionBlocked
+
+    repo, _, _, _, batches, _ = database
+    scope, _ = prepare(database)
+    example = batches.get(scope.job_id).job
+    key = uuid4().hex
+    batch = ConversionBatch.create(
+        identity_type='user', identity_id=scope.actor_id, files_count=2, idempotency_key=key,
+    )
+    jobs = [replace(example, job_id=f'job_{key}_{i}', batch_id=batch.batch_id,
+                    idempotency_key=f'{key}:{i}') for i in range(2)]
+    batches.create(batch=batch, jobs=jobs)
+    batches.mark_failed(jobs[0].job_id, code='test', message='Test')
+    work = DocumentWork(repo)
+    with pytest.raises(DocumentDeletionBlocked, match='processing'):
+        work.delete(scope.actor_id, jobs[1].job_id, expected_version=None)
+    work.delete(scope.actor_id, jobs[0].job_id, expected_version=None)
+    snapshot = batches.get_for_owner(batch.batch_id, identity_type='user', identity_id=scope.actor_id)
+    assert {job.job.job_id: job.status.value for job in snapshot.jobs} == {
+        jobs[0].job_id: 'expired', jobs[1].job_id: 'uploading',
+    }
+    assert [d['job_id'] for d in work.list(scope.actor_id)['items'] if d['batch_id'] == batch.batch_id] == [jobs[1].job_id]
+
+
+def test_delete_rechecks_ownership_and_financial_incorporation(database):
+    from app.application.document_work import DocumentDeletionBlocked
+    from app.application.errors import AnalysisNotFoundError
+    from app.routers.document_work import DeleteDocumentRequest, delete_document
+    from tests.test_financial_preparation_postgres import review
+
+    repo = database[0]
+    scope, _ = prepare(database)
+    adapter = FinancialIncorporations(repo)
+    work = DocumentWork(repo)
+    with pytest.raises(AnalysisNotFoundError):
+        work.delete(scope.actor_id, 'job_unknown', expected_version=1)
+    with pytest.raises(DocumentDeletionBlocked, match='updated'):
+        work.delete(scope.actor_id, scope.job_id, expected_version=2)
+    assert work.list(scope.actor_id)['items'][0]['delete_blocker'] is None
+
+    with repo._connect() as conn:
+        conn.execute(f"""INSERT INTO {repo.p}pro_document_movement_links
+            (id,organization_id,client_id,job_id,movement_id,source,movement_version,state,actor_id,created_at,expires_at)
+            SELECT 'link-before-delete',%s,%s,j.job_id,'linked-movement','source',1,'confirmed',%s,
+                clock_timestamp()::text,j.expires_at::text FROM {repo.p}conversion_jobs j WHERE j.job_id=%s
+        """, (scope.organization_id, scope.client_id, scope.actor_id, scope.job_id))
+    assert work.list(scope.actor_id)['items'][0]['delete_blocker'] == 'linked'
+    with pytest.raises(DocumentDeletionBlocked, match='linked'):
+        work.delete(scope.actor_id, scope.job_id, expected_version=1)
+    with repo._connect() as conn:
+        conn.execute(f"UPDATE {repo.p}pro_document_movement_links SET state='undone' WHERE id='link-before-delete'")
+    assert work.list(scope.actor_id)['items'][0]['delete_blocker'] is None
+
+    review(repo, scope)
+    preview = adapter.preview(scope.actor_id, [scope.analysis_id])
+    adapter.confirm(scope.actor_id, preview['token'], 'accepted-before-delete')
+    with pytest.raises(HTTPException) as conflict:
+        delete_document(scope.job_id, DeleteDocumentRequest(expected_version=1), scope.actor_id, adapter)
+    assert conflict.value.status_code == 409
+    assert conflict.value.detail['code'] == 'sent'
+    assert work.list(scope.actor_id)['items'][0]['delete_blocker'] == 'sent'
+    assert FinancialCenterService(repo).month(scope.actor_id, scope.client_id, month=date(2026, 4, 1))['total'] == 1
 
 
 def test_cleanup_removes_expired_preview_but_preserves_retained_receipt(database):
