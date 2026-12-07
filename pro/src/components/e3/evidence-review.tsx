@@ -14,10 +14,11 @@ import { DocumentTypeControl } from "@/components/workspace/document-type-contro
 import { DocumentEvidenceReview } from "@/components/workspace/document-evidence-review";
 import { FinancialReportReview } from "@/components/workspace/financial-report-review";
 import { Original } from "./original";
-import { request, download } from "./api";
+import { request, download, type DocumentDeletionTarget } from "./api";
 import { Registration } from "./registration";
 import { PrivacySettings } from "./privacy-settings";
 import { ReimportDocument } from "./reimport-document";
+import { DocumentDeletionMenu } from "./document-deletion-menu";
 
 export type EvidenceDocument = {
   review_only: true;
@@ -29,7 +30,7 @@ export type EvidenceDocument = {
   context: ConversionContext;
   reviewed: boolean;
   imported_at: string;
-};
+} & Pick<DocumentDeletionTarget, "delete_blocker">;
 const organization = createOrganizationService();
 export function EvidenceReview({
   initial,
@@ -39,6 +40,7 @@ export function EvidenceReview({
   onDirtyChange,
   onCatalog,
   onReimported,
+  onDeleted,
 }: {
   initial: EvidenceDocument;
   catalog: OrganizationCatalog;
@@ -47,6 +49,7 @@ export function EvidenceReview({
   onDirtyChange?(value: boolean): void;
   onCatalog(): void | Promise<void>;
   onReimported?(batchId: string): void;
+  onDeleted?(): void;
 }) {
   const [doc, setDoc] = useState(initial),
     [client, setClient] = useState(initial.context.client_id ?? ""),
@@ -194,6 +197,14 @@ export function EvidenceReview({
               <Download size={16} />
               Exportar Excel
             </button>
+          )}
+          {onDeleted && (
+            <DocumentDeletionMenu
+              document={{ ...doc, created_at: doc.imported_at }}
+              busy={busy}
+              hasDraft={dirty}
+              onDeleted={onDeleted}
+            />
           )}
         </div>
       </header>
