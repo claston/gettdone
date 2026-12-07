@@ -1,11 +1,22 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Review } from "./review";
 import type { PdfReviewControls } from "@/components/workspace/pdf-interactions";
 import type { PdfReadingPosition } from "@/components/workspace/source-location";
 const request = vi.hoisted(() => vi.fn());
 const identify = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+const original = vi.hoisted(() => vi.fn());
+const submitImport = vi.hoisted(() => vi.fn());
 vi.mock("./api", () => ({ request }));
+vi.mock("@/data/batch-upload-service", () => ({
+  createBatchUploadService: () => ({ createAndSubmit: submitImport }),
+}));
 vi.mock("./original", () => ({
   Original: ({
     review,
@@ -34,7 +45,7 @@ vi.mock("./original", () => ({
 vi.mock("@/data/central-service", () => ({
   centralService: {
     identify,
-    original: vi.fn().mockResolvedValue(new Blob(["original"])),
+    original,
   },
   importBlockers: {},
 }));
@@ -81,6 +92,10 @@ const doc = {
 describe("E3 financial correction", () => {
   beforeEach(() => {
     identify.mockClear();
+    original
+      .mockReset()
+      .mockResolvedValue(new Blob(["original"], { type: "text/csv" }));
+    submitImport.mockReset();
     Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
       configurable: true,
       value() {
@@ -99,6 +114,73 @@ describe("E3 financial correction", () => {
     );
     URL.createObjectURL = vi.fn(() => "blob:test");
     URL.revokeObjectURL = vi.fn();
+  });
+  it("reimports the retained original into a new batch and uses the same operation on retry", async () => {
+    const onReimported = vi.fn();
+    submitImport
+      .mockRejectedValueOnce(new Error("Resposta interrompida"))
+      .mockResolvedValueOnce({ batchId: "new-batch" });
+    render(
+      <Review
+        id="a"
+        catalog={{ clients: [], accounts: [], periods: [] }}
+        close={vi.fn()}
+        sent={vi.fn()}
+        onCatalog={vi.fn()}
+        onReimported={onReimported}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Reimportar" }));
+    const dialog = screen.getByRole("dialog", { name: "Reimportar documento" });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Reimportar documento",
+    });
+    expect(original).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    await within(dialog).findByRole("alert");
+    expect(onReimported).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onReimported).toHaveBeenCalledWith("new-batch"));
+    expect(original).toHaveBeenCalledWith("b", "j");
+    const [[files, first], [, second]] = submitImport.mock.calls;
+    expect(files).toEqual([expect.any(File)]);
+    expect(files[0]).toMatchObject({
+      name: "source.csv",
+      type: "text/csv",
+      size: 8,
+    });
+    expect(first).toEqual({
+      purpose: "financial_import",
+      operationId: expect.any(String),
+    });
+    expect(second).toEqual(first);
+    expect(request.mock.calls.every(([, body]) => body === undefined)).toBe(
+      true,
+    );
+  });
+
+  it("keeps the current correction in place when reimport is requested with unsaved changes", async () => {
+    render(
+      <Review
+        id="a"
+        catalog={{ clients: [], accounts: [], periods: [] }}
+        close={vi.fn()}
+        sent={vi.fn()}
+        onCatalog={vi.fn()}
+        onReimported={vi.fn()}
+      />,
+    );
+    const description = await screen.findByLabelText("Descrição de Original");
+    fireEvent.change(description, { target: { value: "Minha correção" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reimportar" }));
+    expect(
+      screen.getByRole("dialog", { name: "Reimportar documento" }),
+    ).toHaveTextContent("Salve as alterações");
+    expect(
+      screen.queryByRole("button", { name: "Reimportar documento" }),
+    ).toBeNull();
+    expect(original).not.toHaveBeenCalled();
+    expect(description).toHaveValue("Minha correção");
   });
   it.each([
     [0, -125.5],

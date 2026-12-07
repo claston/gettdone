@@ -43,6 +43,7 @@ import {
 import type { PdfReviewControls } from "@/components/workspace/pdf-interactions";
 import { EvidenceReview, type EvidenceDocument } from "./evidence-review";
 import { ReviewHistory } from "./review-history";
+import { ReimportDocument } from "./reimport-document";
 import { ReviewPanels } from "@/components/workspace/review-panels";
 export function Review({
   id,
@@ -51,6 +52,7 @@ export function Review({
   sent,
   onCatalog,
   onDirtyChange,
+  onReimported,
   origin = "documents",
   complete,
   focusMovement,
@@ -61,6 +63,7 @@ export function Review({
   sent(id: string): void;
   onCatalog(): void | Promise<void>;
   onDirtyChange?(dirty: boolean): void;
+  onReimported?(batchId: string): void;
   origin?: string;
   complete?(): Promise<void>;
   focusMovement?: string;
@@ -431,6 +434,7 @@ export function Review({
         complete={complete}
         onDirtyChange={onDirtyChange}
         onCatalog={onCatalog}
+        onReimported={onReimported}
       />
     );
   if (!doc)
@@ -478,30 +482,40 @@ export function Review({
             {evidence ? "Documento de apoio" : "Extrato"}
           </small>
         </div>
-        <button
-          className="button"
-          disabled={busy}
-          onClick={() => {
-            if (dirty || identityDirty || unresolved) setDiscardReload(true);
-            else void run(() => Promise.resolve());
-          }}
-          aria-label="Atualizar consulta"
-        >
-          <RefreshCw size={16} />
-          <span className="e3-wide-label">Atualizar</span>
-        </button>
-        <button className="button" onClick={() => setHistory(true)}>
-          <Clock size={16} />
-          Histórico
-        </button>
-        <button
-          className="button"
-          disabled={busy || dirty || identityDirty || unresolved}
-          onClick={() => setFormat(true)}
-        >
-          <Download size={16} />
-          Exportar como
-        </button>
+        <div className="e3-review-actions">
+          <button
+            className="button"
+            disabled={busy}
+            onClick={() => {
+              if (dirty || identityDirty || unresolved) setDiscardReload(true);
+              else void run(() => Promise.resolve());
+            }}
+            aria-label="Atualizar consulta"
+          >
+            <RefreshCw size={16} />
+            Atualizar
+          </button>
+          {onReimported && (
+            <ReimportDocument
+              document={doc}
+              busy={busy}
+              hasDraft={dirty || identityDirty || unresolved || editing}
+              onQueued={onReimported}
+            />
+          )}
+          <button className="button" onClick={() => setHistory(true)}>
+            <Clock size={16} />
+            Histórico
+          </button>
+          <button
+            className="button"
+            disabled={busy || dirty || identityDirty || unresolved}
+            onClick={() => setFormat(true)}
+          >
+            <Download size={16} />
+            Exportar como
+          </button>
+        </div>
       </header>
       <div className="w-mobile-tabs">
         <button

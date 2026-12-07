@@ -4,10 +4,16 @@ import {
   type ProApiClient,
 } from "./pro-api-client";
 
+interface BatchUploadContext {
+  clientId?: string;
+  purpose?: "financial_import";
+  operationId?: string;
+}
+
 export interface BatchUploadService {
   createAndSubmit(
     files: File[],
-    context?: { clientId?: string; purpose?: "financial_import" },
+    context?: BatchUploadContext,
   ): Promise<{ batchId: string }>;
   getProOptions?(): Promise<ProConversionOptions>;
   preparePro?(file: File): Promise<ProConversionEstimate>;
@@ -57,6 +63,7 @@ interface PreparedUpload {
 interface PreparedBatch {
   batch_id: string;
   uploads?: PreparedUpload[] | null;
+  jobs?: Array<{ job_id: string; status: string }>;
 }
 
 export function createBatchUploadService(
@@ -73,7 +80,7 @@ export function createBatchUploadService(
   const uploadBatch = async (
     files: File[],
     pro = false,
-    context?: { clientId?: string; purpose?: "financial_import" },
+    context?: BatchUploadContext,
   ) => {
     if (!files.length || files.length > 12) {
       throw new Error("Selecione entre 1 e 12 arquivos.");
@@ -121,7 +128,7 @@ export function createBatchUploadService(
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          "Idempotency-Key": createIdempotencyKey(),
+          "Idempotency-Key": context?.operationId ?? createIdempotencyKey(),
         },
         body: JSON.stringify({
           files: fileContracts,
@@ -199,6 +206,13 @@ export function createBatchUploadService(
     const uploadResults = await Promise.allSettled(
       files.map(async (file, index) => {
         const upload = uploads[index];
+        if (
+          context?.operationId &&
+          prepared.jobs?.some(
+            (job) => job.job_id === upload.job_id && job.status !== "uploading",
+          )
+        )
+          return;
         const form = new FormData();
         Object.entries(upload.fields).forEach(([key, value]) =>
           form.append(key, value),
@@ -218,6 +232,11 @@ export function createBatchUploadService(
     const failedUploadJobIds = uploadResults.flatMap((result, index) =>
       result.status === "rejected" ? [uploads[index].job_id] : [],
     );
+
+    if (context?.operationId && failedUploadJobIds.length) {
+      // Keep the batch uploadable so the same operation can be resumed.
+      throw new Error("Não foi possível enviar o arquivo. Tente novamente.");
+    }
 
     if (pro) {
       if (failedUploadJobIds.length)

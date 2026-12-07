@@ -17,6 +17,7 @@ import { Original } from "./original";
 import { request, download } from "./api";
 import { Registration } from "./registration";
 import { PrivacySettings } from "./privacy-settings";
+import { ReimportDocument } from "./reimport-document";
 
 export type EvidenceDocument = {
   review_only: true;
@@ -37,6 +38,7 @@ export function EvidenceReview({
   complete,
   onDirtyChange,
   onCatalog,
+  onReimported,
 }: {
   initial: EvidenceDocument;
   catalog: OrganizationCatalog;
@@ -44,6 +46,7 @@ export function EvidenceReview({
   complete?(): Promise<void>;
   onDirtyChange?(value: boolean): void;
   onCatalog(): void | Promise<void>;
+  onReimported?(batchId: string): void;
 }) {
   const [doc, setDoc] = useState(initial),
     [client, setClient] = useState(initial.context.client_id ?? ""),
@@ -158,31 +161,41 @@ export function EvidenceReview({
               ?.name ?? "Cliente a identificar"}
           </small>
         </div>
-        <button
-          className="button"
-          disabled={busy || dirty}
-          onClick={() => void run(async () => {})}
-        >
-          <RefreshCw size={16} />
-          Atualizar
-        </button>
-        {report.export.available_formats.includes("xlsx") && (
+        <div className="e3-review-actions">
           <button
             className="button"
             disabled={busy || dirty}
-            onClick={() =>
-              void run(() =>
-                download(
-                  `/convert-report/${doc.analysis_id}?format=xlsx`,
-                  doc.filename.replace(/\.[^.]+$/, ".xlsx"),
-                ),
-              )
-            }
+            onClick={() => void run(async () => {})}
           >
-            <Download size={16} />
-            Exportar Excel
+            <RefreshCw size={16} />
+            Atualizar
           </button>
-        )}
+          {onReimported && (
+            <ReimportDocument
+              document={doc}
+              busy={busy}
+              hasDraft={dirty}
+              onQueued={onReimported}
+            />
+          )}
+          {report.export.available_formats.includes("xlsx") && (
+            <button
+              className="button"
+              disabled={busy || dirty}
+              onClick={() =>
+                void run(() =>
+                  download(
+                    `/convert-report/${doc.analysis_id}?format=xlsx`,
+                    doc.filename.replace(/\.[^.]+$/, ".xlsx"),
+                  ),
+                )
+              }
+            >
+              <Download size={16} />
+              Exportar Excel
+            </button>
+          )}
+        </div>
       </header>
       <div className="w-mobile-tabs">
         <button

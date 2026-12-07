@@ -22,8 +22,17 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mocks.query),
 }));
 vi.mock("./review", () => ({
-  Review: ({ complete }: { complete(): Promise<void> }) => (
-    <button onClick={() => void complete()}>Confirmar e próximo</button>
+  Review: ({
+    complete,
+    onReimported,
+  }: {
+    complete(): Promise<void>;
+    onReimported(batchId: string): void;
+  }) => (
+    <>
+      <button onClick={() => void complete()}>Confirmar e próximo</button>
+      <button onClick={() => onReimported("new-batch")}>Reimportar</button>
+    </>
   ),
 }));
 vi.mock("@/components/pro-session-gate", () => ({
@@ -237,6 +246,39 @@ it("keeps the queue visible during processing and recommends the newly imported 
     }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Continuar trabalho" }));
+  expect(mocks.push).toHaveBeenLastCalledWith(
+    expect.stringContaining("review=new-analysis"),
+  );
+});
+
+it("takes a reimport to the new batch on the pending queue, even with matching filenames", async () => {
+  const oldPage = await mocks.request();
+  const oldItem = oldPage.items[0];
+  mocks.request.mockResolvedValue({
+    ...oldPage,
+    items: [
+      oldItem,
+      {
+        ...oldItem,
+        job_id: "new-job",
+        batch_id: "new-batch",
+        analysis_id: "new-analysis",
+      },
+    ],
+    total: 2,
+  });
+  mocks.query = "area=finance&client=some-client&review=a&movement=saved";
+  const view = render(<E3App />);
+  fireEvent.click(screen.getByRole("button", { name: "Reimportar" }));
+  expect(mocks.push).toHaveBeenLastCalledWith(
+    "/central?area=documents&tab=pending",
+  );
+  mocks.query = "area=documents&tab=pending";
+  view.rerender(<E3App />);
+  expect(screen.getByText(/Arquivo recebido para nova leitura/)).toBeVisible();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Continuar trabalho" }),
+  );
   expect(mocks.push).toHaveBeenLastCalledWith(
     expect.stringContaining("review=new-analysis"),
   );
