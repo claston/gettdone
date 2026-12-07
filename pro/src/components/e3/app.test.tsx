@@ -284,33 +284,63 @@ it("takes a reimport to the new batch on the pending queue, even with matching f
   );
 });
 
-it("confirms the selected import by job ID and refreshes the queue after deletion", async () => {
+it("distinguishes same-name imports and deletes only the selected job", async () => {
   const data = await mocks.request();
+  const item = { ...data.items[0], version: 3, delete_blocker: null };
+  const imports = [
+    { ...item, created_at: "2026-12-06T15:40:00Z" },
+    {
+      ...item,
+      job_id: "same-second",
+      analysis_id: "same-second-analysis",
+      created_at: "2026-12-06T15:40:00.150Z",
+    },
+    {
+      ...item,
+      job_id: "later-import",
+      analysis_id: "later-analysis",
+      created_at: "2026-12-06T15:41:00Z",
+    },
+  ];
   let deleted = false;
   mocks.request.mockImplementation(async (path: string) => {
     if (path.endsWith("/jobs/j/delete")) {
       deleted = true;
       return { deleted: true };
     }
-    if (deleted) return { ...data, items: [], counts: {}, total: 0 };
     return {
       ...data,
-      items: [
-        {
-          ...data.items[0],
-          version: 3,
-          delete_blocker: null,
-          created_at: "2026-12-06T15:40:00Z",
-        },
-      ],
+      items: deleted ? imports.slice(1) : imports,
+      total: deleted ? 2 : 3,
     };
   });
   render(<E3App />);
-  fireEvent.click(await screen.findByLabelText("Opções para Extrato.csv"));
-  fireEvent.click(screen.getByRole("button", { name: "Excluir documento" }));
+  const queue = await screen.findByLabelText("Fila de documentos");
+  const rows = await within(queue).findAllByRole("button", {
+    name: "Extrato.csv",
+  });
+  expect(rows[0].querySelector("time")).toHaveAttribute(
+    "datetime",
+    imports[0].created_at,
+  );
+  expect(rows[0]).toHaveTextContent("ID da importação j");
+  expect(rows[1]).toHaveTextContent("ID da importação same-second");
+  expect(rows[2].querySelector("time")).toHaveAttribute(
+    "datetime",
+    imports[2].created_at,
+  );
+  expect(rows[2]).not.toHaveTextContent("ID da importação");
+  const options = within(queue).getAllByLabelText("Opções para Extrato.csv");
+  expect(options[0]).toHaveAccessibleDescription(/ID da importação j/);
+  fireEvent.click(options[0]);
+  const selectedMenu = options[0].closest("details")!;
+  fireEvent.click(
+    within(selectedMenu).getByRole("button", { name: "Excluir documento" }),
+  );
   const dialog = screen.getByRole("dialog", { name: "Excluir documento" });
   expect(dialog).toHaveTextContent("Extrato.csv");
   expect(dialog).toHaveTextContent("06/12/2026");
+  expect(dialog).toHaveTextContent("ID da importação j");
   expect(deleted).toBe(false);
   fireEvent.click(
     within(dialog).getByRole("button", { name: "Excluir definitivamente" }),
@@ -320,7 +350,9 @@ it("confirms the selected import by job ID and refreshes the queue after deletio
     "/api/pro/document-work/jobs/j/delete",
     { expected_version: 3 },
   );
-  expect(screen.queryByRole("button", { name: "Extrato.csv" })).toBeNull();
+  expect(
+    await screen.findAllByRole("button", { name: "Extrato.csv" }),
+  ).toHaveLength(2);
 });
 
 it("offers a real next action and only sends reviewed documents after modal confirmation", async () => {
