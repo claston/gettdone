@@ -78,8 +78,8 @@ export type WorkPage = {
 };
 export type Document = PreparedDocument & {
   batch_id: string;
-  opening_balance: string | null;
-  closing_balance: string | null;
+  opening_balance: number | string | null;
+  closing_balance: number | string | null;
   imported_at?: string;
   history: Array<{
     operation_id: string;

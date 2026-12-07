@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -47,6 +48,8 @@ vi.mock("./api", async (original) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.request.mockReset();
+  mocks.upload.mockReset();
   mocks.query = "";
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
     configurable: true,
@@ -150,10 +153,10 @@ it("keeps the queue behind an import dialog and shows submission failures inside
 });
 
 it("does not dismiss an import while it is submitting and returns to the pending queue afterwards", async () => {
-  let complete!: () => void;
+  let complete!: (batch: { batchId: string }) => void;
   mocks.upload.mockImplementation(
     () =>
-      new Promise<void>((resolve) => {
+      new Promise<{ batchId: string }>((resolve) => {
         complete = resolve;
       }),
   );
@@ -169,12 +172,73 @@ it("does not dismiss an import while it is submitting and returns to the pending
   expect(
     within(dialog).getByRole("button", { name: "Fechar janela" }),
   ).toBeDisabled();
-  complete();
+  complete({ batchId: "new-batch" });
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
   expect(mocks.push).toHaveBeenCalledWith(
     expect.stringContaining("tab=pending"),
+  );
+});
+
+it("keeps the queue visible during processing and recommends the newly imported document when ready", async () => {
+  const previous = await mocks.request();
+  const incoming = {
+    batch_id: "new-batch",
+    job_id: "new-job",
+    filename: "Novo.pdf",
+  };
+  const processing = {
+    ...previous,
+    items: [
+      { ...incoming, status: "queued", work_status: "processing" },
+      ...previous.items,
+    ],
+    total: 2,
+  };
+  let finishPoll!: (page: typeof processing) => void;
+  mocks.request
+    .mockResolvedValueOnce(previous)
+    .mockResolvedValueOnce(processing)
+    .mockImplementationOnce(
+      () => new Promise((resolve) => (finishPoll = resolve)),
+    );
+  mocks.upload.mockResolvedValue({ batchId: "new-batch" });
+
+  render(<E3App />);
+  await screen.findByRole("button", { name: "Continuar trabalho" });
+  fireEvent.click(screen.getByRole("button", { name: "Importar documentos" }));
+  const dialog = screen.getByRole("dialog", { name: "Importar documentos" });
+  fireEvent.change(within(dialog).getByLabelText("Arquivos para importar"), {
+    target: { files: [new File(["pdf"], "Novo.pdf")] },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  await screen.findByText("Novo.pdf");
+  expect(
+    screen.queryByRole("button", { name: "Continuar trabalho" }),
+  ).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+  expect(screen.getByLabelText("Fila de documentos")).toBeInTheDocument();
+  expect(screen.queryByText("Carregando documentos…")).toBeNull();
+
+  await act(async () =>
+    finishPoll({
+      ...processing,
+      items: [
+        {
+          ...incoming,
+          analysis_id: "new-analysis",
+          status: "completed",
+          work_status: "pending",
+        },
+        ...previous.items,
+      ],
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Continuar trabalho" }));
+  expect(mocks.push).toHaveBeenLastCalledWith(
+    expect.stringContaining("review=new-analysis"),
   );
 });
 

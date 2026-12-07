@@ -29,7 +29,7 @@ import {
   type ImportPreview,
 } from "@/data/central-service";
 import { useProSession } from "@/components/pro-session-gate";
-import { request, saveBlob, type WorkPage } from "./api";
+import { request, saveBlob, type WorkItem, type WorkPage } from "./api";
 import { Review } from "./review";
 import { Finance } from "./finance";
 import { Modal } from "./modal";
@@ -53,6 +53,11 @@ const views = [
   ["accounts", "Contas bancárias", Building2],
   ["statements", "Extratos", FileText],
 ] as const;
+
+function isProcessing(item: WorkItem) {
+  return !["completed", "failed", "expired"].includes(item.status);
+}
+
 export function E3App() {
   const session = useProSession(),
     router = useRouter(),
@@ -67,7 +72,12 @@ export function E3App() {
       accounts: [],
       periods: [],
     }),
-    [data, setData] = useState<WorkPage | null>(null),
+    [queue, setQueue] = useState<{
+      query: string;
+      refresh: number;
+      data: WorkPage | null;
+      error?: string;
+    } | null>(null),
     [search, setSearch] = useState(""),
     [offset, setOffset] = useState(0),
     [mobile, setMobile] = useState(false),
@@ -75,6 +85,10 @@ export function E3App() {
     [busy, setBusy] = useState(false),
     [unsaved, setUnsaved] = useState(false),
     [refresh, setRefresh] = useState(0),
+    [recentImport, setRecentImport] = useState<{
+      batchId: string;
+      refresh: number;
+    } | null>(null),
     [selected, setSelected] = useState<string[]>([]),
     [preview, setPreview] = useState<ImportPreview | null>(null),
     [operation, setOperation] = useState(""),
@@ -85,6 +99,24 @@ export function E3App() {
       string | null
     > | null>(null),
     [importing, setImporting] = useState(false);
+  const queueQuery = new URLSearchParams({
+    search,
+    client,
+    status: tab,
+    offset: String(offset),
+  }).toString();
+  const activeQueue = queue?.query === queueQuery ? queue : null;
+  const data = activeQueue?.data;
+  const importedItems = data?.items.filter(
+    (item) => item.batch_id === recentImport?.batchId,
+  );
+  const prioritizingImport =
+    recentImport &&
+    !search &&
+    !client &&
+    offset === 0 &&
+    ((activeQueue?.refresh ?? -1) < recentImport.refresh ||
+      importedItems?.some(isProcessing));
   function navigate(values: Record<string, string | null>) {
     if (unsaved) {
       setPendingNavigation(values);
@@ -107,7 +139,9 @@ export function E3App() {
     const abort = new AbortController();
     organization
       .catalog(abort.signal)
-      .then(setCatalog)
+      .then((result) => {
+        if (!abort.signal.aborted) setCatalog(result);
+      })
       .catch((e) => {
         if (!abort.signal.aborted) setError(e.message);
       });
@@ -116,33 +150,38 @@ export function E3App() {
   useEffect(() => {
     if (area !== "documents" || review) return;
     const abort = new AbortController();
-    // Clear the previous response while a different server query is in flight.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setData(null);
-    setError("");
-    const q = new URLSearchParams({
-      search,
-      client,
-      status: tab,
-      offset: String(offset),
-    });
-    request<WorkPage>(`/api/pro/document-work?${q}`, undefined, abort.signal)
-      .then(setData)
-      .catch((e) => {
-        if (!abort.signal.aborted) setError(e.message);
-      });
-    return () => abort.abort();
-  }, [area, review, client, tab, search, offset, refresh]);
-  useEffect(() => {
-    if (
-      !data?.items.some(
-        (i) => !["completed", "failed", "expired"].includes(i.status),
-      )
-    )
-      return;
-    const t = setTimeout(() => setRefresh((n) => n + 1), 3000);
-    return () => clearTimeout(t);
-  }, [data]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let processing = false;
+    async function loadQueue() {
+      try {
+        const page = await request<WorkPage>(
+          `/api/pro/document-work?${queueQuery}`,
+          undefined,
+          abort.signal,
+        );
+        if (abort.signal.aborted) return;
+        setQueue({ query: queueQuery, refresh, data: page });
+        processing = page.items.some(isProcessing);
+      } catch (e) {
+        if (abort.signal.aborted) return;
+        setQueue((current) => ({
+          query: queueQuery,
+          refresh: current?.query === queueQuery ? current.refresh : -1,
+          data: current?.query === queueQuery ? current.data : null,
+          error:
+            e instanceof Error
+              ? e.message
+              : "Não foi possível carregar a fila. Use Atualizar para tentar novamente.",
+        }));
+      }
+      if (processing) timer = setTimeout(loadQueue, 3000);
+    }
+    void loadQueue();
+    return () => {
+      abort.abort();
+      clearTimeout(timer);
+    };
+  }, [area, review, queueQuery, refresh]);
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
     setError("");
@@ -311,8 +350,7 @@ export function E3App() {
                     if (next || current.next_offset === null) break;
                     q.set("offset", String(current.next_offset));
                   } while (true);
-                  setData(current);
-                  setOffset(Number(q.get("offset")));
+                  setQueue({ query: q.toString(), refresh, data: current });
                   navigate({
                     review: next?.analysis_id ?? null,
                     movement: null,
@@ -374,7 +412,9 @@ export function E3App() {
                 </div>
                 {tab === "pending" && data && (
                   <NextDocument
-                    data={data}
+                    items={
+                      prioritizingImport ? (importedItems ?? []) : data.items
+                    }
                     open={(id) => navigate({ review: id })}
                   />
                 )}
@@ -434,7 +474,12 @@ export function E3App() {
                     </div>
                   </div>
                 )}
-                {!data && !error ? (
+                {activeQueue?.error && (
+                  <p role="alert" className="e3-notice">
+                    {activeQueue.error}
+                  </p>
+                )}
+                {!data && !activeQueue?.error ? (
                   <p role="status">Carregando documentos…</p>
                 ) : (
                   data && (
@@ -502,7 +547,7 @@ export function E3App() {
                 }}
                 submit={() =>
                   void run(async () => {
-                    await upload.createAndSubmit(files, {
+                    const { batchId } = await upload.createAndSubmit(files, {
                       purpose: "financial_import",
                     });
                     setImporting(false);
@@ -517,6 +562,7 @@ export function E3App() {
                       client: null,
                       review: null,
                     });
+                    setRecentImport({ batchId, refresh: refresh + 1 });
                     setRefresh((n) => n + 1);
                   })
                 }

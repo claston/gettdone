@@ -453,10 +453,10 @@ export function Review({
     transactionCount: rows.filter((r) => !r.isDeleted).length,
   };
   const evidence = conversion.financialDocument;
-  const balance = (value: string | null) =>
+  const balance = (value: ReviewDocument["opening_balance"]) =>
     value == null
       ? "Não identificado"
-      : financialMoney(decimalCents(value), doc.currency || "BRL");
+      : financialMoney(decimalCents(String(value)), doc.currency || "BRL");
   const blocked =
     busy ||
     dirty ||
