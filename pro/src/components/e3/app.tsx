@@ -116,7 +116,7 @@ export function E3App() {
     !client &&
     offset === 0 &&
     ((activeQueue?.refresh ?? -1) < recentImport.refresh ||
-      importedItems?.some(isProcessing));
+      !!importedItems?.length);
   function navigate(values: Record<string, string | null>) {
     if (unsaved) {
       setPendingNavigation(values);
@@ -134,6 +134,19 @@ export function E3App() {
     setMobile(false);
     setOffset(0);
     setSelected([]);
+  }
+  function showSubmittedImport(batchId: string, message: string) {
+    setSearch("");
+    setSuccess(message);
+    navigate({
+      area: "documents",
+      tab: "pending",
+      client: null,
+      review: null,
+      movement: null,
+    });
+    setRecentImport({ batchId, refresh: refresh + 1 });
+    setRefresh((n) => n + 1);
   }
   useEffect(() => {
     const abort = new AbortController();
@@ -323,6 +336,12 @@ export function E3App() {
                 focusMovement={query.get("movement") ?? undefined}
                 catalog={catalog}
                 onDirtyChange={setUnsaved}
+                onReimported={(batchId) =>
+                  showSubmittedImport(
+                    batchId,
+                    "Arquivo recebido para nova leitura. Acompanhe a preparação na sua fila.",
+                  )
+                }
                 onCatalog={async () => setCatalog(await organization.catalog())}
                 close={() => {
                   navigate({ review: null, movement: null });
@@ -552,18 +571,10 @@ export function E3App() {
                     });
                     setImporting(false);
                     setFiles([]);
-                    setSearch("");
-                    setSuccess(
+                    showSubmittedImport(
+                      batchId,
                       "Arquivos recebidos. Acompanhe a preparação na sua fila.",
                     );
-                    navigate({
-                      area: "documents",
-                      tab: "pending",
-                      client: null,
-                      review: null,
-                    });
-                    setRecentImport({ batchId, refresh: refresh + 1 });
-                    setRefresh((n) => n + 1);
                   })
                 }
               />

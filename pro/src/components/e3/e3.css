@@ -1635,7 +1635,7 @@
 .w-app * {
   box-sizing: border-box;
 }
-.w-app button {
+.w-app button:where(:not(.primary-button, .secondary-button)) {
   cursor: pointer;
   background: transparent;
   border: 0;
@@ -2191,26 +2191,15 @@
     grid-column: 2 / -1;
     grid-row: 1;
   }
-  .w-app .w-review-header > .button {
+  .w-app .w-review-header > .button,
+  .w-app .e3-review-actions > .button {
     min-width: 0;
     padding: 7px;
     font-size: 0.75rem;
   }
-  .w-app .w-review-header > .button:nth-last-child(-n + 2) {
-    grid-column: auto;
-  }
-  .w-app .w-review-header > .button:nth-child(3) {
-    grid-column: 3;
+  .w-app .w-review-header > .e3-review-actions {
+    grid-column: 1 / -1;
     grid-row: 2;
-  }
-  .w-app .w-review-header > .button:nth-child(4) {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  .w-app .w-review-header > .button:nth-child(5) {
-    grid-column: 2;
-    grid-row: 2;
-    justify-self: start;
   }
   .w-app .w-review {
     height: auto;
@@ -2292,9 +2281,17 @@
 body:has(.w-app) #privacy-preferences-link {
   display: none !important;
 }
-.w-app .w-review-header > .button {
+.w-app .w-review-header > .e3-review-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.w-app .w-review-header > .button,
+.w-app .e3-review-actions > .button {
   border-color: transparent;
   background: transparent;
+  white-space: nowrap;
 }
 .w-app .w-review-footer .e3-privacy {
   float: right;

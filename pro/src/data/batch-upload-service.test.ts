@@ -67,6 +67,63 @@ it("envia um PDF PRO e confere páginas antes de submeter ao worker", async () =
 });
 
 describe("BatchUploadService", () => {
+  it("resumes the same reimport after the response to submit is lost", async () => {
+    let submitted = false;
+    const request = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("conversion-runtime"))
+        return jsonResponse({
+          direct_batch_enabled: true,
+          upload_mode: "direct_s3",
+          execution_mode: "sqs_lambda",
+          batch_max_files: 12,
+        });
+      if (url.endsWith("/submit")) {
+        if (!submitted) {
+          submitted = true;
+          throw new TypeError("Failed to fetch");
+        }
+        return jsonResponse({ batch_id: "new-batch" }, 202);
+      }
+      expect(new Headers(init?.headers).get("Idempotency-Key")).toBe(
+        "reimport-key",
+      );
+      return jsonResponse({
+        batch_id: "new-batch",
+        jobs: [
+          { job_id: "new-job", status: submitted ? "completed" : "uploading" },
+        ],
+        uploads: [
+          {
+            job_id: "new-job",
+            url: "https://uploads.example.test/original",
+            fields: {},
+          },
+        ],
+      });
+    });
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const service = createBatchUploadService({
+      apiUrl: "/",
+      apiClient: { request },
+      fetcher,
+      digestFile: async () => "a".repeat(64),
+    });
+    const files = [new File(["data"], "original.pdf")];
+    const context = {
+      purpose: "financial_import",
+      operationId: "reimport-key",
+    } as const;
+    await expect(service.createAndSubmit(files, context)).rejects.toThrow(
+      "Failed to fetch",
+    );
+    await expect(service.createAndSubmit(files, context)).resolves.toEqual({
+      batchId: "new-batch",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["success", "partial", "http", "network", "wrong-client", "missing"])(
     "associa todos os documentos antes do envio e interrompe se o vínculo falhar: %s",
     async (outcome) => {
