@@ -54,6 +54,7 @@ const doc = {
   job_id: "j",
   batch_id: "b",
   filename: "source.csv",
+  imported_at: "2026-12-06T15:40:00Z",
   state: "accepted",
   version: 4,
   client_id: "c",
@@ -114,6 +115,43 @@ describe("E3 financial correction", () => {
     );
     URL.createObjectURL = vi.fn(() => "blob:test");
     URL.revokeObjectURL = vi.fn();
+  });
+  it("shows the import identity in the header and opens privacy settings from its options", async () => {
+    const openPrivacy = vi.fn();
+    const privacyTrigger = document.createElement("button");
+    privacyTrigger.id = "privacy-preferences-link";
+    privacyTrigger.addEventListener("click", openPrivacy);
+    document.body.appendChild(privacyTrigger);
+    try {
+      const { container } = render(
+        <Review
+          id="a"
+          catalog={{ clients: [], accounts: [], periods: [] }}
+          close={vi.fn()}
+          sent={vi.fn()}
+          onCatalog={vi.fn()}
+        />,
+      );
+      const options = await screen.findByLabelText("Opções para source.csv");
+      const header = container.querySelector("header")!;
+      const footer = container.querySelector("footer")!;
+      expect(header.querySelector("time")).toHaveAttribute(
+        "datetime",
+        doc.imported_at,
+      );
+      expect(header).toHaveTextContent("ID da importação j");
+      expect(footer).not.toHaveTextContent("Privacidade");
+      fireEvent.click(options);
+      const privacy = within(header).getByRole("button", {
+        name: "Privacidade",
+      });
+      await waitFor(() => expect(privacy).toBeEnabled());
+      fireEvent.click(privacy);
+      expect(openPrivacy).toHaveBeenCalledOnce();
+      expect(options.parentElement).not.toHaveAttribute("open");
+    } finally {
+      privacyTrigger.remove();
+    }
   });
   it("reimports the retained original into a new batch and uses the same operation on retry", async () => {
     const onReimported = vi.fn();

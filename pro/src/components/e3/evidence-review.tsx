@@ -16,9 +16,9 @@ import { FinancialReportReview } from "@/components/workspace/financial-report-r
 import { Original } from "./original";
 import { request, download, type DocumentDeletionTarget } from "./api";
 import { Registration } from "./registration";
-import { PrivacySettings } from "./privacy-settings";
 import { ReimportDocument } from "./reimport-document";
-import { DocumentDeletionMenu } from "./document-deletion-menu";
+import { DocumentOptions } from "./document-options";
+import { ImportReference } from "./import-reference";
 
 export type EvidenceDocument = {
   review_only: true;
@@ -163,6 +163,9 @@ export function EvidenceReview({
             {catalog.clients.find((c) => c.id === doc.context.client_id)
               ?.name ?? "Cliente a identificar"}
           </small>
+          <small>
+            <ImportReference timestamp={doc.imported_at} jobId={doc.job_id} />
+          </small>
         </div>
         <div className="e3-review-actions">
           <button
@@ -198,14 +201,13 @@ export function EvidenceReview({
               Exportar Excel
             </button>
           )}
-          {onDeleted && (
-            <DocumentDeletionMenu
-              document={{ ...doc, created_at: doc.imported_at }}
-              busy={busy}
-              hasDraft={dirty}
-              onDeleted={onDeleted}
-            />
-          )}
+          <DocumentOptions
+            document={{ ...doc, created_at: doc.imported_at }}
+            busy={busy}
+            hasDraft={dirty}
+            showPrivacy
+            onDeleted={onDeleted}
+          />
         </div>
       </header>
       <div className="w-mobile-tabs">
@@ -313,7 +315,6 @@ export function EvidenceReview({
       </div>
       <footer className="w-review-footer">
         <div>
-          <PrivacySettings />
           {error ? (
             <p className="w-error" role="alert">
               {error}
