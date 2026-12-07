@@ -48,13 +48,13 @@ function DocumentStatus({
 }
 
 export function NextDocument({
-  data,
+  items,
   open,
 }: {
-  data: WorkPage;
+  items: WorkItem[];
   open(id: string): void;
 }) {
-  const next = data.items.find(
+  const next = items.find(
     (d) =>
       d.analysis_id &&
       d.status === "completed" &&

@@ -100,6 +100,37 @@ describe("E3 financial correction", () => {
     URL.createObjectURL = vi.fn(() => "blob:test");
     URL.revokeObjectURL = vi.fn();
   });
+  it.each([
+    [0, -125.5],
+    ["0.00", "-125.50"],
+  ])(
+    "opens a PDF with statement balances %s and %s",
+    async (opening, closing) => {
+      request.mockResolvedValue({
+        ...structuredClone(doc),
+        filename: "source.pdf",
+        opening_balance: opening,
+        closing_balance: closing,
+        analysis: { ...doc.analysis, file_type: "pdf" },
+      });
+      render(
+        <Review
+          id="a"
+          catalog={{ clients: [], accounts: [], periods: [] }}
+          close={vi.fn()}
+          sent={vi.fn()}
+          onCatalog={vi.fn()}
+        />,
+      );
+      const balances = (await screen.findByText("Saldo inicial no extrato"))
+        .parentElement?.parentElement;
+      expect(balances).toHaveTextContent("R$ 0,00");
+      expect(balances).toHaveTextContent("− R$ 125,50");
+      expect(
+        screen.getByRole("table", { name: "Lançamentos extraídos" }),
+      ).toBeVisible();
+    },
+  );
   it("resumes following the original after a PDF selection without changing transactions", async () => {
     request.mockResolvedValue({
       ...structuredClone(doc),
