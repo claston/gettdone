@@ -16,7 +16,6 @@ import { request, download } from "./api";
 import { Modal } from "./modal";
 import { Original } from "./original";
 import { Registration } from "./registration";
-import { PrivacySettings } from "./privacy-settings";
 import {
   reviewConversion,
   reviewEdits,
@@ -44,7 +43,8 @@ import type { PdfReviewControls } from "@/components/workspace/pdf-interactions"
 import { EvidenceReview, type EvidenceDocument } from "./evidence-review";
 import { ReviewHistory } from "./review-history";
 import { ReimportDocument } from "./reimport-document";
-import { DocumentDeletionMenu } from "./document-deletion-menu";
+import { DocumentOptions } from "./document-options";
+import { ImportReference } from "./import-reference";
 import { ReviewPanels } from "@/components/workspace/review-panels";
 export function Review({
   id,
@@ -485,6 +485,9 @@ export function Review({
             {doc.client_name || "Cliente a identificar"} ·{" "}
             {evidence ? "Documento de apoio" : "Extrato"}
           </small>
+          <small>
+            <ImportReference timestamp={doc.imported_at} jobId={doc.job_id} />
+          </small>
         </div>
         <div className="e3-review-actions">
           <button
@@ -519,14 +522,13 @@ export function Review({
             <Download size={16} />
             Exportar como
           </button>
-          {onDeleted && (
-            <DocumentDeletionMenu
-              document={{ ...doc, created_at: doc.imported_at }}
-              busy={busy}
-              hasDraft={dirty || identityDirty || unresolved || editing}
-              onDeleted={onDeleted}
-            />
-          )}
+          <DocumentOptions
+            document={{ ...doc, created_at: doc.imported_at }}
+            busy={busy}
+            hasDraft={dirty || identityDirty || unresolved || editing}
+            showPrivacy
+            onDeleted={onDeleted}
+          />
         </div>
       </header>
       <div className="w-mobile-tabs">
@@ -875,7 +877,6 @@ export function Review({
       </ReviewPanels>
       <footer className="w-review-footer">
         <div>
-          <PrivacySettings />
           {error && !confirm && !format ? (
             <p className="w-error" role="alert">
               {error}

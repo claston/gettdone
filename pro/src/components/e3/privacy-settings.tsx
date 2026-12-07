@@ -2,7 +2,13 @@
 import { useEffect, useState } from "react";
 
 /** Keep the existing consent controls accessible without covering workflow actions. */
-export function PrivacySettings() {
+export function PrivacySettings({
+  className = "text-button",
+  onOpen,
+}: {
+  className?: string;
+  onOpen?(): void;
+}) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const update = () =>
@@ -14,11 +20,13 @@ export function PrivacySettings() {
   }, []);
   return (
     <button
-      className="text-button e3-privacy"
+      className={className}
+      type="button"
       disabled={!ready}
-      onClick={() =>
-        document.getElementById("privacy-preferences-link")?.click()
-      }
+      onClick={() => {
+        onOpen?.();
+        document.getElementById("privacy-preferences-link")?.click();
+      }}
     >
       Privacidade
     </button>

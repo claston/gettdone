@@ -463,6 +463,7 @@
 }
 .e3-document-menu {
   position: absolute;
+  display: grid;
   z-index: 10;
   inset-inline-end: 0;
   top: calc(100% + 4px);
@@ -474,8 +475,22 @@
   white-space: nowrap;
 }
 .w-app .e3-document-menu .button {
-  color: #9d2525;
+  justify-content: flex-start;
   border-color: transparent;
+}
+.w-app .e3-document-menu .e3-delete-action {
+  color: #9d2525;
+}
+.e3-import-reference {
+  overflow-wrap: anywhere;
+}
+.w-app .w-task-name .e3-import-reference,
+.w-app .w-review-header .e3-import-reference,
+.w-app .next-task .e3-import-reference {
+  color: #5d6678;
+}
+.w-app .next-task .e3-import-reference {
+  display: block;
 }
 .e3-delete-filename {
   overflow-wrap: anywhere;
@@ -2335,16 +2350,14 @@ body:has(.w-app) #privacy-preferences-link {
   flex-wrap: wrap;
   gap: 4px;
 }
+.e3-review-actions > .e3-document-options {
+  margin-inline-start: auto;
+}
 .w-app .w-review-header > .button,
 .w-app .e3-review-actions > .button {
   border-color: transparent;
   background: transparent;
   white-space: nowrap;
-}
-.w-app .w-review-footer .e3-privacy {
-  float: right;
-  font-size: 0.6875rem;
-  margin: 0 10px;
 }
 .w-app .w-review-footer > div:first-child {
   flex: 1;

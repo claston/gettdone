@@ -3,7 +3,9 @@
 import { useRef, useState } from "react";
 import { Ellipsis } from "lucide-react";
 import { request, type DocumentDeletionTarget } from "./api";
+import { ImportReference } from "./import-reference";
 import { Modal } from "./modal";
+import { PrivacySettings } from "./privacy-settings";
 
 const blockMessage = {
   sent: "Este documento já foi enviado ao Financeiro. A exclusão está bloqueada.",
@@ -12,23 +14,28 @@ const blockMessage = {
   processing: "Aguarde o processamento terminar para excluir este documento.",
 };
 
-export function DocumentDeletionMenu({
+export function DocumentOptions({
   document,
   hasDraft = false,
   busy = false,
+  showPrivacy = false,
+  descriptionId,
   onDeleted,
 }: {
   document: DocumentDeletionTarget;
   hasDraft?: boolean;
   busy?: boolean;
-  onDeleted(): void;
+  showPrivacy?: boolean;
+  descriptionId?: string;
+  onDeleted?(): void;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const details = useRef<HTMLDetailsElement>(null);
   const submitted = useRef(false);
-  if (document.delete_blocker === undefined) return null;
+  const canDelete = document.delete_blocker !== undefined && !!onDeleted;
+  if (!canDelete && !showPrivacy) return null;
 
   const blocked = document.delete_blocker
     ? blockMessage[document.delete_blocker]
@@ -36,8 +43,14 @@ export function DocumentDeletionMenu({
       ? "Salve ou descarte as alterações da conferência antes de excluir o documento."
       : null;
 
+  function closeMenu() {
+    if (!details.current) return;
+    details.current.open = false;
+    details.current.querySelector("summary")?.focus();
+  }
+
   async function remove() {
-    if (blocked || busy || submitted.current) return;
+    if (!onDeleted || blocked || busy || submitted.current) return;
     submitted.current = true;
     setPending(true);
     setError("");
@@ -68,25 +81,28 @@ export function DocumentDeletionMenu({
         <summary
           className="icon-button"
           aria-label={`Opções para ${document.filename}`}
+          aria-describedby={descriptionId}
         >
           <Ellipsis size={20} aria-hidden="true" />
         </summary>
         <div className="e3-document-menu">
-          <button
-            className="button"
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              if (details.current) {
-                details.current.open = false;
-                details.current.querySelector("summary")?.focus();
-              }
-              setError("");
-              setOpen(true);
-            }}
-          >
-            Excluir documento
-          </button>
+          {showPrivacy && (
+            <PrivacySettings className="button" onOpen={closeMenu} />
+          )}
+          {canDelete && (
+            <button
+              className="button e3-delete-action"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                closeMenu();
+                setError("");
+                setOpen(true);
+              }}
+            >
+              Excluir documento
+            </button>
+          )}
         </div>
       </details>
       {open && (
@@ -97,12 +113,12 @@ export function DocumentDeletionMenu({
         >
           <div>
             <strong className="e3-delete-filename">{document.filename}</strong>
-            {document.created_at && (
-              <p>
-                Importado em{" "}
-                {new Date(document.created_at).toLocaleString("pt-BR")}.
-              </p>
-            )}
+            <p>
+              <ImportReference
+                timestamp={document.created_at}
+                jobId={document.job_id}
+              />
+            </p>
           </div>
           <p>
             {blocked ??
