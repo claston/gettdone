@@ -284,6 +284,45 @@ it("takes a reimport to the new batch on the pending queue, even with matching f
   );
 });
 
+it("confirms the selected import by job ID and refreshes the queue after deletion", async () => {
+  const data = await mocks.request();
+  let deleted = false;
+  mocks.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/jobs/j/delete")) {
+      deleted = true;
+      return { deleted: true };
+    }
+    if (deleted) return { ...data, items: [], counts: {}, total: 0 };
+    return {
+      ...data,
+      items: [
+        {
+          ...data.items[0],
+          version: 3,
+          delete_blocker: null,
+          created_at: "2026-12-06T15:40:00Z",
+        },
+      ],
+    };
+  });
+  render(<E3App />);
+  fireEvent.click(await screen.findByLabelText("Opções para Extrato.csv"));
+  fireEvent.click(screen.getByRole("button", { name: "Excluir documento" }));
+  const dialog = screen.getByRole("dialog", { name: "Excluir documento" });
+  expect(dialog).toHaveTextContent("Extrato.csv");
+  expect(dialog).toHaveTextContent("06/12/2026");
+  expect(deleted).toBe(false);
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Excluir definitivamente" }),
+  );
+  await screen.findByText("Documento removido da Central.");
+  expect(mocks.request).toHaveBeenCalledWith(
+    "/api/pro/document-work/jobs/j/delete",
+    { expected_version: 3 },
+  );
+  expect(screen.queryByRole("button", { name: "Extrato.csv" })).toBeNull();
+});
+
 it("offers a real next action and only sends reviewed documents after modal confirmation", async () => {
   mocks.request.mockResolvedValue({
     items: [

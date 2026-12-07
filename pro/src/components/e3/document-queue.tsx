@@ -1,5 +1,6 @@
 import { Check, ChevronRight, FileText, ListTodo } from "lucide-react";
 import { statusNames, type WorkItem, type WorkPage } from "./api";
+import { DocumentDeletionMenu } from "./document-deletion-menu";
 
 const canSelect = (document: WorkItem) =>
   document.can_send !== false &&
@@ -88,6 +89,7 @@ export function DocumentQueue({
   select,
   open,
   original,
+  onDeleted,
   busy,
   clearFilters,
 }: {
@@ -97,6 +99,7 @@ export function DocumentQueue({
   select(ids: string[]): void;
   open(id: string): void;
   original(d: WorkItem): void;
+  onDeleted(d: WorkItem): void;
   busy: boolean;
   clearFilters(): void;
 }) {
@@ -180,14 +183,23 @@ export function DocumentQueue({
                   </div>
                 )}
                 <DocumentStatus document={d} open={open} busy={busy} />
-                {d.analysis_id && (
-                  <button
-                    className="icon-button"
-                    aria-label={`Abrir ${d.filename}`}
-                    onClick={() => open(d.analysis_id!)}
-                  >
-                    <ChevronRight size={19} />
-                  </button>
+                {(d.analysis_id || d.delete_blocker !== undefined) && (
+                  <div className="e3-task-actions">
+                    {d.analysis_id && (
+                      <button
+                        className="icon-button"
+                        aria-label={`Abrir ${d.filename}`}
+                        onClick={() => open(d.analysis_id!)}
+                      >
+                        <ChevronRight size={19} />
+                      </button>
+                    )}
+                    <DocumentDeletionMenu
+                      document={d}
+                      busy={busy}
+                      onDeleted={() => onDeleted(d)}
+                    />
+                  </div>
                 )}
                 {d.work_status === "unsupported" && (
                   <button

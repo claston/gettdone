@@ -1,4 +1,4 @@
-import { createProApiClient } from "@/data/pro-api-client";
+import { createProApiClient, readApiError } from "@/data/pro-api-client";
 import type { PreparedDocument } from "@/data/central-service";
 import type { FinancialMonth } from "@/data/financial-center-service";
 const api = createProApiClient({
@@ -36,6 +36,17 @@ export async function request<T>(
       throw new Error(
         "Confira as datas e os filtros da consulta. O período deve ter até 12 meses.",
       );
+    if (
+      response.status === 409 &&
+      path.startsWith("/api/pro/document-work/jobs/")
+    )
+      throw new RequestError(
+        await readApiError(
+          response,
+          "O documento mudou. Atualize a consulta e confira antes de excluir.",
+        ),
+        409,
+      );
     if (response.status === 409)
       throw new RequestError(
         "Os dados mudaram. Compare a versão salva com suas alterações antes de continuar.",
@@ -58,11 +69,17 @@ export async function request<T>(
   }
   return response.json() as Promise<T>;
 }
-export type WorkItem = {
-  can_send?: boolean;
+export type DocumentDeletionTarget = {
   job_id: string;
-  batch_id: string;
   filename: string;
+  version?: number | null;
+  created_at?: string;
+  delete_blocker?: "sent" | "linked" | "processing" | null;
+};
+
+export type WorkItem = DocumentDeletionTarget & {
+  can_send?: boolean;
+  batch_id: string;
   status: string;
   analysis_id: string | null;
   client_id: string | null;
@@ -76,35 +93,36 @@ export type WorkPage = {
   total: number;
   next_offset: number | null;
 };
-export type Document = PreparedDocument & {
-  batch_id: string;
-  opening_balance: number | string | null;
-  closing_balance: number | string | null;
-  imported_at?: string;
-  history: Array<{
-    operation_id: string;
-    version: number;
-    channel: string;
-    actor_name?: string;
-    metadata_change: {
-      reason?: string;
-      command?: string;
-      before?: { document_type?: string };
-      after?: { document_type?: string };
-    };
-    created_at?: string;
-    changes?: Array<{
-      before_value: {
-        row?: HistoryRow;
-        account_id?: string;
-      } | null;
-      after_value: {
-        row?: HistoryRow;
-        account_id?: string;
+export type Document = PreparedDocument &
+  Pick<DocumentDeletionTarget, "delete_blocker"> & {
+    batch_id: string;
+    opening_balance: number | string | null;
+    closing_balance: number | string | null;
+    imported_at?: string;
+    history: Array<{
+      operation_id: string;
+      version: number;
+      channel: string;
+      actor_name?: string;
+      metadata_change: {
+        reason?: string;
+        command?: string;
+        before?: { document_type?: string };
+        after?: { document_type?: string };
       };
+      created_at?: string;
+      changes?: Array<{
+        before_value: {
+          row?: HistoryRow;
+          account_id?: string;
+        } | null;
+        after_value: {
+          row?: HistoryRow;
+          account_id?: string;
+        };
+      }>;
     }>;
-  }>;
-};
+  };
 export type HistoryRow = {
   description?: string;
   amount?: string;
