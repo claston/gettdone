@@ -229,10 +229,12 @@ class ReceivedStatements(OrganizationService):
                                        "WHERE organization_id = ? AND job_id = ?",
                                        (organization, job.job_id))
             tax, name = normalized(source.get("holder_tax_id")), str(source.get("holder_name") or "").strip()
+            # A saved canonical analysis needs a versioned destination command.
+            can_assign = context is None and payload.get("authority") != "postgres_v1"
             client = None
-            if not context and name and tax.isdigit() and len(tax) in (11, 14) and source.get("confidence") == "strong":
+            if can_assign and name and tax.isdigit() and len(tax) in (11, 14) and source.get("confidence") == "strong":
                 client = self._client(conn, organization, owner, name[:160], tax)
-            elif not context and not tax and source.get("confidence") != "ambiguous":
+            elif can_assign and not tax and source.get("confidence") != "ambiguous":
                 matches = self._known_clients(conn, organization, source)
                 if len(matches) == 1:
                     client = next(iter(matches))
