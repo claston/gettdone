@@ -1300,6 +1300,66 @@
           },
           "title": "Canonical Source Parser Types List",
           "type": "array"
+        },
+        "printed_opening_balance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Printed Opening Balance"
+        },
+        "printed_closing_balance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Printed Closing Balance"
+        },
+        "printed_net_yield": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Printed Net Yield"
+        },
+        "first_failed_control_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Failed Control Date"
+        },
+        "first_failed_control_page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "First Failed Control Page"
         }
       },
       "required": [

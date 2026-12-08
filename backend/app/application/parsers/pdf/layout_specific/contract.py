@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from app.application.document_extraction_models import RawDocumentExtraction
@@ -19,6 +19,7 @@ class LayoutSpecificParseResult:
     rows: list[_ParsedTransaction]
     selected_parser: str
     selection_reason: str
+    metrics: dict[str, int | float | str] = field(default_factory=dict)
 
 
 class PdfLayoutParser(Protocol):

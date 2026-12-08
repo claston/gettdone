@@ -101,6 +101,14 @@ export interface ApiAnalysis {
     statement_no_activity?: number;
     partial_statement?: number;
     ocr_balance_arithmetic_matches?: number;
+    balance_bounds_unavailable?: number;
+    balance_validation_status?: string;
+    financial_controls_validated?: number;
+    printed_opening_balance?: number | null;
+    printed_closing_balance?: number | null;
+    printed_net_yield?: number | null;
+    first_failed_control_date?: string | null;
+    first_failed_control_page?: number | null;
   } | null;
   preview_transactions?: ApiTransaction[];
   reviewed_at?: string | null;
@@ -973,6 +981,7 @@ function mapConversion({
   ];
   const statementBalanceCheck = mapBalanceCheck(
     analysis?.statement_balance_check,
+    analysis?.pdf_processing_metrics?.printed_net_yield,
   );
   const status = mapStatus(
     job,
@@ -1090,7 +1099,10 @@ function mapStatementAccount(
     : undefined;
 }
 
-function mapBalanceCheck(value: unknown): BalanceCheck | undefined {
+function mapBalanceCheck(
+  value: unknown,
+  netYield?: number | null,
+): BalanceCheck | undefined {
   if (!value || typeof value !== "object") return;
   const check = value as Record<string, unknown>;
   if (
@@ -1129,6 +1141,9 @@ function mapBalanceCheck(value: unknown): BalanceCheck | undefined {
       typeof check.reference_line === "number"
         ? check.reference_line
         : undefined,
+    ...(typeof netYield === "number" && Number.isFinite(netYield)
+      ? { netYield }
+      : {}),
   };
 }
 

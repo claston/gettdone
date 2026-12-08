@@ -4,8 +4,10 @@ from dataclasses import replace
 import pytest
 
 from app.application import pdf_parser
+from app.application.default_conversion_pipeline import build_default_conversion_pipeline
 from app.application.document_extraction_models import ExtractedLine, ExtractedPage, ExtractedWord, RawDocumentExtraction
 from app.application.errors import OcrFinancialAmbiguityError, PdfFinancialValidationError
+from tests.fixtures.positioned_cash_statements import positioned_pdf
 
 
 def nubank_extraction():
@@ -60,6 +62,57 @@ def change_text(extraction, before, after, *, occurrence=0):
 
 def parse(extraction):
     return pdf_parser._parse_scanned_pdf_with_textract_text_pages(extraction)
+
+
+def native_nubank_daily_pdf(*, debit="80,00"):
+    header = [("Nubank", .1, .02), ("01 DE AGOSTO DE 2026 a 31 DE AGOSTO DE 2026", .1, .05),
+              ("VALORES EM R$", .78, .05)]
+    body = [
+        ("Saldo inicial", .54, .10), ("100,00", .84, .10),
+        ("Rendimento líquido", .54, .12), ("+3,00", .84, .12),
+        ("Total de entradas", .54, .14), ("+50,00", .84, .14),
+        ("Total de saídas", .54, .16), ("-130,00", .84, .16),
+        ("Saldo final do período", .54, .18), ("23,00", .84, .18),
+        ("Movimentações", .1, .25),
+        ("30 AGO 2026", .10, .30), ("Total de entradas", .20, .30), ("+50,00", .84, .30),
+        ("Transferência recebida pelo Pix", .20, .34), ("50,00", .84, .34),
+        ("Empresa Exemplo", .44, .37),
+        ("Total de saídas", .20, .41), ("-130,00", .84, .41),
+    ]
+    following = [
+        ("Aplicação RDB", .20, .22), (debit, .84, .22),
+        ("Pagamento de boleto efetuado", .20, .26), ("50,00", .84, .26),
+        ("Descrição complementar", .44, .29), ("Saldo do dia", .20, .34), ("22,00", .84, .34),
+    ]
+    return positioned_pdf([[(round(x * 600), round((1 - y) * 800), line) for line, x, y in page]
+                           for page in (header + body, header + following)])
+
+
+@pytest.mark.parametrize("debit, difference", [("80,00", 0), ("81,00", 1)])
+def test_native_nubank_retains_day_and_sign_across_pages_and_checks_printed_yield(monkeypatch, debit, difference):
+    monkeypatch.setenv("TEXTRACT_ENABLED", "false")
+    monkeypatch.setenv("PDF_OCR_ENABLED", "false")
+    result = build_default_conversion_pipeline().run(filename="nubank.pdf", raw_bytes=native_nubank_daily_pdf(debit=debit),
+                                                     analysis_id="an_nubank_daily_native").analysis_data
+    assert [(r.date, r.amount, r.source_page) for r in result.report_transactions] == [
+        ("2026-08-30", 50.0, 1), ("2026-08-30", -80.0-difference, 2), ("2026-08-30", -50.0, 2),
+    ]
+    assert "COMPLEMENTAR" in result.report_transactions[-1].description.upper()
+    assert result.report_transactions[-1].running_balance == 22.0
+    assert result.opening_balance == 100.0 and result.closing_balance == 23.0
+    metrics = result.pdf_processing_metrics
+    assert metrics["textract_used"] == 0
+    assert metrics["printed_net_yield"] == 3.0
+    assert metrics["printed_closing_balance"] == 23.0
+    if difference:
+        assert result.statement_balance_check.difference == difference
+        assert result.statement_balance_check.expected_balance == 22.0
+        assert metrics["first_failed_control_date"] == "2026-08-30"
+        assert metrics["first_failed_control_page"] == 1
+    else:
+        assert result.statement_balance_check is None
+        assert metrics["financial_controls_validated"] == 1
+        assert all(not r.warning_types for r in result.report_transactions)
 
 
 def test_receipts_are_not_omitted_and_daily_totals_never_become_transaction_balances():

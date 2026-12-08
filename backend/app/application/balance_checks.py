@@ -49,11 +49,11 @@ def parse_balance_check(value) -> BalanceCheck | None:
         return None
 
 
-def statement_balance_check(opening, credits, outflows, closing, count) -> BalanceCheck | None:
-    values = (opening, credits, outflows, closing)
+def statement_balance_check(opening, credits, outflows, closing, count, *, net_yield=None) -> BalanceCheck | None:
+    values = (opening, credits, outflows, closing, 0 if net_yield is None else net_yield)
     if not all(isinstance(n, (int, float)) and not isinstance(n, bool) and isfinite(n) for n in values):
         return None
-    expected = round(opening + credits - abs(outflows), 2)
+    expected = round(opening + credits - abs(outflows) + (net_yield or 0), 2)
     if round(closing - expected, 2) == 0:
         return None
     return BalanceCheck(round(opening, 2), round(credits, 2), round(abs(outflows), 2), expected,

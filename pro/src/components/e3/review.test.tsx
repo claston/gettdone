@@ -116,6 +116,65 @@ describe("E3 financial correction", () => {
     URL.createObjectURL = vi.fn(() => "blob:test");
     URL.revokeObjectURL = vi.fn();
   });
+  it.each([0, 1, null])(
+    "distinguishes checked, divergent and unverified closing balances (%s)",
+    async (gap) => {
+      request.mockResolvedValue({
+        ...doc,
+        opening_balance: 100,
+        closing_balance: gap === null ? 225.5 : 228.5 + gap,
+        analysis: {
+          ...doc.analysis,
+          file_type: "pdf",
+          pdf_processing_metrics:
+            gap === null
+              ? { balance_validation_status: "not_evaluated" }
+              : {
+                  printed_opening_balance: 100,
+                  printed_closing_balance: 228.5 + gap,
+                  printed_net_yield: 3,
+                  financial_controls_validated: gap === 0 ? 1 : 0,
+                  first_failed_control_date: gap ? "2026-10-02" : undefined,
+                  first_failed_control_page: gap ? 2 : undefined,
+                },
+        },
+      });
+      render(
+        <Review
+          id="a"
+          catalog={{ clients: [], accounts: [], periods: [] }}
+          close={vi.fn()}
+          sent={vi.fn()}
+          onCatalog={vi.fn()}
+        />,
+      );
+      const section = await screen.findByRole("region", {
+        name: "Conferência de saldo",
+      });
+      expect(within(section).getByText("Saldo final calculado")).toBeVisible();
+      if (gap === null) {
+        expect(section).toHaveTextContent("Saldo final ainda não conferido");
+        expect(section).not.toHaveTextContent("Diferença de");
+      } else if (gap === 0) {
+        expect(section).toHaveTextContent("Saldo final confere com o PDF");
+        expect(section).toHaveTextContent(
+          "Rendimento líquido do resumo R$ 3,00",
+        );
+      } else {
+        expect(within(section).getByRole("alert")).toHaveTextContent(
+          "Diferença de R$ 1,00",
+        );
+        fireEvent.click(
+          within(section).getByRole("button", {
+            name: "Ver primeira divergência no PDF",
+          }),
+        );
+        expect(screen.getByLabelText("Página do original")).toHaveTextContent(
+          "2",
+        );
+      }
+    },
+  );
   it("shows the import identity in the header and opens privacy settings from its options", async () => {
     const openPrivacy = vi.fn();
     const privacyTrigger = document.createElement("button");
@@ -231,7 +290,11 @@ describe("E3 financial correction", () => {
         filename: "source.pdf",
         opening_balance: opening,
         closing_balance: closing,
-        analysis: { ...doc.analysis, file_type: "pdf" },
+        analysis: {
+          ...doc.analysis,
+          file_type: "pdf",
+          pdf_processing_metrics: { printed_closing_balance: Number(closing) },
+        },
       });
       render(
         <Review
@@ -242,8 +305,9 @@ describe("E3 financial correction", () => {
           onCatalog={vi.fn()}
         />,
       );
-      const balances = (await screen.findByText("Saldo inicial no extrato"))
-        .parentElement?.parentElement;
+      const balances = await screen.findByRole("region", {
+        name: "Conferência de saldo",
+      });
       expect(balances).toHaveTextContent("R$ 0,00");
       expect(balances).toHaveTextContent("− R$ 125,50");
       expect(
