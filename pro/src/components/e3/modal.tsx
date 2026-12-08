@@ -9,17 +9,19 @@ export function Modal({
   close,
   busy = false,
   className = "",
+  returnFocusTo,
 }: {
   title: string;
   children: ReactNode;
   close(): void;
   busy?: boolean;
   className?: string;
+  returnFocusTo?: HTMLElement | null;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
-    const previous = document.activeElement;
+    const previous = returnFocusTo ?? document.activeElement;
     const overflow = document.body.style.overflow;
     dialog.showModal();
     document.body.style.overflow = "hidden";
@@ -29,7 +31,7 @@ export function Modal({
       if (previous instanceof HTMLElement && previous.isConnected)
         previous.focus();
     };
-  }, []);
+  }, [returnFocusTo]);
   return (
     <dialog
       ref={ref}
