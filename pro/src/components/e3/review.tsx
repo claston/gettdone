@@ -957,7 +957,7 @@ export function Review({
                   onClick={() => void run(() => save(true), true, complete)}
                 >
                   <Check size={17} />
-                  Confirmar e próximo
+                  Concluir conferência e avançar
                 </button>
               )}
               {doc.reviewed && (
@@ -978,7 +978,7 @@ export function Review({
                       onClick={() => sent(id)}
                     >
                       <Send size={16} />
-                      Enviar para…
+                      Enviar ao Financeiro
                     </button>
                   )}
                 </>
