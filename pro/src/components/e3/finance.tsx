@@ -294,7 +294,6 @@ export function Finance({
               point={balance?.opening}
               currency={currency}
               show={() => showBalance(balance)}
-              multipleAccounts={multipleBalanceAccounts}
             />
           </div>
           <div>
@@ -343,7 +342,6 @@ export function Finance({
               point={balance?.closing}
               currency={currency}
               show={() => showBalance(balance)}
-              multipleAccounts={multipleBalanceAccounts}
               difference={balance?.difference}
             />
           </div>
@@ -551,7 +549,16 @@ export function Finance({
               podem estar incompletos.
             </p>
           )}
-          {(view === "monthly" || view === "movements") && summary}
+          {(view === "monthly" || view === "movements") && (
+            <>
+              {multipleBalanceAccounts && currencies.length > 0 && (
+                <p className="ef-footnote">
+                  Selecione uma conta para consultar os saldos.
+                </p>
+              )}
+              {summary}
+            </>
+          )}
           {view === "monthly" &&
             currencies.map((currency) => (
               <section className="ef-monthly" key={currency}>
@@ -635,7 +642,6 @@ export function Finance({
                                     }
                                     currency={currency}
                                     show={() => showBalance(balance)}
-                                    multipleAccounts={multipleBalanceAccounts}
                                     difference={
                                       kind === "closing"
                                         ? balance?.difference

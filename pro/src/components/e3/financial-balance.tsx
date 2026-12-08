@@ -12,23 +12,14 @@ export function BalanceValue({
   point,
   currency,
   show,
-  multipleAccounts,
   difference,
 }: {
   point: BalancePoint | null | undefined;
   currency: string;
   show(): void;
-  multipleAccounts: boolean;
   difference?: string | null;
 }) {
-  if (!point)
-    return (
-      <span className="ef-unavailable">
-        {multipleAccounts
-          ? "Selecione uma conta para ver o saldo"
-          : "Saldo indisponível"}
-      </span>
-    );
+  if (!point) return <span className="ef-unavailable">Saldo indisponível</span>;
   return (
     <button className="ef-amount-link e3-balance-value" onClick={show}>
       {amount(point.amount, currency)}
