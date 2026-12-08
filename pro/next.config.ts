@@ -15,10 +15,16 @@ const nextConfig: NextConfig = {
       backend === "http://127.0.0.1:8105" &&
       financialPreview === "http://127.0.0.1:8128"
     ) {
-      routes.unshift({
-        source: "/api/pro/financial-center/clients/:clientId",
-        destination: `${financialPreview}/api/pro/financial-center/clients/:clientId`,
-      });
+      routes.unshift(
+        {
+          source: "/api/pro/financial-center/clients/:clientId",
+          destination: `${financialPreview}/api/pro/financial-center/clients/:clientId`,
+        },
+        {
+          source: "/api/pro/document-work",
+          destination: `${financialPreview}/api/pro/document-work`,
+        },
+      );
     }
     return routes;
   },
