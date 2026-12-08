@@ -180,6 +180,41 @@ it("shows the last bank balance with its date and opens the original page", asyn
   expect(screen.getByText("Original preservado · Página 23")).toBeVisible();
 });
 
+it("shows a long period in chronological month rows and opens the selected month's movements", async () => {
+  mocks.query =
+    "area=finance&client=c&view=monthly&start=2026-01-15&end=2026-11-20&account=a";
+  const base = await mocks.request();
+  mocks.request.mockResolvedValue({
+    ...base,
+    period: { start: "2026-01-15", end: "2026-11-20" },
+    reports: [{ ...base.reports[0], month: "2026-11" }],
+  });
+  finance();
+
+  const table = await screen.findByRole("table", {
+    name: "Resumo mensal em BRL",
+  });
+  const monthHeaders = within(table).getAllByRole("rowheader");
+  expect(monthHeaders).toHaveLength(11);
+  expect(monthHeaders[0]).toHaveTextContent(/jan.*2026/i);
+  expect(monthHeaders[10]).toHaveTextContent(/nov.*2026/i);
+  expect(within(table).getAllByRole("columnheader")).toHaveLength(6);
+  expect(within(table).queryByText("Ainda não separadas")).toBeNull();
+  expect(
+    screen.getByText(/Entradas e saídas incluem transferências/),
+  ).toBeVisible();
+
+  const november = within(table).getByRole("row", { name: /^nov.*2026/i });
+  fireEvent.click(within(november).getByRole("button", { name: /150,00/ }));
+  await waitFor(() => {
+    const request = mocks.request.mock.calls.at(-1)?.[0];
+    const params = new URL(request, "http://localhost").searchParams;
+    expect(params.get("direction")).toBe("in");
+    expect(params.get("start_date")).toBe("2026-11-01");
+    expect(params.get("end_date")).toBe("2026-11-20");
+  });
+});
+
 it("uses monthly movements rather than the first/last movement interval to link statements", async () => {
   mocks.query =
     "area=finance&client=c&view=statements&start=2026-10-15&end=2026-12-20&account=a";

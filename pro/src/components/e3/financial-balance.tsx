@@ -24,10 +24,11 @@ export function BalanceValue({
     <button className="ef-amount-link e3-balance-value" onClick={show}>
       {amount(point.amount, currency)}
       <small>
-        {labels[point.kind]} · {dateLabel(point.date)}
+        {labels[point.kind]} ·{" "}
+        <time dateTime={point.date}>{dateLabel(point.date)}</time>
       </small>
       {difference && Number(difference) !== 0 && (
-        <small>Diferença a conferir</small>
+        <small className="e3-balance-warning">Diferença a conferir</small>
       )}
     </button>
   );
