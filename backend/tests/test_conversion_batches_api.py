@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import dependencies
 from app.adapters.conversion.document_store import FilesystemConversionDocumentStore, S3ConversionDocumentStore
-from app.application.access_control import IdentityContext, RegisteredUser
+from app.application.access_control import AccessControlService, IdentityContext, RegisteredUser
 from app.application.conversion.async_conversion_rollout import AsyncConversionRolloutPolicy
 from app.application.conversion.conversion_batch_repository import InMemoryConversionBatchRepository
 from app.application.conversion.conversion_batch_service import ConversionBatchFile, ConversionBatchService
@@ -277,6 +277,39 @@ def test_async_batch_api_creates_submits_and_returns_owner_scoped_status() -> No
         assert status.json()["batch_id"] == batch_id
     finally:
         app.dependency_overrides.clear()
+
+
+def test_anonymous_batches_use_independent_client_budgets_behind_render(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("PUBLIC_CONVERSION_NETWORK_LIMIT", "1")
+    access = AccessControlService(state_file=tmp_path / "state.json", token_secret="synthetic-render-test")
+    service = ConversionBatchService(
+        repository=InMemoryConversionBatchRepository(),
+        direct_upload_service=FakeDirectUploadService(),
+        queue_publisher=FakePublisher(calls=[]),
+    )
+    monkeypatch.setitem(app.dependency_overrides, get_access_control_service, lambda: access)
+    monkeypatch.setitem(app.dependency_overrides, get_conversion_batch_service, lambda: service)
+    monkeypatch.setitem(app.dependency_overrides, get_conversion_runtime_config, lambda: ConversionRuntimeConfig.from_mapping(
+        {"CONVERSION_ARCHITECTURE_MODE": "async_aws"}
+    ))
+
+    try:
+        with TestClient(app, client=("10.29.199.206", 50000), base_url="https://testserver") as client:
+            def create_batch(visitor_ip, key):
+                headers = {"Rndr-Id": key, "CF-Connecting-IP": visitor_ip, "Idempotency-Key": key}
+                client.cookies.clear()
+                assert client.post("/auth/anonymous-session", headers=headers, json={}).status_code == 200
+                return client.post("/api/conversion-batches", headers=headers, json={"files": _request_payload(count=1)["files"]})
+
+            assert create_batch("1.1.1.1", "first-visitor").status_code == 201
+            assert create_batch("8.8.8.8", "second-visitor").status_code == 201
+            blocked = create_batch("1.1.1.1", "first-visitor-retry")
+            assert blocked.status_code == 429
+            assert blocked.json()["detail"]["code"] == "public_request_limit"
+            assert int(blocked.headers["Retry-After"]) > 0
+    finally:
+        access.close()
 
 
 def test_pro_batch_api_requires_browser_guard_and_preserves_worker_submission(monkeypatch) -> None:
