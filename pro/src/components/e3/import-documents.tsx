@@ -1,4 +1,4 @@
-import { Upload } from "lucide-react";
+import { LoaderCircle, Upload } from "lucide-react";
 import { useRef } from "react";
 import { Modal } from "./modal";
 
@@ -20,6 +20,12 @@ export function ImportDocuments({
   const picker = useRef<HTMLInputElement>(null);
   return (
     <Modal title="Importar documentos" close={close} busy={busy}>
+      {busy && (
+        <p role="status" className="e3-import-progress">
+          <LoaderCircle size={18} aria-hidden="true" />
+          Enviando arquivos…
+        </p>
+      )}
       <p>
         Receba os documentos aqui. A identificação e a conferência acontecem
         antes de qualquer envio ao Financeiro.
@@ -63,7 +69,6 @@ export function ImportDocuments({
           {error || "Selecione até 12 arquivos por importação."}
         </p>
       )}
-      {busy && <p role="status">Enviando arquivos…</p>}
       <div className="w-dialog-actions">
         <button className="button" disabled={busy} onClick={close}>
           Voltar aos documentos
