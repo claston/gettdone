@@ -241,10 +241,13 @@ it("keeps the queue visible during processing and recommends the newly imported 
     ],
     total: 2,
   };
+  let showProcessing!: (page: typeof processing) => void;
   let finishPoll!: (page: typeof processing) => void;
   mocks.request
     .mockResolvedValueOnce(previous)
-    .mockResolvedValueOnce(processing)
+    .mockImplementationOnce(
+      () => new Promise((resolve) => (showProcessing = resolve)),
+    )
     .mockImplementationOnce(
       () => new Promise((resolve) => (finishPoll = resolve)),
     );
@@ -258,7 +261,11 @@ it("keeps the queue visible during processing and recommends the newly imported 
     target: { files: [new File(["pdf"], "Novo.pdf")] },
   });
   fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
+  expect(await screen.findByText("Preparando documentos…")).toBeVisible();
+  expect(screen.getByLabelText("Fila de documentos")).toBeInTheDocument();
+  await act(async () => showProcessing(processing));
   await screen.findByText("Novo.pdf");
+  expect(screen.getByText("Preparando documentos…")).toBeVisible();
   expect(
     screen.queryByRole("button", { name: "Continuar trabalho" }),
   ).toBeNull();
@@ -281,6 +288,7 @@ it("keeps the queue visible during processing and recommends the newly imported 
       ],
     }),
   );
+  expect(screen.queryByText("Preparando documentos…")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Continuar trabalho" }));
   expect(mocks.push).toHaveBeenLastCalledWith(
     expect.stringContaining("review=new-analysis"),
@@ -311,7 +319,10 @@ it("takes a reimport to the new batch on the pending queue, even with matching f
   );
   mocks.query = "area=documents&tab=pending";
   view.rerender(<E3App />);
-  expect(screen.getByText(/Arquivo recebido para nova leitura/)).toBeVisible();
+  expect(screen.getByText("Preparando documentos…")).toBeVisible();
+  expect(
+    await screen.findByText(/Arquivo recebido para nova leitura/),
+  ).toBeVisible();
   fireEvent.click(
     await screen.findByRole("button", { name: "Continuar trabalho" }),
   );
