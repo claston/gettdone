@@ -7,6 +7,7 @@ from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
@@ -209,6 +210,28 @@ def test_cookie_replacement_does_not_reset_http_processing_budget(runtime):
         assert second.status_code == 429
         assert second.json()["detail"]["code"] == "public_request_limit"
         assert int(second.headers["Retry-After"]) > 0
+
+
+@pytest.mark.parametrize(("render", "peer", "request_id", "connecting_ips", "expected"), [
+    ("true", "10.28.33.131", "render-1", ["2606:4700:4700::1111"], "2606:4700:4700::1111"),
+    ("true", "::ffff:10.28.33.131", "render-1", ["::ffff:1.1.1.1"], "1.1.1.1"),
+    ("false", "10.28.33.131", "render-1", ["1.1.1.1"], "10.28.33.131"),
+    ("true", "8.8.8.8", "render-1", ["1.1.1.1"], "8.8.8.8"),
+    ("true", "10.28.33.131", "", ["1.1.1.1"], "10.28.33.131"),
+    ("true", "10.28.33.131", "render-1", [], "10.28.33.131"),
+    ("true", "10.28.33.131", "render-1", ["1.1.1.1", "8.8.8.8"], "10.28.33.131"),
+    ("true", "10.28.33.131", "render-1", ["1.1.1.1, 8.8.8.8"], "10.28.33.131"),
+    ("true", "10.28.33.131", "render-1", ["::ffff:10.28.33.132"], "10.28.33.131"),
+    ("true", "10.28.33.131", "render-1", ["224.0.0.1"], "10.28.33.131"),
+])
+def test_public_budget_client_ip_requires_render_ingress(monkeypatch, render, peer, request_id, connecting_ips, expected):
+    from app.routers.public_request_security import _public_budget_client_ip
+
+    monkeypatch.setenv("RENDER", render)
+    headers = [(b"rndr-id", request_id.encode())]
+    headers.extend((b"cf-connecting-ip", ip.encode()) for ip in connecting_ips)
+    request = Request({"type": "http", "client": (peer, 50000), "headers": headers})
+    assert _public_budget_client_ip(request) == expected
 
 
 def test_public_budget_is_atomic_across_instances(runtime):
