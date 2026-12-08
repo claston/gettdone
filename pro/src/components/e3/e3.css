@@ -1846,6 +1846,24 @@
   margin: 12px 0;
   font-size: 13px;
 }
+.e3-import-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+.e3-import-progress > svg {
+  flex-shrink: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .e3-import-progress > svg {
+    animation: spin 1s linear infinite;
+  }
+}
 .e3-success {
   display: flex;
   align-items: center;

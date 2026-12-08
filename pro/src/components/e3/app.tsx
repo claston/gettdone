@@ -12,6 +12,7 @@ import {
   Layers2,
   ListTodo,
   List,
+  LoaderCircle,
   Menu,
   Send,
   Search,
@@ -120,13 +121,20 @@ export function E3App() {
   const importedItems = data?.items.filter(
     (item) => item.batch_id === recentImport?.batchId,
   );
+  const awaitingImportedItems =
+    recentImport && (activeQueue?.refresh ?? -1) < recentImport.refresh;
   const prioritizingImport =
     recentImport &&
     !search &&
     !client &&
     offset === 0 &&
-    ((activeQueue?.refresh ?? -1) < recentImport.refresh ||
-      !!importedItems?.length);
+    (awaitingImportedItems || !!importedItems?.length);
+  const processingImport =
+    area === "documents" &&
+    tab === "pending" &&
+    !activeQueue?.error &&
+    prioritizingImport &&
+    (awaitingImportedItems || importedItems?.some(isProcessing));
   function navigate(values: Record<string, string | null>) {
     if (unsaved) {
       setPendingNavigation(values);
@@ -341,7 +349,13 @@ export function E3App() {
                 {error}
               </p>
             )}
-            {success && !review && (
+            {processingImport && !review && (
+              <p role="status" className="e3-import-progress">
+                <LoaderCircle size={18} aria-hidden="true" />
+                Preparando documentos…
+              </p>
+            )}
+            {success && !review && !processingImport && (
               <p role="status" className="e3-success">
                 <span>{success}</span>
                 <button
