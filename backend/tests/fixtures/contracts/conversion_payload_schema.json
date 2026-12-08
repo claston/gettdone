@@ -439,18 +439,6 @@
           ],
           "default": null,
           "title": "Reference Line"
-        },
-        "net_yield": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Net Yield"
         }
       },
       "required": [

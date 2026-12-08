@@ -106,7 +106,7 @@ def test_native_nubank_retains_day_and_sign_across_pages_and_checks_printed_yiel
     assert metrics["printed_closing_balance"] == 23.0
     if difference:
         assert result.statement_balance_check.difference == difference
-        assert result.statement_balance_check.net_yield == 3.0
+        assert result.statement_balance_check.expected_balance == 22.0
         assert metrics["first_failed_control_date"] == "2026-08-30"
         assert metrics["first_failed_control_page"] == 1
     else:

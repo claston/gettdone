@@ -981,6 +981,7 @@ function mapConversion({
   ];
   const statementBalanceCheck = mapBalanceCheck(
     analysis?.statement_balance_check,
+    analysis?.pdf_processing_metrics?.printed_net_yield,
   );
   const status = mapStatus(
     job,
@@ -1098,7 +1099,10 @@ function mapStatementAccount(
     : undefined;
 }
 
-function mapBalanceCheck(value: unknown): BalanceCheck | undefined {
+function mapBalanceCheck(
+  value: unknown,
+  netYield?: number | null,
+): BalanceCheck | undefined {
   if (!value || typeof value !== "object") return;
   const check = value as Record<string, unknown>;
   if (
@@ -1137,8 +1141,8 @@ function mapBalanceCheck(value: unknown): BalanceCheck | undefined {
       typeof check.reference_line === "number"
         ? check.reference_line
         : undefined,
-    ...(typeof check.net_yield === "number" && Number.isFinite(check.net_yield)
-      ? { netYield: check.net_yield }
+    ...(typeof netYield === "number" && Number.isFinite(netYield)
+      ? { netYield }
       : {}),
   };
 }

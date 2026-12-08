@@ -17,7 +17,6 @@ class BalanceCheck:
     reference_date: str | None = None
     reference_page: int | None = None
     reference_line: int | None = None
-    net_yield: float | None = None
 
 
 def make_balance_check(*, reference_balance, movements, expected_balance, reported_balance,
@@ -41,8 +40,6 @@ def parse_balance_check(value) -> BalanceCheck | None:
         check = BalanceCheck(**value)
         numbers = (check.reference_balance, check.credits_total, check.debits_total,
                    check.expected_balance, check.reported_balance, check.difference)
-        if check.net_yield is not None:
-            numbers += (check.net_yield,)
         if (not all(isinstance(n, (int, float)) and not isinstance(n, bool) and isfinite(n) for n in numbers)
                 or check.order not in {"ascending", "descending"}
                 or not isinstance(check.movements_count, int) or check.movements_count < 0):
@@ -60,7 +57,7 @@ def statement_balance_check(opening, credits, outflows, closing, count, *, net_y
     if round(closing - expected, 2) == 0:
         return None
     return BalanceCheck(round(opening, 2), round(credits, 2), round(abs(outflows), 2), expected,
-                        round(closing, 2), round(closing - expected, 2), count, net_yield=net_yield)
+                        round(closing, 2), round(closing - expected, 2), count)
 
 
 def enrich_legacy_balance_checks(analysis: dict) -> dict:
