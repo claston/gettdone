@@ -359,7 +359,7 @@ export function EvidenceReview({
             }
           >
             <Check size={17} />
-            Confirmar e próximo
+            Concluir conferência e avançar
           </button>
         )}
         {doc.reviewed && (

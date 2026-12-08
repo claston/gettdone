@@ -482,7 +482,7 @@ describe("E3 financial correction", () => {
       target: { value: "other" },
     });
     expect(
-      screen.getByRole("button", { name: "Confirmar e próximo" }),
+      screen.getByRole("button", { name: "Concluir conferência e avançar" }),
     ).toBeDisabled();
     expect(screen.getByLabelText("Descrição de Original")).toBeDisabled();
     fireEvent.change(
@@ -495,7 +495,7 @@ describe("E3 financial correction", () => {
       screen.getByRole("button", { name: "Salvar identificação" }),
     ).toBeEnabled();
     expect(
-      screen.getByRole("button", { name: "Confirmar e próximo" }),
+      screen.getByRole("button", { name: "Concluir conferência e avançar" }),
     ).toBeDisabled();
     expect(request.mock.calls.filter((c) => c[1])).toHaveLength(0);
   });
@@ -582,12 +582,14 @@ describe("E3 financial correction", () => {
       />,
     );
     fireEvent.click(
-      await screen.findByRole("button", { name: "Confirmar e próximo" }),
+      await screen.findByRole("button", {
+        name: "Concluir conferência e avançar",
+      }),
     );
     await waitFor(() => expect(finish).toBeDefined());
     expect(complete).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("button", { name: "Confirmar e próximo" }),
+      screen.getByRole("button", { name: "Concluir conferência e avançar" }),
     ).toBeDisabled();
     finish!({
       ...doc,
@@ -740,11 +742,11 @@ describe("E3 financial correction", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Confirmar e próximo" }),
+        screen.getByRole("button", { name: "Concluir conferência e avançar" }),
       ).toBeEnabled(),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Confirmar e próximo" }),
+      screen.getByRole("button", { name: "Concluir conferência e avançar" }),
     );
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith(

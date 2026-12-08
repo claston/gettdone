@@ -30,7 +30,9 @@ vi.mock("./review", () => ({
     onReimported(batchId: string): void;
   }) => (
     <>
-      <button onClick={() => void complete()}>Confirmar e próximo</button>
+      <button onClick={() => void complete()}>
+        Concluir conferência e avançar
+      </button>
       <button onClick={() => onReimported("new-batch")}>Reimportar</button>
     </>
   ),
@@ -123,7 +125,9 @@ it("continues the same filtered queue when its next pending document is on anoth
   });
   mocks.query += "&review=current";
   view.rerender(<E3App />);
-  fireEvent.click(screen.getByRole("button", { name: "Confirmar e próximo" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Concluir conferência e avançar" }),
+  );
   await waitFor(() =>
     expect(mocks.push).toHaveBeenCalledWith(
       expect.stringContaining("review=next-document"),
@@ -355,7 +359,7 @@ it("distinguishes same-name imports and deletes only the selected job", async ()
   ).toHaveLength(2);
 });
 
-it("offers a real next action and only sends reviewed documents after modal confirmation", async () => {
+it("opens the send preview directly from a reviewed row and keeps bulk selection separate", async () => {
   mocks.request.mockResolvedValue({
     items: [
       {
@@ -372,24 +376,43 @@ it("offers a real next action and only sends reviewed documents after modal conf
         work_status: "reviewed",
         status: "completed",
       },
+      {
+        job_id: "other",
+        analysis_id: "c",
+        filename: "Outro.csv",
+        work_status: "reviewed",
+        status: "completed",
+      },
+      {
+        job_id: "evidence",
+        analysis_id: "d",
+        filename: "Comprovante.pdf",
+        work_status: "reviewed",
+        status: "completed",
+        can_send: false,
+      },
     ],
-    total: 2,
+    total: 4,
     counts: {},
     next_offset: null,
   });
-  mocks.preview.mockResolvedValue({
+  mocks.preview.mockImplementation(async (ids: string[]) => ({
     token: "preview",
     can_confirm: true,
-    documents: [
-      {
-        analysis_id: "b",
-        filename: "Conferido.csv",
-        movements: [{}],
-        movement_period: { start: "2026-10-01", end: "2026-10-01" },
-        blockers: [],
-      },
-    ],
-  });
+    documents: ids.map((id) => ({
+      analysis_id: id,
+      filename: id === "b" ? "Conferido.csv" : "Outro.csv",
+      client_id: "client",
+      client_name: "Empresa Exemplo",
+      accounts: [
+        { id: "acc", name: "Conta principal", account_number: "1234-5" },
+      ],
+      movements: [{}],
+      movement_period: { start: "2026-10-01", end: "2026-10-02" },
+      blockers: [],
+    })),
+  }));
+  mocks.confirm.mockResolvedValue({ accepted_count: 2 });
   render(<E3App />);
   fireEvent.click(
     await screen.findByRole("button", { name: "Continuar trabalho" }),
@@ -407,17 +430,84 @@ it("offers a real next action and only sends reviewed documents after modal conf
     expect.stringContaining("review=a"),
   );
   expect(
-    screen.getByText(
-      "Selecione documentos conferidos para enviá-los à Central Financeira.",
-    ),
-  ).toBeVisible();
-  fireEvent.click(screen.getByLabelText("Selecionar Conferido.csv"));
-  fireEvent.click(screen.getByRole("button", { name: /Enviar para…/ }));
+    screen.getAllByRole("button", { name: "Enviar ao Financeiro" }),
+  ).toHaveLength(2);
+  const send = screen.getByRole("button", {
+    name: "Enviar ao Financeiro",
+    description: /Conferido\.csv/,
+  });
+  fireEvent.click(send);
   const dialog = await screen.findByRole("dialog", {
     name: "Enviar para a Central Financeira",
   });
+  expect(mocks.preview).toHaveBeenLastCalledWith(["b"]);
   expect(within(dialog).getByText("Conferido.csv")).toBeVisible();
+  expect(dialog).toHaveTextContent("Empresa Exemplo");
+  expect(dialog).toHaveTextContent("Conta principal (1234-5)");
+  expect(dialog).toHaveTextContent("01/10/2026 a 02/10/2026");
   expect(mocks.confirm).not.toHaveBeenCalled();
-  fireEvent(dialog, new Event("cancel", { bubbles: true, cancelable: true }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Selecionar Conferido.csv")).not.toBeChecked();
+
+  fireEvent.click(screen.getByLabelText("Selecionar Outro.csv"));
+  fireEvent.click(send);
+  const singlePreview = await screen.findByRole("dialog");
+  expect(mocks.preview).toHaveBeenLastCalledWith(["b"]);
+  expect(singlePreview).not.toHaveTextContent("Outro.csv");
+  fireEvent.click(
+    within(singlePreview).getByRole("button", { name: "Cancelar" }),
+  );
+  expect(screen.getByLabelText("Selecionar Outro.csv")).toBeChecked();
+
+  fireEvent.click(screen.getByLabelText("Selecionar Conferido.csv"));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Enviar 2 documentos ao Financeiro" }),
+  );
+  const bulk = await screen.findByRole("dialog", {
+    name: "Enviar para a Central Financeira",
+  });
+  expect(mocks.preview).toHaveBeenLastCalledWith(["c", "b"]);
+  expect(bulk).toHaveTextContent("Conferido.csv");
+  expect(bulk).toHaveTextContent("Outro.csv");
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  fireEvent.click(
+    within(bulk).getByRole("button", { name: "Confirmar envio" }),
+  );
+  await screen.findByText("2 movimentos enviados ao Financeiro.");
+  expect(mocks.confirm).toHaveBeenCalledWith("preview", expect.any(String));
+  expect(mocks.push).toHaveBeenLastCalledWith(
+    expect.stringContaining("area=finance"),
+  );
+});
+
+it("shows a direct send preview while keeping its financial blockers enforced", async () => {
+  const data = await mocks.request();
+  mocks.request.mockResolvedValue({
+    ...data,
+    items: [{ ...data.items[0], work_status: "reviewed" }],
+  });
+  mocks.preview.mockResolvedValue({
+    can_confirm: false,
+    documents: [
+      {
+        analysis_id: "a",
+        filename: "Extrato.csv",
+        movements: [{}],
+        movement_period: { start: "2026-10-01", end: "2026-10-01" },
+        blockers: ["ambiguous_overlap"],
+        accounts: [],
+      },
+    ],
+  });
+  render(<E3App />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Enviar ao Financeiro" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Confira o documento antes de enviar.");
+  expect(
+    within(dialog).getByRole("button", { name: "Confirmar envio" }),
+  ).toBeDisabled();
   expect(mocks.confirm).not.toHaveBeenCalled();
 });
