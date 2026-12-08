@@ -100,6 +100,7 @@ export function E3App() {
     } | null>(null),
     [selected, setSelected] = useState<string[]>([]),
     [preview, setPreview] = useState<ImportPreview | null>(null),
+    [previewTrigger, setPreviewTrigger] = useState<HTMLElement | null>(null),
     [operation, setOperation] = useState(""),
     [success, setSuccess] = useState(""),
     [files, setFiles] = useState<File[]>([]),
@@ -228,14 +229,17 @@ export function E3App() {
     }
   }
   function prepare(ids: string[]) {
+    const trigger = document.activeElement;
     void run(async () => {
       const result = await centralService.preview(ids);
+      setPreviewTrigger(trigger instanceof HTMLElement ? trigger : null);
       setPreview(result);
       setOperation(crypto.randomUUID());
     });
   }
   function closePreview() {
     setPreview(null);
+    setPreviewTrigger(null);
     setError("");
   }
   return (
@@ -642,6 +646,7 @@ export function E3App() {
                 title="Enviar para a Central Financeira"
                 busy={busy}
                 close={closePreview}
+                returnFocusTo={previewTrigger}
               >
                 <p>
                   Confira o destino dos movimentos antes de confirmar o envio.
