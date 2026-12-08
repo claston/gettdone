@@ -115,6 +115,8 @@ class PdfProcessingMetrics(BaseModel):
     printed_opening_balance: float | None = None
     printed_closing_balance: float | None = None
     printed_net_yield: float | None = None
+    statement_period_start: str | None = None
+    statement_period_end: str | None = None
     first_failed_control_date: str | None = None
     first_failed_control_page: int | None = None
     balance_validation_status: str = "not_evaluated"

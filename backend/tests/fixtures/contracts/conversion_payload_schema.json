@@ -1337,6 +1337,30 @@
           "default": null,
           "title": "Printed Net Yield"
         },
+        "statement_period_start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Statement Period Start"
+        },
+        "statement_period_end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Statement Period End"
+        },
         "first_failed_control_date": {
           "anyOf": [
             {
