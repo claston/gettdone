@@ -279,9 +279,11 @@ def test_async_batch_api_creates_submits_and_returns_owner_scoped_status() -> No
         app.dependency_overrides.clear()
 
 
-def test_anonymous_batches_use_independent_client_budgets_behind_render(monkeypatch, tmp_path) -> None:
+def test_anonymous_batches_on_one_network_share_only_the_global_budget(monkeypatch, tmp_path, caplog) -> None:
     monkeypatch.setenv("RENDER", "true")
+    # Older deployments may leave this environment variable configured.
     monkeypatch.setenv("PUBLIC_CONVERSION_NETWORK_LIMIT", "1")
+    monkeypatch.setenv("PUBLIC_CONVERSION_HOURLY_LIMIT", "2")
     access = AccessControlService(state_file=tmp_path / "state.json", token_secret="synthetic-render-test")
     service = ConversionBatchService(
         repository=InMemoryConversionBatchRepository(),
@@ -303,11 +305,12 @@ def test_anonymous_batches_use_independent_client_budgets_behind_render(monkeypa
                 return client.post("/api/conversion-batches", headers=headers, json={"files": _request_payload(count=1)["files"]})
 
             assert create_batch("1.1.1.1", "first-visitor").status_code == 201
-            assert create_batch("8.8.8.8", "second-visitor").status_code == 201
-            blocked = create_batch("1.1.1.1", "first-visitor-retry")
+            assert create_batch("1.1.1.1", "second-visitor").status_code == 201
+            blocked = create_batch("8.8.8.8", "third-visitor")
             assert blocked.status_code == 429
             assert blocked.json()["detail"]["code"] == "public_request_limit"
             assert int(blocked.headers["Retry-After"]) > 0
+            assert "public_request_limit kind=conversion scope=global" in caplog.text
     finally:
         access.close()
 

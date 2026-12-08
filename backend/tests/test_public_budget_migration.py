@@ -14,13 +14,14 @@ from app.application.public_request_budget import PublicBudgetExceeded, enforce_
 
 
 @pytest.mark.skipif(not os.getenv("AUTH_RATE_LIMIT_TEST_DATABASE_URL"), reason="Requires isolated local PostgreSQL")
-def test_upgrade_rollback_revocation_and_concurrent_budget(tmp_path):
+def test_upgrade_rollback_revocation_and_concurrent_budget(tmp_path, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
     import psycopg
 
     url = os.environ["AUTH_RATE_LIMIT_TEST_DATABASE_URL"]
     assert urlparse(url).hostname in {"127.0.0.1", "localhost"}
+    monkeypatch.setenv("PUBLIC_CONVERSION_HOURLY_LIMIT", "3")
     schema = "test_public_budget_" + uuid4().hex[:12]
     backend = Path(__file__).resolve().parents[1]
     env = {**os.environ, "DATABASE_URL": url, "DATABASE_SCHEMA": schema}
@@ -45,7 +46,7 @@ def test_upgrade_rollback_revocation_and_concurrent_budget(tmp_path):
 
         def attempt(index):
             try:
-                enforce_public_budget(services[index % 2], kind="conversion", ip_address="192.0.2.1")
+                enforce_public_budget(services[index % 2], kind="conversion", ip_address=f"192.0.2.{index + 1}")
                 return True
             except PublicBudgetExceeded:
                 return False
