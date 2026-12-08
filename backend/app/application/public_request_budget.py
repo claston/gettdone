@@ -49,12 +49,12 @@ def _network(value):
 
 def enforce_public_budget(service, *, kind, ip_address, units=1, operation_id=None):
     if kind == "conversion":
-        window = service.quota_window_days * 86400
-        network_limit = max(1, int(os.getenv("PUBLIC_CONVERSION_NETWORK_LIMIT", service.anonymous_quota_limit)))
-        global_limit = max(1, int(os.getenv("PUBLIC_CONVERSION_HOURLY_LIMIT", "1000")))
-        global_window = 3600
+        operation_window = service.quota_window_days * 86400
+        hourly_limit = max(1, int(os.getenv("PUBLIC_CONVERSION_HOURLY_LIMIT", "1000")))
+        budgets = (("global", "all", 3600, hourly_limit),)
     elif kind == "session":
-        window, network_limit, global_window, global_limit = 60, 10, 60, 1000
+        operation_window = 60
+        budgets = (("global", "all", 60, 1000), ("network", _network(ip_address), 60, 10))
     else:
         raise ValueError("Unsupported public budget kind")
     if not isinstance(units, int) or units < 1:
@@ -73,15 +73,12 @@ def enforce_public_budget(service, *, kind, ip_address, units=1, operation_id=No
             operation = service._fetchone(conn, """
                 INSERT INTO public_budget_operations(operation_key, expires_at) VALUES (?, ?)
                 ON CONFLICT(operation_key) DO NOTHING RETURNING operation_key
-                """, (digest(f"operation:{operation_id}"), now - now % window + window))
+                """, (digest(f"operation:{operation_id}"), now - now % operation_window + operation_window))
             if operation is None:
                 conn.commit()
                 return
         # Stable lock order prevents deadlocks across instances.
-        for scope, value, seconds, limit in (
-            ("global", "all", global_window, global_limit),
-            ("network", _network(ip_address), window, network_limit),
-        ):
+        for scope, value, seconds, limit in budgets:
             start = now - now % seconds
             row = service._fetchone(conn, """
                 INSERT INTO public_request_budgets(budget_key, window_started_at, attempts, expires_at)

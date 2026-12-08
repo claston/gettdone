@@ -58,17 +58,12 @@ def enforce_public_request(service, request, *, kind, identity=None, units=1, op
         return
     try:
         enforce_public_budget(
-            service, kind=kind, ip_address=_public_budget_client_ip(request),
+            service, kind=kind, ip_address=_public_budget_client_ip(request) if kind == "session" else None,
             units=units, operation_id=operation_id,
         )
     except PublicBudgetExceeded as exc:
         logger.warning("public_request_limit kind=%s scope=%s", kind, exc.scope)
-        message = (
-            "O limite de processamento gratuito desta rede foi atingido. Entre na sua conta ou aguarde a renovação do limite."
-            if kind == "conversion" and exc.scope == "network"
-            else "Há muitas solicitações no momento. Aguarde e tente novamente."
-        )
         raise HTTPException(
-            429, detail={"code": "public_request_limit", "message": message},
+            429, detail={"code": "public_request_limit", "message": "Há muitas solicitações no momento. Aguarde e tente novamente."},
             headers={"Retry-After": str(exc.retry_after)},
         ) from None

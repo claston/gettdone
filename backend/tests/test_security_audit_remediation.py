@@ -155,24 +155,29 @@ def test_understated_dimensions_do_not_hide_transactions():
     assert transactions[0].date == "2026-11-25"
 
 
-def test_anonymous_network_budget_survives_new_identity_and_service_restart(runtime):
+def test_anonymous_global_budget_survives_service_restart_and_resets_hourly(runtime, monkeypatch):
     from app.application.public_request_budget import PublicBudgetExceeded, enforce_public_budget
-    access, _, settings = runtime
+    monkeypatch.setenv("PUBLIC_CONVERSION_HOURLY_LIMIT", "1")
+    access, clock, settings = runtime
     enforce_public_budget(access, kind="conversion", ip_address="192.0.2.1")
     restarted = AccessControlService(**settings)
     try:
-        with pytest.raises(PublicBudgetExceeded):
-            enforce_public_budget(restarted, kind="conversion", ip_address="192.0.2.1")
+        with pytest.raises(PublicBudgetExceeded) as exc_info:
+            enforce_public_budget(restarted, kind="conversion", ip_address="192.0.2.2")
+        assert exc_info.value.scope == "global"
+        clock["now"] += timedelta(hours=1)
         enforce_public_budget(restarted, kind="conversion", ip_address="192.0.2.2")
     finally:
         restarted.close()
 
 
-def test_budget_retries_are_idempotent_and_ip_values_are_not_stored(runtime):
+def test_budget_retries_are_idempotent_and_ip_values_are_not_stored(runtime, monkeypatch):
     from app.application.public_request_budget import enforce_public_budget
+    monkeypatch.setenv("PUBLIC_CONVERSION_HOURLY_LIMIT", "1")
     access, _, _ = runtime
     for _ in range(2):
         enforce_public_budget(access, kind="conversion", ip_address="192.0.2.1", operation_id="same-owner-batch")
+    enforce_public_budget(access, kind="session", ip_address="192.0.2.1")
     with access._connect() as conn:
         rows = access._fetchall(conn, "SELECT budget_key FROM public_request_budgets")
     assert rows and all("192.0.2.1" not in row["budget_key"] for row in rows)
@@ -197,8 +202,8 @@ def test_oauth_redirects_reject_external_destinations(runtime, path):
     assert access.identity.normalize_next_path("/client-area.html?tab=files#recent") == "/client-area.html?tab=files#recent"
 
 
-def test_cookie_replacement_does_not_reset_http_processing_budget(runtime):
-    access, _, _ = runtime
+def test_cookie_replacement_does_not_reset_http_processing_budget(runtime, monkeypatch):
+    monkeypatch.setenv("PUBLIC_CONVERSION_HOURLY_LIMIT", "1")
     # The first malformed document still consumes processing resources.
     with TestClient(app) as client:
         assert client.post("/auth/anonymous-session", json={}).status_code == 200
@@ -234,15 +239,16 @@ def test_public_budget_client_ip_requires_render_ingress(monkeypatch, render, pe
     assert _public_budget_client_ip(request) == expected
 
 
-def test_public_budget_is_atomic_across_instances(runtime):
+def test_public_budget_is_atomic_across_instances(runtime, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
     from app.application.public_request_budget import PublicBudgetExceeded, enforce_public_budget
+    monkeypatch.setenv("PUBLIC_CONVERSION_HOURLY_LIMIT", "1")
     access, _, settings = runtime
     other = AccessControlService(**settings)
     def attempt(index):
         try:
-            enforce_public_budget((access, other)[index % 2], kind="conversion", ip_address="192.0.2.1")
+            enforce_public_budget((access, other)[index % 2], kind="conversion", ip_address=f"192.0.2.{index + 1}")
             return True
         except PublicBudgetExceeded:
             return False
@@ -253,10 +259,11 @@ def test_public_budget_is_atomic_across_instances(runtime):
         other.close()
 
 
-def test_ipv6_addresses_within_same_network_share_budget(runtime):
+def test_ipv6_addresses_within_same_network_share_session_budget(runtime):
     from app.application.public_request_budget import PublicBudgetExceeded, enforce_public_budget
     access, _, _ = runtime
-    enforce_public_budget(access, kind="conversion", ip_address="2001:db8:1:2::1")
-    with pytest.raises(PublicBudgetExceeded):
-        enforce_public_budget(access, kind="conversion", ip_address="2001:db8:1:2::2")
-    enforce_public_budget(access, kind="conversion", ip_address="2001:db8:1:3::1")
+    enforce_public_budget(access, kind="session", ip_address="2001:db8:1:2::1", units=10)
+    with pytest.raises(PublicBudgetExceeded) as exc_info:
+        enforce_public_budget(access, kind="session", ip_address="2001:db8:1:2::2")
+    assert exc_info.value.scope == "network"
+    enforce_public_budget(access, kind="session", ip_address="2001:db8:1:3::1")
