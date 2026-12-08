@@ -27,6 +27,7 @@ import {
   centralService,
   importBlockers,
   type ImportPreview,
+  type PreparedDocument,
 } from "@/data/central-service";
 import { useProSession } from "@/components/pro-session-gate";
 import { request, saveBlob, type WorkItem, type WorkPage } from "./api";
@@ -56,6 +57,14 @@ const views = [
 
 function isProcessing(item: WorkItem) {
   return !["completed", "failed", "expired"].includes(item.status);
+}
+
+function previewPeriod({ start, end }: PreparedDocument["movement_period"]) {
+  if (!start || !end) return null;
+  const firstDay = start.split("-").reverse().join("/");
+  return start === end
+    ? firstDay
+    : `${firstDay} a ${end.split("-").reverse().join("/")}`;
 }
 
 export function E3App() {
@@ -224,6 +233,10 @@ export function E3App() {
       setPreview(result);
       setOperation(crypto.randomUUID());
     });
+  }
+  function closePreview() {
+    setPreview(null);
+    setError("");
   }
   return (
     <div className={`w-app ${review ? "is-review" : ""}`}>
@@ -497,7 +510,10 @@ export function E3App() {
                         disabled={busy}
                         onClick={() => prepare(selected)}
                       >
-                        <Send size={16} /> Enviar para…
+                        <Send size={16} aria-hidden="true" /> Enviar{" "}
+                        {selected.length}{" "}
+                        {selected.length === 1 ? "documento" : "documentos"} ao
+                        Financeiro
                       </button>
                     </div>
                   </div>
@@ -518,6 +534,7 @@ export function E3App() {
                         selected={selected}
                         select={setSelected}
                         open={(id) => navigate({ review: id })}
+                        send={(id) => prepare([id])}
                         busy={busy}
                         onDeleted={(document) =>
                           finishDeletion(document.analysis_id)
@@ -624,23 +641,34 @@ export function E3App() {
               <Modal
                 title="Enviar para a Central Financeira"
                 busy={busy}
-                close={() => {
-                  setPreview(null);
-                  setError("");
-                }}
+                close={closePreview}
               >
                 <p>
-                  Confira os documentos e confirme a inclusão de todos os seus
-                  movimentos.
+                  Confira o destino dos movimentos antes de confirmar o envio.
                 </p>
                 {preview.documents.map((d) => (
                   <div key={d.analysis_id}>
                     <strong>{d.filename}</strong>
                     <p>
-                      {d.client_name ?? "Cliente a identificar"} ·{" "}
-                      {d.movements.length} movimentos ·{" "}
-                      {d.movement_period.start} a {d.movement_period.end}
+                      {[
+                        d.client_name ?? "Cliente a identificar",
+                        `${d.movements.length} ${d.movements.length === 1 ? "movimento" : "movimentos"}`,
+                        previewPeriod(d.movement_period),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
+                    {d.accounts.length > 0 && (
+                      <p>
+                        {d.accounts
+                          .map(({ name, account_number }) =>
+                            account_number
+                              ? `${name} (${account_number})`
+                              : name,
+                          )
+                          .join(" · ")}
+                      </p>
+                    )}
                     {d.blockers.map((b) => (
                       <p key={b} className="e3-notice">
                         {importBlockers[b] ??
@@ -658,9 +686,9 @@ export function E3App() {
                   <button
                     className="button"
                     disabled={busy}
-                    onClick={() => setPreview(null)}
+                    onClick={closePreview}
                   >
-                    Voltar à conferência
+                    {review ? "Voltar à conferência" : "Cancelar"}
                   </button>
                   <button
                     className="button primary"

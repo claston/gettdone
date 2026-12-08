@@ -1,16 +1,10 @@
-import { Check, ChevronRight, FileText, ListTodo } from "lucide-react";
+import { Check, ChevronRight, FileText, ListTodo, Send } from "lucide-react";
 import { statusNames, type WorkItem, type WorkPage } from "./api";
 import { DocumentOptions } from "./document-options";
 import { formatImportTime, ImportReference } from "./import-reference";
 
 const importLabel = (document: WorkItem) =>
   JSON.stringify([document.filename, formatImportTime(document.created_at)]);
-
-const canSelect = (document: WorkItem) =>
-  document.can_send !== false &&
-  document.status === "completed" &&
-  document.work_status === "reviewed" &&
-  Boolean(document.analysis_id);
 
 function DocumentStatus({
   document,
@@ -107,6 +101,7 @@ export function DocumentQueue({
   selected,
   select,
   open,
+  send,
   original,
   onDeleted,
   busy,
@@ -117,6 +112,7 @@ export function DocumentQueue({
   selected: string[];
   select(ids: string[]): void;
   open(id: string): void;
+  send(id: string): void;
   original(d: WorkItem): void;
   onDeleted(d: WorkItem): void;
   busy: boolean;
@@ -124,7 +120,7 @@ export function DocumentQueue({
 }) {
   const titles: Record<string, string> = {
     identity: "A identificar",
-    reviewed: "Conferidos · escolha o próximo destino",
+    reviewed: "Documentos conferidos",
     sent: "Enviados ao Financeiro",
     all: "Todos os documentos",
   };
@@ -154,11 +150,6 @@ export function DocumentQueue({
   }
   return (
     <div className="task-list" aria-label="Fila de documentos">
-      {data.items.some(canSelect) && (
-        <p className="ef-footnote">
-          Selecione documentos conferidos para enviá-los à Central Financeira.
-        </p>
-      )}
       {groups
         .filter((g) => g.items.length)
         .map((group) => (
@@ -168,13 +159,20 @@ export function DocumentQueue({
               <span>{group.items.length}</span>
             </h2>
             {group.items.map((d) => {
+              const sendId =
+                d.can_send !== false &&
+                d.status === "completed" &&
+                d.work_status === "reviewed"
+                  ? d.analysis_id
+                  : null;
+              const titleId = `document-name-${d.job_id}`;
               const descriptionId = `document-import-${d.job_id}`;
               const showId =
                 !formatImportTime(d.created_at) ||
                 (labelCounts.get(importLabel(d)) ?? 0) > 1;
               const name = (
                 <>
-                  <strong>{d.filename}</strong>
+                  <strong id={titleId}>{d.filename}</strong>
                   <span>{d.client_name || "Cliente a identificar"}</span>
                   <ImportReference
                     id={descriptionId}
@@ -192,22 +190,22 @@ export function DocumentQueue({
               );
               return (
                 <div
-                  className={`w-task${canSelect(d) ? "" : " w-task-without-selection"}`}
+                  className={`w-task${sendId ? "" : " w-task-without-selection"}`}
                   key={d.job_id}
                 >
-                  {canSelect(d) && (
+                  {sendId && (
                     <input
                       type="checkbox"
                       aria-label={`Selecionar ${d.filename}`}
                       aria-describedby={descriptionId}
-                      title="Selecionar para enviar ao Financeiro"
+                      title="Selecionar para envio em lote"
                       disabled={busy}
-                      checked={selected.includes(d.analysis_id ?? "")}
+                      checked={selected.includes(sendId)}
                       onChange={(e) =>
                         select(
                           e.target.checked
-                            ? [...selected, d.analysis_id!]
-                            : selected.filter((id) => id !== d.analysis_id),
+                            ? [...selected, sendId]
+                            : selected.filter((id) => id !== sendId),
                         )
                       }
                     />
@@ -233,6 +231,17 @@ export function DocumentQueue({
                     busy={busy}
                     descriptionId={descriptionId}
                   />
+                  {sendId && (
+                    <button
+                      type="button"
+                      className="button e3-send-document"
+                      aria-describedby={`${titleId} ${descriptionId}`}
+                      disabled={busy}
+                      onClick={() => send(sendId)}
+                    >
+                      <Send size={16} aria-hidden="true" /> Enviar ao Financeiro
+                    </button>
+                  )}
                   {(d.analysis_id || d.delete_blocker !== undefined) && (
                     <div className="e3-task-actions">
                       {d.analysis_id && (
