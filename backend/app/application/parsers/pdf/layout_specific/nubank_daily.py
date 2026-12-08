@@ -39,6 +39,17 @@ def _date(text):
         raise PdfFinancialValidationError(_MESSAGE) from exc
 
 
+def nubank_header_period(lines):
+    periods = set()
+    for line in lines:
+        text = normalize_upper_text(line)
+        if text == "MOVIMENTACOES":
+            break
+        if match := _PERIOD.fullmatch(text.removesuffix(" VALORES EM R$").rstrip()):
+            periods.add((_date(match[1]), _date(match[2])))
+    return next(iter(periods)) if len(periods) == 1 else None
+
+
 def _summary(extraction):
     page = extraction.pages[0]
     texts = [line.text.strip() for line in sorted(page.lines, key=lambda line: line.line_index)]
@@ -65,16 +76,15 @@ def _summary(extraction):
         candidates = same_row or below
         if len(candidates) == 1:
             values[key].add(_money(candidates[0].text.strip()))
-    periods = {(_date(match[1]), _date(match[2])) for text in texts[:stop]
-               if (match := _PERIOD.fullmatch(normalize_upper_text(text)))}
-    if any(len(found) != 1 for found in values.values()) or len(periods) != 1:
+    period = nubank_header_period(texts[:stop])
+    if any(len(found) != 1 for found in values.values()) or period is None:
         raise PdfFinancialValidationError(_MESSAGE)
     opening = next(iter(values["SALDO INICIAL"]))
     closing = next(iter(values["SALDO FINAL DO PERIODO"]))
     inflows = abs(next(iter(values["TOTAL DE ENTRADAS"])))
     outflows = abs(next(iter(values["TOTAL DE SAIDAS"])))
     net_yield = next(iter(values[_NET_YIELD])) if _NET_YIELD in values else Decimal(0)
-    return next(iter(periods)), opening, closing, inflows, outflows, net_yield
+    return period, opening, closing, inflows, outflows, net_yield
 
 
 @dataclass(frozen=True)
@@ -244,6 +254,7 @@ def _parse(extraction):
         mismatch()
     metrics = dict(printed_opening_balance=float(opening), printed_closing_balance=float(closing),
                    printed_net_yield=float(net_yield), printed_balance_checks=printed_balances + 1,
+                   statement_period_start=period[0], statement_period_end=period[1],
                    financial_controls_validated=1, balance_validation_status="validated")
     if first_failed:
         metrics.update(first_failed_control_date=first_failed[0], first_failed_control_page=first_failed[1])

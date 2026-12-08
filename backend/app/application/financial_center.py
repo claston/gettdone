@@ -8,16 +8,18 @@ from zoneinfo import ZoneInfo
 
 from app.application.canonical_pro import CanonicalProService
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError
+from app.application.financial_balances import balance_summaries
 from app.application.statement_period_history import statement_period_from_parts
 
 
 class FinancialCenterService:
-    def __init__(self, repository):
+    def __init__(self, repository, document_store=None):
         self.repository = repository
+        self.document_store = document_store
 
     def month(self, actor_id, client_id, *, month=None, accounts=(), day=None, pending=False,
               limit=50, cursor=None, search="", direction="all", end_month=None,
-              start_date=None, end_date=None, source="", currency=""):
+              start_date=None, end_date=None, source="", currency="", balances=True):
         repo = self.repository
         if (start_date is None) != (end_date is None):
             raise ValueError("Informe as duas datas do período.")
@@ -173,6 +175,14 @@ class FinancialCenterService:
                     AND COALESCE(j.result_payload->>'authority','')<>'postgres_v1'
                     AND COALESCE(j.result_payload->'analysis'->'financial_document'->>'document_type','')
                         NOT IN ('bank_receipt','fiscal_invoice') ''', (org, client_id, actor_id)).fetchone()
+            balance_scope = required_accounts | {"unidentified"} if any(r["account_id"] is None for r in reports) else required_accounts
+            balances_by_period = []
+            if (balances and len(balance_scope) == 1 and "unidentified" not in balance_scope
+                    and not (day or pending or search or source) and direction == "all"):
+                balances_by_period = balance_summaries(
+                    conn, repo.p, accessible, params, next(iter(balance_scope)), query_start, query_end - timedelta(days=1),
+                    reports, self.document_store, bool(visibility["unavailable"] or legacy["count"]),
+                )
             # Expiration can elapse during the SQL work, even in a stable snapshot.
             if visibility["expires_at"] and conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"] >= visibility["expires_at"]:
                 raise AnalysisEditConflictError
@@ -214,6 +224,7 @@ class FinancialCenterService:
                         {"id": a["id"], "label": f'{a["bank_code"] or "Banco não informado"} · Conta ••{(a["account_number"] or "")[-4:]}'}
                         for a in catalog] + [{"id": "unidentified", "label": "Conta a confirmar"}],
                     "reports": reports, "statements": statements, "total": sum(r["count"] for r in reports),
+                    "balance_summaries": balances_by_period, "balance_account_count": len(balance_scope),
                     "days": days, "movements": [self._movement(row) for row in rows[:limit]],
                     "next_cursor": next_cursor, "coverage": "unknown", "financial_reconciliation": "not_implemented",
                     "unavailable_sources": visibility["unavailable"], "legacy_sources": legacy["count"],

@@ -18,7 +18,9 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("./api", () => ({ request: mocks.request }));
 vi.mock("./original", () => ({
-  Original: () => <div>Original preservado</div>,
+  Original: ({ page }: { page?: number }) => (
+    <div>Original preservado{page ? ` · Página ${page}` : ""}</div>
+  ),
 }));
 beforeEach(() => {
   vi.clearAllMocks();
@@ -130,6 +132,53 @@ it.each(["unavailable_sources", "legacy_sources"])(
     expect(query.get("client")).toBe("c");
   },
 );
+
+it("shows the last bank balance with its date and opens the original page", async () => {
+  const base = await mocks.request();
+  const balance = {
+    month: null,
+    currency: "BRL",
+    start: "2026-10-01",
+    end: "2026-10-31",
+    opening: null,
+    closing: {
+      amount: "120.50",
+      kind: "last_reported",
+      date: "2026-10-27",
+      source: {
+        filename: "Anual.pdf",
+        analysis_id: "a1",
+        batch_id: "b1",
+        job_id: "j1",
+        page: 23,
+      },
+    },
+    yield: null,
+    movement_closing: null,
+    difference: null,
+  };
+  mocks.request.mockResolvedValue({
+    ...base,
+    balance_account_count: 1,
+    balance_summaries: [balance, { ...balance, month: "2026-10" }],
+  });
+  finance();
+  const table = await screen.findByRole("table");
+  fireEvent.click(
+    within(table).getByRole("button", {
+      name: /120,50.*Último saldo informado.*27\/10\/2026/,
+    }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Composição do saldo" });
+  expect(within(dialog).getByText("Entradas")).toBeVisible();
+  expect(
+    within(dialog).getByText(/confirmar o saldo na data do resumo/),
+  ).toBeVisible();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Original do saldo final" }),
+  );
+  expect(screen.getByText("Original preservado · Página 23")).toBeVisible();
+});
 
 it("uses monthly movements rather than the first/last movement interval to link statements", async () => {
   mocks.query =

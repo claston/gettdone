@@ -10,6 +10,8 @@ import {
   Search,
 } from "lucide-react";
 import type { OrganizationCatalog } from "@/data/organization-service";
+import type { BalanceSummary } from "./api";
+import { BalanceDetail, BalanceValue } from "./financial-balance";
 import { Modal } from "./modal";
 import { Original } from "./original";
 import { Movements } from "./movements";
@@ -30,6 +32,7 @@ type Source = {
   batch_id: string;
   job_id: string;
   filename: string;
+  page?: number | null;
 };
 function openDatePicker(event: MouseEvent<HTMLInputElement>) {
   try {
@@ -160,6 +163,7 @@ export function Finance({
       history: string[];
     }>({ key: "", cursor: "", history: [] }),
     [drill, setDrill] = useState<Drill | null>(null),
+    [balanceDetail, setBalanceDetail] = useState<BalanceSummary | null>(null),
     [source, setSource] = useState<Source | null>(null),
     [detail, setDetail] = useState<{
       row: FinancialMovement;
@@ -191,6 +195,7 @@ export function Finance({
     fixedContext.set("end_date", data.period.end);
   }
   const tableParams = new URLSearchParams(fixedContext);
+  tableParams.set("balances", "false");
   tableParams.set("limit", limit);
   tableParams.set("search", search);
   tableParams.set("direction", direction);
@@ -216,7 +221,20 @@ export function Finance({
   );
   const name = (id: string | null) =>
     catalog.accounts.find((a) => a.id === id)?.name || "Conta a confirmar";
-  const currencies = [...new Set(data?.reports.map((r) => r.currency))];
+  const currencies = [
+    ...new Set([
+      ...(data?.reports.map((r) => r.currency) ?? []),
+      ...(data?.balance_summaries?.map((r) => r.currency) ?? []),
+    ]),
+  ];
+  const multipleBalanceAccounts = (data?.balance_account_count ?? 0) > 1;
+  const balanceFor = (currency: string, month: string | null) =>
+    data?.balance_summaries?.find(
+      (r) => r.currency === currency && r.month === month,
+    );
+  function showBalance(balance: BalanceSummary | undefined) {
+    if (balance) setBalanceDetail(balance);
+  }
   const periods = start && end ? months(start, end) : [];
   function filter(values: Record<string, string | string[] | null>) {
     const p = new URLSearchParams(query.toString());
@@ -228,6 +246,7 @@ export function Finance({
     router.replace(`/central?${p}`);
     setPage({ key: "", cursor: "", history: [] });
     setDrill(null);
+    setBalanceDetail(null);
     setSource(null);
     setDetail(null);
   }
@@ -239,6 +258,7 @@ export function Finance({
     currency?: string,
   ) {
     const params = new URLSearchParams(fixedContext);
+    params.set("balances", "false");
     params.set("direction", kind);
     if (currency) params.set("currency", currency);
     if (month) {
@@ -259,6 +279,7 @@ export function Finance({
     data &&
     currencies.map((currency) => {
       const t = totals(data.reports, currency);
+      const balance = balanceFor(currency, null);
       return (
         <div
           className="ef-summary"
@@ -269,7 +290,12 @@ export function Finance({
             <span>
               Saldo inicial<small>{start && dateLabel(start)}</small>
             </span>
-            <UnavailableBalance />
+            <BalanceValue
+              point={balance?.opening}
+              currency={currency}
+              show={() => showBalance(balance)}
+              multipleAccounts={multipleBalanceAccounts}
+            />
           </div>
           <div>
             <span>
@@ -313,7 +339,13 @@ export function Finance({
             <span>
               Saldo final<small>{end && dateLabel(end)}</small>
             </span>
-            <UnavailableBalance />
+            <BalanceValue
+              point={balance?.closing}
+              currency={currency}
+              show={() => showBalance(balance)}
+              multipleAccounts={multipleBalanceAccounts}
+              difference={balance?.difference}
+            />
           </div>
         </div>
       );
@@ -543,13 +575,13 @@ export function Finance({
                     </thead>
                     <tbody>
                       {[
-                        ["Saldo inicial dos extratos", "opening"],
+                        ["Saldo inicial", "opening"],
                         ["Entradas", "in"],
                         ["Saídas", "out"],
                         ["Transferências recebidas", "transfer-in"],
                         ["Transferências enviadas", "transfer-out"],
                         ["Variação dos movimentos", "all"],
-                        ["Saldo final dos extratos", "closing"],
+                        ["Saldo final", "closing"],
                       ].map(([label, kind]) => (
                         <tr
                           key={kind}
@@ -561,6 +593,7 @@ export function Finance({
                         >
                           <th>{label}</th>
                           {periods.map((m) => {
+                            const balance = balanceFor(currency, m);
                             const t = totals(
                               data.reports.filter((r) => r.month === m),
                               currency,
@@ -594,7 +627,21 @@ export function Finance({
                                     Ainda não separadas
                                   </span>
                                 ) : (
-                                  <UnavailableBalance />
+                                  <BalanceValue
+                                    point={
+                                      kind === "opening"
+                                        ? balance?.opening
+                                        : balance?.closing
+                                    }
+                                    currency={currency}
+                                    show={() => showBalance(balance)}
+                                    multipleAccounts={multipleBalanceAccounts}
+                                    difference={
+                                      kind === "closing"
+                                        ? balance?.difference
+                                        : null
+                                    }
+                                  />
                                 )}
                               </td>
                             );
@@ -997,6 +1044,32 @@ export function Finance({
           }}
         />
       )}
+      {data && balanceDetail && (
+        <BalanceDetail
+          summary={balanceDetail}
+          movementTotals={totals(
+            data.reports.filter(
+              (r) => !balanceDetail.month || r.month === balanceDetail.month,
+            ),
+            balanceDetail.currency,
+          )}
+          close={() => setBalanceDetail(null)}
+          original={(original) => {
+            setBalanceDetail(null);
+            setSource(original);
+          }}
+          movements={() => {
+            setBalanceDetail(null);
+            compose(
+              "Movimentos do saldo",
+              "all",
+              balanceDetail.month ?? undefined,
+              undefined,
+              balanceDetail.currency,
+            );
+          }}
+        />
+      )}
       {source && (
         <Modal
           title="Extrato de origem"
@@ -1015,6 +1088,7 @@ export function Finance({
             batch={source.batch_id}
             job={source.job_id}
             filename={source.filename}
+            page={source.page ?? 1}
           />
         </Modal>
       )}

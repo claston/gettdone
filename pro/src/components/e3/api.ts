@@ -132,6 +132,30 @@ export type HistoryRow = {
   is_deleted?: boolean;
   review_regions?: unknown[];
 };
+export type BalancePoint = {
+  amount: string;
+  date: string;
+  kind: "reported" | "last_reported" | "calculated";
+  source: {
+    analysis_id: string;
+    batch_id: string;
+    job_id: string;
+    filename: string;
+    page: number | null;
+  };
+};
+export type BalanceSummary = {
+  month: string | null;
+  start: string;
+  end: string;
+  currency: string;
+  opening: BalancePoint | null;
+  closing: BalancePoint | null;
+  yield: string | null;
+  undated_yield?: boolean;
+  movement_closing: string | null;
+  difference: string | null;
+};
 export type FinancialReport = FinancialMonth & {
   period: { start: string; end: string };
   total: number;
@@ -146,6 +170,8 @@ export type FinancialReport = FinancialMonth & {
     opening_balance: string | null;
     closing_balance: string | null;
   }>;
+  balance_summaries?: BalanceSummary[];
+  balance_account_count?: number;
   statements: Array<{
     analysis_id: string;
     job_id: string;

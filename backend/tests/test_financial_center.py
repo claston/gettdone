@@ -129,6 +129,59 @@ def test_calendar_reads_current_revision_decimal_and_source(database):
     assert result["financial_reconciliation"] == "not_implemented"
 
 
+@pytest.mark.parametrize("net_yield", [0, 5])
+def test_balance_summary_uses_printed_bounds_and_dated_daily_evidence(database, net_yield):
+    from app.application.received_statements import ReceivedStatements
+
+    repo, _, original, _, batches, _ = database
+    adopt(database)
+    rows = [
+        dict(original["preview_transactions"][0], date="2026-01-29", amount=10, running_balance=110,
+             source_page=4, transaction_id="january"),
+        dict(original["preview_transactions"][0], date="2026-02-27", amount=-25, running_balance=85 + min(net_yield, 2),
+             source_page=8, transaction_id="february"),
+    ]
+    source = {"holder_name": "Client", "holder_tax_id": "12345678901", "confidence": "strong",
+              "bank_code": "260", "branch": "0001", "account_number": "111"}
+    record, content = add_document(database, suffix="balances", rows=rows, source=source, context=False)
+    ReceivedStatements(repo.test_access.db, batches).receive(record)
+    content["pdf_processing_metrics"].update(
+        financial_controls_validated=1, printed_balance_checks=3, printed_opening_balance=100,
+        printed_closing_balance=85 + net_yield, printed_net_yield=net_yield, statement_period_start="2026-01-01",
+        statement_period_end="2026-03-05",
+    )
+    imported, scope = adopt(database, record, content)
+    result = query(database, start_date=date(2026, 1, 1), end_date=date(2026, 2, 28))
+    summary, january, february = result["balance_summaries"]
+    assert summary["opening"]["amount"] == "100.00"
+    if net_yield:
+        assert summary["closing"]["kind"] == "last_reported"
+        assert summary["closing"]["date"] == "2026-02-27"
+        assert summary["closing"]["amount"] == "87.00"
+        assert summary["closing"]["source"]["page"] == 8
+        assert january["closing"]["date"] == "2026-01-29"
+        assert february["opening"]["date"] == "2026-01-29"
+        assert summary["undated_yield"]
+    else:
+        assert summary["closing"]["kind"] == "calculated"
+        assert summary["closing"]["date"] == "2026-02-28"
+        assert summary["closing"]["amount"] == "85.00"
+        assert january["closing"]["amount"] == february["opening"]["amount"] == "110.00"
+    assert summary["yield"] is None
+    full = query(database, start_date=date(2026, 1, 1), end_date=date(2026, 3, 5))
+    assert full["balance_summaries"][0]["closing"]["kind"] == "reported"
+    assert full["balance_summaries"][0]["closing"]["amount"] == f"{85 + net_yield}.00"
+    assert full["balance_summaries"][0]["yield"] == ("5.00" if net_yield else None)
+    assert full["balance_summaries"][0]["difference"] == "0.00"
+    repo.apply(scope, [{"movement_id": imported["movement_ids"]["february"], "date": "2026-02-27",
+                       "description": "Saída revisada", "debit": 26}],
+               expected_version=1, operation_id="edit-balance", channel="pro")
+    revised = query(database, start_date=date(2026, 1, 1), end_date=date(2026, 3, 5))["balance_summaries"]
+    assert revised[0]["difference"] == "1.00"
+    assert revised[2]["closing"]["kind"] == "last_reported"
+    assert revised[2]["closing"]["amount"] == f"{85 + min(net_yield, 2)}.00"
+
+
 def test_month_day_pagination_and_legitimate_repetitions(database):
     repo, _, original, _, batches, _ = database
     rows = [dict(original["preview_transactions"][0], transaction_id=f"row-{i}",
