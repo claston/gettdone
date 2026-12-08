@@ -31,6 +31,22 @@ def test_global_queue_and_confirmed_finance_use_same_source(database):
     assert financial.month(scope.actor_id, scope.client_id, month=date(2026,4,1))['total'] == 0
 
 
+def test_queue_distinguishes_unverified_pdf_balance_from_extraction_divergence(database):
+    repo = database[0]
+    scope, _ = prepare(database)
+    work = DocumentWork(repo)
+    for metadata, expected in (
+        ({}, 'unverified'),
+        ({'balance_validation_status': 'review_required'}, 'review_required'),
+        ({'financial_controls_validated': 1}, None),
+    ):
+        with repo._connect() as conn:
+            conn.execute(f"""UPDATE {repo.p}canonical_analyses SET metadata=metadata||
+                jsonb_build_object('file_type','pdf','pdf_processing_metrics',%s::jsonb)
+                WHERE analysis_id=%s""", (Jsonb(metadata), scope.analysis_id))
+        assert work.list(scope.actor_id)['items'][0]['balance_status'] == expected
+
+
 def test_report_totals_do_not_depend_on_page_size(database):
     from tests.test_financial_center import add_document, adopt, query
     repo, scope, *_ = database

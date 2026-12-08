@@ -112,6 +112,11 @@ class PdfProcessingMetrics(BaseModel):
     non_cash_entries_excluded: int = 0
     financial_controls_validated: int = 0
     printed_balance_checks: int = 0
+    printed_opening_balance: float | None = None
+    printed_closing_balance: float | None = None
+    printed_net_yield: float | None = None
+    first_failed_control_date: str | None = None
+    first_failed_control_page: int | None = None
     balance_validation_status: str = "not_evaluated"
     statement_rows_expected: int = 0
     statement_rows_parsed: int = 0

@@ -1,5 +1,5 @@
 
-"""Nubank OCR: printed amount column, daily sections and statement controls."""
+"""Interpret Nubank daily sections and printed controls for either PDF source."""
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -19,7 +19,13 @@ _MONEY = re.compile(r"^[+\-−]?\s*(?:R\$\s*)?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}$
 _DATE = re.compile(r"^\d{1,2} [A-Z]{3}\s*\d{4}$")
 _PERIOD = re.compile(rf"^(\d{{1,2}} DE (?:{FULL_MONTH_PATTERN}) DE \d{{4}}) A (\d{{1,2}} DE (?:{FULL_MONTH_PATTERN}) DE \d{{4}})$")
 _SUMMARY = {"SALDO INICIAL", "SALDO FINAL DO PERIODO", "TOTAL DE ENTRADAS", "TOTAL DE SAIDAS"}
+_NET_YIELD = "RENDIMENTO LIQUIDO"
 _MESSAGE = "Não foi possível conferir todas as linhas, os totais e os saldos do extrato Nubank. Confira se o PDF está completo e legível."
+
+
+def has_nubank_daily_controls(text):
+    normalized = normalize_upper_text(text)
+    return all(label in normalized for label in (*_SUMMARY, "MOVIMENTACOES", "SALDO DO DIA"))
 
 
 def _money(text):
@@ -40,29 +46,25 @@ def _summary(extraction):
         stop = next(index for index, text in enumerate(texts) if normalize_upper_text(text) == "MOVIMENTACOES")
     except StopIteration as exc:
         raise OcrFinancialAmbiguityError(_MESSAGE) from exc
+    header_lines = sorted(page.lines, key=lambda line: line.line_index)[:stop]
+    header_amounts = [line for line in header_lines if line.bbox and _MONEY.fullmatch(line.text.strip())]
     values = {key: set() for key in _SUMMARY}
-    for index, text in enumerate(texts[:stop]):
-        key = normalize_upper_text(text)
-        if key in _SUMMARY and index + 1 < stop and _MONEY.fullmatch(texts[index + 1]):
-            values[key].add(_money(texts[index + 1]))
-    if any(not found for found in values.values()):
-        # Labels and values in side-by-side summary columns need not be
-        # consecutive in OCR reading order. Keep both printed final balances.
-        header_lines = sorted(page.lines, key=lambda line: line.line_index)[:stop]
-        values = {key: set() for key in _SUMMARY}
-        for label in header_lines:
-            key = normalize_upper_text(label.text)
-            if key not in _SUMMARY or not label.bbox:
-                continue
-            same_row = [line for line in header_lines if line.bbox and _MONEY.fullmatch(line.text.strip())
-                        and line.bbox["left"] >= label.bbox["left"] + label.bbox["width"] - .02
-                        and abs(line.bbox["top"] - label.bbox["top"]) < .008]
-            below = [line for line in header_lines if line.bbox and _MONEY.fullmatch(line.text.strip())
-                     and abs(line.bbox["left"]-label.bbox["left"]) < .025
-                     and .008 <= line.bbox["top"]-label.bbox["top"] < .04]
-            candidates = same_row or below
-            if len(candidates) == 1:
-                values[key].add(_money(candidates[0].text.strip()))
+    for label in header_lines:
+        key = normalize_upper_text(label.text)
+        if key not in _SUMMARY and key != _NET_YIELD:
+            continue
+        values.setdefault(key, set())
+        if not label.bbox:
+            continue
+        same_row = [line for line in header_amounts
+                    if line.bbox["left"] >= label.bbox["left"] + label.bbox["width"] - .02
+                    and abs(line.bbox["top"] - label.bbox["top"]) < .005]
+        below = [line for line in header_amounts
+                 if abs(line.bbox["left"] - label.bbox["left"]) < .025
+                 and .008 <= line.bbox["top"] - label.bbox["top"] < .04]
+        candidates = same_row or below
+        if len(candidates) == 1:
+            values[key].add(_money(candidates[0].text.strip()))
     periods = {(_date(match[1]), _date(match[2])) for text in texts[:stop]
                if (match := _PERIOD.fullmatch(normalize_upper_text(text)))}
     if any(len(found) != 1 for found in values.values()) or len(periods) != 1:
@@ -71,9 +73,8 @@ def _summary(extraction):
     closing = next(iter(values["SALDO FINAL DO PERIODO"]))
     inflows = abs(next(iter(values["TOTAL DE ENTRADAS"])))
     outflows = abs(next(iter(values["TOTAL DE SAIDAS"])))
-    if opening + inflows - outflows != closing:
-        financial_mismatch(_MESSAGE)
-    return next(iter(periods)), opening, closing, inflows, outflows
+    net_yield = next(iter(values[_NET_YIELD])) if _NET_YIELD in values else Decimal(0)
+    return next(iter(periods)), opening, closing, inflows, outflows, net_yield
 
 
 @dataclass(frozen=True)
@@ -153,7 +154,7 @@ def _regions(sources, extraction):
 
 
 def _parse(extraction):
-    period, opening, closing, inflows, outflows = _summary(extraction)
+    period, opening, closing, inflows, outflows, net_yield = _summary(extraction)
     stream = _body(extraction)
     events, values = _events(stream, extraction)
     rows = []
@@ -164,10 +165,31 @@ def _parse(extraction):
     daily_net = Decimal(0)
     closed_day = True
     section_source = None
+    first_failed = None
+    printed_balances = 0
+    unallocated_yield = net_yield
+
+    def mismatch(page=None):
+        nonlocal first_failed
+        if first_failed is None and day is not None and page is not None:
+            first_failed = (day, page)
+        financial_mismatch(_MESSAGE)
 
     def check_section():
         if section is not None and actual != expected:
-            financial_mismatch(_MESSAGE)
+            mismatch(section_source[0].page)
+
+    def compare_balance(delta, page=None):
+        nonlocal unallocated_yield
+        if not min(Decimal(0), unallocated_yield) <= delta <= max(Decimal(0), unallocated_yield):
+            mismatch(page)
+            return
+        # An explicit period yield can explain changes between printed daily
+        # balances. Keep it in the summary, with no fabricated movement or date.
+        unallocated_yield -= delta
+
+    if opening + inflows - outflows + net_yield != closing:
+        mismatch()
 
     for offset, event in enumerate(events):
         if event.kind == "date":
@@ -189,8 +211,8 @@ def _parse(extraction):
             check_section()
             if not rows or rows[-1].transaction.date != day:
                 raise PdfFinancialValidationError(_MESSAGE)
-            if balance + daily_net != amount:
-                financial_mismatch(_MESSAGE)
+            compare_balance(amount - balance - daily_net, event.label.page)
+            printed_balances += 1
             row = rows[-1]
             sources = (event.label, event.value)
             rows[-1] = replace(row, running_balance=float(amount),
@@ -215,20 +237,26 @@ def _parse(extraction):
     check_section()
     if not rows or not closed_day:
         raise PdfFinancialValidationError(_MESSAGE)
-    if balance != closing:
-        financial_mismatch(_MESSAGE)
+    if closing - balance != unallocated_yield:
+        mismatch()
     if (sum((Decimal(str(row.transaction.amount)) for row in rows if row.transaction.amount > 0), Decimal(0)) != inflows
             or -sum((Decimal(str(row.transaction.amount)) for row in rows if row.transaction.amount < 0), Decimal(0)) != outflows):
-        financial_mismatch(_MESSAGE)
-    return rows
+        mismatch()
+    metrics = dict(printed_opening_balance=float(opening), printed_closing_balance=float(closing),
+                   printed_net_yield=float(net_yield), printed_balance_checks=printed_balances + 1,
+                   financial_controls_validated=1, balance_validation_status="validated")
+    if first_failed:
+        metrics.update(first_failed_control_date=first_failed[0], first_failed_control_page=first_failed[1])
+    return rows, metrics
 
 
 @dataclass(frozen=True, slots=True)
-class NubankOcrLayoutParser:
+class NubankDailyLayoutParser:
     layout_names: frozenset[str] = frozenset({NUBANK_LAYOUT})
 
     def parse(self, *, layout_name: str, lines: list[_PdfLine], context: LayoutSpecificParseContext) -> LayoutSpecificParseResult | None:
         if context.source_extraction is None or not any(normalize_upper_text(line.text) == "MOVIMENTACOES" for line in lines):
             return None
-        return LayoutSpecificParseResult(_parse(context.source_extraction), "layout_specific_nubank_ocr",
-                                        "nubank_ocr_geometry_daily_sections_and_statement_totals_validated")
+        rows, metrics = _parse(context.source_extraction)
+        parser = "layout_specific_nubank_native" if context.is_native_text else "layout_specific_nubank_ocr"
+        return LayoutSpecificParseResult(rows, parser, "nubank_daily_sections_and_printed_totals", metrics)

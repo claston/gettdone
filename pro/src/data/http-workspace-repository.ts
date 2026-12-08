@@ -101,6 +101,14 @@ export interface ApiAnalysis {
     statement_no_activity?: number;
     partial_statement?: number;
     ocr_balance_arithmetic_matches?: number;
+    balance_bounds_unavailable?: number;
+    balance_validation_status?: string;
+    financial_controls_validated?: number;
+    printed_opening_balance?: number | null;
+    printed_closing_balance?: number | null;
+    printed_net_yield?: number | null;
+    first_failed_control_date?: string | null;
+    first_failed_control_page?: number | null;
   } | null;
   preview_transactions?: ApiTransaction[];
   reviewed_at?: string | null;
@@ -1129,6 +1137,9 @@ function mapBalanceCheck(value: unknown): BalanceCheck | undefined {
       typeof check.reference_line === "number"
         ? check.reference_line
         : undefined,
+    ...(typeof check.net_yield === "number" && Number.isFinite(check.net_yield)
+      ? { netYield: check.net_yield }
+      : {}),
   };
 }
 
