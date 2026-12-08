@@ -116,6 +116,31 @@ def test_true_conflicts_still_require_review():
     assert source["holder_name"] == source["holder_tax_id"] == ""
 
 
+@pytest.mark.parametrize("representation", ["native", "ocr"])
+def test_statement_verification_appendix_is_not_holder_evidence(representation):
+    title = "Extrato de conta corrente"
+    pages = [
+        (title, "Dados da conta", "Nome", "EMPRESA AURORA LTDA", "Documento", "12.345.678/0001-90",
+         "Agência", "0001", "Conta", "00123-4", "DATA TIPO DESCRIÇÃO VALOR SALDO CONTRAPARTE",
+         "01/09/2026 Entrada PIX 10,00 10,00"),
+        (title, "DATA TIPO DESCRIÇÃO VALOR SALDO CONTRAPARTE", "02/09/2026 Entrada PIX 10,00 20,00"),
+        (title, "Informações do Comprovante", "Código da autenticação",
+         "a1234567-1234-4567-abcd-abcc12345678", "Ouvidoria", "ouvidoria@emissor.example",
+         "CNPJ: 98.765.432/0001-10"),
+    ]
+    if representation == "native":
+        source = identify_native_statement({"bank_code": "197"}, raw_bytes=generate_native_text_pdf(tuple(pages)), page_texts=[])
+    else:
+        source = identify_statement({"bank_code": "197"}, page_texts=["\n".join(page) for page in pages], representation="ocr")
+    assert source["confidence"] == "strong"
+    assert source["holder_name"] == "EMPRESA AURORA LTDA"
+    assert source["holder_tax_id"] == "12345678000190"
+    assert source["branch"] == "0001"
+    assert source["account_number"] == "00123-4"
+    assert len(source["accounts"]) == 1
+    assert {ref["page"] for ref in source["references"]} == {1}
+
+
 def test_fund_can_be_the_actual_account_holder():
     source = identify_statement({}, page_texts=[
         "EXTRATO DE CONTA CORRENTE\nFUNDO MUNICIPAL EXEMPLO | CNPJ: 12.345.678/0001-90\n"

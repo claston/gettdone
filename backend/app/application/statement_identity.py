@@ -9,7 +9,7 @@ from app.application.organization_suggestions import build_source_evidence
 
 TAX = r"(?:\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})(?!\d|[./-]\d)"
 FORMATTED_TAX = r"(?:\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2})"
-IDENTITY_VERSION = 7
+IDENTITY_VERSION = 8
 MASKED_TAX = r"(?=[\d.*•/-]*[*•])[\d.*•/-]{11,22}"
 IDENTIFIER = r"\d[\d.]*(?:-[\dXx]+)?(?=$|[\s/|A-Za-zÀ-ÿ])"
 ORIGIN_LABEL = r"(?:COOPERATIVA|COOP\.?|AG[EÊ]NCIA|(?<![A-ZÀ-Ÿ])AG\.?|CONTA(?:\s+(?:CORRENTE|INVESTIMENTO))?|C/C|CC|BANCO)"
@@ -207,6 +207,7 @@ def _header_blocks(text, *, issue_codes=None):
         if (dated_movement or fund_section
                 or "VALORES EM R$" in plain
                 or plain.startswith(("HISTORICO DE MOVIMENTACAO", "MOVIMENTACOES", "LANCAMENTOS"))
+                or re.fullmatch(r"INFORMACOES\s+DO\s+COMPROVANTE\s*:?", plain)
                 or plain.startswith(("FALE COM NOSSA CENTRAL", "OUVIDORIA:", "SAC:", "©", "COPYRIGHT"))
                 or plain == "DATA"
                 or plain.startswith("NOME ") and "DATA DE PAGAMENTO" in plain
