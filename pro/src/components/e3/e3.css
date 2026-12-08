@@ -2180,6 +2180,26 @@
   color: #607482;
   white-space: normal;
 }
+
+.w-app .e3-balance-value small {
+  display: block;
+  margin-top: 0.2rem;
+  color: #607482;
+  font-weight: normal;
+  white-space: normal;
+}
+
+.e3-balance-breakdown {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.55rem 1rem;
+}
+
+.e3-balance-breakdown dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .w-app .ef-table-filters {
   display: flex;
   align-items: end;
