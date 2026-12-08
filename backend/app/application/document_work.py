@@ -93,6 +93,15 @@ class DocumentWork:
                         AND j.result_payload->'analysis'->'financial_document'<>'null'::jsonb THEN j.result_analysis_id END) AS analysis_id,
                     a.version,COALESCE(a.client_id,x.client_id) AS client_id,c.name AS client_name,l.state AS lifecycle,
                     {self._delete_blocker_sql()} AS delete_blocker,
+                    CASE WHEN j.status='failed' THEN CASE
+                        WHEN j.failure_code IN ('MaxPagesPerFileExceededError','pages_limit_exceeded','ocr_pages_limit_exceeded')
+                            THEN 'file_page_limit'
+                        WHEN j.failure_code IN ('monthly_pages_quota_exceeded','pro_monthly_pages_quota_exceeded','ConversionProQuotaError')
+                            OR (j.failure_code IN ('QuotaExceededError','quota_exceeded') AND j.identity->>'quota_mode'='pages')
+                            THEN 'page_quota'
+                        WHEN j.failure_code IN ('QuotaExceededError','quota_exceeded','weekly_quota_exceeded')
+                            THEN 'conversion_quota'
+                    END END AS failure_reason,
                     (a.analysis_id IS NOT NULL AND COALESCE(a.metadata->'financial_document','null'::jsonb)='null'::jsonb) AS can_send,
                     CASE WHEN a.metadata->>'file_type'='pdf'
                         AND COALESCE(a.metadata->'financial_document','null'::jsonb)='null'::jsonb

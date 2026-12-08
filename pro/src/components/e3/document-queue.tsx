@@ -6,6 +6,15 @@ import { formatImportTime, ImportReference } from "./import-reference";
 const importLabel = (document: WorkItem) =>
   JSON.stringify([document.filename, formatImportTime(document.created_at)]);
 
+const failureMessages: Record<
+  NonNullable<WorkItem["failure_reason"]>,
+  string
+> = {
+  page_quota: "Franquia de páginas insuficiente",
+  conversion_quota: "Limite de conversões atingido",
+  file_page_limit: "Limite de páginas por arquivo excedido",
+};
+
 function DocumentStatus({
   document,
   open,
@@ -43,7 +52,9 @@ function DocumentStatus({
         <Check size={13} />
       )}
       {document.status === "failed"
-        ? "Não foi possível extrair os dados"
+        ? (document.failure_reason &&
+            failureMessages[document.failure_reason]) ||
+          "Não foi possível extrair os dados"
         : statusNames[document.work_status]}
     </span>
   );
