@@ -91,6 +91,38 @@ beforeEach(() => {
   });
 });
 
+it("shows page allowance and file limits as distinct import failures", async () => {
+  const failures = [
+    ["Extrato.pdf", "page_quota"],
+    ["Extrato longo.pdf", "file_page_limit"],
+    ["Extrato sem franquia.pdf", "conversion_quota"],
+    ["Extrato com erro.pdf", null],
+  ];
+  mocks.request.mockResolvedValue({
+    items: failures.map(([filename, failure_reason], index) => ({
+      job_id: `failed-${index}`,
+      filename,
+      failure_reason,
+      status: "failed",
+      work_status: "processing",
+      analysis_id: null,
+    })),
+    total: failures.length,
+    counts: { all: failures.length, pending: failures.length },
+    next_offset: null,
+  });
+  render(<E3App />);
+
+  expect(
+    await screen.findByText("Franquia de páginas insuficiente"),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Limite de páginas por arquivo excedido"),
+  ).toBeVisible();
+  expect(screen.getByText("Limite de conversões atingido")).toBeVisible();
+  expect(screen.getByText("Não foi possível extrair os dados")).toBeVisible();
+});
+
 it("continues the same filtered queue when its next pending document is on another page", async () => {
   mocks.query = "tab=all&client=client-a";
   mocks.request.mockImplementation((path: string) => {

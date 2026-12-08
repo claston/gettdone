@@ -47,6 +47,40 @@ def test_queue_distinguishes_unverified_pdf_balance_from_extraction_divergence(d
         assert work.list(scope.actor_id)['items'][0]['balance_status'] == expected
 
 
+def test_queue_classifies_failed_jobs_without_exposing_worker_messages(database):
+    from app.application.conversion.conversion_batch import ConversionBatch
+
+    repo, _, _, _, batches, _ = database
+    scope, _ = prepare(database)
+    example = batches.get(scope.job_id).job
+    failures = [
+        ('QuotaExceededError', 'pages', 'page_quota'),
+        ('QuotaExceededError', 'document_conversion', 'conversion_quota'),
+        ('monthly_pages_quota_exceeded', 'pages', 'page_quota'),
+        ('pro_monthly_pages_quota_exceeded', 'document_conversion', 'page_quota'),
+        ('MaxPagesPerFileExceededError', 'pages', 'file_page_limit'),
+        ('InvalidFileContentError', 'pages', None),
+    ]
+    key = uuid4().hex
+    batch = ConversionBatch.create(
+        identity_type='user', identity_id=scope.actor_id, files_count=len(failures), idempotency_key=key,
+    )
+    jobs = [
+        replace(example, job_id=f'job_{key}_{i}', batch_id=batch.batch_id,
+                idempotency_key=f'{key}:{i}', identity=replace(example.identity, quota_mode=mode))
+        for i, (_, mode, _) in enumerate(failures)
+    ]
+    batches.create(batch=batch, jobs=jobs)
+    for job, (code, _, _) in zip(jobs, failures, strict=True):
+        batches.mark_failed(job.job_id, code=code, message='Private worker error detail')
+
+    items = {item['job_id']: item for item in DocumentWork(repo).list(scope.actor_id)['items']}
+    assert items[scope.job_id]['failure_reason'] is None
+    for job, (_, _, expected) in zip(jobs, failures, strict=True):
+        assert items[job.job_id]['failure_reason'] == expected
+        assert 'failure_message' not in items[job.job_id]
+
+
 def test_report_totals_do_not_depend_on_page_size(database):
     from tests.test_financial_center import add_document, adopt, query
     repo, scope, *_ = database
