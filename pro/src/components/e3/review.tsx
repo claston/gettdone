@@ -45,6 +45,7 @@ import { ReviewHistory } from "./review-history";
 import { ReimportDocument } from "./reimport-document";
 import { DocumentOptions } from "./document-options";
 import { ImportReference } from "./import-reference";
+import { StatementBalance } from "./statement-balance";
 import { ReviewPanels } from "@/components/workspace/review-panels";
 export function Review({
   id,
@@ -364,6 +365,17 @@ export function Review({
         token: (old?.token ?? 0) + 1,
       }));
     }
+  }
+  function showOriginalPage(page: number) {
+    setReading(undefined);
+    setDrawing(null);
+    setOriginalPage(page);
+    setMobileOriginal(true);
+    setNavigation((old) => ({
+      page,
+      regions: [],
+      token: (old?.token ?? 0) + 1,
+    }));
   }
   function select(rowId: string, page = originalPage, fromEditor = false) {
     const row = rows.find((r) => r.id === rowId);
@@ -705,7 +717,15 @@ export function Review({
                 );
             }}
           />
-          {!evidence && (
+          {!evidence && conversion.pdf && (
+            <StatementBalance
+              doc={doc}
+              rows={rows}
+              conversion={conversion}
+              onShowPage={showOriginalPage}
+            />
+          )}
+          {!evidence && !conversion.pdf && (
             <div className="w-balance">
               <div>
                 <small>Saldo inicial no extrato</small>
@@ -803,17 +823,7 @@ export function Review({
                 }
                 groupByPage={groupByPage}
                 onGroupChange={setGroupByPage}
-                onSourcePage={(p) => {
-                  setReading(undefined);
-                  setDrawing(null);
-                  setOriginalPage(p);
-                  setMobileOriginal(true);
-                  setNavigation((old) => ({
-                    page: p,
-                    regions: [],
-                    token: (old?.token ?? 0) + 1,
-                  }));
-                }}
+                onSourcePage={showOriginalPage}
                 onLocateTransaction={(rowId, options) => {
                   locate(rowId, options);
                   if (options?.scroll !== false) setMobileOriginal(true);

@@ -181,6 +181,13 @@ export function DocumentQueue({
                     timestamp={d.created_at}
                     jobId={showId ? d.job_id : undefined}
                   />
+                  {d.balance_status && (
+                    <span className="e3-balance-warning">
+                      {d.balance_status === "review_required"
+                        ? "Saldo precisa de conferência"
+                        : "Saldo ainda não conferido"}
+                    </span>
+                  )}
                 </>
               );
               return (

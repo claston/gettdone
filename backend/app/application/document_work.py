@@ -94,6 +94,15 @@ class DocumentWork:
                     a.version,COALESCE(a.client_id,x.client_id) AS client_id,c.name AS client_name,l.state AS lifecycle,
                     {self._delete_blocker_sql()} AS delete_blocker,
                     (a.analysis_id IS NOT NULL AND COALESCE(a.metadata->'financial_document','null'::jsonb)='null'::jsonb) AS can_send,
+                    CASE WHEN a.metadata->>'file_type'='pdf'
+                        AND COALESCE(a.metadata->'financial_document','null'::jsonb)='null'::jsonb
+                        AND l.state IN ('prepared','candidate') THEN CASE
+                            WHEN a.metadata->'statement_balance_check'->>'difference' IS NOT NULL
+                                OR a.metadata#>>'{{pdf_processing_metrics,balance_validation_status}}'='review_required'
+                                THEN 'review_required'
+                            WHEN COALESCE(a.metadata#>>'{{pdf_processing_metrics,financial_controls_validated}}','0')<>'1'
+                                THEN 'unverified' END
+                    END AS balance_status,
                     CASE WHEN l.state IN ('accepted','legacy_accepted') THEN 'sent'
                         WHEN j.status<>'completed' THEN 'processing'
                         WHEN a.analysis_id IS NULL THEN CASE

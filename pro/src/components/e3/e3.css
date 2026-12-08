@@ -2521,6 +2521,23 @@ body:has(.w-app) #privacy-preferences-link {
 .w-app .w-review-data .w-balance > div:last-child {
   grid-column: auto;
 }
+.w-app .w-review-data section.w-balance {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+.w-app .w-review-data section.w-balance.warning {
+  background: #fff9ef;
+  border-color: #ecd9ba;
+}
+.w-app section.w-balance > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+.w-app section.w-balance [role="alert"],
+.w-app .w-task-name .e3-balance-warning {
+  color: #854d0e;
+  font-weight: 600;
+}
 .w-app .e3-insertion-account {
   margin-bottom: 12px;
 }

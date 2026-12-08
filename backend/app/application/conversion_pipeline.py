@@ -418,8 +418,9 @@ class ConversionPipeline:
             opening_balance=opening_balance,
             closing_balance=closing_balance,
             statement_balance_check=(statement_balance_check(opening_balance, total_inflows, total_outflows,
-                closing_balance, len(transactions)) if any("printed_summary_balance_mismatch" in row.warnings
-                for row in selected_canonical_transactions) else None),
+                closing_balance, len(transactions), net_yield=(parse_metrics or {}).get("printed_net_yield"))
+                if ("printed_net_yield" in (parse_metrics or {}) or any("printed_summary_balance_mismatch" in row.warnings
+                for row in selected_canonical_transactions)) else None),
             bank_name=bank_name,
             bank_branch=bank_branch,
             account_number=account_number,

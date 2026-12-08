@@ -1,9 +1,8 @@
-# Nubank: movimentos e controles diários no OCR
+# Nubank: movimentos e controles diários no PDF
 
-O parser `layout_specific_nubank_ocr` trata extratos Nubank com o bloco
-`Movimentações` e evidência geométrica Textract. O caminho de texto nativo
-continua disponível. Os modos Textract `text` e `analysis` usam a mesma
-conferência financeira específica.
+O leitor de blocos diários recebe texto com coordenadas da camada nativa do PDF
+ou do Textract. Os modos Textract `text` e `analysis` e o leitor nativo usam a
+mesma conferência financeira quando identificam os controles do extrato.
 
 Cada valor precisa estar na coluna monetária e alinhado com exatamente um
 rótulo de movimento, total ou saldo. A seção `Total de entradas` ou
@@ -21,9 +20,11 @@ pelo saldo do dia anterior. A origem do movimento, do valor e de seu bloco
 A validação exige, com aritmética decimal:
 
 - soma dos movimentos de cada bloco igual ao total impresso;
-- abertura ou saldo diário anterior mais movimentos do dia igual ao próximo saldo;
+- abertura ou saldo diário anterior mais movimentos do dia igual ao próximo saldo,
+  considerando os ajustes compatíveis com o rendimento líquido explícito do período;
 - entradas e saídas do período iguais aos totais do resumo;
-- fechamento do período igual à abertura mais entradas menos saídas;
+- fechamento do período igual à abertura mais entradas menos saídas e mais o
+  rendimento líquido informado no resumo, quando disponível;
 - datas válidas, crescentes e dentro do período solicitado.
 
 Valores ilegíveis, células duplicadas, falta de geometria, valores
@@ -35,6 +36,11 @@ A abertura e o fechamento impressos no resumo Nubank têm precedência
 sobre a estimativa a partir de um movimento com saldo. Isso evita deduzir
 uma abertura incorreta quando o primeiro saldo diário aparece somente
 depois de vários movimentos. O resumo é lido antes de `Movimentações`.
+
+O rendimento líquido informado no resumo entra no cálculo como um total do
+período. Os lançamentos conservam as datas e os sinais que aparecem em seus
+blocos. A Central mostra o saldo informado ao lado do cálculo e abre a página
+da primeira divergência quando a leitura fornece essa referência.
 
 ## Evidência local
 

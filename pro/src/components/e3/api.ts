@@ -79,6 +79,7 @@ export type DocumentDeletionTarget = {
 
 export type WorkItem = DocumentDeletionTarget & {
   can_send?: boolean;
+  balance_status?: "review_required" | "unverified" | null;
   batch_id: string;
   status: string;
   analysis_id: string | null;

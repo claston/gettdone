@@ -346,6 +346,10 @@ def _build_pdf_processing_metrics(
         "non_cash_entries_excluded": int(parse_metrics.get("non_cash_entries_excluded", 0)),
         "financial_controls_validated": int(parse_metrics.get("financial_controls_validated", 0)),
         "printed_balance_checks": int(parse_metrics.get("printed_balance_checks", 0)),
+        **{key: parse_metrics[key] for key in (
+            "printed_opening_balance", "printed_closing_balance", "printed_net_yield",
+            "first_failed_control_date", "first_failed_control_page",
+        ) if key in parse_metrics},
         "balance_validation_status": str(parse_metrics.get("balance_validation_status", "not_evaluated")),
         "statement_rows_expected": int(parse_metrics.get("statement_rows_expected", 0)),
         "statement_rows_parsed": int(parse_metrics.get("statement_rows_parsed", 0)),
