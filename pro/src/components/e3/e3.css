@@ -2189,6 +2189,123 @@
   white-space: normal;
 }
 
+.w-app .e3-balance-value time {
+  white-space: nowrap;
+}
+
+.w-app .e3-balance-value .e3-balance-warning {
+  color: #875312;
+  font-weight: 600;
+}
+
+.e3-monthly-report {
+  container: e3-monthly-report / inline-size;
+}
+
+.ef-app .e3-monthly-table {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid #dbe5ed;
+  border-radius: 7px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.e3-monthly-table :is(th, td) {
+  padding: 12px clamp(8px, 1.2vw, 16px);
+  text-align: left;
+}
+
+.e3-monthly-table thead th {
+  background: #eef3f7;
+  color: #405e73;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.e3-monthly-table thead th:first-child {
+  width: 13%;
+}
+
+.e3-monthly-table thead th:is(:nth-child(2), :last-child) {
+  width: 22%;
+}
+
+.e3-monthly-table tbody :is(th, td) {
+  border-top: 1px solid #e3ebf1;
+}
+
+.e3-monthly-table tbody th,
+.e3-monthly-table tbody td:last-child {
+  background: #f6f9fb;
+}
+
+.e3-monthly-table .e3-monthly-number {
+  text-align: right;
+}
+
+.e3-monthly-table .ef-amount-link {
+  max-width: 100%;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.e3-monthly-label {
+  display: none;
+}
+
+@container e3-monthly-report (max-width: 49rem) {
+  .ef-app .e3-monthly-table {
+    display: block;
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+
+  .e3-monthly-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .e3-monthly-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+
+  .e3-monthly-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 1px solid #dbe5ed;
+    border-radius: 7px;
+    overflow: hidden;
+    background: #fff;
+  }
+
+  .e3-monthly-table tbody :is(th, td) {
+    padding: 10px 12px;
+    text-align: left;
+    border: 0;
+  }
+
+  .e3-monthly-table tbody :is(th, td:last-child) {
+    grid-column: 1 / -1;
+  }
+
+  .e3-monthly-label {
+    display: block;
+    margin-bottom: 4px;
+    color: #536b7e;
+    font-size: 0.75rem;
+  }
+}
+
 .e3-balance-breakdown {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
