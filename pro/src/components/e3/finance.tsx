@@ -47,6 +47,11 @@ const titles: Record<string, string> = {
   accounts: "Contas bancárias",
   statements: "Extratos recebidos",
 };
+const monthlyMovements = [
+  { label: "Entradas", direction: "in", total: "inflows" },
+  { label: "Saídas", direction: "out", total: "outflows" },
+  { label: "Variação dos movimentos", direction: "all", total: "net" },
+] as const;
 function UnavailableBalance() {
   return (
     <details className="e3-balance-info">
@@ -566,94 +571,108 @@ export function Finance({
                   <h2>Resumo mensal</h2>
                   <span>Valores em {currency} · movimentos recebidos</span>
                 </div>
-                <div
-                  className="ef-report-scroll"
-                  tabIndex={0}
-                  aria-label="Resumo mensal por período"
-                >
-                  <table className="ef-report-table">
-                    <thead>
-                      <tr>
-                        <th>Movimentação bancária</th>
-                        {periods.map((m) => (
-                          <th key={m}>{monthLabel(m)}</th>
+                <div className="e3-monthly-report">
+                  <table
+                    className="e3-monthly-table"
+                    role="table"
+                    aria-label={`Resumo mensal em ${currency}`}
+                  >
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th scope="col" role="columnheader">
+                          Mês
+                        </th>
+                        <th scope="col" role="columnheader">
+                          Saldo inicial
+                        </th>
+                        {monthlyMovements.map(({ label, direction }) => (
+                          <th
+                            key={direction}
+                            scope="col"
+                            role="columnheader"
+                            className="e3-monthly-number"
+                          >
+                            {label}
+                          </th>
                         ))}
+                        <th scope="col" role="columnheader">
+                          Saldo final
+                        </th>
                       </tr>
                     </thead>
-                    <tbody>
-                      {[
-                        ["Saldo inicial", "opening"],
-                        ["Entradas", "in"],
-                        ["Saídas", "out"],
-                        ["Transferências recebidas", "transfer-in"],
-                        ["Transferências enviadas", "transfer-out"],
-                        ["Variação dos movimentos", "all"],
-                        ["Saldo final", "closing"],
-                      ].map(([label, kind]) => (
-                        <tr
-                          key={kind}
-                          className={
-                            ["opening", "all", "closing"].includes(kind)
-                              ? "ef-total-row"
-                              : ""
-                          }
-                        >
-                          <th>{label}</th>
-                          {periods.map((m) => {
-                            const balance = balanceFor(currency, m);
-                            const t = totals(
-                              data.reports.filter((r) => r.month === m),
-                              currency,
-                            );
-                            return (
-                              <td key={m}>
-                                {["in", "out", "all"].includes(kind) ? (
+                    <tbody role="rowgroup">
+                      {periods.map((month) => {
+                        const balance = balanceFor(currency, month);
+                        const monthlyTotals = totals(
+                          data.reports.filter((r) => r.month === month),
+                          currency,
+                        );
+                        const label = monthLabel(month);
+                        return (
+                          <tr key={month} role="row" aria-label={label}>
+                            <th scope="row" role="rowheader">
+                              {label}
+                            </th>
+                            <td role="cell">
+                              <span
+                                className="e3-monthly-label"
+                                aria-hidden="true"
+                              >
+                                Saldo inicial
+                              </span>
+                              <BalanceValue
+                                point={balance?.opening}
+                                currency={currency}
+                                show={() => showBalance(balance)}
+                              />
+                            </td>
+                            {monthlyMovements.map(
+                              ({ label: movement, direction, total }) => (
+                                <td
+                                  key={direction}
+                                  role="cell"
+                                  className="e3-monthly-number"
+                                >
+                                  <span
+                                    className="e3-monthly-label"
+                                    aria-hidden="true"
+                                  >
+                                    {movement}
+                                  </span>
                                   <button
-                                    className={`ef-amount-link ${kind === "in" ? "ef-in" : ""}`}
+                                    className={`ef-amount-link ${direction === "in" ? "ef-in" : ""}`}
                                     onClick={() =>
                                       compose(
-                                        `${label} · ${monthLabel(m)}`,
-                                        kind,
-                                        m,
+                                        `${movement} · ${label}`,
+                                        direction,
+                                        month,
                                         undefined,
                                         currency,
                                       )
                                     }
                                   >
-                                    {amount(
-                                      kind === "in"
-                                        ? t.inflows
-                                        : kind === "out"
-                                          ? t.outflows
-                                          : t.net,
-                                      currency,
-                                    )}
+                                    {amount(monthlyTotals[total], currency)}
                                   </button>
-                                ) : kind.startsWith("transfer") ? (
-                                  <span className="ef-unavailable">
-                                    Ainda não separadas
-                                  </span>
-                                ) : (
-                                  <BalanceValue
-                                    point={
-                                      kind === "opening"
-                                        ? balance?.opening
-                                        : balance?.closing
-                                    }
-                                    currency={currency}
-                                    show={() => showBalance(balance)}
-                                    difference={
-                                      kind === "closing"
-                                        ? balance?.difference
-                                        : null
-                                    }
-                                  />
-                                )}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
+                                </td>
+                              ),
+                            )}
+                            <td role="cell">
+                              <span
+                                className="e3-monthly-label"
+                                aria-hidden="true"
+                              >
+                                Saldo final
+                              </span>
+                              <BalanceValue
+                                point={balance?.closing}
+                                currency={currency}
+                                show={() => showBalance(balance)}
+                                difference={balance?.difference}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
