@@ -9,7 +9,7 @@ from app.application.organization_suggestions import build_source_evidence
 
 TAX = r"(?:\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})(?!\d|[./-]\d)"
 FORMATTED_TAX = r"(?:\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2})"
-IDENTITY_VERSION = 7
+IDENTITY_VERSION = 9
 MASKED_TAX = r"(?=[\d.*•/-]*[*•])[\d.*•/-]{11,22}"
 IDENTIFIER = r"\d[\d.]*(?:-[\dXx]+)?(?=$|[\s/|A-Za-zÀ-ÿ])"
 ORIGIN_LABEL = r"(?:COOPERATIVA|COOP\.?|AG[EÊ]NCIA|(?<![A-ZÀ-Ÿ])AG\.?|CONTA(?:\s+(?:CORRENTE|INVESTIMENTO))?|C/C|CC|BANCO)"
@@ -273,8 +273,27 @@ def _unlabelled_holder(value):
     return name if name and not resolve_bank_code_from_name(name) else ""
 
 
-def _adjacent_holders(block, *, statement_title=False, issue_codes=None):
-    """Accept unlabeled names only beside an explicit origin account or owner tax field."""
+def _itau_monthly_mailing_holders(block):
+    """The monthly account cover prints the recipient between postal routing and the street."""
+    heading = " ".join(_plain(line) for _, line in block[:4])
+    if not re.match(r"^EXTRATO\s*MENSAL\s+AG\s+\d{4}\s+CC\s+\d{5}-\d(?!\d)", heading):
+        return
+    for position in range(3, min(10, len(block) - 3)):
+        if not re.match(r"^(?:CTC|CDD)\s+\S", _plain(block[position][1])):
+            continue
+        ref, recipient = block[position + 1]
+        street = _plain(block[position + 2][1])
+        postal_address = block[position + 3:position + 8]
+        if (re.match(r"^(?:R|RUA|AV|AVENIDA|AL|ALAMEDA|PCA|PRACA|ESTRADA|RODOVIA|TRAVESSA)\.?\s+\S", street)
+                and any(re.match(r"^\d{5}-\d{3}\s+[A-Z]", _plain(line)) for _, line in postal_address)
+                and (name := _unlabelled_holder(recipient))):
+            yield name, "", (ref,)
+
+
+def _adjacent_holders(block, *, bank_code="", statement_title=False, issue_codes=None):
+    """Accept unlabeled names only with supporting evidence in the account header."""
+    if bank_code == "341":
+        yield from _itau_monthly_mailing_holders(block)
     origin = any(re.match(r"^(?:CONTA(?:\s+(?:CORRENTE|INVESTIMENTO))?|C/C|CC)\s*:?\s*" + IDENTIFIER,
                           _plain(line)) for _, line in block)
     account_section = any(_plain(line) == "DADOS DA CONTA" for _, line in block)
@@ -407,7 +426,8 @@ def identify_statement(analysis, *, page_texts=(), representation="native"):
             block_has_account = any(re.match(r"^(?:CONTA(?:\s+(?:CORRENTE|INVESTIMENTO))?|C/C|CC)\s*:?\s*" + IDENTIFIER,
                                              _plain(value)) for _, value in block)
             for name, tax, refs in _adjacent_holders(
-                block, statement_title=bool(re.search(r"(?im)^\s*EXTRATO(?:\s|$)", text)), issue_codes=issue_codes,
+                block, bank_code=source["bank_code"],
+                statement_title=bool(re.search(r"(?im)^\s*EXTRATO(?:\s|$)", text)), issue_codes=issue_codes,
             ):
                 if name:
                     holders.setdefault(" ".join(_plain(name).split()), name)

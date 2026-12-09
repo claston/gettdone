@@ -4,6 +4,48 @@ import pytest
 
 from app.application.statement_identity import identify_statement
 
+ITAU_MONTHLY_HEADING = "extrato\nmensal\nag 0123 cc 00123-4\nago 2026\n001|002"
+ITAU_MAILING_BLOCK = (
+    "CTC CENTRO DISTRIBUICAO PL1\n"
+    "COMERCIO AURORA LTDA\n"
+    "R DAS FLORES 123\n"
+    "086237\n"
+    "CENTRO\n"
+    "1234567890123456789012345678901234\n"
+    "01000-000  SAO PAULO  SP  REM-C"
+)
+
+
+@pytest.mark.parametrize("representation", ["native", "ocr"])
+@pytest.mark.parametrize("heading", [
+    ITAU_MONTHLY_HEADING,
+    "extrato mensal   ag 0123 cc 00123-4ago 2026 001|002",
+])
+def test_itau_monthly_mailing_recipient_identifies_the_account_holder(heading, representation):
+    source = identify_statement({"bank_code": "341"}, representation=representation, page_texts=[
+        f"{heading}\n{ITAU_MAILING_BLOCK}\nData Descrição Valor\n"
+        "01/08/2026 PIX CONTRAPARTE CNPJ 98.765.432/0001-10 10,00",
+        ITAU_MONTHLY_HEADING.replace("001|002", "002|002"),
+    ])
+    assert source["holder_name"] == "COMERCIO AURORA LTDA"
+    assert source["holder_tax_id"] == ""
+    assert source["branch"] == "0123"
+    assert source["account_number"] == "00123-4"
+    assert source["confidence"] == "source_account"
+    assert {"page": 1, "line": len(heading.splitlines()) + 2} in source["references"]
+
+
+@pytest.mark.parametrize("heading,mailing,bank", [
+    (ITAU_MONTHLY_HEADING, ITAU_MAILING_BLOCK, "001"),
+    (ITAU_MONTHLY_HEADING + "\nData Descrição Valor", ITAU_MAILING_BLOCK, "341"),
+    (ITAU_MONTHLY_HEADING, ITAU_MAILING_BLOCK.replace("01000-000", "12345678901234"), "341"),
+    (ITAU_MONTHLY_HEADING, ITAU_MAILING_BLOCK.replace("R DAS FLORES 123", "NOME DE TERCEIRO"), "341"),
+    (ITAU_MONTHLY_HEADING, ITAU_MAILING_BLOCK.replace("COMERCIO AURORA LTDA\n", ""), "341"),
+])
+def test_mailing_block_without_full_itau_header_evidence_is_not_a_holder(heading, mailing, bank):
+    source = identify_statement({"bank_code": bank}, page_texts=[f"{heading}\n{mailing}"])
+    assert source["holder_name"] == source["holder_tax_id"] == ""
+
 
 @pytest.mark.parametrize("timestamp", ["30/05/2026, 15:12 Internet Banking", "01/09/2026 13:53:41"])
 def test_generation_timestamp_before_identity_does_not_end_header(timestamp):
