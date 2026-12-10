@@ -27,6 +27,7 @@ export type PreparedDocument = {
       statement_account?: {
         bank_code?: string;
         bank_branch?: string;
+        cooperative?: string;
         account_number?: string;
       };
       source_page?: number;
@@ -37,7 +38,13 @@ export type PreparedDocument = {
   blockers: string[];
   net_amount: string;
   movement_period: { start: string | null; end: string | null };
-  accounts: Array<{ id: string; name: string; account_number: string }>;
+  accounts: Array<{
+    id: string;
+    name: string;
+    bank_code?: string;
+    branch?: string;
+    account_number: string;
+  }>;
 };
 export type ImportPreview = {
   token: string;
