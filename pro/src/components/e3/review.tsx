@@ -97,9 +97,10 @@ export function Review({
     [confirm, setConfirm] = useState(false),
     [history, setHistory] = useState(false),
     [format, setFormat] = useState(false),
-    [registration, setRegistration] = useState<"client" | "account" | null>(
-      null,
-    ),
+    [registration, setRegistration] = useState<{
+      kind: "client" | "account";
+      trigger: HTMLButtonElement;
+    } | null>(null),
     [discardReload, setDiscardReload] = useState(false),
     [originalPage, setOriginalPage] = useState(1),
     [mobileOriginal, setMobileOriginal] = useState(false),
@@ -125,6 +126,7 @@ export function Review({
     setClient(d.client_id ?? "");
     setNewClient(undefined);
     setNewAccounts({});
+    setRegistration(null);
     destination.current = null;
     setMapping(
       Object.fromEntries(d.movements.map((r) => [r.id, r.account_id ?? ""])),
@@ -170,7 +172,8 @@ export function Review({
   const unresolved = !!pending || conflict;
   const identityDirty =
     !!doc &&
-    (client !== (doc.client_id ?? "") ||
+    (!!registration ||
+      client !== (doc.client_id ?? "") ||
       doc.movements.some(
         (r) => (mapping[r.id] ?? "") !== (r.account_id ?? ""),
       ));
@@ -623,6 +626,7 @@ export function Review({
         className="w-review-grid"
         dataFirst
         originalLabel="original"
+        keepOpen={!!registration}
       >
         <section
           className={`w-review-data ${!mobileOriginal ? "mobile-active" : ""}`}
@@ -647,7 +651,9 @@ export function Review({
               <select
                 aria-label="Cliente"
                 value={client}
-                disabled={busy || accepted || dirty || unresolved}
+                disabled={
+                  busy || accepted || dirty || unresolved || !!registration
+                }
                 onChange={(e) => chooseClient(e.target.value)}
               >
                 <option value="">Identificar cliente</option>
@@ -682,7 +688,14 @@ export function Review({
                 {key}
                 <select
                   aria-label={key}
-                  disabled={busy || accepted || dirty || unresolved || !client}
+                  disabled={
+                    busy ||
+                    accepted ||
+                    dirty ||
+                    unresolved ||
+                    !client ||
+                    !!registration
+                  }
                   value={
                     members.every(
                       (r) => mapping[r.id] === mapping[members[0].id],
@@ -720,15 +733,29 @@ export function Review({
             <div className="inline-actions e3-identification-actions">
               <button
                 className="text-button"
-                disabled={busy || dirty || unresolved}
-                onClick={() => setRegistration("client")}
+                disabled={busy || dirty || unresolved || !!registration}
+                aria-expanded={registration?.kind === "client"}
+                onClick={(event) =>
+                  setRegistration({
+                    kind: "client",
+                    trigger: event.currentTarget,
+                  })
+                }
               >
                 Cadastrar cliente
               </button>
               <button
                 className="text-button"
-                disabled={busy || dirty || unresolved || !client}
-                onClick={() => setRegistration("account")}
+                disabled={
+                  busy || dirty || unresolved || !client || !!registration
+                }
+                aria-expanded={registration?.kind === "account"}
+                onClick={(event) =>
+                  setRegistration({
+                    kind: "account",
+                    trigger: event.currentTarget,
+                  })
+                }
               >
                 Cadastrar conta
               </button>
@@ -738,6 +765,7 @@ export function Review({
                   busy ||
                   dirty ||
                   unresolved ||
+                  !!registration ||
                   !client ||
                   (!doc.movements.length && !evidence) ||
                   doc.movements.some((r) => !mapping[r.id])
@@ -758,7 +786,34 @@ export function Review({
               </button>
             </div>
           )}
-          {identityDirty && (
+          {registration?.kind === "client" && (
+            <Registration
+              kind="client"
+              batchId={doc.batch_id}
+              jobId={doc.job_id}
+              clients={catalog.clients}
+              useExisting={chooseClient}
+              useDraft={(draft) => chooseClient(NEW_DOCUMENT_CLIENT, draft)}
+              close={() => setRegistration(null)}
+              returnFocusTo={registration.trigger}
+            />
+          )}
+          {registration?.kind === "account" && (
+            <Registration
+              kind="account"
+              close={() => setRegistration(null)}
+              returnFocusTo={registration.trigger}
+              useDraft={(draft) => {
+                const id = crypto.randomUUID();
+                setNewAccounts((accounts) => ({ ...accounts, [id]: draft }));
+                if (groups.size === 1)
+                  setMapping(
+                    Object.fromEntries(doc.movements.map((r) => [r.id, id])),
+                  );
+              }}
+            />
+          )}
+          {identityDirty && !registration && (
             <p className="w-notice">
               Salve a identificação para continuar a conferência.
             </p>
@@ -935,6 +990,7 @@ export function Review({
             onPage={setOriginalPage}
             navigation={navigation}
             review={pdfReview}
+            selectText={!!registration}
             onReadingPosition={(position) => {
               if (drawing) return;
               setReading(position);
@@ -1260,31 +1316,6 @@ export function Review({
             </button>
           </div>
         </Modal>
-      )}
-      {registration === "client" && (
-        <Registration
-          kind="client"
-          batchId={doc.batch_id}
-          jobId={doc.job_id}
-          clients={catalog.clients}
-          useExisting={chooseClient}
-          useDraft={(draft) => chooseClient(NEW_DOCUMENT_CLIENT, draft)}
-          close={() => setRegistration(null)}
-        />
-      )}
-      {registration === "account" && (
-        <Registration
-          kind="account"
-          close={() => setRegistration(null)}
-          useDraft={(draft) => {
-            const id = crypto.randomUUID();
-            setNewAccounts((accounts) => ({ ...accounts, [id]: draft }));
-            if (groups.size === 1)
-              setMapping(
-                Object.fromEntries(doc.movements.map((r) => [r.id, id])),
-              );
-          }}
-        />
       )}
     </div>
   );

@@ -22,14 +22,19 @@ vi.mock("./original", () => ({
     review,
     onReadingPosition,
     page,
+    selectText,
   }: {
     review?: PdfReviewControls;
     page?: number;
+    selectText?: boolean;
     onReadingPosition?(position: PdfReadingPosition): void;
   }) => (
     <div>
       Original preservado
       <output aria-label="Página do original">{page}</output>
+      <output aria-label="Seleção de texto">
+        {String(Boolean(selectText))}
+      </output>
       <button onClick={() => review?.onSelect("stable", 1)}>
         Selecionar no original
       </button>
@@ -760,7 +765,7 @@ describe("E3 financial correction", () => {
       ),
     ).toBe(false);
   });
-  it("stages the client and account until identification is saved", async () => {
+  it("keeps the original and registration available together and stages the changes until saved", async () => {
     request.mockResolvedValue({
       ...doc,
       state: "prepared",
@@ -792,29 +797,39 @@ describe("E3 financial correction", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Cadastrar cliente" }),
     );
-    let dialog = screen.getByRole("dialog", { name: "Cadastrar cliente" });
-    fireEvent.change(within(dialog).getByLabelText("Nome"), {
+    let editor = screen.getByRole("form", { name: "Cadastrar cliente" });
+    expect(editor.closest("dialog")).toBeNull();
+    expect(screen.getByLabelText("Seleção de texto")).toHaveTextContent("true");
+    fireEvent.change(within(editor).getByLabelText("Nome"), {
       target: { value: "mercado aurora" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "Original" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dados" }));
+    expect(within(editor).getByLabelText("Nome")).toHaveValue("mercado aurora");
     expect(
-      within(dialog).getByRole("button", { name: /Usar Mercado Aurora/ }),
+      within(editor).getByRole("button", { name: /Usar Mercado Aurora/ }),
     ).toBeVisible();
-    const stage = within(dialog).getByRole("button", {
+    const stage = within(editor).getByRole("button", {
       name: "Usar neste documento",
     });
     expect(stage).toBeDisabled();
-    fireEvent.click(within(dialog).getByLabelText("É outro cliente"));
+    fireEvent.click(within(editor).getByLabelText("É outro cliente"));
     fireEvent.click(stage);
+    expect(screen.getByLabelText("Seleção de texto")).toHaveTextContent(
+      "false",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Cadastrar conta" }));
-    dialog = screen.getByRole("dialog", { name: "Cadastrar conta bancária" });
-    fireEvent.change(within(dialog).getByLabelText("Nome"), {
+    editor = screen.getByRole("form", { name: "Cadastrar conta bancária" });
+    expect(editor.closest("dialog")).toBeNull();
+    expect(screen.getByLabelText("Seleção de texto")).toHaveTextContent("true");
+    fireEvent.change(within(editor).getByLabelText("Nome"), {
       target: { value: "Conta teste" },
     });
-    fireEvent.change(within(dialog).getByLabelText("Número da conta"), {
+    fireEvent.change(within(editor).getByLabelText("Número da conta"), {
       target: { value: "00123-4" },
     });
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Usar neste documento" }),
+      within(editor).getByRole("button", { name: "Usar neste documento" }),
     );
     expect(identify).not.toHaveBeenCalled();
     expect(onCatalog).not.toHaveBeenCalled();

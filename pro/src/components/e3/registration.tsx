@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   organizationService,
   type DocumentAccountDraft,
@@ -6,11 +6,10 @@ import {
   type OrganizationClient,
   type OrganizationSuggestions,
 } from "@/data/organization-service";
-import { Modal } from "./modal";
 
 export const NEW_DOCUMENT_CLIENT = "__new_document_client__";
 
-type RegistrationProps = { close(): void } & (
+type RegistrationProps = { close(): void; returnFocusTo: HTMLButtonElement } & (
   | {
       kind: "client";
       batchId: string;
@@ -32,7 +31,9 @@ function nameKey(value: string) {
 }
 
 export function Registration(props: RegistrationProps) {
-  const { kind, close } = props;
+  const { kind, close, returnFocusTo } = props;
+  const titleId = useId();
+  const nameInput = useRef<HTMLInputElement>(null);
   const batchId = kind === "client" ? props.batchId : "";
   const jobId = kind === "client" ? props.jobId : "";
   const [suggestions, setSuggestions] = useState<OrganizationSuggestions>();
@@ -42,6 +43,13 @@ export function Registration(props: RegistrationProps) {
   const [bank, setBank] = useState("");
   const [branch, setBranch] = useState("");
   const [confirm, setConfirm] = useState(false);
+  useEffect(() => {
+    nameInput.current?.focus();
+  }, []);
+  function finish() {
+    close();
+    requestAnimationFrame(() => returnFocusTo.focus());
+  }
   useEffect(() => {
     if (!batchId || !jobId) return;
     let active = true;
@@ -71,133 +79,131 @@ export function Registration(props: RegistrationProps) {
       : [];
 
   return (
-    <Modal
-      title={
-        kind === "client" ? "Cadastrar cliente" : "Cadastrar conta bancária"
-      }
-      close={close}
+    <form
+      className="e3-form e3-registration"
+      aria-labelledby={titleId}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (kind === "client") {
+          props.useDraft({
+            name: name.trim(),
+            tax_id: taxId.trim(),
+            confirm_same_name: confirm,
+          });
+        } else {
+          props.useDraft({
+            name: name.trim(),
+            account_number: number.trim(),
+            bank_code: bank.trim(),
+            branch: branch.trim(),
+          });
+        }
+        finish();
+      }}
     >
-      <form
-        className="e3-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (kind === "client") {
-            props.useDraft({
-              name: name.trim(),
-              tax_id: taxId.trim(),
-              confirm_same_name: confirm,
-            });
-          } else {
-            props.useDraft({
-              name: name.trim(),
-              account_number: number.trim(),
-              bank_code: bank.trim(),
-              branch: branch.trim(),
-            });
-          }
-          close();
-        }}
-      >
-        <label>
-          Nome
-          <input
-            required
-            maxLength={160}
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              setConfirm(false);
-            }}
-          />
-        </label>
-        {kind === "client" && (
-          <>
-            <label>
-              CPF/CNPJ (opcional)
-              <input
-                maxLength={30}
-                value={taxId}
-                onChange={(e) => {
-                  setTaxId(e.target.value);
-                  setConfirm(false);
-                }}
-              />
-            </label>
-            {matches.length > 0 && (
-              <div>
-                <p className="w-notice">Confira os cadastros existentes.</p>
-                {matches.map((client) => (
-                  <button
-                    key={client.id}
-                    type="button"
-                    className="text-button"
-                    onClick={() => {
-                      props.useExisting(client.id);
-                      close();
-                    }}
-                  >
-                    Usar {client.name} · {client.tax_id || "Sem CPF/CNPJ"}
-                  </button>
-                ))}
-                <label className="inline-actions">
-                  <input
-                    type="checkbox"
-                    checked={confirm}
-                    onChange={(e) => setConfirm(e.target.checked)}
-                  />
-                  É outro cliente
-                </label>
-              </div>
-            )}
-          </>
-        )}
-        {kind === "account" && (
-          <>
-            <label>
-              Número da conta
-              <input
-                required
-                maxLength={80}
-                value={number}
-                onChange={(e) => setNumber(e.target.value)}
-              />
-            </label>
-            <div className="w-identification">
-              <label>
-                Código do banco
+      <h2 id={titleId}>
+        {kind === "client" ? "Cadastrar cliente" : "Cadastrar conta bancária"}
+      </h2>
+      <label>
+        Nome
+        <input
+          required
+          ref={nameInput}
+          maxLength={160}
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setConfirm(false);
+          }}
+        />
+      </label>
+      {kind === "client" && (
+        <>
+          <label>
+            CPF/CNPJ (opcional)
+            <input
+              maxLength={30}
+              value={taxId}
+              onChange={(e) => {
+                setTaxId(e.target.value);
+                setConfirm(false);
+              }}
+            />
+          </label>
+          {matches.length > 0 && (
+            <div>
+              <p className="w-notice">Confira os cadastros existentes.</p>
+              {matches.map((client) => (
+                <button
+                  key={client.id}
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    props.useExisting(client.id);
+                    finish();
+                  }}
+                >
+                  Usar {client.name} · {client.tax_id || "Sem CPF/CNPJ"}
+                </button>
+              ))}
+              <label className="inline-actions">
                 <input
-                  maxLength={20}
-                  value={bank}
-                  onChange={(e) => setBank(e.target.value)}
+                  type="checkbox"
+                  checked={confirm}
+                  onChange={(e) => setConfirm(e.target.checked)}
                 />
-              </label>
-              <label>
-                Agência
-                <input
-                  maxLength={30}
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
-                />
+                É outro cliente
               </label>
             </div>
-          </>
-        )}
-        <div className="w-dialog-actions">
-          <button type="button" className="button" onClick={close}>
-            Cancelar
-          </button>
-          <button
-            className="button primary"
-            disabled={
-              !name.trim() ||
-              (kind === "account" && !number.trim()) ||
-              (matches.length > 0 && !confirm)
-            }
-          >
-            Usar neste documento
-          </button>
-        </div>
-      </form>
-    </Modal>
+          )}
+        </>
+      )}
+      {kind === "account" && (
+        <>
+          <label>
+            Número da conta
+            <input
+              required
+              maxLength={80}
+              value={number}
+              onChange={(e) => setNumber(e.target.value)}
+            />
+          </label>
+          <div className="w-identification">
+            <label>
+              Código do banco
+              <input
+                maxLength={20}
+                value={bank}
+                onChange={(e) => setBank(e.target.value)}
+              />
+            </label>
+            <label>
+              Agência
+              <input
+                maxLength={30}
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+              />
+            </label>
+          </div>
+        </>
+      )}
+      <div className="w-dialog-actions">
+        <button type="button" className="button" onClick={finish}>
+          Cancelar
+        </button>
+        <button
+          className="button primary"
+          disabled={
+            !name.trim() ||
+            (kind === "account" && !number.trim()) ||
+            (matches.length > 0 && !confirm)
+          }
+        >
+          Usar neste documento
+        </button>
+      </div>
+    </form>
   );
 }

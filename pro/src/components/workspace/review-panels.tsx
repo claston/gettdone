@@ -13,16 +13,19 @@ export function ReviewPanels({
   dataFirst = false,
   className = "",
   originalLabel = "PDF",
+  keepOpen = false,
 }: {
   children: ReactNode;
   dataFirst?: boolean;
   className?: string;
   originalLabel?: string;
+  keepOpen?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const initial = dataFirst ? 53 : 45;
   const [share, setShare] = useState(initial);
-  const [collapsed, setCollapsed] = useState<"pdf" | "data" | null>(null);
+  const [collapsedPanel, setCollapsed] = useState<"pdf" | "data" | null>(null);
+  const collapsed = keepOpen ? null : collapsedPanel;
   const panels = Children.toArray(children);
   const left = dataFirst ? "data" : "pdf",
     right = dataFirst ? "pdf" : "data";
@@ -48,6 +51,7 @@ export function ReviewPanels({
       <div className="panel-divider">
         <button
           type="button"
+          disabled={keepOpen}
           aria-label={label(left)}
           title={label(left)}
           onClick={() =>
@@ -97,6 +101,7 @@ export function ReviewPanels({
         </div>
         <button
           type="button"
+          disabled={keepOpen}
           aria-label={label(right)}
           title={label(right)}
           onClick={() =>

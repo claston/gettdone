@@ -59,11 +59,12 @@ export function EvidenceReview({
     [error, setError] = useState(""),
     [conflict, setConflict] = useState(false),
     [original, setOriginal] = useState(false),
-    [registration, setRegistration] = useState(false),
+    [registration, setRegistration] = useState<HTMLButtonElement | null>(null),
     [pendingType, setPendingType] = useState<Record<string, unknown> | null>(
       null,
     );
-  const dirty = client !== (doc.context.client_id ?? "") || !!pendingType;
+  const dirty =
+    !!registration || client !== (doc.context.client_id ?? "") || !!pendingType;
   useEffect(() => {
     onDirtyChange?.(dirty);
     const leaving = (event: BeforeUnloadEvent) => {
@@ -89,6 +90,7 @@ export function EvidenceReview({
       setDoc(latest);
       setClient(latest.context.client_id ?? "");
       setNewClient(undefined);
+      setRegistration(null);
       setPendingType(null);
       setConflict(false);
       if (next) await complete?.();
@@ -256,7 +258,7 @@ export function EvidenceReview({
               <select
                 aria-label="Cliente"
                 value={client}
-                disabled={busy || !!pendingType}
+                disabled={busy || !!pendingType || !!registration}
                 onChange={(event) => {
                   setClient(event.target.value);
                   setNewClient(undefined);
@@ -279,7 +281,7 @@ export function EvidenceReview({
           {client !== (doc.context.client_id ?? "") && (
             <button
               className="button"
-              disabled={busy || conflict || !client}
+              disabled={busy || conflict || !client || !!registration}
               onClick={async () => {
                 const saved = await run(() =>
                   organization.organize(doc.batch_id, doc.job_id, {
@@ -306,16 +308,33 @@ export function EvidenceReview({
           )}
           <button
             className="text-button"
-            disabled={busy || !!pendingType}
-            onClick={() => setRegistration(true)}
+            disabled={busy || !!pendingType || !!registration}
+            aria-expanded={!!registration}
+            onClick={(event) => setRegistration(event.currentTarget)}
           >
             Cadastrar cliente
           </button>
+          {registration && (
+            <Registration
+              kind="client"
+              batchId={doc.batch_id}
+              jobId={doc.job_id}
+              clients={catalog.clients}
+              close={() => setRegistration(null)}
+              returnFocusTo={registration}
+              useExisting={(id) => {
+                setClient(id);
+                setNewClient(undefined);
+              }}
+              useDraft={(draft) => {
+                setClient(NEW_DOCUMENT_CLIENT);
+                setNewClient(draft);
+              }}
+            />
+          )}
           <DocumentTypeControl
             conversion={conversion}
-            disabled={
-              busy || !!pendingType || client !== (doc.context.client_id ?? "")
-            }
+            disabled={busy || dirty}
             onChange={changeType}
           />
           {["bank_receipt", "fiscal_invoice", "support_document"].includes(
@@ -341,6 +360,7 @@ export function EvidenceReview({
             batch={doc.batch_id}
             job={doc.job_id}
             filename={doc.filename}
+            selectText={!!registration}
           />
         </section>
       </div>
@@ -399,23 +419,6 @@ export function EvidenceReview({
           </button>
         )}
       </footer>
-      {registration && (
-        <Registration
-          kind="client"
-          batchId={doc.batch_id}
-          jobId={doc.job_id}
-          clients={catalog.clients}
-          close={() => setRegistration(false)}
-          useExisting={(id) => {
-            setClient(id);
-            setNewClient(undefined);
-          }}
-          useDraft={(draft) => {
-            setClient(NEW_DOCUMENT_CLIENT);
-            setNewClient(draft);
-          }}
-        />
-      )}
     </div>
   );
 }
