@@ -6,6 +6,7 @@ import type {
 import "./pdf-browser-support";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
+import "react-pdf/dist/Page/TextLayer.css";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
   validSourceRegions,
@@ -45,6 +46,7 @@ export default function PdfCanvasViewer({
   onAvailability,
   onReadingPosition,
   review,
+  selectText = false,
 }: {
   url: string;
   blob: Blob;
@@ -56,6 +58,7 @@ export default function PdfCanvasViewer({
   onAvailability(available: boolean): void;
   onReadingPosition?(position: PdfReadingPosition): void;
   review?: PdfReviewControls;
+  selectText?: boolean;
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
@@ -67,6 +70,7 @@ export default function PdfCanvasViewer({
     sizes.length > 0 && !error,
   );
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
+  const [pageHasText, setPageHasText] = useState<Record<number, boolean>>({});
   const search = usePdfSearch(document);
   const appliedSearch = useRef<PdfSearchMatch | undefined>(undefined);
   const [viewport, setViewport] = useState({ top: 0, height: 800 });
@@ -231,6 +235,7 @@ export default function PdfCanvasViewer({
       if (alive.current) {
         setSizes(dimensions);
         setDocument(pdf);
+        setPageHasText({});
         onAvailability(true);
       }
     } catch {
@@ -467,6 +472,13 @@ export default function PdfCanvasViewer({
           </span>
         </div>
       )}
+      {selectText && !error && sizes.length > 0 && (
+        <p className="pdf-copy-hint">
+          {pageHasText[page] === false
+            ? "Esta página do PDF não tem texto selecionável."
+            : "Selecione e copie o texto do PDF para preencher os campos."}
+        </p>
+      )}
       <div
         className="pdf-stage pdf-continuous"
         ref={stage}
@@ -477,6 +489,7 @@ export default function PdfCanvasViewer({
         onTouchStart={startUserScroll}
         onPointerDown={(event) => {
           if (
+            !selectText &&
             event.pointerType !== "touch" &&
             !(event.target as HTMLElement).closest(
               "button, a, input, textarea, select",
@@ -551,8 +564,22 @@ export default function PdfCanvasViewer({
                         window.devicePixelRatio || 1,
                         1.5,
                       )}
-                      renderTextLayer={false}
+                      renderTextLayer={selectText}
                       renderAnnotationLayer={false}
+                      onGetTextSuccess={
+                        selectText
+                          ? ({ items }) => {
+                              const hasText = items.some(
+                                (item) => "str" in item && item.str.trim(),
+                              );
+                              setPageHasText((current) =>
+                                current[index + 1] === hasText
+                                  ? current
+                                  : { ...current, [index + 1]: hasText },
+                              );
+                            }
+                          : undefined
+                      }
                       onRenderError={fail}
                       onLoadError={fail}
                       loading={<span>Carregando página {index + 1}…</span>}
