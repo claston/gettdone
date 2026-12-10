@@ -55,6 +55,23 @@ import { DocumentOptions } from "./document-options";
 import { ImportReference } from "./import-reference";
 import { StatementBalance } from "./statement-balance";
 import { ReviewPanels } from "@/components/workspace/review-panels";
+
+function accountDetails(
+  bank?: string,
+  branch?: string,
+  number?: string,
+  cooperative?: string,
+) {
+  return [
+    bank && `Banco ${bank}`,
+    branch && `Agência ${branch}`,
+    cooperative && `Cooperativa ${cooperative}`,
+    number && `Conta ${number}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function Review({
   id,
   catalog,
@@ -497,13 +514,38 @@ export function Review({
         rows.map((r) => (r.id === selected ? { ...r, reviewRegions: [] } : r)),
       ),
   };
-  const groups = new Map<string, ReviewDocument["movements"]>();
+  const registeredAccounts = new Map(
+    doc?.accounts.map((account) => [account.id, account]),
+  );
+  const groups = new Map<
+    string,
+    { label: string; members: ReviewDocument["movements"] }
+  >();
   for (const row of doc?.movements ?? []) {
     const source = row.source.statement_account;
-    const key = source
-      ? `${source.bank_code ? `Banco ${source.bank_code} · ` : ""}Agência ${source.bank_branch || "não informada"} · Conta ${source.account_number || "não informada"}`
-      : "Conta não identificada no arquivo";
-    groups.set(key, [...(groups.get(key) ?? []), row]);
+    const printed = accountDetails(
+      source?.bank_code,
+      source?.bank_branch,
+      source?.account_number,
+      source?.cooperative,
+    );
+    const registered = registeredAccounts.get(row.account_id ?? "");
+    const key = printed
+      ? `source:${printed}`
+      : registered
+        ? `account:${registered.id}`
+        : "pending";
+    const group = groups.get(key);
+    if (group) {
+      group.members.push(row);
+      continue;
+    }
+    const label =
+      printed ||
+      (registered
+        ? `Conta cadastrada · ${accountDetails(registered.bank_code, registered.branch, registered.account_number) || registered.name}`
+        : "Conta a vincular");
+    groups.set(key, { label, members: [row] });
   }
   if (evidenceDocument)
     return (
@@ -549,6 +591,17 @@ export function Review({
     !doc.client_id ||
     doc.movements.some((r) => !r.account_id);
   const back = origin === "finance" ? "Voltar ao Financeiro" : "Voltar à fila";
+  const clientAccounts = catalog.accounts.filter(
+    (account) => account.client_id === client,
+  );
+  const listedAccounts = new Set(clientAccounts.map((account) => account.id));
+  const selectableAccounts =
+    client === doc.client_id
+      ? [
+          ...clientAccounts,
+          ...doc.accounts.filter((account) => !listedAccounts.has(account.id)),
+        ]
+      : clientAccounts;
   return (
     <div className="w-review">
       <header className="w-review-header">
@@ -662,6 +715,11 @@ export function Review({
                     {c.name}
                   </option>
                 ))}
+                {doc.client_id &&
+                  doc.client_name &&
+                  !catalog.clients.some(
+                    (item) => item.id === doc.client_id,
+                  ) && <option value={doc.client_id}>{doc.client_name}</option>}
                 {newClient && (
                   <option value={NEW_DOCUMENT_CLIENT}>
                     {newClient.name} · Novo cadastro
@@ -683,11 +741,11 @@ export function Review({
                   : ""}
               </span>
             </label>
-            {[...groups].map(([key, members]) => (
+            {[...groups].map(([key, { label, members }]) => (
               <label key={key}>
-                {key}
+                {label}
                 <select
-                  aria-label={key}
+                  aria-label={label}
                   disabled={
                     busy ||
                     accepted ||
@@ -713,13 +771,11 @@ export function Review({
                   }
                 >
                   <option value="">Identificar conta</option>
-                  {catalog.accounts
-                    .filter((a) => a.client_id === client)
-                    .map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name} · {a.account_number}
-                      </option>
-                    ))}
+                  {selectableAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} · {a.account_number}
+                    </option>
+                  ))}
                   {Object.entries(newAccounts).map(([id, account]) => (
                     <option key={id} value={id}>
                       {account.name} · {account.account_number} · Nova conta
@@ -757,7 +813,9 @@ export function Review({
                   })
                 }
               >
-                Cadastrar conta
+                {client === doc.client_id && registeredAccounts.size > 0
+                  ? "Cadastrar outra conta"
+                  : "Cadastrar conta"}
               </button>
               <button
                 className="button"
