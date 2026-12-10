@@ -135,7 +135,7 @@ def test_receipts_real_http_multi_batch_workspace_export_permissions_and_expiry(
                 batches.repository.mark_completed(job_id, result=ConversionJobResultReference(analysis_id=f"an_receipt_{index}", payload={
                     "organization_source": {"holder_name": "Padaria" if index < 2 else "Outro cliente",
                         "holder_tax_id": "12345678000190" if index < 2 else "11111111000111", "confidence": "strong",
-                        "bank_code": "341", "branch": "0001", "account_number": "0001234"},
+                        "bank_code": "341", "branch": "0001", "account_number": "0001234" if index < 2 else "0005678"},
                     "analysis": {"file_type": "csv", "preview_transactions": []}}))
                 receipts.receive(batches.repository.get(job_id))
                 jobs.append((batch_id, job_id))

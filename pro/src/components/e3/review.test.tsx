@@ -760,6 +760,79 @@ describe("E3 financial correction", () => {
       ),
     ).toBe(false);
   });
+  it("stages the client and account until identification is saved", async () => {
+    request.mockResolvedValue({
+      ...doc,
+      state: "prepared",
+      client_id: null,
+      blockers: [],
+      movements: [{ ...doc.movements[0], account_id: null }],
+    });
+    const onCatalog = vi.fn();
+    render(
+      <Review
+        id="a"
+        catalog={{
+          clients: [
+            {
+              id: "known",
+              name: "Mercado Aurora",
+              tax_id: null,
+              trade_name: "",
+            },
+          ],
+          accounts: [],
+          periods: [],
+        }}
+        close={vi.fn()}
+        sent={vi.fn()}
+        onCatalog={onCatalog}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Cadastrar cliente" }),
+    );
+    let dialog = screen.getByRole("dialog", { name: "Cadastrar cliente" });
+    fireEvent.change(within(dialog).getByLabelText("Nome"), {
+      target: { value: "mercado aurora" },
+    });
+    expect(
+      within(dialog).getByRole("button", { name: /Usar Mercado Aurora/ }),
+    ).toBeVisible();
+    const stage = within(dialog).getByRole("button", {
+      name: "Usar neste documento",
+    });
+    expect(stage).toBeDisabled();
+    fireEvent.click(within(dialog).getByLabelText("É outro cliente"));
+    fireEvent.click(stage);
+    fireEvent.click(screen.getByRole("button", { name: "Cadastrar conta" }));
+    dialog = screen.getByRole("dialog", { name: "Cadastrar conta bancária" });
+    fireEvent.change(within(dialog).getByLabelText("Nome"), {
+      target: { value: "Conta teste" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Número da conta"), {
+      target: { value: "00123-4" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Usar neste documento" }),
+    );
+    expect(identify).not.toHaveBeenCalled();
+    expect(onCatalog).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Salvar identificação" }),
+    );
+    await waitFor(() => expect(onCatalog).toHaveBeenCalledOnce());
+    const payload = identify.mock.calls[0][1];
+    expect(payload.client_id).toBeNull();
+    expect(payload.new_client).toMatchObject({
+      name: "mercado aurora",
+      confirm_same_name: true,
+    });
+    expect(payload.new_accounts[payload.accounts.m]).toMatchObject({
+      name: "Conta teste",
+      account_number: "00123-4",
+    });
+  });
   it("resolves an unknown save with the same operation identity before unlocking edits", async () => {
     let attempts = 0;
     request.mockImplementation((path, body) => {

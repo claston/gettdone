@@ -9,10 +9,12 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
+from app.application.canonical_identity import _PostgresTransactionDb
 from app.application.canonical_movements import MovementScope
 from app.application.canonical_pro import CanonicalProService
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError
 from app.application.financial_preparation import acceptance_blockers, acceptance_fingerprint
+from app.application.received_statements import ReceivedStatements
 
 
 class FinancialIncorporations:
@@ -120,14 +122,18 @@ class FinancialIncorporations:
                 (token, org, actor, fingerprint, Jsonb(payload), expires))
             return payload
 
-    def identify(self, actor, analysis_id, *, client_id, accounts, expected_version,
-                 expected_context_version, operation_id):
+    def identify(self, actor, analysis_id, *, client_id=None, accounts, expected_version,
+                 expected_context_version, operation_id, new_client=None, new_accounts=None):
         """One versioned destination command; original provenance is never rewritten."""
         if not operation_id or len(operation_id) > 128:
             raise ValueError("Identificador da correção inválido.")
-        request_hash = sha256(json.dumps({"command": "destination", "client": client_id,
-            "accounts": accounts, "version": expected_version, "context": expected_context_version},
-            sort_keys=True).encode()).hexdigest()
+        intent = {"command": "destination", "client": client_id, "accounts": accounts,
+                  "version": expected_version, "context": expected_context_version}
+        if new_client is not None:
+            intent["new_client"] = new_client
+        if new_accounts:
+            intent["new_accounts"] = new_accounts
+        request_hash = sha256(json.dumps(intent, sort_keys=True).encode()).hexdigest()
         repo, p = self.repo, self.repo.p
         with repo._connect() as conn:
             org = self._owner(conn, actor)
@@ -151,15 +157,27 @@ class FinancialIncorporations:
                     or analysis["version"] != expected_version
                     or (context["version"] if context else 0) != expected_context_version):
                 raise AnalysisEditConflictError
-            client = conn.execute(f"SELECT id FROM {p}pro_clients WHERE id=%s AND organization_id=%s FOR SHARE",
-                                  (client_id, org)).fetchone()
-            valid_accounts = conn.execute(f"SELECT id FROM {p}pro_accounts WHERE client_id=%s AND organization_id=%s FOR SHARE",
-                                          (client_id, org)).fetchall()
-            if not client or set(accounts.values()) - {a["id"] for a in valid_accounts}:
-                raise AnalysisNotFoundError
             movements = repo._movements(conn, analysis_id)
             if set(accounts) != {str(m["id"]) for m in movements if not m["is_deleted"]}:
                 raise ValueError("Identifique a conta de cada movimentação antes de salvar.")
+            if new_accounts and set(new_accounts) - set(accounts.values()):
+                raise ValueError("Selecione a conta nova nos movimentos que ela deve receber.")
+            conn.execute(f'SET LOCAL search_path TO "{repo.schema}", public')
+            identities = ReceivedStatements(_PostgresTransactionDb())
+            evidence = identities.document_source(conn, org, scope.job_id)
+            try:
+                client_id = identities.document_client(conn, actor, evidence, client_id=client_id, new_client=new_client)
+            except KeyError:
+                raise AnalysisNotFoundError from None
+            if not client_id:
+                raise ValueError("Escolha o cliente antes de salvar a identificação.")
+            created_accounts = {key: identities.document_account(conn, org, actor, client_id, draft)
+                                for key, draft in (new_accounts or {}).items()}
+            accounts = {movement: created_accounts.get(account, account) for movement, account in accounts.items()}
+            valid_accounts = conn.execute(f"SELECT id FROM {p}pro_accounts WHERE client_id=%s AND organization_id=%s FOR SHARE",
+                                          (client_id, org)).fetchall()
+            if set(accounts.values()) - {a["id"] for a in valid_accounts}:
+                raise AnalysisNotFoundError
             now = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"].isoformat()
             metadata = {**analysis["metadata"], "updated_at": now}
             metadata.pop("reviewed_at", None)

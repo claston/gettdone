@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from uuid import uuid4
 
+from app.application.organization_suggestions import same_holder_name
 from app.application.pro_fiscal_documents import tax_identifier
 from app.application.pro_organization import OrganizationConflict, OrganizationService
 from app.application.statement_identity import (
@@ -91,11 +92,15 @@ class ReceivedStatements(OrganizationService):
         self._write(conn, "UPDATE pro_organizations SET created_at = created_at WHERE id = ?", (organization,))
         return organization
 
-    def _client(self, conn, organization, owner, name, tax_id):
+    def _client_by_tax(self, conn, organization, tax_id):
         if tax_id:
-            existing = self.db.fetchone(conn, "SELECT id FROM pro_clients WHERE organization_id = ? AND tax_id = ?", (organization, tax_id))
-            if existing:
-                return existing["id"]
+            return self.db.fetchone(conn, "SELECT id FROM pro_clients WHERE organization_id = ? AND tax_id = ?", (organization, tax_id))
+        return None
+
+    def _client(self, conn, organization, owner, name, tax_id):
+        existing = self._client_by_tax(conn, organization, tax_id)
+        if existing:
+            return existing["id"]
         client_id, now = f"client_{uuid4().hex}", self._now()
         self._write(conn, "INSERT INTO pro_clients (id, organization_id, name, tax_id, trade_name, created_by, created_at, updated_at) "
                     "VALUES (?, ?, ?, ?, '', ?, ?, ?)", (client_id, organization, name, tax_id or None, owner, now, now))
@@ -125,23 +130,24 @@ class ReceivedStatements(OrganizationService):
         self._write(conn, "UPDATE pro_clients SET name = ?, updated_at = ? WHERE organization_id = ? AND id = ?",
                     (name, self._now(), organization, client_id))
 
-    def _account(self, conn, organization, owner, client_id, source):
+    def _account(self, conn, organization, owner, client_id, source, *, name=None):
         fields = [str(source.get(key) or "") for key in ("bank_code", "branch", "account_number")]
         key = account_signature(source)
-        if not key:
+        if not key and name is None:
             return None
         rows = self.db.fetchall(conn, "SELECT * FROM pro_accounts WHERE organization_id = ? AND client_id = ?", (organization, client_id))
         known = {json.loads(row["source_json"]).get("account_links", {}).get(key)
-                 for row in self._account_receipts(conn, organization, key) if row["client_id"] == client_id}
+                 for row in self._account_receipts(conn, organization, key) if row["client_id"] == client_id} if key else set()
         for row in rows:
             if (row["id"] in known and
                     [normalized(row[key]) for key in ("bank_code", "branch", "account_number")] == [normalized(v) for v in fields]):
                 return row["id"]
-            if (not source.get("cooperative") and
+            if (key and not source.get("cooperative") and
                     [normalized(row[key]) for key in ("bank_code", "branch", "account_number")] == [normalized(v) for v in fields]):
                 return row["id"]
         account_id, now = f"account_{uuid4().hex}", self._now()
-        name = f"Conta de origem · Cooperativa {source['cooperative']}" if source.get("cooperative") else "Conta de origem"
+        if name is None:
+            name = f"Conta de origem · Cooperativa {source['cooperative']}" if source.get("cooperative") else "Conta de origem"
         self._write(conn, "INSERT INTO pro_accounts (id, organization_id, client_id, name, bank_code, branch, account_number, "
                     "created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (account_id, organization, client_id, name, *fields, owner, now, now))
@@ -169,6 +175,81 @@ class ReceivedStatements(OrganizationService):
                                      "account_number": row["account_number"]}) == account_identity(source):
                     matches.add(row["client_id"])
         return matches
+
+    def _name_matches(self, conn, organization, name, tax):
+        clients = self.db.fetchall(conn, "SELECT name,trade_name,tax_id FROM pro_clients WHERE organization_id = ?", (organization,))
+        return any(same_holder_name(name, dict(row)) and (not tax or not row["tax_id"]) for row in clients)
+
+    @staticmethod
+    def _printed_tax(source):
+        tax = normalized(source.get("holder_tax_id"))
+        return tax if source.get("confidence") == "strong" and tax.isdigit() and len(tax) in (11, 14) else ""
+
+    def _fill_tax(self, conn, organization, client_id, tax):
+        self._write(conn, "UPDATE pro_clients SET tax_id = ?, updated_at = ? "
+                    "WHERE organization_id = ? AND id = ? AND tax_id IS NULL", (tax, self._now(), organization, client_id))
+
+    def _automatic_client(self, conn, organization, owner, source):
+        name, tax = str(source.get("holder_name") or "").strip(), self._printed_tax(source)
+        if source.get("confidence") == "ambiguous" or (source.get("holder_tax_id") and not tax):
+            return None
+        existing = self._client_by_tax(conn, organization, tax)
+        if existing:
+            return existing["id"]
+        matches = self._known_clients(conn, organization, source)
+        if len(matches) == 1:
+            client = self._entity(conn, "pro_clients", organization, next(iter(matches)))
+            if tax and client["tax_id"] and client["tax_id"] != tax:
+                return None
+            if tax and not client["tax_id"]:
+                self._fill_tax(conn, organization, client["id"], tax)
+            return client["id"]
+        if matches or not name or (not tax and (source.get("confidence") != "source_account" or not account_identity(source))):
+            return None
+        if not self._name_matches(conn, organization, name, tax):
+            return self._client(conn, organization, owner, name[:160], tax)
+        return None
+
+    def document_source(self, conn, organization, job_id):
+        row = self.db.fetchone(conn, "SELECT source_json FROM pro_received_statements WHERE organization_id = ? AND job_id = ?",
+                               (organization, job_id))
+        return json.loads(row["source_json"]) if row else {}
+
+    def document_client(self, conn, owner, source, *, client_id, new_client):
+        if not client_id and new_client is None:
+            return None
+        if client_id and new_client is not None:
+            raise ValueError("Selecione um cliente ou informe os dados de um novo cadastro.")
+        organization = self._lock(conn, owner)
+        printed_tax = self._printed_tax(source)
+        if client_id:
+            client = self._entity(conn, "pro_clients", organization, client_id)
+            if printed_tax and not client["tax_id"] and same_holder_name(source.get("holder_name"), client):
+                if self._client_by_tax(conn, organization, printed_tax):
+                    raise ValueError("Este CPF/CNPJ já está em outro cadastro. Confira qual cliente deve receber o documento.")
+                self._fill_tax(conn, organization, client_id, printed_tax)
+            return client_id
+        name = self._text(new_client["name"])
+        entered_tax = (new_client.get("tax_id") or "").strip()
+        tax = tax_identifier(entered_tax)
+        if entered_tax and not tax:
+            raise ValueError("Informe CPF com 11 dígitos ou CNPJ com 14 posições.")
+        if not tax and same_holder_name(source.get("holder_name"), {"name": name}):
+            tax = printed_tax
+        existing = self._client_by_tax(conn, organization, tax)
+        if existing:
+            return existing["id"]
+        if self._name_matches(conn, organization, name, tax) and not new_client.get("confirm_same_name"):
+            raise ValueError("Já existe um cliente com esse nome. Selecione o cadastro ou confirme que é outro cliente.")
+        return self._client(conn, organization, owner, name, tax)
+
+    def document_account(self, conn, organization, owner, client_id, draft):
+        source = {
+            "bank_code": self._text(draft.get("bank_code", ""), limit=20, required=False),
+            "branch": self._text(draft.get("branch", ""), limit=30, required=False),
+            "account_number": self._text(draft["account_number"], limit=80),
+        }
+        return self._account(conn, organization, owner, client_id, source, name=self._text(draft["name"]))
 
     def _link_accounts(self, conn, organization, owner, job_id, client, source):
         links = {}
@@ -228,16 +309,7 @@ class ReceivedStatements(OrganizationService):
             context = self.db.fetchone(conn, "SELECT job_id, client_id FROM pro_conversion_contexts "
                                        "WHERE organization_id = ? AND job_id = ?",
                                        (organization, job.job_id))
-            tax, name = normalized(source.get("holder_tax_id")), str(source.get("holder_name") or "").strip()
-            client = None
-            if not context and name and tax.isdigit() and len(tax) in (11, 14) and source.get("confidence") == "strong":
-                client = self._client(conn, organization, owner, name[:160], tax)
-            elif not context and not tax and source.get("confidence") != "ambiguous":
-                matches = self._known_clients(conn, organization, source)
-                if len(matches) == 1:
-                    client = next(iter(matches))
-                elif not matches and name and source.get("confidence") == "source_account" and account_identity(source):
-                    client = self._client(conn, organization, owner, name[:160], None)
+            client = self._automatic_client(conn, organization, owner, source) if context is None else None
             if not context and client:
                 account = self._link_accounts(conn, organization, owner, job.job_id, client, source)
                 self.save_context_in_connection(conn, owner, job_id=job.job_id, client_id=client, account_id=account,
