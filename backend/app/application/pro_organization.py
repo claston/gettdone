@@ -79,7 +79,7 @@ class OrganizationService:
         now = self._now()
         with self.db.connect() as conn:
             organization = self._organization(conn, owner, create=True)
-            if kind == "accounts" and entity_id:
+            if kind == "clients" or (kind == "accounts" and entity_id):
                 # Serialize reassignment with canonical adoption/identity writes.
                 # Read existing scope and references only after acquiring the lock.
                 self._write(conn, "UPDATE pro_organizations SET created_at = created_at WHERE id = ?", (organization,))

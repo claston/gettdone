@@ -1,4 +1,8 @@
 import { createProApiClient, readApiError } from "./pro-api-client";
+import type {
+  DocumentAccountDraft,
+  DocumentClientDraft,
+} from "./organization-service";
 const api = createProApiClient({
   apiUrl: process.env.NEXT_PUBLIC_API_URL ?? "/",
 });
@@ -47,6 +51,15 @@ export type ImportReceipt = {
   accepted_at: string;
   documents: PreparedDocument[];
 };
+export type DocumentDestination = {
+  client_id: string | null;
+  accounts: Record<string, string>;
+  expected_version: number;
+  expected_context_version: number;
+  operation_id: string;
+  new_client?: DocumentClientDraft;
+  new_accounts?: Record<string, DocumentAccountDraft>;
+};
 async function request<T>(path: string, body?: unknown): Promise<T> {
   const response = await api.request(
     `/api/pro/financial-incorporations/${path}`,
@@ -59,27 +72,21 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
         },
   );
   if (!response.ok)
-    throw new Error(
-      await readApiError(
-        response,
-        "Não foi possível concluir. Tente novamente.",
+    throw Object.assign(
+      new Error(
+        await readApiError(
+          response,
+          "Não foi possível concluir. Tente novamente.",
+        ),
       ),
+      { status: response.status },
     );
   return response.json() as Promise<T>;
 }
 export const centralService = {
   preview: (ids: string[]) =>
     request<ImportPreview>("preview", { analysis_ids: ids }),
-  identify: (
-    id: string,
-    body: {
-      client_id: string;
-      accounts: Record<string, string>;
-      expected_version: number;
-      expected_context_version: number;
-      operation_id: string;
-    },
-  ) =>
+  identify: (id: string, body: DocumentDestination) =>
     request<{ version: number; context_version: number }>(
       `${encodeURIComponent(id)}/destination`,
       body,
