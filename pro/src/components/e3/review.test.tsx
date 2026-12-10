@@ -447,6 +447,67 @@ describe("E3 financial correction", () => {
       ),
     );
   });
+  it.each([
+    [
+      "033",
+      "1961",
+      "Conta de origem",
+      "Banco 033 · Agência 1961 · Conta 00123-4",
+    ],
+    [
+      "756",
+      "",
+      "Conta de origem · Cooperativa 0001",
+      "Banco 756 · Conta 00123-4",
+    ],
+  ])(
+    "shows the saved account for bank %s when the rows have no account fields",
+    async (bank_code, branch, name, label) => {
+      const account = {
+        id: "acc",
+        client_id: "c",
+        name,
+        bank_code,
+        branch,
+        account_number: "00123-4",
+      };
+      request.mockResolvedValue({
+        ...doc,
+        state: "prepared",
+        blockers: [],
+        client_name: "Cliente cadastrado",
+        accounts: [account],
+      });
+      render(
+        <Review
+          id="a"
+          catalog={{ clients: [], accounts: [], periods: [] }}
+          close={vi.fn()}
+          sent={vi.fn()}
+          onCatalog={vi.fn()}
+        />,
+      );
+      const field = await screen.findByRole("combobox", {
+        name: `Conta cadastrada · ${label}`,
+      });
+      expect(field).toHaveValue("acc");
+      expect(screen.getByRole("combobox", { name: "Cliente" })).toHaveValue(
+        "c",
+      );
+      expect(
+        within(field).getByRole("option", { name: `${name} · 00123-4` }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("combobox", {
+          name: "Conta a vincular",
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Cadastrar outra conta" }),
+      ).toBeEnabled();
+      expect(identify).not.toHaveBeenCalled();
+    },
+  );
   it("does not confirm the previous destination while a different client is selected", async () => {
     request.mockResolvedValue({
       ...structuredClone(doc),
@@ -490,12 +551,9 @@ describe("E3 financial correction", () => {
       screen.getByRole("button", { name: "Concluir conferência e avançar" }),
     ).toBeDisabled();
     expect(screen.getByLabelText("Descrição de Original")).toBeDisabled();
-    fireEvent.change(
-      screen.getByLabelText("Conta não identificada no arquivo"),
-      {
-        target: { value: "other-account" },
-      },
-    );
+    fireEvent.change(screen.getByLabelText("Conta a vincular"), {
+      target: { value: "other-account" },
+    });
     expect(
       screen.getByRole("button", { name: "Salvar identificação" }),
     ).toBeEnabled();
