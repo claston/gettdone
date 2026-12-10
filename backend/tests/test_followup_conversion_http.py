@@ -38,11 +38,21 @@ def test_recovered_native_pdf_convert_report_and_ofx_use_the_same_movements(tmp_
         assert report["pdf_processing_metrics"]["textract_used"] == 0
         if factory is btg_native:
             assert report["account_number"] == "00123456789-0"
+        if factory is infinitepay_native:
+            assert report["bank_name"] == "InfinitePay"
+            assert report["bank_code"] == "542"
+            banks = client.get("/banks")
+            assert banks.status_code == 200
+            option = next(bank for bank in banks.json()["banks"] if bank["code"] == "542")
+            assert option["label"] == "InfinitePay (542)"
+            assert "CloudWalk" in option["aliases"]
         exported = client.get(f"/convert-report/{identifier}", params={**owner, "format": "ofx"})
         assert exported.status_code == 200, exported.text
         assert exported.text.count("<STMTTRN>") == len(amounts)
         if factory is btg_native:
             assert "<ACCTID>001234567890" in exported.text
+        if factory is infinitepay_native:
+            assert "<BANKID>542" in exported.text
         for amount in amounts:
             assert f"<TRNAMT>{Decimal(str(amount)):.2f}" in exported.text
         assert client.get("/report/an_followup_nonexistent", params=owner).status_code == 404
