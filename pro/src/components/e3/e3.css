@@ -391,6 +391,7 @@
 .w-identification select,
 .w-identification input,
 .w-support-fields input,
+.e3-registration input:not([type="checkbox"]),
 .w-app textarea,
 .w-finance-context input,
 .w-finance-context select {
@@ -2043,6 +2044,34 @@
 }
 .e3-form .w-identification {
   margin: 0;
+}
+.e3-registration {
+  margin: 14px 0;
+  padding: 16px;
+  border: 1px solid #dde2e9;
+  border-radius: 8px;
+  background: #f6f8fb;
+}
+.e3-registration h2,
+.pdf-copy-hint {
+  margin: 0;
+}
+.e3-registration h2 {
+  font-size: 1rem;
+}
+.e3-registration > label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.8125rem;
+  font-weight: 550;
+}
+.e3-registration input:not([type="checkbox"]) {
+  min-width: 0;
+}
+.pdf-copy-hint {
+  padding: 8px 10px;
+  font-size: 0.8125rem;
+  color: #414d64;
 }
 .e3-export-options {
   display: grid;

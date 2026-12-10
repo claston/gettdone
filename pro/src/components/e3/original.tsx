@@ -26,6 +26,7 @@ export function Original({
   navigation = null,
   onReadingPosition,
   review,
+  selectText = false,
 }: {
   batch: string;
   job: string;
@@ -35,6 +36,7 @@ export function Original({
   navigation?: PdfNavigationRequest | null;
   onReadingPosition?(position: PdfReadingPosition): void;
   review?: PdfReviewControls;
+  selectText?: boolean;
 }) {
   const [blob, setBlob] = useState<Blob | null>(null),
     [url, setUrl] = useState(""),
@@ -105,7 +107,8 @@ export function Original({
               onPage ?? ((current) => setPosition({ requested: page, current }))
             }
             navigation={navigation}
-            review={review}
+            review={selectText ? undefined : review}
+            selectText={selectText}
             onReadingPosition={onReadingPosition}
             retry={() => setRetry((n) => n + 1)}
             onAvailability={() => {}}
