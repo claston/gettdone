@@ -69,6 +69,13 @@ class ClientRequest(BaseModel):
     trade_name: str = Field(default="", max_length=160)
 
 
+class DocumentClientDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=160)
+    tax_id: str | None = Field(default=None, max_length=30)
+    confirm_same_name: bool = False
+
+
 class AccountRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=160)
@@ -91,6 +98,10 @@ class ContextRequest(BaseModel):
     account_id: str | None = Field(default=None, max_length=100)
     period_ids: list[str] = Field(default_factory=list, max_length=50)
     expected_version: int = Field(default=0, ge=0)
+
+
+class DocumentContextRequest(ContextRequest):
+    new_client: DocumentClientDraft | None = None
 
 
 class BulkContextItem(BaseModel):
@@ -198,10 +209,11 @@ def owned_snapshot(service: ConversionBatchService | None, owner: str, batch_id:
 
 
 @router.put("/batches/{batch_id}/jobs/{job_id}/context", dependencies=[Depends(require_pro_browser_request)])
+@router.put("/batches/{batch_id}/jobs/{job_id}/context/identify", dependencies=[Depends(require_pro_browser_request)])
 def organize_conversion(
     batch_id: str,
     job_id: str,
-    request: ContextRequest,
+    request: DocumentContextRequest,
     owner: str = Depends(organization_owner),
     service: OrganizationService = Depends(organization_service),
     batches: ConversionBatchService | None = Depends(get_conversion_batch_service),
@@ -212,13 +224,32 @@ def organize_conversion(
         raise HTTPException(404, "Conversão não encontrada.")
     from app.application.office_documents import OfficeReviews
     from app.application.office_telemetry import office_event
+    from app.application.received_statements import ReceivedStatements
     from app.routers.office_documents import current_record
     record = next(record for record in snapshot.jobs if record.job.job_id == job_id)
     record = current_record(record, owner)
     if record.expires_at <= datetime.now(timezone.utc):
         raise HTTPException(410, 'O prazo de acesso a este documento terminou.')
+    payload = (record.result.payload or {}) if record.result else {}
+    evidence_review = (getattr(record.job, "financial_intent", None) == "explicit"
+                       and (payload.get("analysis") or {}).get("financial_document"))
     with organization_errors(), service.db.connect() as conn:
-        result = service.save_context_in_connection(conn, owner, job_id=job_id, **request.model_dump())
+        context = request.model_dump(exclude={"new_client"})
+        if request.new_client and not evidence_review:
+            raise ValueError("Abra o documento na conferência para cadastrar e vincular o cliente.")
+        if evidence_review and (request.new_client or request.client_id):
+            identities = ReceivedStatements(service.db)
+            organization = identities._lock(conn, owner)
+            current = service.db.fetchone(conn, "SELECT version FROM pro_conversion_contexts WHERE organization_id=? AND job_id=?",
+                                          (organization, job_id))
+            if (current["version"] if current else 0) != request.expected_version:
+                raise OrganizationConflict("A identificação deste documento mudou. Atualize a consulta.")
+            source = identities.document_source(conn, organization, job_id)
+            context["client_id"] = identities.document_client(
+                conn, owner, source, client_id=request.client_id,
+                new_client=request.new_client.model_dump() if request.new_client else None,
+            )
+        result = service.save_context_in_connection(conn, owner, job_id=job_id, **context)
         OfficeReviews(service.db).associate(conn, owner, job_id, result, record.expires_at)
         conn.commit()
     if result['client_id']:
@@ -281,12 +312,17 @@ def organization_suggestions(
         raise HTTPException(410, "O arquivo expirou.")
     payload = record.result.payload if record.result else {}
     source = (payload or {}).get("organization_source")
+    from app.application.received_statements import ReceivedStatements
     if not isinstance(source, dict):
         # Legacy results may already contain a destination account chosen for export.
         # Only use explicit holder/document metadata and dated movements in that case.
         source = build_source_evidence({key: value for key, value in ((payload or {}).get("analysis") or {}).items()
                                         if key in {"financial_document", "preview_transactions"}})
-    return suggest_organization(source, service.catalog(owner))
+    with service.db.connect() as conn:
+        organization = service._organization(conn, owner)
+        retained = ReceivedStatements(service.db).document_source(conn, organization, job_id)
+        source = {**source, **retained}
+    return {**suggest_organization(source, service.catalog(owner)), "holder_name": source.get("holder_name") or ""}
 
 
 @router.get("/conversions")

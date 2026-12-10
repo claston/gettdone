@@ -8,6 +8,7 @@ import {
 import {
   createOrganizationService,
   type ConversionContext,
+  type DocumentClientDraft,
   type OrganizationCatalog,
 } from "@/data/organization-service";
 import { DocumentTypeControl } from "@/components/workspace/document-type-control";
@@ -15,7 +16,7 @@ import { DocumentEvidenceReview } from "@/components/workspace/document-evidence
 import { FinancialReportReview } from "@/components/workspace/financial-report-review";
 import { Original } from "./original";
 import { request, download, type DocumentDeletionTarget } from "./api";
-import { Registration } from "./registration";
+import { NEW_DOCUMENT_CLIENT, Registration } from "./registration";
 import { ReimportDocument } from "./reimport-document";
 import { DocumentOptions } from "./document-options";
 import { ImportReference } from "./import-reference";
@@ -53,8 +54,10 @@ export function EvidenceReview({
 }) {
   const [doc, setDoc] = useState(initial),
     [client, setClient] = useState(initial.context.client_id ?? ""),
+    [newClient, setNewClient] = useState<DocumentClientDraft>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
+    [conflict, setConflict] = useState(false),
     [original, setOriginal] = useState(false),
     [registration, setRegistration] = useState(false),
     [pendingType, setPendingType] = useState<Record<string, unknown> | null>(
@@ -85,10 +88,20 @@ export function EvidenceReview({
       );
       setDoc(latest);
       setClient(latest.context.client_id ?? "");
+      setNewClient(undefined);
       setPendingType(null);
+      setConflict(false);
       if (next) await complete?.();
       return true;
     } catch (failure) {
+      if (
+        failure &&
+        typeof failure === "object" &&
+        "status" in failure &&
+        failure.status === 409
+      ) {
+        setConflict(true);
+      }
       setError(
         failure instanceof Error
           ? failure.message
@@ -170,7 +183,7 @@ export function EvidenceReview({
         <div className="e3-review-actions">
           <button
             className="button"
-            disabled={busy || dirty}
+            disabled={busy || (dirty && !conflict)}
             onClick={() => void run(async () => {})}
           >
             <RefreshCw size={16} />
@@ -244,7 +257,10 @@ export function EvidenceReview({
                 aria-label="Cliente"
                 value={client}
                 disabled={busy || !!pendingType}
-                onChange={(event) => setClient(event.target.value)}
+                onChange={(event) => {
+                  setClient(event.target.value);
+                  setNewClient(undefined);
+                }}
               >
                 <option value="">Identificar cliente</option>
                 {catalog.clients.map((c) => (
@@ -252,23 +268,38 @@ export function EvidenceReview({
                     {c.name}
                   </option>
                 ))}
+                {newClient && (
+                  <option value={NEW_DOCUMENT_CLIENT}>
+                    {newClient.name} · Novo cadastro
+                  </option>
+                )}
               </select>
             </label>
           </div>
           {client !== (doc.context.client_id ?? "") && (
             <button
               className="button"
-              disabled={busy || !client}
-              onClick={() =>
-                void run(() =>
+              disabled={busy || conflict || !client}
+              onClick={async () => {
+                const saved = await run(() =>
                   organization.organize(doc.batch_id, doc.job_id, {
                     ...doc.context,
-                    client_id: client,
+                    client_id: newClient ? null : client,
                     account_id: null,
                     period_ids: [],
+                    new_client: newClient,
                   }),
-                )
-              }
+                );
+                if (saved) {
+                  try {
+                    await onCatalog();
+                  } catch {
+                    setError(
+                      "A identificação foi salva. Atualize a página para ver os cadastros.",
+                    );
+                  }
+                }
+              }}
             >
               Salvar identificação
             </button>
@@ -371,11 +402,17 @@ export function EvidenceReview({
       {registration && (
         <Registration
           kind="client"
-          client={client}
+          batchId={doc.batch_id}
+          jobId={doc.job_id}
+          clients={catalog.clients}
           close={() => setRegistration(false)}
-          saved={async (id) => {
-            await onCatalog();
+          useExisting={(id) => {
             setClient(id);
+            setNewClient(undefined);
+          }}
+          useDraft={(draft) => {
+            setClient(NEW_DOCUMENT_CLIENT);
+            setNewClient(draft);
           }}
         />
       )}

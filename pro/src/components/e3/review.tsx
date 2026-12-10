@@ -9,13 +9,21 @@ import {
   RefreshCw,
   Send,
 } from "lucide-react";
-import { centralService, importBlockers } from "@/data/central-service";
-import { type OrganizationCatalog } from "@/data/organization-service";
+import {
+  centralService,
+  importBlockers,
+  type DocumentDestination,
+} from "@/data/central-service";
+import type {
+  DocumentAccountDraft,
+  DocumentClientDraft,
+  OrganizationCatalog,
+} from "@/data/organization-service";
 import { decimalCents, financialMoney } from "@/data/financial-center-service";
 import { request, download } from "./api";
 import { Modal } from "./modal";
 import { Original } from "./original";
-import { Registration } from "./registration";
+import { NEW_DOCUMENT_CLIENT, Registration } from "./registration";
 import {
   reviewConversion,
   reviewEdits,
@@ -79,6 +87,10 @@ export function Review({
     [rows, setRows] = useState<ReviewRow[]>([]),
     [client, setClient] = useState(""),
     [mapping, setMapping] = useState<Record<string, string>>({}),
+    [newClient, setNewClient] = useState<DocumentClientDraft>(),
+    [newAccounts, setNewAccounts] = useState<
+      Record<string, DocumentAccountDraft>
+    >({}),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [reason, setReason] = useState(""),
@@ -104,10 +116,16 @@ export function Review({
     [comparison, setComparison] = useState<ReviewDocument | null>(null);
   const [pending, setPending] = useState<Record<string, unknown> | null>(null);
   const running = useRef(false);
+  const destination = useRef<{ intent: string; operation: string } | null>(
+    null,
+  );
   const applyDocument = useCallback((d: ReviewDocument) => {
     setDoc(d);
     setRows(reviewConversion(d).transactions);
     setClient(d.client_id ?? "");
+    setNewClient(undefined);
+    setNewAccounts({});
+    destination.current = null;
     setMapping(
       Object.fromEntries(d.movements.map((r) => [r.id, r.account_id ?? ""])),
     );
@@ -240,6 +258,50 @@ export function Review({
     }
     if (reviewed || documentType) setUndo([]);
     setConfirm(false);
+  }
+  function chooseClient(value: string, draft?: DocumentClientDraft) {
+    if (value === client && !draft) return;
+    setClient(value);
+    setNewClient(draft);
+    setMapping({});
+    setNewAccounts({});
+  }
+  async function saveIdentification() {
+    if (!doc) return;
+    const usedAccounts = new Set(Object.values(mapping));
+    const accountDrafts = Object.fromEntries(
+      Object.entries(newAccounts).filter(([key]) => usedAccounts.has(key)),
+    );
+    const body: Omit<DocumentDestination, "operation_id"> = {
+      client_id: newClient ? null : client,
+      accounts: mapping,
+      expected_version: doc.version,
+      expected_context_version: doc.context_version ?? 0,
+      ...(newClient ? { new_client: newClient } : {}),
+      ...(Object.keys(accountDrafts).length
+        ? { new_accounts: accountDrafts }
+        : {}),
+    };
+    const intent = JSON.stringify(body);
+    if (destination.current?.intent !== intent) {
+      destination.current = { intent, operation: crypto.randomUUID() };
+    }
+    const operation = destination.current.operation;
+    try {
+      await centralService.identify(id, { ...body, operation_id: operation });
+    } catch (failure) {
+      const status =
+        failure && typeof failure === "object" && "status" in failure
+          ? failure.status
+          : null;
+      if (typeof status === "number" && status >= 400 && status < 500)
+        throw failure;
+      try {
+        await request(`/api/pro/document-work/${id}/operations/${operation}`);
+      } catch {
+        throw failure;
+      }
+    }
   }
   const autosave = useRef(() => {});
   useEffect(() => {
@@ -586,10 +648,7 @@ export function Review({
                 aria-label="Cliente"
                 value={client}
                 disabled={busy || accepted || dirty || unresolved}
-                onChange={(e) => {
-                  setClient(e.target.value);
-                  setMapping({});
-                }}
+                onChange={(e) => chooseClient(e.target.value)}
               >
                 <option value="">Identificar cliente</option>
                 {catalog.clients.map((c) => (
@@ -597,6 +656,11 @@ export function Review({
                     {c.name}
                   </option>
                 ))}
+                {newClient && (
+                  <option value={NEW_DOCUMENT_CLIENT}>
+                    {newClient.name} · Novo cadastro
+                  </option>
+                )}
               </select>
             </label>
             <label>
@@ -643,6 +707,11 @@ export function Review({
                         {a.name} · {a.account_number}
                       </option>
                     ))}
+                  {Object.entries(newAccounts).map(([id, account]) => (
+                    <option key={id} value={id}>
+                      {account.name} · {account.account_number} · Nova conta
+                    </option>
+                  ))}
                 </select>
               </label>
             ))}
@@ -674,15 +743,15 @@ export function Review({
                   doc.movements.some((r) => !mapping[r.id])
                 }
                 onClick={() =>
-                  void run(() =>
-                    centralService.identify(id, {
-                      client_id: client,
-                      accounts: mapping,
-                      expected_version: doc.version,
-                      expected_context_version: doc.context_version ?? 0,
-                      operation_id: crypto.randomUUID(),
-                    }),
-                  )
+                  void run(saveIdentification, true, async () => {
+                    try {
+                      await onCatalog();
+                    } catch {
+                      setError(
+                        "A identificação foi salva. Atualize a página para ver os cadastros.",
+                      );
+                    }
+                  })
                 }
               >
                 Salvar identificação
@@ -1192,19 +1261,27 @@ export function Review({
           </div>
         </Modal>
       )}
-      {registration && (
+      {registration === "client" && (
         <Registration
-          kind={registration}
-          client={client}
+          kind="client"
+          batchId={doc.batch_id}
+          jobId={doc.job_id}
+          clients={catalog.clients}
+          useExisting={chooseClient}
+          useDraft={(draft) => chooseClient(NEW_DOCUMENT_CLIENT, draft)}
           close={() => setRegistration(null)}
-          saved={async (newId) => {
-            await onCatalog();
-            if (registration === "client") {
-              setClient(newId);
-              setMapping({});
-            } else if (groups.size === 1)
+        />
+      )}
+      {registration === "account" && (
+        <Registration
+          kind="account"
+          close={() => setRegistration(null)}
+          useDraft={(draft) => {
+            const id = crypto.randomUUID();
+            setNewAccounts((accounts) => ({ ...accounts, [id]: draft }));
+            if (groups.size === 1)
               setMapping(
-                Object.fromEntries(doc.movements.map((r) => [r.id, newId])),
+                Object.fromEntries(doc.movements.map((r) => [r.id, id])),
               );
           }}
         />

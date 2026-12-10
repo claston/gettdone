@@ -75,10 +75,12 @@ def test_new_document_client_without_tax_is_reused_only_by_complete_account(rece
     assert client["historical_count"] == 2 and len(client["accounts"]) == 1
     account_record = service.catalog(owner)["accounts"][0]
     assert account_record["branch"] == "" and cooperative in account_record["name"]
-    # Same name/account at another cooperative is a separate documentary identity.
+    # The same number at another cooperative provides no identity match.
     separate = identify_statement({"bank_code": bank}, page_texts=[header.replace(cooperative, "0999")])
     service.receive(record(owner, "different_cooperative", source=separate, days=30))
-    assert len(service.dashboard(owner)["clients"]) == 2
+    page = service.dashboard(owner)
+    assert len(page["clients"]) == 1
+    assert [item["job_id"] for item in page["pending"]] == ["different_cooperative"]
     assert service.dashboard(other)["clients"] == []
 
 

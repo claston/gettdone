@@ -313,6 +313,43 @@ def test_destination_correction_is_atomic_audited_and_invalidates_review(databas
                      "expected_context_version": 2, "operation_id": "already-accepted"})
 
 
+@pytest.mark.real_http
+def test_destination_registers_client_and_account_once_with_the_document(database, monkeypatch):
+    from app.dependencies import get_access_control_service
+    from app.main import app
+    from app.routers.financial_incorporations import service
+    from tests.http_runtime import LoopbackClient, serve_http
+
+    repo, _, _, _, _, organization = database
+    scope, account = prepare(database)
+    movement = repo.read(scope)["movement_ids"]["stable"]
+    before = organization.catalog(scope.actor_id)
+    args = dict(client_id=None, new_client={"name": "Empresa em identificação"},
+                new_accounts={"draft-account": {"name": "Conta nova", "bank_code": "341",
+                                                "branch": "0001", "account_number": "00123-4"}},
+                accounts={movement: "draft-account"}, expected_version=1, expected_context_version=1,
+                operation_id="create-destination")
+    monkeypatch.setitem(app.dependency_overrides, get_access_control_service, lambda: repo.test_access)
+    monkeypatch.setitem(app.dependency_overrides, service, lambda: FinancialIncorporations(repo))
+    monkeypatch.setenv("CORS_ALLOW_ORIGINS", "http://localhost:3000")
+    headers = {"Authorization": f"Bearer {repo.test_user.token}", "Origin": "http://localhost:3000", "X-OFX-Pro-Client": "web"}
+    url = f"/api/pro/financial-incorporations/{scope.analysis_id}/destination"
+    with serve_http(app) as base_url, LoopbackClient(base_url=base_url, headers=headers) as http:
+        failed = http.post(url, json={**args, "accounts": {movement: account}, "new_accounts": {}})
+        assert failed.status_code == 404, failed.text
+        assert organization.catalog(scope.actor_id) == before
+        first = http.post(url, json=args)
+        assert first.status_code == 200, first.text
+        saved = first.json()
+        retry = http.post(url, json=args)
+        assert retry.status_code == 200 and retry.json() == saved
+    catalog = organization.catalog(scope.actor_id)
+    assert len(catalog["clients"]) == len(before["clients"]) + 1
+    assert len(catalog["accounts"]) == len(before["accounts"]) + 1
+    assert organization.contexts(scope.actor_id, [scope.job_id])[scope.job_id]["client_id"] == saved["client_id"]
+    assert repo.read(replace(scope, client_id=saved["client_id"]))["movement_ids"]["stable"] == movement
+
+
 def test_destination_requires_complete_mapping_to_owned_company_accounts(database):
     repo, _, _, _, _, organization = database
     scope, account = prepare(database)

@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.application.errors import AnalysisAccessDeniedError, AnalysisEditConflictError, AnalysisNotFoundError
 from app.application.financial_incorporations import FinancialIncorporations
 from app.dependencies import get_canonical_pro_service
-from app.routers.pro_organization import organization_owner
+from app.routers.pro_organization import DocumentClientDraft, organization_owner
 from app.routers.pro_security import require_pro_browser_request
 
 router = APIRouter(prefix="/api/pro/financial-incorporations", tags=["Financial incorporation"])
@@ -19,12 +19,22 @@ class ConfirmRequest(BaseModel):
     operation_id: str = Field(min_length=1, max_length=128)
 
 
+class DocumentAccountDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=160)
+    bank_code: str = Field(default="", max_length=20)
+    branch: str = Field(default="", max_length=30)
+    account_number: str = Field(min_length=1, max_length=80)
+
+
 class DestinationRequest(BaseModel):
-    client_id: str = Field(min_length=1, max_length=128)
+    client_id: str | None = Field(default=None, min_length=1, max_length=128)
     accounts: dict[str, str] = Field(max_length=100000)
     expected_version: int = Field(ge=1)
     expected_context_version: int = Field(ge=0)
     operation_id: str = Field(min_length=1, max_length=128)
+    new_client: DocumentClientDraft | None = None
+    new_accounts: dict[str, DocumentAccountDraft] = Field(default_factory=dict, max_length=1000)
 
 
 def service():

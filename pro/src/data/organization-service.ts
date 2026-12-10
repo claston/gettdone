@@ -19,6 +19,15 @@ export interface OrganizationAccount {
   branch: string;
   account_number: string;
 }
+export type DocumentClientDraft = {
+  name: string;
+  tax_id?: string;
+  confirm_same_name?: boolean;
+};
+export type DocumentAccountDraft = Omit<
+  OrganizationAccount,
+  "id" | "client_id"
+>;
 export interface WorkPeriod {
   id: string;
   name: string;
@@ -63,6 +72,7 @@ export interface OrganizationSuggestion {
   confidence: string;
 }
 export interface OrganizationSuggestions {
+  holder_name?: string;
   clients: OrganizationSuggestion[];
   accounts: OrganizationSuggestion[];
   period: {
@@ -111,7 +121,7 @@ export interface OrganizationService {
   organize(
     batchId: string,
     jobId: string,
-    context: ConversionContext,
+    context: ConversionContext & { new_client?: DocumentClientDraft },
   ): Promise<ConversionContext>;
 }
 
@@ -127,13 +137,13 @@ export function createOrganizationService(
       path.startsWith("/api/") ? path : `${base}${path}`,
       init,
     );
-    if (!response.ok)
-      throw new Error(
-        await readApiError(
-          response,
-          "Não foi possível concluir a operação. Tente novamente.",
-        ),
+    if (!response.ok) {
+      const message = await readApiError(
+        response,
+        "Não foi possível concluir a operação. Tente novamente.",
       );
+      throw Object.assign(new Error(message), { status: response.status });
+    }
     return response.json() as Promise<T>;
   }
   function save<T>(kind: string, value: unknown, id?: string) {
@@ -185,8 +195,9 @@ export function createOrganizationService(
       save<OrganizationAccount>("accounts", value, id),
     savePeriod: (value, id) => save<WorkPeriod>("periods", value, id),
     organize(batchId, jobId, context) {
+      const action = context.new_client ? "context/identify" : "context";
       return read<ConversionContext>(
-        `/batches/${encodeURIComponent(batchId)}/jobs/${encodeURIComponent(jobId)}/context`,
+        `/batches/${encodeURIComponent(batchId)}/jobs/${encodeURIComponent(jobId)}/${action}`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -195,6 +206,7 @@ export function createOrganizationService(
             account_id: context.account_id,
             period_ids: context.period_ids,
             expected_version: context.version,
+            ...(context.new_client ? { new_client: context.new_client } : {}),
           }),
         },
       );

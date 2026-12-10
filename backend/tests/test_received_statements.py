@@ -41,6 +41,44 @@ def record(owner, job="job_a", batch="batch_a", days=1, source=None):
     )
 
 
+def test_import_asks_to_confirm_a_same_name_client_without_tax_id(receipts):
+    service, owner, _ = receipts
+    old = service.save_client(owner, name="  PADARIA SAO JOSE  ")
+    item = record(owner, "reimport")
+    service.receive(item)
+    assert [c["id"] for c in service.catalog(owner)["clients"]] == [old["id"]]
+    assert service.contexts(owner, [item.job.job_id]) == {}
+    with service.db.connect() as conn:
+        with pytest.raises(ValueError, match="Já existe um cliente"):
+            service.document_client(conn, owner, identity(), client_id=None, new_client={"name": old["name"]})
+        existing = service.document_client(conn, owner, identity(), client_id=old["id"], new_client=None)
+        assert existing == old["id"]
+        conn.commit()
+    service.receive(item)
+    assert service.contexts(owner, [item.job.job_id])[item.job.job_id]["client_id"] == old["id"]
+    assert service.catalog(owner)["clients"][0]["tax_id"] == identity()["holder_tax_id"]
+
+
+def test_import_reuses_bank_account_when_it_later_reads_the_tax_id(receipts):
+    service, owner, _ = receipts
+    first = record(owner, "without_tax", source={**identity(), "holder_tax_id": "", "confidence": "source_account"})
+    service.receive(first)
+    service.receive(record(owner, "with_tax"))
+    clients = service.catalog(owner)["clients"]
+    assert len(clients) == 1 and clients[0]["tax_id"] == identity()["holder_tax_id"]
+    contexts = service.contexts(owner, ["without_tax", "with_tax"])
+    assert contexts["without_tax"]["account_id"] == contexts["with_tax"]["account_id"]
+
+
+def test_distinct_tax_ids_allow_clients_with_the_same_name(receipts):
+    service, owner, _ = receipts
+    old = service.save_client(owner, name=identity()["holder_name"], tax_id="98765432000110")
+    service.receive(record(owner))
+    clients = service.catalog(owner)["clients"]
+    assert len(clients) == 2
+    assert service.contexts(owner, ["job_a"])["job_a"]["client_id"] != old["id"]
+
+
 def identity():
     return {"holder_name": "Padaria São José", "holder_tax_id": "12345678000190", "bank_code": "341",
             "branch": "0001", "account_number": "001234-5", "confidence": "strong", "references": [{"page": 1, "line": 1}]}
@@ -246,9 +284,11 @@ def test_different_tax_does_not_rename_or_merge_an_existing_client(receipts):
     other = record(owner, "job_other_tax", source={**identity(), "holder_name": "Outro titular", "holder_tax_id": "98765432000110"})
     other.created_at += timedelta(minutes=1)
     service.receive(other)
-    clients = service.dashboard(owner, now=other.created_at)["clients"]
-    assert len(clients) == 2
-    assert next(client for client in clients if client["id"] == existing_id)["name"] == "Padaria São José"
+    page = service.dashboard(owner, now=other.created_at)
+    assert len(page["clients"]) == 1
+    assert page["clients"][0]["id"] == existing_id
+    assert page["clients"][0]["name"] == "Padaria São José"
+    assert [item["job_id"] for item in page["pending"]] == ["job_other_tax"]
 
 
 
@@ -320,6 +360,7 @@ def test_alphabetical_clients_across_pages_with_accents_ties_and_legacy_cursors(
     for index, name in enumerate(names):
         service.receive(record(owner, f"name_{index}", source={
             **identity(), "holder_name": name, "holder_tax_id": f"{index:014d}",
+            "account_number": f"{index:06d}-1",
         }))
     service.receive(record(other, "foreign", source={**identity(), "holder_name": "AAA outro usuário"}))
     legacy = service.dashboard(owner, now=now)
