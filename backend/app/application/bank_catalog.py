@@ -116,6 +116,14 @@ _EXTRA_BANK_RECORDS = (
         ),
         active=True,
     ),
+    # Banco Central lists CloudWalk as 542: https://www.bcb.gov.br/content/estabilidadefinanceira/str1/ParticipantesSTR.pdf
+    BankRecord(
+        code="542",
+        name="CloudWalk Instituição de Pagamento e Serviços S.A.",
+        short_name="InfinitePay",
+        aliases=("CloudWalk", "CloudWalk IP S.A.", "CloudWalk Instituição de Pagamento"),
+        active=True,
+    ),
 )
 
 
