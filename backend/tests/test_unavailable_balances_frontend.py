@@ -14,7 +14,8 @@ NODE = shutil.which("node")
 def test_conversion_edit_render_and_download_keep_unavailable_balances_unknown():
     source = (Path(__file__).resolve().parents[2] / "frontend" / "ofx-convert.js").read_text(encoding="utf-8")
     names = ["isNoActivityStatement", "renderKpis", "applyConversionPayload", "buildDisplayedRunningBalances",
-             "buildDerivedSummaryFromRows", "syncOpeningBalanceFromPayload", "syncClosingBalanceFromPayload", "runDownloadReport"]
+             "buildDerivedSummaryFromRows", "syncOpeningBalanceFromPayload", "syncClosingBalanceFromPayload",
+             "ensureReviewSession", "runDownloadReport"]
     if "function hasUnavailableBalanceBounds(" in source:
         names.append("hasUnavailableBalanceBounds")
     functions = []
@@ -45,7 +46,8 @@ const context = {
   resolveDownloadConfig: () => ({ targetId: 'an_test', reportFormat: 'ofx' }), hasUserSession: () => true,
   buildIdentityQueryParams: () => new URLSearchParams(), setStatus: noop,
   normalizeDigits: value => String(value || '').replace(/\D/g, ''),
-  session: { request: async (_, options) => {
+  session: { request: async (url, options) => {
+    if (url.endsWith('/auth/me')) return { ok: true };
     sentSettings = JSON.parse(options.body);
     throw new Error('Stop after capturing the actual save-before-download request');
   } },

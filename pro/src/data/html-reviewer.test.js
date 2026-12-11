@@ -36,6 +36,7 @@ describe("revisor HTML do OFX Simples", () => {
           quota_limit: 50,
         })),
         request: vi.fn(async (url, init) => {
+          if (url.endsWith("/auth/me")) return new Response("{}");
           if (!url.includes("/convert-edits/") || init?.method !== "POST")
             return new Response("{}", { status: 409 });
           const patch = JSON.parse(init.body).edits[0];
@@ -132,7 +133,9 @@ describe("revisor HTML do OFX Simples", () => {
         quota_remaining: 10,
         quota_limit: 50,
       })),
-      request: vi.fn(async () => new Response("{}", { status: 409 })),
+      request: vi.fn(async (url) =>
+        new Response("{}", { status: url.endsWith("/auth/me") ? 200 : 409 }),
+      ),
     };
     Object.defineProperty(dom.window.performance, "getEntriesByType", {
       value: () => [{ type: "reload" }],
@@ -284,12 +287,12 @@ describe("revisor HTML do OFX Simples", () => {
           quota_remaining: 10,
           quota_limit: 50,
         })),
-        request: vi.fn(
-          async () =>
-            new Response(JSON.stringify({ detail: "Resposta de teste" }), {
-              status: 400,
-            }),
-        ),
+        request: vi.fn(async (url) => {
+          if (url.endsWith("/auth/me")) return new Response("{}");
+          return new Response(JSON.stringify({ detail: "Resposta de teste" }), {
+            status: 400,
+          });
+        }),
       };
       Object.defineProperty(dom.window.performance, "getEntriesByType", {
         value: () => [{ type: "reload" }],
@@ -404,7 +407,9 @@ describe("revisor HTML do OFX Simples", () => {
         quota_remaining: 10,
         quota_limit: 50,
       })),
-      request: vi.fn(async () => new Response("{}")),
+      request: vi.fn(async (url) =>
+        new Response("{}", { status: url.includes("/convert-edits/") ? 409 : 200 }),
+      ),
     };
     Object.defineProperty(dom.window.performance, "getEntriesByType", {
       value: () => [{ type: "reload" }],
@@ -443,9 +448,6 @@ describe("revisor HTML do OFX Simples", () => {
       expect(
         dom.window.document.querySelector("#closing-balance-input").value,
       ).toBe("");
-      dom.window.OfxSession.request.mockResolvedValueOnce(
-        new Response("{}", { status: 409 }),
-      );
       download.click();
       const settingsCall = await vi.waitFor(() => {
         const call = dom.window.OfxSession.request.mock.calls.find(
