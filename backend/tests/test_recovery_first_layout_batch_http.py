@@ -1,10 +1,14 @@
 """Real HTTP exports for the synthetic recovery batch, including review policy."""
 
+from dataclasses import replace
+
 import pytest
 
+from app.application.parsers.ofx import parse_ofx_transactions
 from tests.fixtures.positioned_cash_statements import positioned_pdf
 from tests.fixtures.recovery_acceptance import grid_pdf
-from tests.ocr_conversion_http_helpers import public_client
+from tests.ocr_conversion_http_helpers import configure_ocr, public_client, worker_case
+from tests.test_oct28_new_statement_failures import banrisul_month_source
 from tests.test_pdf_parser_bradesco_card_web import native_pdf, statement_pages
 from tests.test_recovery_first_layout_batch import CONTACT, banrisul_two_months, santander_basic_pages
 
@@ -43,3 +47,22 @@ def test_recovered_native_layouts_upload_report_and_export(case, tmp_path, monke
             assert data["document_type"] == "credit_card_statement"
             assert data["opening_balance"] is data["closing_balance"] is None
         assert client.get("/report/an_nonexistent_recovery_batch", params=owner).status_code == 404
+
+
+def test_banrisul_ocr_worker_preserves_full_pix_history_in_preview_and_ofx(tmp_path, monkeypatch):
+    source = banrisul_month_source()
+    page = source.pages[0]
+    lines = [replace(line, text="NOME: HUBER SERVIÇOS FICTÍCIOS")
+             if line.text == "NOME: FORNECEDOR FICTÍCIO" else line for line in page.lines]
+    raw = configure_ocr(monkeypatch, replace(source, pages=[replace(page, lines=lines)]))
+
+    with worker_case(tmp_path, raw, filename="banrisul-ficticio.pdf") as (client, job):
+        analysis = job["result"]["analysis"]
+        expected = "PIX NOME HUBER SERVICOS FICTICIOS"
+        pix = analysis["preview_transactions"][0]
+        assert (pix["description"], pix["amount"]) == (expected, -20)
+        assert analysis["closing_balance"] == 130.01
+        exported = client.get(f"/convert-report/{job['analysis_id']}", params={"format": "ofx"})
+        assert exported.status_code == 200
+        row = parse_ofx_transactions(exported.content)[0]
+        assert (row.description, row.amount, row.type) == (expected, -20, "outflow")
