@@ -8,6 +8,7 @@
   const status = document.getElementById("team-status");
   const nav = document.getElementById("team-nav");
   const refresh = document.getElementById("team-refresh");
+  let memberView = false;
   const date = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" });
   const dateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
   const pages = (n) => n === 1 ? "1 página" : n + " páginas";
@@ -140,6 +141,7 @@
       }
     }
     const invitations = data.invitations || [];
+    memberView = data.role === "member";
     const visible = Boolean(data.role || invitations.length || invitationError);
     section.classList.toggle("hidden", !visible);
     nav.classList.toggle("hidden", !visible);
@@ -188,6 +190,9 @@
     });
   };
   refresh.onclick = () => action(refresh, async () => "Equipe atualizada.");
+  window.addEventListener("focus", () => {
+    if (memberView && !refresh.disabled) void load().catch(() => {});
+  });
   load().then(() => {
     if (window.location.hash === "#team-section") section.scrollIntoView();
   }).catch(() => {

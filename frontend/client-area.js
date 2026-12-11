@@ -561,7 +561,6 @@
       ? "Seu plano está ativo. Você já pode usar todas as funcionalidades da conta."
       : "Você ainda está no plano gratuito. Ative um plano para ampliar limites e liberar novos recursos.";
     if (me.plan_code === "equipe") {
-      if (quotaText) quotaText.textContent = String(me.quota_remaining);
       if (activationHintText) activationHintText.textContent = "Consulte seu saldo e os limites de uso na seção Equipe.";
     }
     support?.update({

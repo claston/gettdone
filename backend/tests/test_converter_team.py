@@ -83,6 +83,29 @@ def test_last_page_and_monthly_cycle(setup_team):
     assert team.overview(access, owner)["remaining"] == 800
 
 
+def test_member_limit_tracks_saved_cap_and_remaining_shared_balance(setup_team):
+    access, owner, member, _ = setup_team
+    seat, ticket = team.invite(access, owner, member.email)
+    team.accept(access, member, seat, ticket)
+
+    def balance(user):
+        identity = access.resolve_identity(None, user.token)
+        return identity.quota_limit, access.get_remaining_quota(identity)
+
+    member_identity = access.resolve_identity(None, member.token)
+    access.consume_quota(member_identity, consumed_units=6, idempotency_key="before-cap")
+    team.manage_seat(access, owner, seat, cap=250)
+    assert balance(member) == (250, 244)
+    assert balance(owner) == (800, 794)
+    owner_identity = access.resolve_identity(None, owner.token)
+    access.consume_quota(owner_identity, consumed_units=750, idempotency_key="owner")
+    assert balance(member) == (250, 44)
+    team.manage_seat(access, owner, seat, cap=0)
+    assert balance(member) == (0, 0)
+    team.manage_seat(access, owner, seat, cap=None)
+    assert balance(member) == (800, 44)
+
+
 def test_invitation_expires_and_other_office_cannot_manage_seat(setup_team):
     access, owner, member, _ = setup_team
     other = access.register_user(name="Outro", email="other@example.test", password="test-password")

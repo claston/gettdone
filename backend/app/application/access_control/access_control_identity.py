@@ -33,10 +33,11 @@ class AccessControlIdentityComponent:
             if active_plan and active_plan["code"] == converter_team.PLAN and not team_plan:
                 active_plan = None
             if active_plan is not None:
+                cap = team_plan["page_cap"] if team_plan else None
                 return service._identity_context_factory(
                     identity_type="user",
                     identity_id=user_id,
-                    quota_limit=int(active_plan["quota_limit"]),
+                    quota_limit=int(cap if cap is not None else active_plan["quota_limit"]),
                     quota_mode=str(active_plan["quota_mode"]),
                     quota_window_days=int(active_plan["quota_window_days"]),
                     max_upload_size_bytes=int(active_plan["max_upload_size_bytes"]),

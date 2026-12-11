@@ -272,6 +272,7 @@
   const QUOTA_LOCK_VARIANT_ANONYMOUS = "anonymous-free-limit";
   const QUOTA_LOCK_VARIANT_REGISTERED = "registered-free-limit";
   let currentUser = null;
+  let quotaSyncVersion = 0;
 
   async function syncConversionRuntime() {
     try {
@@ -2688,9 +2689,19 @@
     uploadLimitsText.textContent = `PDF com texto: até ${safeTextMb.toFixed(0)} MB.`;
   }
 
-  async function syncUploadLimitsBySession() {
+  async function syncUploadLimitsBySession(refreshTeam = false) {
+    if (refreshTeam && currentUser?.plan_code !== "equipe") return;
+    const version = ++quotaSyncVersion;
     try {
-      const me = session ? await session.getCurrentUser() : null;
+      let me;
+      if (refreshTeam) {
+        const response = await session.request(session.apiBase + "/auth/me", { cache: "no-store" });
+        if (!response.ok) return;
+        me = await response.json();
+      } else {
+        me = session ? await session.getCurrentUser() : null;
+      }
+      if (version !== quotaSyncVersion) return;
       currentUser = me;
       if (!me) {
         state.quotaMode = "conversion";
@@ -2699,7 +2710,11 @@
         return;
       }
       state.quotaMode = normalizeQuotaMode(me.quota_mode);
-      if (state.quotaRemaining !== null && state.quotaLimit !== null) {
+      if (me.plan_code === "equipe" || refreshTeam) {
+        state.quotaRemaining = me.quota_remaining;
+        state.quotaLimit = me.quota_limit;
+        updateQuotaRemainingValue(state.quotaRemaining, state.quotaLimit);
+      } else if (state.quotaRemaining !== null && state.quotaLimit !== null) {
         updateQuotaRemainingValue(state.quotaRemaining, state.quotaLimit);
       } else {
         const parsedQuota = parseQuotaNumbersFromText(quotaRemainingNode ? quotaRemainingNode.textContent : "");
@@ -2713,6 +2728,7 @@
       }
       setUploadLimitsText(Number(me.max_upload_size_bytes || 5 * 1024 * 1024), Number(me.max_pages_per_file || 10));
     } catch (_error) {
+      if (refreshTeam || version !== quotaSyncVersion) return;
       state.quotaMode = "conversion";
       updateQuotaRemainingLabel();
       setUploadLimitsText(5 * 1024 * 1024, 6);
@@ -2840,6 +2856,7 @@
     state.quotaRemaining = Number(payload.quota_remaining);
     state.quotaLimit = Number(payload.quota_limit);
     updateQuotaRemainingValue(state.quotaRemaining, state.quotaLimit);
+    void syncUploadLimitsBySession(true);
 
     reviewSection.classList.remove("hidden");
     downloadSection.classList.remove("hidden");
@@ -3738,6 +3755,7 @@
 
   bindDropzone();
   window.addEventListener("focus", () => {
+    void syncUploadLimitsBySession(true);
     void syncQuotaLockState();
   });
   window.addEventListener("storage", () => {
