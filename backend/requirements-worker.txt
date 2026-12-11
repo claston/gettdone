@@ -8,4 +8,6 @@ pypdfium2==5.8.0
 Pillow==13.0.0
 urllib3==2.8.0
 psycopg[binary,pool]==3.2.9
+# Match the dependency inventory reviewed by the OpenSSL runtime check.
+psycopg-pool==3.3.3
 awslambdaric==4.2.2

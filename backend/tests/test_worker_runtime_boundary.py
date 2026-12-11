@@ -82,6 +82,7 @@ def test_worker_runtime_uses_the_approved_debian_base_and_official_lambda_client
     requirements = WORKER_REQUIREMENTS_PATH.read_text(encoding="utf-8")
     assert "pypdf==7.1.0" in requirements
     assert "awslambdaric==4.2.2" in requirements
+    assert "psycopg-pool==3.3.3" in requirements
 
 
 def test_worker_build_context_excludes_web_and_administrative_sources() -> None:
