@@ -1,6 +1,6 @@
 # Testar o plano Equipe no OFX Simples
 
-O piloto usa o conversor HTML e a Área do Cliente. A configuração inicial oferece duas vagas e 800 páginas por R$ 59,90 ao mês. Cada pessoa acessa os próprios arquivos. A titular acompanha o consumo por pessoa e administra convites e tetos individuais.
+O piloto usa o conversor HTML e a Área do Cliente. A configuração inicial oferece duas vagas e 800 páginas por R$ 59,90 ao mês. Em **Conversões da equipe**, a titular vê o nome do arquivo, quem converteu, a data e as páginas debitadas no ciclo. Cada pessoa confere e baixa os próprios arquivos. A colaboradora vê o endereço da titular da equipe, o teto individual, o consumo e o saldo disponível. A lista e os saldos da equipe são atualizados a cada 30 segundos com a página visível, ao voltar à janela ou ao clicar em **Atualizar**.
 
 ## Abrir a prévia local
 
@@ -30,6 +30,8 @@ backend\venv\Scripts\python.exe scripts/run_converter_team_local.py --plan-versi
 A nova versão aparece para novas contratações. A assinatura existente continua com a versão que contratou.
 
 ## Armazenamento e reversão
+
+A migração `20261211_02` adiciona um vínculo opcional entre o débito da equipe e o histórico da pessoa que converteu. A API e o worker registram o vínculo junto do histórico. Um débito antigo sem vínculo aparece com data, autoria, páginas e a indicação de que o nome está indisponível. O downgrade dessa coluna é recusado quando já existem vínculos. Em uma reversão da aplicação, preserve a coluna e os dados.
 
 A migração `20261211_01` acrescenta vagas por versão de plano, convites associados à assinatura e débitos de páginas com autoria. O banco guarda apenas o resumo criptográfico da chave do link e o descarta quando a pessoa entra na equipe. O ciclo usa o aniversário mensal da assinatura. A conferência do teto, do saldo compartilhado e o registro do débito usam a mesma transação em PostgreSQL. O ID do trabalho evita duplicação na repetição.
 

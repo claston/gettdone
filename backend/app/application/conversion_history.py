@@ -61,6 +61,7 @@ def record_user_conversion(
     pdf_classification_evidence: list[str] | None = None,
     created_at: str | None = None,
     expires_at: str | None = None,
+    team_charge: tuple[str, str] | None = None,
 ) -> None:
     effective_created_at = created_at or now_iso
     assessment, reason_codes_json, warning_types_json, failure_diagnostics_json = prepare_quality_record(
@@ -273,6 +274,11 @@ def record_user_conversion(
             pdf_classification_evidence_json,
         ),
     )
+    if team_charge is not None:
+        subscription_id, operation_id = team_charge
+        execute(conn, """UPDATE converter_team_usage SET processing_id=?
+            WHERE subscription_id=? AND operation_id=? AND actor_id=? AND processing_id IS NULL""",
+                (processing_id, subscription_id, operation_id, user_id))
     replace_quality_issues(
         conn,
         execute=execute,

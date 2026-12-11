@@ -493,8 +493,10 @@ class AccessControlService:
         pdf_classification_evidence: list[str] | None = None,
         created_at: str | None = None,
         expires_at: str | None = None,
+        team_charge: tuple[str, str] | None = None,
     ) -> None:
         self.checkout.record_user_conversion(
+            team_charge=team_charge,
             user_id=user_id,
             processing_id=processing_id,
             filename=filename,

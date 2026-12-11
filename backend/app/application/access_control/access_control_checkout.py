@@ -109,11 +109,13 @@ class AccessControlCheckoutComponent:
         pdf_classification_evidence: list[str] | None = None,
         created_at: str | None = None,
         expires_at: str | None = None,
+        team_charge: tuple[str, str] | None = None,
     ) -> None:
         with self._service._lock:
             with self._service._connect() as conn:
                 record_user_conversion_query(
                     conn,
+                    team_charge=team_charge,
                     execute=self._service._execute,
                     now_iso=self._service.now_provider().isoformat(),
                     user_id=user_id,

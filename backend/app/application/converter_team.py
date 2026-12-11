@@ -40,7 +40,7 @@ def create_plan(conn, *, version, price_cents, pages, seats, public=False):
 
 def _plan(conn, actor, now):
     return conn.execute("""SELECT p.*, s.id AS subscription_id, s.user_id AS owner_id, s.started_at,
-                m.page_cap FROM user_plan_subscriptions s
+                owner.email AS owner_email, m.page_cap FROM user_plan_subscriptions s
             JOIN plan_versions p ON p.id=s.plan_version_id
             JOIN users owner ON owner.id=s.user_id AND owner.is_active
             JOIN users actor ON actor.id=%s AND actor.is_active
@@ -141,7 +141,8 @@ def overview(access, user):
         own = next((row for row in activity if row["actor_id"] == actor), {})
         if plan["owner_id"] != actor:
             return {"role": "member", "remaining": remaining, "used": own.get("used", 0),
-                    "cap": plan["page_cap"], "reset_at": end}
+                    "cap": plan["page_cap"], "limit": plan["quota_limit"],
+                    "owner_email": plan["owner_email"], "reset_at": end}
         seats = conn.execute("""SELECT m.id, m.email, m.page_cap, m.user_id, u.name, m.expires_at
             FROM converter_team_seats m LEFT JOIN users u ON u.id=m.user_id WHERE m.subscription_id=%s
             AND (m.user_id IS NOT NULL OR m.expires_at > %s) ORDER BY m.email""", (sub, now)).fetchall()
@@ -156,7 +157,13 @@ def overview(access, user):
             record = stats.get(person["user_id"], {})
             person.update(used=record.get("used", 0), operations=record.get("operations", 0),
                           last_at=record.get("last_at"), former=person["user_id"] in former_ids)
+        conversions = conn.execute("""SELECT u.email, h.filename, d.pages, d.occurred_at
+            FROM converter_team_usage d JOIN users u ON u.id=d.actor_id
+            LEFT JOIN user_conversions h ON h.analysis_id=d.processing_id AND h.user_id=d.actor_id
+            WHERE d.subscription_id=%s AND d.occurred_at >= %s AND d.occurred_at < %s
+            ORDER BY d.occurred_at DESC, d.operation_id""", (sub, start, end)).fetchall()
         return {"role": "owner", "remaining": remaining, "used": plan["quota_limit"] - remaining,
+                "conversions": conversions,
                 "limit": plan["quota_limit"], "reset_at": end, "seats": plan["team_seats"],
                 "occupied": len(seats) + 1, "people": people}
 

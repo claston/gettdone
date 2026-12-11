@@ -106,6 +106,29 @@ def test_member_limit_tracks_saved_cap_and_remaining_shared_balance(setup_team):
     assert balance(member) == (800, 44)
 
 
+def test_owner_history_only_lists_conversions_charged_to_this_team(setup_team):
+    access, owner, member, _ = setup_team
+    seat, ticket = team.invite(access, owner, member.email)
+    team.accept(access, member, seat, ticket)
+    who = access.resolve_identity(None, member.token)
+    access.consume_quota(who, consumed_units=6, idempotency_key="document-job")
+    fields = dict(user_id=member.user_id, model="csv", conversion_type="csv-conversion", status="Sucesso",
+                  transactions_count=1)
+    access.record_user_conversion(**fields, processing_id="private", filename="individual.csv")
+    access.record_user_conversion(**fields, processing_id="shared", filename="extrato.csv",
+                                  team_charge=(who.team_subscription_id, "document-job"))
+    data = team.overview(access, owner)
+    assert data["used"] == 6 and data["remaining"] == 794
+    assert [(r["filename"], r["email"], r["pages"]) for r in data["conversions"]] == [
+        ("extrato.csv", member.email, 6)]
+    assert "conversions" not in team.overview(access, member)
+    other = access.register_user(name="Outra titular", email="other-owner@example.test", password="test-password")
+    access.activate_user_plan(user_id=other.user_id, plan_code="equipe")
+    assert team.overview(access, other)["conversions"] == []
+    team.manage_seat(access, owner, seat, remove=True)
+    assert team.overview(access, owner)["conversions"] == data["conversions"]
+
+
 def test_invitation_expires_and_other_office_cannot_manage_seat(setup_team):
     access, owner, member, _ = setup_team
     other = access.register_user(name="Outro", email="other@example.test", password="test-password")
@@ -205,6 +228,14 @@ def test_downgrade_preserves_team_contract_and_usage(setup_team, monkeypatch):
     monkeypatch.setenv("DATABASE_SCHEMA", access.database_schema)
     config = Config()
     config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    command.downgrade(config, "20261211_01")
+    command.upgrade(config, "head")
     with pytest.raises(DBAPIError, match="Keep the team schema"):
         command.downgrade(config, "20261128_01")
     assert team.overview(access, owner)["remaining"] == 793
+    access.record_user_conversion(user_id=owner.user_id, processing_id="kept", filename="kept.csv",
+                                  model="csv", conversion_type="csv-conversion", status="Sucesso",
+                                  transactions_count=1, team_charge=(who.team_subscription_id, "recorded"))
+    with pytest.raises(DBAPIError, match="history links"):
+        command.downgrade(config, "20261211_01")
+    assert team.overview(access, owner)["conversions"][0]["filename"] == "kept.csv"

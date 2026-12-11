@@ -85,7 +85,7 @@
       <nav class="sidebar-nav">
         <a href="#overview">Início</a>
         <a id="team-nav" class="hidden" href="#team-section">Equipe</a>
-        <a href="#history-section">Últimas Conversões</a>
+        <a id="history-nav" href="#history-section">Últimas Conversões</a>
         <a href="#orders-section">Pedidos e faturamento</a>
         <a href="#profile-plan">Perfil e plano</a>
       </nav>
@@ -126,8 +126,9 @@
         </section>
         <div class="quick-metrics">
           <article class="metric-card">
-            <h2>Páginas restantes no mês</h2>
+            <h2 id="quota-heading">Páginas restantes no mês</h2>
             <p id="quota-text">-</p>
+            <span id="team-quota-detail"></span>
           </article>
           <article class="metric-card">
             <h2>Detalhes do plano</h2>
@@ -159,6 +160,13 @@
         </div>
         <p id="team-summary"></p>
         <div id="team-people"></div>
+        <div id="team-history" class="anchor-target hidden">
+          <h3>Conversões da equipe neste ciclo</h3>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Arquivo</th><th>Quem converteu</th><th>Data</th><th>Páginas usadas</th></tr></thead>
+            <tbody id="team-history-rows"></tbody>
+          </table></div>
+        </div>
         <form id="team-invite" class="team-controls hidden">
           <label>E-mail da pessoa convidada <input type="email" name="email" required maxlength="254"></label>
           <button class="client-action" type="submit">Convidar</button>
@@ -267,6 +275,6 @@
   <script src="./whatsapp-support.js?v=1"></script>
   <script src="./plan-commercial.js?v=2"></script>
   <script src="./client-area.js?v=12"></script>
-  <script src="./converter-team.js?v=3"></script>
+  <script src="./converter-team.js?v=4"></script>
 </body>
 </html>

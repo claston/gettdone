@@ -615,6 +615,8 @@ class DocumentConversionPipeline:
             self.access_control_service.record_user_conversion(
                 user_id=identity.identity_id,
                 processing_id=runtime.attempt_processing_id or analysis.analysis_id,
+                **({"team_charge": (identity.team_subscription_id, request.job.job_id)}
+                   if getattr(identity, "team_subscription_id", None) else {}),
                 filename=request.document.filename or f"{analysis.analysis_id}.pdf",
                 model=conversion_model_label,
                 conversion_type=conversion_type,

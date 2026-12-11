@@ -8,7 +8,9 @@
   const status = document.getElementById("team-status");
   const nav = document.getElementById("team-nav");
   const refresh = document.getElementById("team-refresh");
-  let memberView = false;
+  let teamRole = null;
+  let refreshingView = false;
+  let latestLoad = 0;
   const date = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" });
   const dateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
   const pages = (n) => n === 1 ? "1 página" : n + " páginas";
@@ -95,7 +97,7 @@
       cap.min = 0;
       cap.max = limit;
       cap.placeholder = "Usar saldo da equipe";
-      cap.value = person.page_cap ?? "";
+      cap.defaultValue = person.page_cap ?? "";
       const remove = element("button", person.user_id ? "Remover acesso" : "Cancelar convite", "client-action client-action-secondary");
       remove.type = "button";
       remove.onclick = () => {
@@ -115,9 +117,10 @@
     return request("/invitations/" + encodeURIComponent(seat) + "/accept", "POST", ticket ? { ticket } : {});
   }
 
-  async function load() {
+  async function load(background = false) {
+    const version = ++latestLoad;
     let data = await request("");
-    if (!data) return false;
+    if (!data || version !== latestLoad) return false;
     const saved = sessionStorage.getItem("ofx_team_invitation");
     const localInvites = data.local_preview ? data.invitations : [];
     let invitationError;
@@ -141,21 +144,57 @@
       }
     }
     const invitations = data.invitations || [];
-    memberView = data.role === "member";
+    teamRole = data.role;
+    const owner = teamRole === "owner";
+    document.getElementById("quota-heading").textContent = owner ? "Saldo da equipe no ciclo" :
+      teamRole === "member" ? "Páginas disponíveis para você" : "Páginas restantes no mês";
+    const quotaDetail = document.getElementById("team-quota-detail");
+    quotaDetail.textContent = "";
+    const limit = data.cap ?? data.limit;
+    if (teamRole && limit != null) document.getElementById("quota-text").textContent = data.remaining + " / " + limit;
+    document.getElementById("history-title").textContent = teamRole ? "Minhas conversões" : "Últimas Conversões";
+    const historyNav = document.getElementById("history-nav");
+    historyNav.href = owner ? "#team-history" : "#history-section";
+    historyNav.textContent = owner ? "Conversões da equipe" : document.getElementById("history-title").textContent;
+    document.getElementById("team-history").classList.toggle("hidden", !owner);
     const visible = Boolean(data.role || invitations.length || invitationError);
     section.classList.toggle("hidden", !visible);
     nav.classList.toggle("hidden", !visible);
-    people.replaceChildren();
+    const editingCap = background && owner && Array.from(people.querySelectorAll("input")).some(
+      (input) => input === document.activeElement || input.value !== input.defaultValue);
+    if (!editingCap) people.replaceChildren();
     invite.classList.toggle("hidden", !(data.role === "owner" && data.occupied < data.seats));
     if (!visible) return true;
     if (data.role === "owner") {
       summary.textContent = data.used + " de " + pages(data.limit) + " usadas · Saldo de " + pages(data.remaining) +
         " · Renovação em " + date.format(new Date(data.reset_at)) + " · Vagas ocupadas: " + data.occupied + " de " + data.seats;
-      for (const person of data.people) people.append(seatCard(person, data.limit));
+      quotaDetail.textContent = pages(data.used) + " usadas pela equipe de um total de " + pages(data.limit) + ".";
+      if (!editingCap) {
+        for (const person of data.people) people.append(seatCard(person, data.limit));
+      }
+      const rows = document.getElementById("team-history-rows");
+      rows.replaceChildren();
+      for (const item of data.conversions || []) {
+        const row = element("tr");
+        row.append(element("td", item.filename || "Nome do arquivo indisponível"), element("td", item.email),
+          element("td", dateTime.format(new Date(item.occurred_at))), element("td", String(item.pages)));
+        rows.append(row);
+      }
+      if (!rows.children.length) {
+        const row = element("tr");
+        const cell = element("td", "Nenhuma conversão usou páginas da equipe neste ciclo.");
+        cell.colSpan = 4;
+        row.append(cell);
+        rows.append(row);
+      }
     } else if (data.role === "member") {
-      summary.textContent = "Você usou " + pages(data.used) + " neste ciclo. Disponíveis para você: " +
-        pages(data.remaining) + ". Renovação em " + date.format(new Date(data.reset_at)) + "." +
-        (data.cap == null ? "" : " Seu teto individual é de " + pages(data.cap) + ".");
+      quotaDetail.textContent = (data.cap == null ? "Você usa o saldo compartilhado." :
+        "Seu teto individual é de " + pages(data.cap) + ".") + " Você usou " + pages(data.used) + " neste ciclo.";
+      summary.textContent = quotaDetail.textContent + " Disponíveis para você: " + pages(data.remaining) +
+        ". Equipe de " + data.owner_email + " · Renovação em " + date.format(new Date(data.reset_at)) + ".";
+      if (data.cap != null && data.remaining < Math.max(0, data.cap - data.used)) {
+        summary.textContent += " O saldo compartilhado limita o uso a " + pages(data.remaining) + ".";
+      }
     } else if (data.local_preview && invitations.length > 1) {
       summary.textContent = "Escolha a equipe que deseja acessar.";
       for (const item of invitations) {
@@ -190,9 +229,19 @@
     });
   };
   refresh.onclick = () => action(refresh, async () => "Equipe atualizada.");
-  window.addEventListener("focus", () => {
-    if (memberView && !refresh.disabled) void load().catch(() => {});
-  });
+  async function refreshVisibleTeam() {
+    if (!teamRole || document.hidden || refresh.disabled || refreshingView) return;
+    refreshingView = true;
+    try {
+      await load(true);
+    } catch {
+      // Keep the current balance visible until the next refresh.
+    } finally {
+      refreshingView = false;
+    }
+  }
+  window.addEventListener("focus", refreshVisibleTeam);
+  window.setInterval(refreshVisibleTeam, 30000);
   load().then(() => {
     if (window.location.hash === "#team-section") section.scrollIntoView();
   }).catch(() => {
