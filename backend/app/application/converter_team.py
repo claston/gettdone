@@ -1,0 +1,225 @@
+"""Paid converter teams. File ownership always stays with the signed-in person."""
+import hashlib
+import secrets
+from datetime import datetime, timedelta
+from uuid import uuid4
+
+from app.application.black_friday import monthly_window
+from app.application.errors import QuotaExceededError
+from app.application.runtime_environment import read_bool_env
+
+PLAN = "equipe"
+
+
+class TeamError(ValueError):
+    def __init__(self, message, *, status=409):
+        super().__init__(message)
+        self.status = status
+
+
+def pilot_enabled():
+    return read_bool_env("CONVERTER_TEAM_ENABLED", default=False)
+
+
+def enabled(access):
+    return access._use_postgres and pilot_enabled()
+
+
+def create_plan(conn, *, version, price_cents, pages, seats, public=False):
+    """Provision an immutable version. Only expose it in an opted-in catalog."""
+    if min(version, price_cents, pages) < 1 or seats < 2:
+        raise ValueError("Informe preço, franquia e pelo menos duas vagas.")
+    conn.execute("""INSERT INTO plan_versions
+        (id,code,name,version,currency,price_cents,billing_period,quota_mode,quota_limit,
+         quota_window_days,max_upload_size_bytes,max_pages_per_file,max_pages_per_file_ocr,
+         batch_conversion_enabled,batch_max_files,is_public,is_active,created_at,team_seats)
+        VALUES (%s,'equipe','Equipe',%s,'BRL',%s,'monthly','pages',%s,30,10485760,100,6,
+                FALSE,1,%s,TRUE,now()::text,%s)""",
+        (f"plan_equipe_v{version}", version, price_cents, pages, public, seats))
+
+
+def _plan(conn, actor, now):
+    return conn.execute("""SELECT p.*, s.id AS subscription_id, s.user_id AS owner_id, s.started_at,
+                m.page_cap FROM user_plan_subscriptions s
+            JOIN plan_versions p ON p.id=s.plan_version_id
+            JOIN users owner ON owner.id=s.user_id AND owner.is_active
+            JOIN users actor ON actor.id=%s AND actor.is_active
+            LEFT JOIN converter_team_seats m ON m.subscription_id=s.id AND m.user_id=%s
+            WHERE p.code='equipe' AND s.status='active' AND s.started_at <= %s
+              AND (s.ended_at IS NULL OR s.ended_at > %s)
+              AND (s.user_id=%s OR (m.id IS NOT NULL AND NOT EXISTS (
+                  SELECT 1 FROM user_plan_subscriptions own WHERE own.user_id=%s
+                    AND own.status='active' AND (own.ended_at IS NULL OR own.ended_at > %s))))
+            LIMIT 1""", (actor, actor, now.isoformat(), now.isoformat(), actor, actor, now.isoformat())).fetchone()
+
+
+def active_plan(access, actor):
+    if enabled(access):
+        with access._connect() as conn:
+            return _plan(conn, actor, access.now_provider())
+    return None
+
+
+def _lock_subscription(conn, sub):
+    conn.execute("SELECT id FROM user_plan_subscriptions WHERE id=%s FOR UPDATE", (sub,))
+
+
+def _cycle(plan, now):
+    return monthly_window(datetime.fromisoformat(plan["started_at"]), now)
+
+
+def _usage(conn, sub, start, end):
+    return conn.execute("""SELECT actor_id, sum(pages) AS used, count(*) AS operations,
+                max(occurred_at) AS last_at FROM converter_team_usage
+            WHERE subscription_id=%s AND occurred_at >= %s AND occurred_at < %s GROUP BY actor_id""",
+                        (sub, start, end)).fetchall()
+
+
+def _available(plan, actor, usage):
+    remaining = plan["quota_limit"] - sum(row["used"] for row in usage)
+    if plan["page_cap"] is not None:
+        own = sum(row["used"] for row in usage if row["actor_id"] == actor)
+        remaining = min(remaining, plan["page_cap"] - own)
+    return max(0, remaining)
+
+
+def quota(access, identity, *, required=0, debit=0, operation=None):
+    """Same transaction and serialization point for API/worker debits and seat changes."""
+    sub = identity.team_subscription_id
+    if not sub or not enabled(access):
+        raise QuotaExceededError
+    actor = identity.identity_id
+    with access._connect() as conn:
+        if debit:
+            _lock_subscription(conn, sub)
+        now = access.now_provider()
+        plan = _plan(conn, actor, now)
+        if not plan or plan["subscription_id"] != sub:
+            raise QuotaExceededError
+        remaining = _available(plan, actor, _usage(conn, sub, *_cycle(plan, now)))
+        if debit and operation:
+            prior = conn.execute("""SELECT actor_id FROM converter_team_usage
+                    WHERE subscription_id=%s AND operation_id=%s""", (sub, operation)).fetchone()
+            if prior:
+                if prior["actor_id"] != actor:
+                    raise QuotaExceededError
+                return remaining
+        if max(required, debit) > remaining:
+            raise QuotaExceededError
+        if debit:
+            conn.execute("""INSERT INTO converter_team_usage
+                (subscription_id,operation_id,actor_id,pages,occurred_at) VALUES (%s,%s,%s,%s,%s)""",
+                         (sub, operation or uuid4().hex, actor, debit, now))
+        return remaining - debit
+
+
+def _owner_plan(conn, actor, now):
+    plan = _plan(conn, actor, now)
+    if plan and plan["owner_id"] == actor:
+        _lock_subscription(conn, plan["subscription_id"])
+        current = _plan(conn, actor, now)
+        if current and current["subscription_id"] == plan["subscription_id"]:
+            return current
+    raise TeamError("Somente a pessoa titular de um plano Equipe ativo pode gerenciar os acessos.", status=403)
+
+
+def overview(access, user):
+    with access._connect() as conn:
+        actor, now = user.user_id, access.now_provider()
+        plan = _plan(conn, actor, now)
+        if not plan:
+            incoming = conn.execute("""SELECT m.id, u.name AS owner_name, m.expires_at
+                FROM converter_team_seats m JOIN user_plan_subscriptions s ON s.id=m.subscription_id
+                JOIN users u ON u.id=s.user_id AND u.is_active WHERE m.email=%s AND m.user_id IS NULL
+                AND m.expires_at > %s AND s.status='active' AND (s.ended_at IS NULL OR s.ended_at > %s)
+                ORDER BY m.expires_at""", (user.email.lower(), now, now.isoformat())).fetchall()
+            return {"role": None, "invitations": incoming}
+        sub = plan["subscription_id"]
+        start, end = _cycle(plan, now)
+        activity = _usage(conn, sub, start, end)
+        remaining = _available(plan, actor, activity)
+        own = next((row for row in activity if row["actor_id"] == actor), {})
+        if plan["owner_id"] != actor:
+            return {"role": "member", "remaining": remaining, "used": own.get("used", 0),
+                    "cap": plan["page_cap"], "reset_at": end}
+        seats = conn.execute("""SELECT m.id, m.email, m.page_cap, m.user_id, u.name, m.expires_at
+            FROM converter_team_seats m LEFT JOIN users u ON u.id=m.user_id WHERE m.subscription_id=%s
+            AND (m.user_id IS NOT NULL OR m.expires_at > %s) ORDER BY m.email""", (sub, now)).fetchall()
+        people = [{"user_id": actor, "name": user.name, "email": user.email}, *seats]
+        # Keep activity visible after removing or replacing a colleague.
+        former_ids = [r["actor_id"] for r in activity if r["actor_id"] not in {p["user_id"] for p in people}]
+        if former_ids:
+            people.extend(conn.execute("SELECT id AS user_id,name,email FROM users WHERE id=ANY(%s)",
+                                       (former_ids,)).fetchall())
+        stats = {r["actor_id"]: r for r in activity}
+        for person in people:
+            record = stats.get(person["user_id"], {})
+            person.update(used=record.get("used", 0), operations=record.get("operations", 0),
+                          last_at=record.get("last_at"), former=person["user_id"] in former_ids)
+        return {"role": "owner", "remaining": remaining, "used": plan["quota_limit"] - remaining,
+                "limit": plan["quota_limit"], "reset_at": end, "seats": plan["team_seats"],
+                "occupied": len(seats) + 1, "people": people}
+
+
+def invite(access, owner, email):
+    email = email.strip().lower()
+    if email == owner.email.lower():
+        raise TeamError("Seu acesso já ocupa a vaga de titular.")
+    with access._connect() as conn:
+        now = access.now_provider()
+        plan = _owner_plan(conn, owner.user_id, now)
+        sub = plan["subscription_id"]
+        conn.execute("""DELETE FROM converter_team_seats WHERE subscription_id=%s
+                        AND user_id IS NULL AND expires_at <= %s""", (sub, now))
+        rows = conn.execute("SELECT email FROM converter_team_seats WHERE subscription_id=%s", (sub,)).fetchall()
+        if any(row["email"] == email for row in rows):
+            raise TeamError("Este e-mail já tem uma vaga ou um convite pendente.")
+        if len(rows) + 1 >= plan["team_seats"]:
+            raise TeamError("Todas as vagas estão ocupadas. Remova um acesso ou cancele um convite.")
+        seat = uuid4().hex
+        code = secrets.token_hex(8)
+        conn.execute("""INSERT INTO converter_team_seats(id,subscription_id,email,expires_at,code_digest)
+            VALUES (%s,%s,%s,%s,%s)""", (seat, sub, email, now + timedelta(days=3),
+                                          hashlib.sha256(code.encode()).hexdigest()))
+        return seat, code
+
+
+def accept(access, user, seat, code):
+    with access._connect() as conn:
+        actor, now = user.user_id, access.now_provider()
+        conn.execute("SELECT id FROM users WHERE id=%s FOR UPDATE", (actor,))
+        invitation = conn.execute("SELECT subscription_id FROM converter_team_seats WHERE id=%s AND email=%s",
+                                  (seat, user.email.lower())).fetchone()
+        if invitation:
+            sub = invitation["subscription_id"]
+            _lock_subscription(conn, sub)
+            if _plan(conn, actor, now):
+                raise TeamError("Sua conta já faz parte de uma equipe.")
+            if conn.execute("""SELECT 1 FROM user_plan_subscriptions WHERE user_id=%s AND status='active'
+                    AND (ended_at IS NULL OR ended_at > %s)""", (actor, now.isoformat())).fetchone():
+                raise TeamError("Sua conta tem uma assinatura ativa. Use outro e-mail para entrar na equipe.")
+            updated = conn.execute("""UPDATE converter_team_seats m SET user_id=%s, code_digest=NULL
+                FROM user_plan_subscriptions s, users owner WHERE m.id=%s AND m.email=%s AND m.user_id IS NULL
+                AND m.code_digest=%s AND m.expires_at > %s
+                AND s.id=m.subscription_id AND owner.id=s.user_id AND owner.is_active AND s.status='active'
+                AND (s.ended_at IS NULL OR s.ended_at > %s)""",
+                (actor, seat, user.email.lower(), hashlib.sha256(code.strip().lower().encode()).hexdigest(),
+                 now, now.isoformat()))
+            if updated.rowcount and user.email_verified_at:
+                return
+        raise TeamError("Confira o código e entre com o e-mail confirmado que recebeu o convite.")
+
+
+def manage_seat(access, owner, seat, *, cap=None, remove=False):
+    with access._connect() as conn:
+        plan = _owner_plan(conn, owner.user_id, access.now_provider())
+        args = (seat, plan["subscription_id"])
+        if remove:
+            changed = conn.execute("DELETE FROM converter_team_seats WHERE id=%s AND subscription_id=%s", args)
+        else:
+            if cap is not None and not 0 <= cap <= plan["quota_limit"]:
+                raise TeamError("Informe um teto entre zero e a franquia do plano.")
+            changed = conn.execute("""UPDATE converter_team_seats SET page_cap=%s
+                                    WHERE id=%s AND subscription_id=%s""", (cap, *args))
+        if not changed.rowcount:
+            raise TeamError("Esta vaga já foi removida. Atualize a equipe.")

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./client-area.css?v=8" />
+  <link rel="stylesheet" href="./client-area.css?v=9" />
   <link rel="stylesheet" href="./topbar-unified.css?v=1" />
   <link rel="stylesheet" href="./whatsapp-support.css?v=1" />
   <script>
@@ -84,6 +84,7 @@
       <h2 class="sidebar-title">Área do cliente</h2>
       <nav class="sidebar-nav">
         <a href="#overview">Início</a>
+        <a id="team-nav" class="hidden" href="#team-section">Equipe</a>
         <a href="#history-section">Últimas Conversões</a>
         <a href="#orders-section">Pedidos e faturamento</a>
         <a href="#profile-plan">Perfil e plano</a>
@@ -148,6 +149,21 @@
           <h2>Próximo passo sugerido</h2>
           <p id="activation-hint-text">Carregando informações da sua conta...</p>
         </div>
+      </section>
+
+      <section id="team-section" class="content-card anchor-target hidden" aria-labelledby="team-title">
+        <div class="history-header">
+          <h2 id="team-title">Equipe</h2>
+          <div class="history-divider" aria-hidden="true"></div>
+          <button id="team-refresh" class="client-action client-action-secondary" type="button">Atualizar</button>
+        </div>
+        <p id="team-summary"></p>
+        <div id="team-people"></div>
+        <form id="team-invite" class="team-controls hidden">
+          <label>E-mail da pessoa convidada <input type="email" name="email" required maxlength="254"></label>
+          <button class="client-action" type="submit">Convidar</button>
+        </form>
+        <p id="team-status" class="status-msg" role="status" aria-live="polite"></p>
       </section>
 
       <section id="history-section" class="content-card anchor-target" aria-labelledby="history-title">
@@ -249,7 +265,8 @@
 
   <script src="/auth-session.js?v=20261125-security"></script>
   <script src="./whatsapp-support.js?v=1"></script>
-  <script src="./plan-commercial.js?v=1"></script>
-  <script src="./client-area.js?v=9"></script>
+  <script src="./plan-commercial.js?v=2"></script>
+  <script src="./client-area.js?v=10"></script>
+  <script src="./converter-team.js?v=1"></script>
 </body>
 </html>

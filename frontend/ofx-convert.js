@@ -587,7 +587,7 @@
 
   function resolveSseFailedStatus(code) {
     const normalized = String(code || "").trim().toLowerCase();
-    if (normalized === "weekly_quota_exceeded" || normalized === "monthly_pages_quota_exceeded") {
+    if (["weekly_quota_exceeded", "monthly_pages_quota_exceeded", "team_pages_unavailable"].includes(normalized)) {
       return 429;
     }
     if (normalized === "file_too_large") {
@@ -3005,6 +3005,10 @@
           setStatus("Seu plano gratuito chegou ao limite. Veja os planos ou fale com o suporte.", "error");
           return;
         }
+      }
+      if (code === "team_pages_unavailable") {
+        setStatusHtml('Não foi possível usar a franquia da equipe para este arquivo. <a href="./client-area.html#team-section">Conferir acesso e saldo</a>.', "error");
+        return;
       }
       if (status === 429 && code === "monthly_pages_quota_exceeded") {
         setStatus("Você atingiu o limite mensal de páginas do seu plano.", "error");

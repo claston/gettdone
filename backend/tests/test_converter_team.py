@@ -1,0 +1,155 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from types import SimpleNamespace
+
+import pytest
+from test_canonical_movements_postgres import DSN
+from test_canonical_movements_postgres import database as pg_database
+
+from app.adapters.conversion.access import PostgresConversionAccessService
+from app.application import converter_team as team
+from app.application.errors import QuotaExceededError
+
+pytestmark = pytest.mark.skipif(not DSN, reason="Requires disposable local PostgreSQL")
+
+
+@pytest.fixture
+def setup_team(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONVERTER_TEAM_ENABLED", "true")
+    for repo, _, _, schema, *_ in pg_database.__wrapped__(tmp_path):
+        access, owner = repo.test_access, repo.test_user
+        with access.db.connect() as conn:
+            team.create_plan(conn, version=1, price_cents=5990, pages=800, seats=2)
+        access.activate_user_plan(user_id=owner.user_id, plan_code="equipe")
+        member = access.register_user(name="Pessoa", email="member@example.test", password="test-password")
+        worker = PostgresConversionAccessService(database_url=DSN, database_schema=schema)
+        try:
+            yield access, owner, member, worker
+        finally:
+            worker.close()
+
+
+def test_shared_allowance_and_revocation(setup_team):
+    access, owner, member, worker = setup_team
+    invite, code = team.invite(access, owner, member.email)
+    with pytest.raises(team.TeamError):
+        team.invite(access, owner, "another@example.test")
+    with pytest.raises(team.TeamError):
+        team.accept(access, owner, invite, code)
+    with pytest.raises(team.TeamError):
+        team.accept(access, member, invite, "invalid")
+    team.accept(access, member, invite, code)
+    with pytest.raises(team.TeamError):
+        team.invite(access, member, "another@example.test")
+    team.manage_seat(access, owner, invite, cap=3)
+    who = access.resolve_identity(None, member.token)
+    assert who.identity_id == member.user_id
+    assert not who.batch_conversion_enabled
+    assert worker.consume_quota(who, consumed_units=2, idempotency_key="upload-1") == 1
+    assert access.consume_quota(who, consumed_units=2, idempotency_key="upload-1") == 1
+    access.activate_user_plan(user_id=owner.user_id, plan_code="equipe")
+    assert access.get_remaining_quota(who) == 1
+    with pytest.raises(QuotaExceededError):
+        access.consume_quota(who, consumed_units=2, idempotency_key="upload-2")
+    assert team.overview(access, owner)["used"] == 2
+    assert team.overview(access, member)["remaining"] == 1
+    team.manage_seat(access, owner, invite, remove=True)
+    with pytest.raises(QuotaExceededError):
+        worker.consume_quota(who, consumed_units=1, idempotency_key="queued")
+    assert team.overview(access, owner)["used"] == 2
+    assert access.resolve_identity(None, member.token).plan_code is None
+
+
+def test_last_page_and_monthly_cycle(setup_team):
+    access, owner, member, worker = setup_team
+    team.accept(access, member, *team.invite(access, owner, member.email))
+    identities = [access.resolve_identity(None, actor.token) for actor in (owner, member)]
+    access.consume_quota(identities[0], consumed_units=799, idempotency_key="prior")
+
+    def spend(pair):
+        writer, identity = pair
+        try:
+            writer.consume_quota(identity, consumed_units=1, idempotency_key=identity.identity_id)
+            return True
+        except QuotaExceededError:
+            return False
+
+    with ThreadPoolExecutor(2) as executor:
+        assert sorted(executor.map(spend, zip((worker, access), identities))) == [False, True]
+    assert team.overview(access, owner)["used"] == 800
+    future = access.now_provider() + timedelta(days=35)
+    access.now_provider = lambda: future
+    assert team.overview(access, owner)["remaining"] == 800
+
+
+def test_invitation_expires_and_other_office_cannot_manage_seat(setup_team):
+    access, owner, member, _ = setup_team
+    other = access.register_user(name="Outro", email="other@example.test", password="test-password")
+    access.activate_user_plan(user_id=other.user_id, plan_code="equipe")
+    seat, code = team.invite(access, owner, member.email)
+    with pytest.raises(team.TeamError):
+        team.manage_seat(access, other, seat, remove=True)
+    future = access.now_provider() + timedelta(days=4)
+    access.now_provider = lambda: future
+    with pytest.raises(team.TeamError):
+        team.accept(access, member, seat, code)
+    assert team.overview(access, owner)["occupied"] == 1
+    assert team.overview(access, member)["invitations"] == []
+    team.accept(access, member, *team.invite(access, owner, member.email))
+    assert team.overview(access, member)["remaining"] == 800
+
+
+def test_team_api_binds_invite_to_recipient_and_limits_visibility(setup_team, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.dependencies import get_access_control_service, get_contact_service
+    from app.main import app
+
+    access, owner, member, _ = setup_team
+    messages = []
+
+    class Mailbox:
+        async def send_text_email(self, **message):
+            messages.append(message)
+            return SimpleNamespace(delivery_mode="sent")
+
+    monkeypatch.setitem(app.dependency_overrides, get_access_control_service, lambda: access)
+    monkeypatch.setitem(app.dependency_overrides, get_contact_service, Mailbox)
+    client = TestClient(app)
+    owner_headers = {"Authorization": f"Bearer {owner.token}", "X-OFX-Equipe": "web"}
+    member_headers = {"Authorization": f"Bearer {member.token}", "X-OFX-Equipe": "web"}
+    assert client.get("/client/team").status_code == 401
+    new = client.post("/client/team/invitations", headers=owner_headers, json={"email": member.email})
+    assert new.status_code == 201 and set(new.json()) == {"id"}
+    assert messages[0]["to_email"] == member.email
+    code = messages[0]["text"].split("código ")[1].split(".")[0]
+    seat = new.json()["id"]
+    url = f"/client/team/invitations/{seat}/accept"
+    assert client.post(url, headers=member_headers, json={"code": code}).status_code == 200
+    assert client.post(url, headers=member_headers, json={"code": code}).status_code == 409
+    assert client.delete(f"/client/team/seats/{seat}", headers=member_headers).status_code == 403
+    assert client.get("/auth/me", headers=member_headers).json()["plan_code"] == "equipe"
+    data = client.get("/client/team", headers=member_headers).json()
+    assert data["role"] == "member" and "people" not in data
+    assert client.delete(f"/client/team/seats/{seat}", headers=owner_headers).status_code == 200
+    assert client.get("/auth/me", headers=member_headers).json()["plan_code"] is None
+
+
+def test_downgrade_preserves_team_contract_and_usage(setup_team, monkeypatch):
+    from pathlib import Path
+
+    from sqlalchemy.exc import DBAPIError
+
+    from alembic import command
+    from alembic.config import Config
+
+    access, owner, _, _ = setup_team
+    who = access.resolve_identity(None, owner.token)
+    access.consume_quota(who, consumed_units=7, idempotency_key="recorded")
+    monkeypatch.setenv("DATABASE_URL", DSN)
+    monkeypatch.setenv("DATABASE_SCHEMA", access.database_schema)
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    with pytest.raises(DBAPIError, match="Keep the team schema"):
+        command.downgrade(config, "20261128_01")
+    assert team.overview(access, owner)["remaining"] == 793

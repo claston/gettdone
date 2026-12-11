@@ -658,6 +658,7 @@ class AdminActiveUserListResponse(BaseModel):
 
 
 class PlanCatalogItem(BaseModel):
+    team_seats: int | None = None
     id: str
     code: str
     name: str

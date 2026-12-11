@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from app.application import converter_team
 from app.application.black_friday import CODES
 from app.application.errors import InvalidUserTokenError
 from app.application.safe_redirect import safe_next_path
@@ -27,7 +28,10 @@ class AccessControlIdentityComponent:
             user_id = service._decode_token(user_token)
             if not service._user_exists(user_id):
                 raise InvalidUserTokenError
-            active_plan = service._read_active_user_plan(user_id=user_id)
+            team_plan = converter_team.active_plan(service, user_id)
+            active_plan = team_plan or service._read_active_user_plan(user_id=user_id)
+            if active_plan and active_plan["code"] == converter_team.PLAN and not team_plan:
+                active_plan = None
             if active_plan is not None:
                 return service._identity_context_factory(
                     identity_type="user",
@@ -42,7 +46,8 @@ class AccessControlIdentityComponent:
                     plan_name=str(active_plan["name"]),
                     batch_conversion_enabled=bool(active_plan["batch_conversion_enabled"]),
                     batch_max_files=int(active_plan["batch_max_files"]),
-                    quota_anchor_at=active_plan.get("started_at") if active_plan["code"] in CODES else None,
+                    quota_anchor_at=active_plan.get("started_at") if team_plan or active_plan["code"] in CODES else None,
+                    team_subscription_id=team_plan["subscription_id"] if team_plan else None,
                 )
             return service._identity_context_factory(
                 identity_type="user",

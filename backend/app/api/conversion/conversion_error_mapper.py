@@ -89,6 +89,10 @@ def _build_quota_exceeded_detail(
         "support_url": "./contato.html?reason=quota",
         "plan_name": getattr(identity, "plan_name", None),
     }
+    if getattr(identity, "plan_code", None) == "equipe":
+        detail.update(code="team_pages_unavailable", quota_remaining=None,
+                      message="Não foi possível usar a franquia da equipe para este arquivo. "
+                              "Confira seu acesso e o saldo disponível na Área do Cliente.")
     if quota_mode == 'document_conversion':
         detail.update(code='monthly_document_quota_exceeded', upgrade_url=None,
                       message='O limite de conversões do plano foi atingido. OFX, CSV e Excel continuam sem consumo no Escritório.')

@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.application.converter_team import TeamError
 from app.dependencies import (
     close_access_control_service,
     close_conversion_capacity_controller,
@@ -34,6 +35,7 @@ from app.routers import (
 )
 from app.routers.classification_shadow import router as classification_shadow_router
 from app.routers.conversion_pro import router as conversion_pro_router
+from app.routers.converter_team import router as converter_team_router
 from app.routers.document_conference import router as document_conference_router
 from app.routers.document_preparation import router as document_preparation_router
 from app.routers.financial_center import router as financial_center_router
@@ -124,6 +126,7 @@ app.include_router(marketing_router)
 app.include_router(convert_router)
 app.include_router(auth_router)
 app.include_router(client_router)
+app.include_router(converter_team_router)
 app.include_router(checkout_router)
 app.include_router(contact_router)
 app.include_router(conversion_batches_router)
@@ -189,6 +192,11 @@ async def early_convert_upload_size_guard(request: Request, call_next):
                     content={"detail": "File exceeds maximum size of 10 MB."},
                 )
     return await call_next(request)
+
+
+@app.exception_handler(TeamError)
+async def team_error(_request: Request, exc: TeamError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
 
 
 @app.exception_handler(RequestValidationError)

@@ -5,6 +5,8 @@ from typing import Callable
 
 from app.application.active_plan_reader import read_active_user_plan as read_active_user_plan
 from app.application.black_friday import CODES, PREPAID_CODE, add_months, is_available, seed_offers
+from app.application.converter_team import PLAN as TEAM_PLAN
+from app.application.converter_team import pilot_enabled
 from app.application.errors import InvalidUserTokenError
 
 PlanTuple = tuple[str, str, int, str, int, int, int, bool, int]
@@ -30,23 +32,7 @@ def list_public_plans(
     rows = fetchall(
         conn,
         """
-        SELECT
-          id,
-          code,
-          name,
-          version,
-          currency,
-          price_cents,
-          billing_period,
-          quota_mode,
-          quota_limit,
-          quota_window_days,
-          max_upload_size_bytes,
-          max_pages_per_file,
-          max_pages_per_file_ocr,
-          batch_conversion_enabled,
-          batch_max_files
-        FROM plan_versions
+        SELECT * FROM plan_versions
         WHERE (is_public = ? OR code IN (?, ?, ?)) AND is_active = ?
         ORDER BY code ASC, version DESC
         """,
@@ -54,6 +40,8 @@ def list_public_plans(
     )
     items: list[dict[str, str | int]] = []
     for row in rows:
+        if row["code"] == TEAM_PLAN and not pilot_enabled():
+            continue
         if (str(row["code"]) in CODES) != is_available(now):
             continue
         items.append(
@@ -73,6 +61,7 @@ def list_public_plans(
                 "max_pages_per_file_ocr": int(row["max_pages_per_file_ocr"]),
                 "batch_conversion_enabled": bool(row["batch_conversion_enabled"]),
                 "batch_max_files": int(row["batch_max_files"]),
+                **({"team_seats": int(row["team_seats"])} if row["code"] == TEAM_PLAN else {}),
             }
         )
     return items
@@ -92,8 +81,17 @@ def activate_user_plan(
     normalized_code = str(plan_code or "").strip().lower()
     if not normalized_code:
         raise ValueError("plan_code is required")
-    if fetchone(conn, "SELECT id FROM users WHERE id = ?", (user_id,)) is None:
+    lock = ""
+    if normalized_code == TEAM_PLAN:
+        if not pilot_enabled() or true_value is not True:
+            raise ValueError("O plano Equipe está indisponível para ativação.")
+        lock = " FOR UPDATE"
+    if fetchone(conn, "SELECT id FROM users WHERE id = ?" + lock, (user_id,)) is None:
         raise InvalidUserTokenError
+    if normalized_code == TEAM_PLAN:
+        current = read_active_user_plan(conn, fetchone=fetchone, user_id=user_id, now=datetime.fromisoformat(now_iso))
+        if current and current["code"] == TEAM_PLAN:
+            return {key: current[key] for key in ("code", "name", "version", "quota_mode", "quota_limit")}
 
     plan = fetchone(
         conn,
@@ -120,6 +118,7 @@ def activate_user_plan(
     )
     if plan is None:
         raise ValueError("plan not found")
+    result = {key: plan[key] for key in ("code", "name", "version", "quota_mode", "quota_limit")}
 
     ends_at = add_months(datetime.fromisoformat(now_iso), 3).isoformat() if normalized_code == PREPAID_CODE else None
     execute(
@@ -146,6 +145,8 @@ def activate_user_plan(
         """,
         (subscription_id, user_id, str(plan["id"]), now_iso, ends_at),
     )
+    if normalized_code == TEAM_PLAN:
+        return result
     execute(
         conn,
         """
@@ -167,13 +168,7 @@ def activate_user_plan(
         """,
         ("user", user_id, int(plan["quota_limit"]), now_iso, now_iso),
     )
-    return {
-        "code": str(plan["code"]),
-        "name": str(plan["name"]),
-        "version": int(plan["version"]),
-        "quota_mode": str(plan["quota_mode"]),
-        "quota_limit": int(plan["quota_limit"]),
-    }
+    return result
 
 
 def seed_default_public_plans(

@@ -1,0 +1,34 @@
+# Testar o plano Equipe no OFX Simples
+
+O piloto usa o conversor HTML e a Área do Cliente. A configuração inicial oferece duas vagas e 800 páginas por R$ 59,90 ao mês. Cada pessoa acessa os próprios arquivos. A titular acompanha o consumo por pessoa e administra convites e tetos individuais.
+
+## Abrir a prévia local
+
+Com a API em execução, abra [Entrar](http://127.0.0.1:8000/login.html). O inicializador gera duas contas sintéticas e grava as senhas em `tmp/team-preview/acessos-locais.json`, ignorado pelo Git. Use dois perfis de navegador ou uma janela privativa para manter as sessões independentes.
+
+1. Entre como titular, abra **Equipe** e convide o e-mail da colaboradora. O convite reserva uma vaga por três dias. A prévia simula o envio de e-mail e mostra o código na tela da titular.
+2. Entre como colaboradora na segunda janela. Na Área do Cliente, aceite com o código. Ao abrir a página antes do convite, recarregue-a para consultá-lo.
+3. Na janela da titular, atualize a equipe e salve um teto de uma página. Na janela da colaboradora, converta um PDF de uma página, confira e baixe o resultado. A segunda conversão excede o teto. Remova o teto deixando o campo vazio ou aumente-o para continuar usando o saldo da equipe.
+4. Remova o acesso e atualize as duas janelas. A pessoa perde o uso da franquia compartilhada. O consumo já realizado permanece no histórico da titular. As ações de revisão e download de arquivos próprios seguem os prazos de retenção existentes.
+
+## Iniciar com outro PostgreSQL local
+
+Use PostgreSQL e as dependências do backend instaladas. Crie um banco dedicado chamado `ofx_equipe_local`. Configure `DATABASE_URL` para esse banco em `localhost` ou `127.0.0.1`. O inicializador aplica as migrações no schema `converter_team_preview` e serve HTML e API na porta 8000.
+
+```powershell
+backend\venv\Scripts\python.exe scripts/run_converter_team_local.py
+```
+
+O script pode usar o Python do ambiente virtual do checkout principal. Reiniciar preserva as contas e o saldo. Para cadastrar uma nova oferta local, informe uma versão superior e os valores da oferta. Para iniciar novamente com essa configuração, repita os mesmos argumentos.
+
+```powershell
+backend\venv\Scripts\python.exe scripts/run_converter_team_local.py --plan-version 2 --price-cents 6990 --pages 1000 --seats 3
+```
+
+A nova versão aparece para novas contratações. A assinatura existente continua com a versão que contratou.
+
+## Armazenamento e reversão
+
+A migração `20261211_01` acrescenta vagas por versão de plano, convites associados à assinatura e débitos de páginas com autoria. O banco guarda apenas o resumo criptográfico do código de convite. O ciclo usa o aniversário mensal da assinatura. A conferência do teto, do saldo compartilhado e o registro do débito usam a mesma transação em PostgreSQL. O ID do trabalho evita duplicação na repetição.
+
+O recurso é habilitado localmente pelo inicializador. Uma eventual implantação exige migrar o banco e atualizar API e workers antes de ativar `CONVERTER_TEAM_ENABLED` ou disponibilizar o plano. Para suspender o piloto, pause novas ativações e novos trabalhos, conclua os que estiverem em andamento e desative o recurso na API e nos workers atualizados. Mantenha o schema e os débitos para permitir retomada. O downgrade estrutural recusa descartar versões de equipe, vagas ou consumo existentes.
