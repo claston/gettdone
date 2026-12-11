@@ -6,10 +6,12 @@ O piloto usa o conversor HTML e a Área do Cliente. A configuração inicial ofe
 
 Com a API em execução, abra [Entrar](http://127.0.0.1:8000/login.html). O inicializador gera duas contas sintéticas e grava as senhas em `tmp/team-preview/acessos-locais.json`, ignorado pelo Git. Use dois perfis de navegador ou uma janela privativa para manter as sessões independentes.
 
-1. Entre como titular, abra **Equipe** e convide o e-mail da colaboradora. O convite reserva uma vaga por três dias. A prévia simula o envio de e-mail e mostra o código na tela da titular.
-2. Entre como colaboradora na segunda janela. Na Área do Cliente, aceite com o código. Ao abrir a página antes do convite, recarregue-a para consultá-lo.
+1. Entre como titular, abra **Equipe** e convide o e-mail da colaboradora. O convite reserva uma vaga por três dias.
+2. Na prévia local, o envio de e-mail é simulado. Basta entrar na segunda janela como colaboradora para acessar a equipe. Se a Área do Cliente já estiver aberta, recarregue a página. Caso existam convites de equipes diferentes, escolha a equipe desejada.
 3. Na janela da titular, atualize a equipe e salve um teto de uma página. Na janela da colaboradora, converta um PDF de uma página, confira e baixe o resultado. A segunda conversão excede o teto. Remova o teto deixando o campo vazio ou aumente-o para continuar usando o saldo da equipe.
 4. Remova o acesso e atualize as duas janelas. A pessoa perde o uso da franquia compartilhada. O consumo já realizado permanece no histórico da titular. As ações de revisão e download de arquivos próprios seguem os prazos de retenção existentes.
+
+Quando o envio de e-mail está habilitado, a colaboradora recebe um link. Ao abri-lo, pode entrar ou criar a conta com o e-mail convidado. Se já estiver com a sessão dessa conta aberta, entra direto na equipe.
 
 ## Iniciar com outro PostgreSQL local
 
@@ -29,6 +31,6 @@ A nova versão aparece para novas contratações. A assinatura existente continu
 
 ## Armazenamento e reversão
 
-A migração `20261211_01` acrescenta vagas por versão de plano, convites associados à assinatura e débitos de páginas com autoria. O banco guarda apenas o resumo criptográfico do código de convite. O ciclo usa o aniversário mensal da assinatura. A conferência do teto, do saldo compartilhado e o registro do débito usam a mesma transação em PostgreSQL. O ID do trabalho evita duplicação na repetição.
+A migração `20261211_01` acrescenta vagas por versão de plano, convites associados à assinatura e débitos de páginas com autoria. O banco guarda apenas o resumo criptográfico da chave do link e o descarta quando a pessoa entra na equipe. O ciclo usa o aniversário mensal da assinatura. A conferência do teto, do saldo compartilhado e o registro do débito usam a mesma transação em PostgreSQL. O ID do trabalho evita duplicação na repetição.
 
 O recurso é habilitado localmente pelo inicializador. Uma eventual implantação exige migrar o banco e atualizar API e workers antes de ativar `CONVERTER_TEAM_ENABLED` ou disponibilizar o plano. Para suspender o piloto, pause novas ativações e novos trabalhos, conclua os que estiverem em andamento e desative o recurso na API e nos workers atualizados. Mantenha o schema e os débitos para permitir retomada. O downgrade estrutural recusa descartar versões de equipe, vagas ou consumo existentes.

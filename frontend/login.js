@@ -8,6 +8,15 @@
   const PENDING_EMAIL_KEY = "ofxsimples_pending_verification_email";
   const session = window.OfxSession;
 
+  const invitation = new URLSearchParams(window.location.hash.slice(1)).get("equipe");
+  if (invitation && /^[0-9a-f]{32}\.[0-9a-f]{48}$/.test(invitation)) {
+    sessionStorage.setItem("ofx_team_invitation", invitation);
+    window.history.replaceState(null, "", "./login.html?next=%2Fclient-area.html%23team-section");
+  }
+  if (getNextPath() === "/client-area.html#team-section") {
+    document.getElementById("login-description").textContent = "Entre com o e-mail que recebeu o convite da equipe.";
+  }
+
   function setStatus(message, kind) {
     if (!statusMsg) return;
     statusMsg.textContent = message || "";

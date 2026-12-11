@@ -25,9 +25,13 @@
       headers: method === "GET" ? {} : { "Content-Type": "application/json", "X-OFX-Equipe": "web" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (method === "GET" && (response.status === 404 || response.status === 401)) return {};
+    if (method === "GET" && (response.status === 404 || response.status === 401)) return null;
     const data = await response.json();
-    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Confira os dados e tente novamente.");
+    if (!response.ok) {
+      const error = new Error(typeof data.detail === "string" ? data.detail : "Confira os dados e tente novamente.");
+      error.status = response.status;
+      throw error;
+    }
     return data;
   }
 
@@ -40,9 +44,9 @@
     status.textContent = "";
     try {
       const message = await task();
-      await load();
+      const refreshed = await load();
       document.dispatchEvent(new Event("ofx-team-updated"));
-      status.textContent = message;
+      if (refreshed) status.textContent = message;
     } catch (error) {
       status.textContent = error.message || "Não foi possível atualizar a equipe.";
     } finally {
@@ -106,15 +110,42 @@
     return card;
   }
 
+  function enter(seat, ticket) {
+    return request("/invitations/" + encodeURIComponent(seat) + "/accept", "POST", ticket ? { ticket } : {});
+  }
+
   async function load() {
-    const data = await request("");
+    let data = await request("");
+    if (!data) return false;
+    const saved = sessionStorage.getItem("ofx_team_invitation");
+    const localInvites = data.local_preview ? data.invitations : [];
+    let invitationError;
+    if (saved || localInvites.length === 1) {
+      try {
+        if (saved) {
+          const [seat, ticket] = saved.split(".");
+          await enter(seat, ticket);
+          sessionStorage.removeItem("ofx_team_invitation");
+        } else {
+          await enter(localInvites[0].id);
+        }
+        data = await request("");
+        if (!data) return false;
+        document.dispatchEvent(new Event("ofx-team-updated"));
+      } catch (error) {
+        invitationError = error;
+        if (saved && error.status >= 400 && error.status < 500 && error.status !== 403) {
+          sessionStorage.removeItem("ofx_team_invitation");
+        }
+      }
+    }
     const invitations = data.invitations || [];
-    const visible = Boolean(data.role || invitations.length);
+    const visible = Boolean(data.role || invitations.length || invitationError);
     section.classList.toggle("hidden", !visible);
     nav.classList.toggle("hidden", !visible);
     people.replaceChildren();
     invite.classList.toggle("hidden", !(data.role === "owner" && data.occupied < data.seats));
-    if (!visible) return;
+    if (!visible) return true;
     if (data.role === "owner") {
       summary.textContent = data.used + " de " + pages(data.limit) + " usadas · Saldo de " + pages(data.remaining) +
         " · Renovação em " + date.format(new Date(data.reset_at)) + " · Vagas ocupadas: " + data.occupied + " de " + data.seats;
@@ -123,17 +154,29 @@
       summary.textContent = "Você usou " + pages(data.used) + " neste ciclo. Disponíveis para você: " +
         pages(data.remaining) + ". Renovação em " + date.format(new Date(data.reset_at)) + "." +
         (data.cap == null ? "" : " Seu teto individual é de " + pages(data.cap) + ".");
-    } else {
-      summary.textContent = "Use o código recebido por e-mail para aceitar o convite.";
+    } else if (data.local_preview && invitations.length > 1) {
+      summary.textContent = "Escolha a equipe que deseja acessar.";
       for (const item of invitations) {
-        const input = inputForm(people, "Código do convite de " + item.owner_name, "text", "Aceitar convite", async (code) => {
-          await request("/invitations/" + encodeURIComponent(item.id) + "/accept", "POST", { code });
+        const button = element("button", "Acessar equipe de " + item.owner_name, "client-action");
+        button.type = "button";
+        button.onclick = () => action(button, async () => {
+          await enter(item.id);
           return "Você entrou na equipe.";
         });
-        input.required = true;
-        input.autocomplete = "one-time-code";
+        people.append(button);
+      }
+    } else {
+      summary.textContent = invitations.length && !invitationError ? "Abra o link do e-mail “Convite para o plano Equipe” para entrar." : "";
+    }
+    if (invitationError) {
+      status.textContent = invitationError.message || "Não foi possível acessar a equipe. Tente novamente.";
+      if (saved && invitationError.status === 403) {
+        const switchAccount = element("a", "Entrar com outro e-mail", "client-action");
+        switchAccount.href = "./login.html?force_auth=1&next=%2Fclient-area.html%23team-section";
+        people.append(switchAccount);
       }
     }
+    return !invitationError;
   }
 
   invite.onsubmit = (event) => {
@@ -141,11 +184,13 @@
     action(invite.querySelector("button"), async () => {
       const result = await request("/invitations", "POST", { email: invite.elements.email.value.trim() });
       invite.reset();
-      return result.local_code ? "Convite local. Código para testar o aceite: " + result.local_code : "Convite enviado por e-mail.";
+      return result.local_preview ? "Convite criado. Na prévia local, basta entrar com o e-mail convidado." : "Convite enviado por e-mail.";
     });
   };
   refresh.onclick = () => action(refresh, async () => "Equipe atualizada.");
-  load().catch(() => {
+  load().then(() => {
+    if (window.location.hash === "#team-section") section.scrollIntoView();
+  }).catch(() => {
     section.classList.remove("hidden");
     status.textContent = "Não foi possível consultar a equipe. Clique em Atualizar para tentar novamente.";
   });

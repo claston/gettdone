@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pytest
 from test_canonical_movements_postgres import DSN
@@ -122,17 +123,48 @@ def test_team_api_binds_invite_to_recipient_and_limits_visibility(setup_team, mo
     new = client.post("/client/team/invitations", headers=owner_headers, json={"email": member.email})
     assert new.status_code == 201 and set(new.json()) == {"id"}
     assert messages[0]["to_email"] == member.email
-    code = messages[0]["text"].split("código ")[1].split(".")[0]
     seat = new.json()["id"]
+    assert "código" not in messages[0]["text"].lower()
+    link = next(line for line in messages[0]["text"].splitlines() if line.startswith("https://"))
+    parsed = urlsplit(link)
+    assert parsed.path == "/login.html" and not parsed.query
+    prefix, code = parsed.fragment.split(".")
+    assert prefix == f"equipe={seat}" and code not in str(new.json())
     url = f"/client/team/invitations/{seat}/accept"
-    assert client.post(url, headers=member_headers, json={"code": code}).status_code == 200
-    assert client.post(url, headers=member_headers, json={"code": code}).status_code == 409
+    assert client.post(url, headers=owner_headers, json={"ticket": code}).status_code == 403
+    assert client.post(url, headers=member_headers, json={}).status_code == 403
+    assert client.post(url, headers=member_headers, json={"ticket": code}).status_code == 200
+    assert client.post(url, headers=member_headers, json={"ticket": code}).status_code == 200
     assert client.delete(f"/client/team/seats/{seat}", headers=member_headers).status_code == 403
     assert client.get("/auth/me", headers=member_headers).json()["plan_code"] == "equipe"
     data = client.get("/client/team", headers=member_headers).json()
     assert data["role"] == "member" and "people" not in data
     assert client.delete(f"/client/team/seats/{seat}", headers=owner_headers).status_code == 200
+    assert client.post(url, headers=member_headers, json={"ticket": code}).status_code == 410
     assert client.get("/auth/me", headers=member_headers).json()["plan_code"] is None
+
+
+def test_local_recipient_can_enter_without_email_delivery(setup_team, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.dependencies import get_access_control_service
+    from app.main import app
+
+    access, owner, member, _ = setup_team
+    monkeypatch.setenv("CONVERTER_TEAM_LOCAL_PREVIEW", "true")
+    monkeypatch.setitem(app.dependency_overrides, get_access_control_service, lambda: access)
+    client = TestClient(app, client=("127.0.0.1", 50000))
+    headers = {"Authorization": f"Bearer {member.token}", "X-OFX-Equipe": "web"}
+    seat, _ = team.invite(access, owner, member.email)
+    url = f"/client/team/invitations/{seat}/accept"
+    assert TestClient(app).post(url, headers=headers, json={}).status_code == 403
+    with monkeypatch.context() as production:
+        production.setenv("APP_ENV", "production")
+        assert client.post(url, headers=headers, json={}).status_code == 403
+    data = client.get("/client/team", headers=headers).json()
+    assert data["local_preview"] and [item["id"] for item in data["invitations"]] == [seat]
+    assert client.post(url, headers=headers, json={}).status_code == 200
+    assert client.get("/auth/me", headers=headers).json()["plan_code"] == "equipe"
 
 
 def test_downgrade_preserves_team_contract_and_usage(setup_team, monkeypatch):

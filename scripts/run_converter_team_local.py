@@ -34,7 +34,7 @@ def main():
         with secret_file.open("x", encoding="ascii") as output:
             output.write(secrets.token_hex(32))
     os.environ.update(APP_ENV="development", DATABASE_SCHEMA="converter_team_preview", CONVERTER_TEAM_ENABLED="true",
-                      CONVERTER_TEAM_LOCAL_PREVIEW="true",
+                      CONVERTER_TEAM_LOCAL_PREVIEW="true", PURCHASE_FRONTEND_URL="http://127.0.0.1:8000",
                       CONTACT_RESEND_DRY_RUN="true", SESSION_COOKIE_SECURE="false",
                       AUTH_EMAIL_VERIFICATION_REQUIRED="false", CONVERSION_ARCHITECTURE_MODE="legacy",
                       ACCESS_CONTROL_TOKEN_SECRET=secret_file.read_text(encoding="ascii"))

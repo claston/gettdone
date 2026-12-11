@@ -177,37 +177,45 @@ def invite(access, owner, email):
         if len(rows) + 1 >= plan["team_seats"]:
             raise TeamError("Todas as vagas estão ocupadas. Remova um acesso ou cancele um convite.")
         seat = uuid4().hex
-        code = secrets.token_hex(8)
+        code = secrets.token_hex(24)
         conn.execute("""INSERT INTO converter_team_seats(id,subscription_id,email,expires_at,code_digest)
             VALUES (%s,%s,%s,%s,%s)""", (seat, sub, email, now + timedelta(days=3),
                                           hashlib.sha256(code.encode()).hexdigest()))
         return seat, code
 
 
-def accept(access, user, seat, code):
+def accept(access, user, seat, code=None, *, local_preview=False):
     with access._connect() as conn:
         actor, now = user.user_id, access.now_provider()
         conn.execute("SELECT id FROM users WHERE id=%s FOR UPDATE", (actor,))
-        invitation = conn.execute("SELECT subscription_id FROM converter_team_seats WHERE id=%s AND email=%s",
-                                  (seat, user.email.lower())).fetchone()
-        if invitation:
-            sub = invitation["subscription_id"]
-            _lock_subscription(conn, sub)
-            if _plan(conn, actor, now):
-                raise TeamError("Sua conta já faz parte de uma equipe.")
-            if conn.execute("""SELECT 1 FROM user_plan_subscriptions WHERE user_id=%s AND status='active'
-                    AND (ended_at IS NULL OR ended_at > %s)""", (actor, now.isoformat())).fetchone():
-                raise TeamError("Sua conta tem uma assinatura ativa. Use outro e-mail para entrar na equipe.")
-            updated = conn.execute("""UPDATE converter_team_seats m SET user_id=%s, code_digest=NULL
-                FROM user_plan_subscriptions s, users owner WHERE m.id=%s AND m.email=%s AND m.user_id IS NULL
-                AND m.code_digest=%s AND m.expires_at > %s
-                AND s.id=m.subscription_id AND owner.id=s.user_id AND owner.is_active AND s.status='active'
-                AND (s.ended_at IS NULL OR s.ended_at > %s)""",
-                (actor, seat, user.email.lower(), hashlib.sha256(code.strip().lower().encode()).hexdigest(),
-                 now, now.isoformat()))
-            if updated.rowcount and user.email_verified_at:
-                return
-        raise TeamError("Confira o código e entre com o e-mail confirmado que recebeu o convite.")
+        invitation = conn.execute("SELECT subscription_id, user_id, email FROM converter_team_seats WHERE id=%s",
+                                  (seat,)).fetchone()
+        unavailable = "Este convite está indisponível. Peça um novo convite à pessoa titular."
+        if not invitation:
+            raise TeamError(unavailable, status=410)
+        if invitation["email"] != user.email.lower():
+            raise TeamError("Entre com o e-mail que recebeu o convite.", status=403)
+        sub = invitation["subscription_id"]
+        _lock_subscription(conn, sub)
+        current = _plan(conn, actor, now)
+        if current and current["subscription_id"] == sub and invitation["user_id"] == actor:
+            return
+        if current:
+            raise TeamError("Sua conta já faz parte de uma equipe.")
+        if conn.execute("""SELECT 1 FROM user_plan_subscriptions WHERE user_id=%s AND status='active'
+                AND (ended_at IS NULL OR ended_at > %s)""", (actor, now.isoformat())).fetchone():
+            raise TeamError("Sua conta tem uma assinatura ativa. Peça à pessoa titular que convide outro e-mail seu.")
+        if not code and not local_preview:
+            raise TeamError("Abra o link enviado ao seu e-mail para acessar a equipe.", status=403)
+        digest = hashlib.sha256(code.strip().lower().encode()).hexdigest() if code else None
+        updated = conn.execute("""UPDATE converter_team_seats m SET user_id=%s, code_digest=NULL
+            FROM user_plan_subscriptions s, users owner WHERE m.id=%s AND m.email=%s AND m.user_id IS NULL
+            AND (m.code_digest=%s OR %s) AND m.expires_at > %s
+            AND s.id=m.subscription_id AND owner.id=s.user_id AND owner.is_active AND s.status='active'
+            AND (s.ended_at IS NULL OR s.ended_at > %s)""",
+            (actor, seat, user.email.lower(), digest, local_preview and not code, now, now.isoformat()))
+        if not updated.rowcount:
+            raise TeamError(unavailable, status=410)
 
 
 def manage_seat(access, owner, seat, *, cap=None, remove=False):

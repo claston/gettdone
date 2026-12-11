@@ -572,10 +572,6 @@
     });
   }
 
-  document.addEventListener("ofx-team-updated", () => {
-    void refreshAccountOrders();
-  });
-
   function scheduleOrderRefresh() {
     window.clearTimeout(refreshTimer);
     refreshTimer = null;
@@ -733,5 +729,10 @@
   forceUnlockTransientUi();
   scheduleForceUnlockTransientUi();
   bootstrapAccountPreview();
-  void loadClientArea();
+  const initialLoad = loadClientArea();
+  document.addEventListener("ofx-team-updated", async () => {
+    await initialLoad;
+    if (refreshInFlight) await refreshInFlight;
+    await refreshAccountOrders();
+  });
 })();
