@@ -244,7 +244,7 @@ def test_settled_invoice_with_zero_total_is_supported(monkeypatch) -> None:
     assert data.closing_balance == 0
 
 
-def test_merchant_normalization_keeps_card_reference(monkeypatch) -> None:
+def test_card_history_keeps_merchant_details_and_reference(monkeypatch) -> None:
     prohibit_ocr(monkeypatch)
     pages = [page.replace("LOJA A", "UBER VIAGEM") for page in invoice_pages()]
     data = (
@@ -252,8 +252,8 @@ def test_merchant_normalization_keeps_card_reference(monkeypatch) -> None:
         .run(filename="cartoes.pdf", raw_bytes=native_pdf(pages), analysis_id="synthetic-cards")
         .analysis_data
     )
-    assert data.preview_transactions[0].description == "UBER CARTAO FINAL 1111"
-    assert data.preview_transactions[4].description == "UBER CARTAO FINAL 2222"
+    assert data.preview_transactions[0].description == "UBER VIAGEM CARTAO FINAL 1111"
+    assert data.preview_transactions[4].description == "UBER VIAGEM CARTAO FINAL 2222"
     assert data.potential_duplicates == 0
 
 
