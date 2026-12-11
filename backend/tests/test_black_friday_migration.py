@@ -19,6 +19,7 @@ from tests.test_black_friday import OFFERS, START
 @pytest.mark.skipif(not os.getenv("BLACK_FRIDAY_TEST_DATABASE_URL"), reason="Requires isolated local PostgreSQL")
 def test_postgres_upgrade_rollback_preserves_contracts(tmp_path):
     import psycopg
+    from psycopg import sql
 
     url = os.environ["BLACK_FRIDAY_TEST_DATABASE_URL"]
     assert urlparse(url).hostname in {"127.0.0.1", "localhost"}
@@ -35,11 +36,15 @@ def test_postgres_upgrade_rollback_preserves_contracts(tmp_path):
     try:
         migrate("upgrade", "20261122_01")
         with psycopg.connect(url) as conn:
-            original = conn.execute(f'SELECT * FROM "{schema}".plan_versions ORDER BY code').fetchall()
+            baseline = conn.execute(f'SELECT * FROM "{schema}".plan_versions ORDER BY code')
+            columns = sql.SQL(", ").join(sql.Identifier(column.name) for column in baseline.description)
+            original = baseline.fetchall()
         for direction, revision in (("upgrade", "head"), ("downgrade", "20261122_01"), ("upgrade", "head")):
             migrate(direction, revision)
             with psycopg.connect(url) as conn:
-                assert conn.execute(f'SELECT * FROM "{schema}".plan_versions WHERE is_public ORDER BY code').fetchall() == original
+                query = sql.SQL("SELECT {} FROM {}.plan_versions WHERE is_public ORDER BY code").format(
+                    columns, sql.Identifier(schema))
+                assert conn.execute(query).fetchall() == original
                 assert conn.execute(f'SELECT count(*) FROM "{schema}".plan_versions WHERE NOT is_public').fetchone()[0] == 3
         clock = [START]
         service = AccessControlService(state_file=tmp_path / "access.json", token_secret="black-test",
