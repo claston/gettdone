@@ -107,7 +107,7 @@ def test_member_limit_tracks_saved_cap_and_remaining_shared_balance(setup_team):
 
 
 def test_owner_history_only_lists_conversions_charged_to_this_team(setup_team):
-    access, owner, member, _ = setup_team
+    access, owner, member, worker = setup_team
     seat, ticket = team.invite(access, owner, member.email)
     team.accept(access, member, seat, ticket)
     who = access.resolve_identity(None, member.token)
@@ -115,7 +115,7 @@ def test_owner_history_only_lists_conversions_charged_to_this_team(setup_team):
     fields = dict(user_id=member.user_id, model="csv", conversion_type="csv-conversion", status="Sucesso",
                   transactions_count=1)
     access.record_user_conversion(**fields, processing_id="private", filename="individual.csv")
-    access.record_user_conversion(**fields, processing_id="shared", filename="extrato.csv",
+    worker.record_user_conversion(**fields, processing_id="shared", filename="extrato.csv",
                                   team_charge=(who.team_subscription_id, "document-job"))
     data = team.overview(access, owner)
     assert data["used"] == 6 and data["remaining"] == 794
