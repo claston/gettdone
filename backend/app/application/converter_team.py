@@ -162,7 +162,7 @@ def overview(access, user):
             LEFT JOIN user_conversions h ON h.analysis_id=d.processing_id AND h.user_id=d.actor_id
             WHERE d.subscription_id=%s AND d.occurred_at >= %s AND d.occurred_at < %s
             ORDER BY d.occurred_at DESC, d.operation_id""", (sub, start, end)).fetchall()
-        return {"role": "owner", "remaining": remaining, "used": plan["quota_limit"] - remaining,
+        return {"role": "owner", "owner_email": user.email, "remaining": remaining, "used": plan["quota_limit"] - remaining,
                 "conversions": conversions,
                 "limit": plan["quota_limit"], "reset_at": end, "seats": plan["team_seats"],
                 "occupied": len(seats) + 1, "people": people}

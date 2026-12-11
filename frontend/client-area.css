@@ -785,3 +785,4 @@ tbody tr:hover {
 .team-controls label { display: grid; gap: .3rem; }
 .team-controls input { max-width: 100%; padding: .55rem; font: inherit; }
 #team-people article { margin-block: .75rem; overflow-wrap: anywhere; }
+#team-title, #team-quota-detail, #team-history td { overflow-wrap: anywhere; }

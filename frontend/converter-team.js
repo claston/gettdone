@@ -146,6 +146,7 @@
     const invitations = data.invitations || [];
     teamRole = data.role;
     const owner = teamRole === "owner";
+    document.getElementById("team-title").textContent = data.owner_email ? "Equipe de " + data.owner_email : "Equipe";
     document.getElementById("quota-heading").textContent = owner ? "Saldo da equipe no ciclo" :
       teamRole === "member" ? "Páginas disponíveis para você" : "Páginas restantes no mês";
     const quotaDetail = document.getElementById("team-quota-detail");
@@ -168,7 +169,8 @@
     if (data.role === "owner") {
       summary.textContent = data.used + " de " + pages(data.limit) + " usadas · Saldo de " + pages(data.remaining) +
         " · Renovação em " + date.format(new Date(data.reset_at)) + " · Vagas ocupadas: " + data.occupied + " de " + data.seats;
-      quotaDetail.textContent = pages(data.used) + " usadas pela equipe de um total de " + pages(data.limit) + ".";
+      quotaDetail.textContent = data.owner_email + " · " + pages(data.used) +
+        " usadas pela equipe de um total de " + pages(data.limit) + ".";
       if (!editingCap) {
         for (const person of data.people) people.append(seatCard(person, data.limit));
       }
@@ -191,7 +193,7 @@
       quotaDetail.textContent = (data.cap == null ? "Você usa o saldo compartilhado." :
         "Seu teto individual é de " + pages(data.cap) + ".") + " Você usou " + pages(data.used) + " neste ciclo.";
       summary.textContent = quotaDetail.textContent + " Disponíveis para você: " + pages(data.remaining) +
-        ". Equipe de " + data.owner_email + " · Renovação em " + date.format(new Date(data.reset_at)) + ".";
+        ". Renovação em " + date.format(new Date(data.reset_at)) + ".";
       if (data.cap != null && data.remaining < Math.max(0, data.cap - data.used)) {
         summary.textContent += " O saldo compartilhado limita o uso a " + pages(data.remaining) + ".";
       }
@@ -244,6 +246,7 @@
   window.setInterval(refreshVisibleTeam, 30000);
   load().then(() => {
     if (window.location.hash === "#team-section") section.scrollIntoView();
+    if (window.location.hash === "#team-history" && teamRole === "owner") document.getElementById("team-history").scrollIntoView();
   }).catch(() => {
     section.classList.remove("hidden");
     status.textContent = "Não foi possível consultar a equipe. Clique em Atualizar para tentar novamente.";
