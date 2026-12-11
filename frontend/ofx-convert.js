@@ -136,6 +136,7 @@
   const VIEW_STATE_KEY = `ofxsimples_ofx_convert_view_state_${outputFormat}_v1`;
 
   const state = {
+    conversionIdentityType: null,
     analysisId: null,
     processingId: null,
     isLoading: false,
@@ -991,6 +992,7 @@
     saveViewState({
       processing_id: state.processingId,
       analysis_id: state.analysisId,
+      identity_type: state.conversionIdentityType,
       analysis: {
         ...state.analysisSnapshot,
         preview_transactions: previewRowsNoRowId,
@@ -1113,6 +1115,7 @@
     }
     state.analysisId = null;
     state.processingId = null;
+    state.conversionIdentityType = null;
     state.feedback = null;
     feedbackPanel.classList.add("hidden");
     if (window.OfxCoursePromotion) window.OfxCoursePromotion.hide();
@@ -2538,6 +2541,7 @@
 
     state.analysisId = viewState.analysis_id || analysis.analysis_id;
     state.processingId = viewState.processing_id || analysis.analysis_id;
+    state.conversionIdentityType = viewState.identity_type || null;
     state.analysisSnapshot = { ...analysis };
     if (viewState.updated_at && !state.analysisSnapshot.updated_at) {
       state.analysisSnapshot.updated_at = viewState.updated_at;
@@ -2750,10 +2754,25 @@
     }
   }
 
-  async function postConvertEdit(processingId, editPatch) {
-    if (!hasUserSession()) {
+  async function ensureReviewSession() {
+    const requiresAccount = state.conversionIdentityType === "user" ||
+      (!state.conversionIdentityType && hasUserSession());
+    if (requiresAccount) {
+      const response = await session.request(`${apiBase}/auth/me`, { cache: "no-store" });
+      if (!response.ok) {
+        const message = response.status === 401
+          ? "Sua sessão expirou. Entre novamente na mesma conta em outra aba e volte para continuar."
+          : "Falha ao confirmar sua sessão. Tente novamente.";
+        throw buildApiError(response.status, message);
+      }
+    } else if (!hasUserSession()) {
       await ensureAnonymousSession();
     }
+  }
+
+  async function postConvertEdit(processingId, editPatch) {
+    const expectedUpdatedAt = state.analysisSnapshot?.updated_at || null;
+    await ensureReviewSession();
     const query = buildIdentityQueryParams().toString();
     const response = await session.request(`${apiBase}/convert-edits/${processingId}?${query}`, {
       method: "POST",
@@ -2762,7 +2781,7 @@
       },
       body: JSON.stringify({
         edits: [editPatch],
-        expected_updated_at: state.analysisSnapshot ? state.analysisSnapshot.updated_at || null : null,
+        expected_updated_at: expectedUpdatedAt,
       }),
     });
     const payload = await response.json().catch(() => ({}));
@@ -2791,6 +2810,7 @@
     const analysis = payload.analysis;
     state.analysisId = analysis.analysis_id;
     state.processingId = payload.processing_id || analysis.analysis_id;
+    state.conversionIdentityType = payload.identity_type || null;
     state.analysisSnapshot = { ...analysis };
     state.openingBalanceManuallyEdited = false;
     state.openingBalanceOverride = Number(analysis.opening_balance != null ? analysis.opening_balance : 0);
@@ -3360,12 +3380,10 @@
       setStatus("Converta um arquivo antes de baixar.", "error");
       return;
     }
-    if (!hasUserSession()) {
-      await ensureAnonymousSession();
-    }
-    const query = buildIdentityQueryParams();
-
     try {
+      await ensureReviewSession();
+      if (downloadConfig.targetId !== (state.processingId || state.analysisId)) return;
+      const query = buildIdentityQueryParams();
       setStatus("Preparando download...", null);
       if (downloadConfig.reportFormat) {
         query.set("format", downloadConfig.reportFormat);
@@ -3443,8 +3461,8 @@
       anchor.remove();
       URL.revokeObjectURL(objectUrl);
       setStatus("Download iniciado.", "success");
-    } catch (_error) {
-      setStatus(downloadConfig.networkErrorMessage, "error");
+    } catch (error) {
+      setStatus(error?.status ? error.message : downloadConfig.networkErrorMessage, "error");
     }
   }
 

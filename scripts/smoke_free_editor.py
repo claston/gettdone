@@ -19,6 +19,100 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
+def check_review_session(browser, base):
+    context = browser.new_context(accept_downloads=True)
+    page = context.new_page()
+    row = {"transaction_id": "txn_session", "date": "2026-10-01", "description": "Pix fictício", "amount": -20}
+    analysis = {"analysis_id": "an_review_session", "preview_transactions": [row], "transactions_total": 1}
+    result = {"identity_type": "user", "analysis": analysis, "processing_id": analysis["analysis_id"]}
+    control = {"access": True, "can_renew": True, "can_export": True, "refreshes": 0, "uploads": 0, "writes": 0, "exports": 0}
+
+    def intercept(route):
+        request = route.request
+        path = urlsplit(request.url).path
+        if request.resource_type not in {"fetch", "xhr"}:
+            if request.url.startswith(base + "/"):
+                route.continue_()
+            else:
+                route.abort()
+            return
+        if path == "/auth/me":
+            route.fulfill(status=200 if control["access"] else 401, json={"user_id": "reviewer"})
+        elif path == "/auth/session/refresh":
+            control["refreshes"] += 1
+            control["access"] = control["can_renew"]
+            route.fulfill(status=200 if control["access"] else 401, json={})
+        elif path == "/api/conversion-runtime":
+            route.fulfill(json={"direct_batch_enabled": True, "batch_max_files": 1})
+        elif path == "/api/conversion-batches":
+            route.fulfill(status=201, json={"batch_id": "batch_review_session", "uploads": [{"url": base + "/mock-upload"}]})
+        elif path == "/mock-upload":
+            control["uploads"] += 1
+            route.fulfill(status=204)
+        elif path.endswith("/submit"):
+            route.fulfill(status=202, json={})
+        elif path == "/api/conversion-batches/batch_review_session":
+            route.fulfill(json={"status": "completed", "jobs": [{"status": "completed", "filename": "exemplo.pdf", "result": result}]})
+        elif path.startswith("/convert-edits/") or path.startswith("/convert-report/"):
+            if not control["access"] or not control["can_export"]:
+                route.fulfill(status=403, json={"detail": "Access denied for this analysis."})
+            elif path.startswith("/convert-edits/"):
+                control["writes"] += 1
+                edits = request.post_data_json["edits"]
+                if edits:
+                    row["description"] = edits[0]["description"]
+                route.fulfill(json=analysis)
+            else:
+                control["exports"] += 1
+                route.fulfill(body="arquivo fictício", headers={"Content-Disposition": 'attachment; filename="exemplo.xlsx"'})
+        else:
+            route.fulfill(json={"items": [], "quota_limit": 3, "quota_remaining": 2})
+
+    try:
+        page.route("**/*", intercept)
+        page.goto(base + "/ofx-convert.html", wait_until="domcontentloaded")
+        consent = page.get_by_role("button", name="Recusar opcionais", exact=True)
+        if consent.is_visible():
+            consent.click()
+        expect(page.locator("#file-input")).to_be_attached()
+        page.locator("#file-input").set_input_files({"name": "exemplo.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF"})
+        page.locator("#convert-btn").click()
+        table = page.get_by_role("table", name="Lançamentos extraídos")
+        expect(table).to_contain_text("Pix fictício")
+        assert control["uploads"] == 1
+
+        control["access"] = False
+        page.get_by_role("button", name="Editar linha", exact=True).first.click()
+        dialog = page.get_by_role("dialog", name="Editar lançamento")
+        dialog.get_by_label("Histórico", exact=True).fill("Pix conferido")
+        dialog.get_by_role("button", name="Salvar edição", exact=True).click()
+        expect(table).to_contain_text("Pix conferido", timeout=3500)
+        assert control["refreshes"] == control["writes"] == 1
+
+        control["access"] = False
+        download = page.locator("#download-excel-btn")
+        with page.expect_download(timeout=5000):
+            download.click()
+        assert control["refreshes"] == 2 and control["exports"] == 1
+
+        control.update(access=False, can_renew=False)
+        page.reload(wait_until="domcontentloaded")
+        expect(table).to_contain_text("Pix conferido")
+        before = control["refreshes"]
+        download.click()
+        expect(page.locator("#status-msg")).to_contain_text("Entre novamente na mesma conta")
+        assert control["refreshes"] == before + 1 and control["exports"] == 1
+        expect(table).to_contain_text("Pix conferido")
+
+        control.update(access=True, can_export=False)
+        before = control["refreshes"]
+        download.click()
+        expect(page.locator("#status-msg")).to_contain_text("Access denied for this analysis.")
+        assert control["refreshes"] == before and control["exports"] == control["uploads"] == 1
+    finally:
+        context.close()
+
+
 def main():
     output = ROOT / "tmp/free-editor-preview"
     output.mkdir(parents=True, exist_ok=True)
@@ -31,6 +125,7 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
+                check_review_session(browser, base)
                 for width in (1440, 1024, 768, 390, 320):
                     context = browser.new_context(viewport={"width": width, "height": 844})
                     page = context.new_page()
