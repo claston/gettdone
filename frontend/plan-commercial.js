@@ -6,7 +6,7 @@
     suffix: function (plan) { return plan.billing_period === "prepaid_quarter" ? " pelos 3 meses" : "/mês"; },
     terms: function (plan) {
       if (Number(plan.team_seats) > 1) {
-        return Number(plan.team_seats) + " acessos individuais com franquia compartilhada e controle de consumo por pessoa.";
+        return "Até " + Number(plan.team_seats) + " usuários, incluindo a pessoa titular, compartilham a franquia mensal. Controle de consumo por pessoa.";
       }
       if (plan.billing_period === "prepaid_quarter") {
         return "Pagamento único. 1.000 páginas por mês durante 3 meses a partir da ativação, sem renovação automática.";

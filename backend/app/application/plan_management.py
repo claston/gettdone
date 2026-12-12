@@ -6,7 +6,6 @@ from typing import Callable
 from app.application.active_plan_reader import read_active_user_plan as read_active_user_plan
 from app.application.black_friday import CODES, PREPAID_CODE, add_months, is_available, seed_offers
 from app.application.converter_team import PLAN as TEAM_PLAN
-from app.application.converter_team import pilot_enabled
 from app.application.errors import InvalidUserTokenError
 
 PlanTuple = tuple[str, str, int, str, int, int, int, bool, int]
@@ -40,9 +39,9 @@ def list_public_plans(
     )
     items: list[dict[str, str | int]] = []
     for row in rows:
-        if row["code"] == TEAM_PLAN and not pilot_enabled():
+        if row["code"] == TEAM_PLAN and true_value is not True:
             continue
-        if (str(row["code"]) in CODES) != is_available(now):
+        if row["code"] != TEAM_PLAN and (str(row["code"]) in CODES) != is_available(now):
             continue
         items.append(
             {
@@ -83,7 +82,7 @@ def activate_user_plan(
         raise ValueError("plan_code is required")
     lock = ""
     if normalized_code == TEAM_PLAN:
-        if not pilot_enabled() or true_value is not True:
+        if true_value is not True:
             raise ValueError("O plano Equipe está indisponível para ativação.")
         lock = " FOR UPDATE"
     if fetchone(conn, "SELECT id FROM users WHERE id = ?" + lock, (user_id,)) is None:

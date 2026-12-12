@@ -19,8 +19,8 @@ RUNTIME = ROOT / "tmp" / "team-preview"
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--price-cents", type=int, default=5990)
-    parser.add_argument("--pages", type=int, default=800)
-    parser.add_argument("--seats", type=int, default=2)
+    parser.add_argument("--pages", type=int, default=1000)
+    parser.add_argument("--seats", type=int, default=5)
     parser.add_argument("--plan-version", type=int, default=1)
     args = parser.parse_args()
     url = os.environ.get("DATABASE_URL", "")
@@ -33,7 +33,7 @@ def main():
     if not secret_file.exists():
         with secret_file.open("x", encoding="ascii") as output:
             output.write(secrets.token_hex(32))
-    os.environ.update(APP_ENV="development", DATABASE_SCHEMA="converter_team_preview", CONVERTER_TEAM_ENABLED="true",
+    os.environ.update(APP_ENV="development", DATABASE_SCHEMA="converter_team_preview",
                       CONVERTER_TEAM_LOCAL_PREVIEW="true", PURCHASE_FRONTEND_URL="http://127.0.0.1:8000",
                       CONTACT_RESEND_DRY_RUN="true", SESSION_COOKIE_SECURE="false",
                       AUTH_EMAIL_VERIFICATION_REQUIRED="false", CONVERSION_ARCHITECTURE_MODE="legacy",

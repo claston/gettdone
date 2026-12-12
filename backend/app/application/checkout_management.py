@@ -4,7 +4,6 @@ from datetime import datetime
 
 from app.application.black_friday import CODES, UNAVAILABLE_MESSAGE, is_available
 from app.application.converter_team import PLAN as TEAM_PLAN
-from app.application.converter_team import pilot_enabled
 
 CHECKOUT_STATUS_REQUESTED = "REQUESTED"
 CHECKOUT_STATUS_AWAITING_PAYMENT = "AWAITING_PAYMENT"
@@ -46,7 +45,7 @@ def create_checkout_intent(
     if not normalized_code:
         raise ValueError("plan_code is required")
     promotional = normalized_code in CODES
-    if normalized_code == TEAM_PLAN and not pilot_enabled():
+    if normalized_code == TEAM_PLAN and true_value is not True:
         raise ValueError("O plano Equipe está indisponível para contratação.")
     if promotional and not is_available(datetime.fromisoformat(now_iso)):
         raise ValueError(UNAVAILABLE_MESSAGE)

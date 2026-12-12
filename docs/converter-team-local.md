@@ -1,6 +1,6 @@
 # Testar o plano Equipe no OFX Simples
 
-O piloto usa o conversor HTML e a Área do Cliente. A configuração inicial oferece duas vagas e 800 páginas por R$ 59,90 ao mês. Em **Conversões da equipe**, a titular vê o nome do arquivo, quem converteu, a data e as páginas debitadas no ciclo. Cada pessoa confere e baixa os próprios arquivos. A colaboradora vê o endereço da titular da equipe, o teto individual, o consumo e o saldo disponível. A lista e os saldos da equipe são atualizados a cada 30 segundos com a página visível, ao voltar à janela ou ao clicar em **Atualizar**.
+O plano Equipe usa o conversor HTML e a Área do Cliente. A oferta é de até cinco usuários, incluindo a pessoa titular, compartilhando 1.000 páginas por R$ 59,90 ao mês. Não há feature toggle para habilitar o plano. Em **Conversões da equipe**, a titular vê o nome do arquivo, quem converteu, a data e as páginas debitadas no ciclo. Cada pessoa confere e baixa os próprios arquivos. A colaboradora vê o endereço da titular da equipe, o teto individual, o consumo e o saldo disponível. A lista e os saldos da equipe são atualizados a cada 30 segundos com a página visível, ao voltar à janela ou ao clicar em **Atualizar**.
 
 ## Abrir a prévia local
 
@@ -26,7 +26,7 @@ backend\venv\Scripts\python.exe scripts/run_converter_team_local.py
 O script pode usar o Python do ambiente virtual do checkout principal. Reiniciar preserva as contas e o saldo. Para cadastrar uma nova oferta local, informe uma versão superior e os valores da oferta. Para iniciar novamente com essa configuração, repita os mesmos argumentos.
 
 ```powershell
-backend\venv\Scripts\python.exe scripts/run_converter_team_local.py --plan-version 2 --price-cents 6990 --pages 1000 --seats 3
+backend\venv\Scripts\python.exe scripts/run_converter_team_local.py --plan-version 2 --price-cents 5990 --pages 1000 --seats 5
 ```
 
 A nova versão aparece para novas contratações. A assinatura existente continua com a versão que contratou.
@@ -39,4 +39,16 @@ A migração `20261211_02` adiciona um vínculo opcional entre o débito da equi
 
 A migração `20261211_01` acrescenta vagas por versão de plano, convites associados à assinatura e débitos de páginas com autoria. O banco guarda apenas o resumo criptográfico da chave do link e o descarta quando a pessoa entra na equipe. O ciclo usa o aniversário mensal da assinatura. A conferência do teto, do saldo compartilhado e o registro do débito usam a mesma transação em PostgreSQL. O ID do trabalho evita duplicação na repetição.
 
-O recurso é habilitado localmente pelo inicializador. Uma eventual implantação exige migrar o banco e atualizar API e workers antes de ativar `CONVERTER_TEAM_ENABLED` ou disponibilizar o plano. Para suspender o piloto, pause novas ativações e novos trabalhos, conclua os que estiverem em andamento e desative o recurso na API e nos workers atualizados. Mantenha o schema e os débitos para permitir retomada. O downgrade estrutural recusa descartar versões de equipe, vagas ou consumo existentes.
+## Publicar a oferta em produção
+
+1. Integrar a PR após os testes. A esteira existente publica a imagem da API, aplica as migrações e solicita o deploy no Render. Confirmar que o serviço está atendendo com a nova versão.
+2. Aguardar os gates do mesmo commit de `main` e executar `deploy-worker-ecr.yml` com `deploy=true` e `image_source=build-main`. Aguardar a verificação da Lambda implantada.
+3. Executar `deploy-render-staging.yml` em `main` com `team_plan=inspect`. Esse modo consulta apenas o catálogo e a quantidade de assinaturas por versão, sem migrar, implantar ou alterar dados.
+4. Executar o mesmo workflow com `team_plan=publish`. A operação verifica a publicação do worker no commit atual, os arquivos do frontend em `www.ofxsimples.com.br` e a disponibilidade da API de equipe antes de atualizar o catálogo.
+5. Reiniciar a API ou aguardar a expiração do cache do catálogo; um deploy do mesmo commit pelo fluxo normal renova o cache em memória. Na configuração padrão são 300 segundos, mais até 60 segundos de revalidação HTTP; no modo de economia o prazo pode ser maior. Conferir `/plans`, `/planos.html` e `/checkout.html?plan=equipe`: R$ 59,90/mês, 1.000 páginas e até cinco usuários incluindo a pessoa titular.
+
+Os nomes `staging` da esteira são históricos: a validação de publicação consulta explicitamente o site público de produção. As credenciais permanecem no ambiente existente do GitHub. A execução equivale a `python backend/scripts/configure_converter_team_plan.py --apply`, com `DATABASE_URL` e `DATABASE_SCHEMA` do ambiente. Sem `--apply`, o script só inspeciona. O catálogo usa `is_public`, como os demais planos; não há variável para habilitar Equipe.
+
+A publicação cria uma versão quando os termos mudam e remove apenas a visibilidade pública das versões anteriores. Repetir a operação com os mesmos termos preserva a versão, as assinaturas, os acessos e os débitos. Ela não ativa planos em contas nem envia e-mails. Não há nova migração além das duas descritas acima.
+
+Para retirar a oferta de novas contratações, marcar suas versões com `is_public=false`; isso preserva o uso das equipes já contratadas. Para reverter a aplicação para uma versão anterior ao suporte a equipes, primeiro interromper novas ativações e drenar os trabalhos de equipe. Preservar schema, assinaturas e débitos; não fazer downgrade destrutivo nem reiniciar saldos. O downgrade estrutural recusa descartar versões de equipe, vagas ou consumo existentes.

@@ -6,9 +6,11 @@ from uuid import uuid4
 
 from app.application.black_friday import monthly_window
 from app.application.errors import QuotaExceededError
-from app.application.runtime_environment import read_bool_env
 
 PLAN = "equipe"
+OFFER_PRICE_CENTS = 5990
+OFFER_PAGES = 1000
+OFFER_SEATS = 5
 
 
 class TeamError(ValueError):
@@ -17,16 +19,12 @@ class TeamError(ValueError):
         self.status = status
 
 
-def pilot_enabled():
-    return read_bool_env("CONVERTER_TEAM_ENABLED", default=False)
-
-
 def enabled(access):
-    return access._use_postgres and pilot_enabled()
+    return access._use_postgres
 
 
 def create_plan(conn, *, version, price_cents, pages, seats, public=False):
-    """Provision an immutable version. Only expose it in an opted-in catalog."""
+    """Provision an immutable version; publishing the catalog is a separate operation."""
     if min(version, price_cents, pages) < 1 or seats < 2:
         raise ValueError("Informe preço, franquia e pelo menos duas vagas.")
     conn.execute("""INSERT INTO plan_versions
@@ -36,6 +34,20 @@ def create_plan(conn, *, version, price_cents, pages, seats, public=False):
         VALUES (%s,'equipe','Equipe',%s,'BRL',%s,'monthly','pages',%s,30,10485760,100,6,
                 FALSE,1,%s,TRUE,now()::text,%s)""",
         (f"plan_equipe_v{version}", version, price_cents, pages, public, seats))
+
+
+def publish_offer(conn):
+    """Publish the commercial offer once, preserving all subscribed versions and usage."""
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('converter-team-offer', 0))")
+    latest = conn.execute("SELECT * FROM plan_versions WHERE code='equipe' ORDER BY version DESC LIMIT 1").fetchone()
+    if not (latest and latest["is_active"] and latest["price_cents"] == OFFER_PRICE_CENTS
+            and latest["quota_limit"] == OFFER_PAGES and latest["team_seats"] == OFFER_SEATS
+            and latest["billing_period"] == "monthly" and latest["currency"] == "BRL" and latest["quota_mode"] == "pages"):
+        version = latest["version"] + 1 if latest else 1
+        create_plan(conn, version=version, price_cents=OFFER_PRICE_CENTS, pages=OFFER_PAGES, seats=OFFER_SEATS)
+        latest = conn.execute("SELECT * FROM plan_versions WHERE id=%s", (f"plan_equipe_v{version}",)).fetchone()
+    conn.execute("UPDATE plan_versions SET is_public=(id=%s) WHERE code='equipe'", (latest["id"],))
+    return {key: latest[key] for key in ("id", "code", "version", "price_cents", "currency", "billing_period", "quota_limit", "team_seats")}
 
 
 def _plan(conn, actor, now):

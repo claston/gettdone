@@ -16,8 +16,7 @@ pytestmark = pytest.mark.skipif(not DSN, reason="Requires disposable local Postg
 
 
 @pytest.fixture
-def setup_team(tmp_path, monkeypatch):
-    monkeypatch.setenv("CONVERTER_TEAM_ENABLED", "true")
+def setup_team(tmp_path):
     for repo, _, _, schema, *_ in pg_database.__wrapped__(tmp_path):
         access, owner = repo.test_access, repo.test_user
         with access.db.connect() as conn:
@@ -300,7 +299,7 @@ def test_invitation_cookie_is_temporary_private_and_still_requires_recipient(set
     assert client.post(path + "/accept", headers=member_headers).json() == {"accepted": False}
 
 
-def test_cancelled_invitation_cookie_is_discarded_and_pilot_is_required(setup_team, monkeypatch):
+def test_cancelled_invitation_cookie_is_discarded_and_postgres_is_required(setup_team, monkeypatch):
     from fastapi.testclient import TestClient
 
     from app.dependencies import get_access_control_service
@@ -318,7 +317,7 @@ def test_cancelled_invitation_cookie_is_discarded_and_pilot_is_required(setup_te
     team.manage_seat(access, owner, seat, remove=True)
     assert client.post(path + "/accept", headers=headers).status_code == 410
     assert INVITATION_COOKIE not in client.cookies
-    monkeypatch.setenv("CONVERTER_TEAM_ENABLED", "false")
+    monkeypatch.setattr(access, "_use_postgres", False)
     assert client.post(path, json=payload, headers=headers).status_code == 404
     assert INVITATION_COOKIE not in client.cookies
 
