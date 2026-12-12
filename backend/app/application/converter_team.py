@@ -194,7 +194,8 @@ def invite(access, owner, email):
 def accept(access, user, seat, code=None, *, local_preview=False):
     with access._connect() as conn:
         actor, now = user.user_id, access.now_provider()
-        conn.execute("SELECT id FROM users WHERE id=%s FOR UPDATE", (actor,))
+        # Serialize acceptances without conflicting with quota's actor FK KEY SHARE.
+        conn.execute("SELECT id FROM users WHERE id=%s FOR NO KEY UPDATE", (actor,))
         invitation = conn.execute("SELECT subscription_id, user_id, email FROM converter_team_seats WHERE id=%s",
                                   (seat,)).fetchone()
         unavailable = "Este convite está indisponível. Peça um novo convite à pessoa titular."

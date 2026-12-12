@@ -13,6 +13,8 @@ Com a API em execução, abra [Entrar](http://127.0.0.1:8000/login.html). O inic
 
 Quando o envio de e-mail está habilitado, a colaboradora recebe um link. Ao abri-lo, pode entrar ou criar a conta com o e-mail convidado. Se já estiver com a sessão dessa conta aberta, entra direto na equipe.
 
+Com confirmação de e-mail obrigatória, a pessoa pode abrir a confirmação em outra aba do mesmo navegador e entrar por essa aba. O convite continua automaticamente após o login.
+
 ## Iniciar com outro PostgreSQL local
 
 Use PostgreSQL e as dependências do backend instaladas. Crie um banco dedicado chamado `ofx_equipe_local`. Configure `DATABASE_URL` para esse banco em `localhost` ou `127.0.0.1`. O inicializador aplica as migrações no schema `converter_team_preview` e serve HTML e API na porta 8000.
@@ -30,6 +32,8 @@ backend\venv\Scripts\python.exe scripts/run_converter_team_local.py --plan-versi
 A nova versão aparece para novas contratações. A assinatura existente continua com a versão que contratou.
 
 ## Armazenamento e reversão
+
+A continuação do convite usa um cookie HttpOnly, SameSite Strict, restrito a `/client/team`, com duração máxima de três dias e Secure em produção. O segredo sai do fragmento da URL somente após o servidor salvar esse contexto; não é gravado em localStorage. Após o aceite ou a rejeição definitiva, o cookie é removido. Uma tentativa com outro e-mail preserva o contexto para a troca de conta. O servidor sempre valida o destinatário e a validade do convite. Abas da versão anterior que já guardavam o convite em sessionStorage continuam compatíveis. Publique os endpoints da API antes do HTML atualizado.
 
 A migração `20261211_02` adiciona um vínculo opcional entre o débito da equipe e o histórico da pessoa que converteu. A API e o worker registram o vínculo junto do histórico. Um débito antigo sem vínculo aparece com data, autoria, páginas e a indicação de que o nome está indisponível. O downgrade dessa coluna é recusado quando já existem vínculos. Em uma reversão da aplicação, preserve a coluna e os dados.
 

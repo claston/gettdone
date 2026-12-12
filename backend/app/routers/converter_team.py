@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request
+import re
+
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import AliasChoices, BaseModel, Field
 
 from app.application import ContactDeliveryError, ContactProviderNotConfiguredError, InvalidUserTokenError
@@ -9,6 +12,12 @@ from app.routers.auth_session import SESSION_ACCESS_COOKIE_NAME, resolve_user_to
 from app.security_baseline import is_production_env, read_bool_env
 
 router = APIRouter(prefix="/client/team")
+INVITATION_COOKIE = "ofx_team_invitation"
+INVITATION_PATTERN = r"^[0-9a-f]{32}\.[0-9a-f]{48}$"
+
+
+class InvitationContext(BaseModel):
+    invitation: str = Field(pattern=INVITATION_PATTERN, max_length=81)
 
 
 class Invitation(BaseModel):
@@ -45,9 +54,50 @@ def local_preview(request):
                 and request.client and request.client.host in {"127.0.0.1", "::1"})
 
 
+def invitation_cookie(response, value="", *, clear=False):
+    response.set_cookie(INVITATION_COOKIE, value, max_age=0 if clear else 3 * 24 * 60 * 60,
+                        httponly=True, secure=is_production_env() or read_bool_env("SESSION_COOKIE_SECURE", default=False),
+                        samesite="strict", path="/client/team")
+    response.headers["Cache-Control"] = "no-store"
+
+
+@router.post("/invitation-context", status_code=204)
+def preserve_invitation(payload: InvitationContext, request: Request, access=Depends(get_access_control_service)):
+    if not teams.enabled(access):
+        raise HTTPException(404, "Equipe indisponível.")
+    if request.headers.get("X-OFX-Equipe") != "web":
+        raise HTTPException(403, "Abra o link do convite para continuar.")
+    response = Response(status_code=204)
+    invitation_cookie(response, payload.invitation)
+    return response
+
+
+@router.post("/invitation-context/accept")
+def accept_saved_invitation(request: Request, context=Depends(session)):
+    saved = request.cookies.get(INVITATION_COOKIE, "")
+    if not saved:
+        # Another tab may already have completed the acceptance.
+        return {"accepted": False}
+    try:
+        if not re.fullmatch(INVITATION_PATTERN, saved):
+            raise teams.TeamError("Este convite está indisponível. Peça um novo convite à pessoa titular.", status=410)
+        seat, ticket = saved.split(".")
+        teams.accept(*context, seat, ticket)
+    except teams.TeamError as error:
+        response = JSONResponse({"detail": str(error)}, status_code=error.status)
+        if error.status != 403:
+            invitation_cookie(response, clear=True)
+        return response
+    response = JSONResponse({"accepted": True})
+    invitation_cookie(response, clear=True)
+    return response
+
+
 @router.get("")
 def overview(request: Request, context=Depends(session)):
     data = teams.overview(*context)
+    if request.cookies.get(INVITATION_COOKIE):
+        data["invitation_pending"] = True
     if data.get("invitations") and local_preview(request):
         data["local_preview"] = True
     return data

@@ -122,14 +122,17 @@
     let data = await request("");
     if (!data || version !== latestLoad) return false;
     const saved = sessionStorage.getItem("ofx_team_invitation");
+    const pending = data.invitation_pending;
     const localInvites = data.local_preview ? data.invitations : [];
     let invitationError;
-    if (saved || localInvites.length === 1) {
+    if (saved || pending || localInvites.length === 1) {
       try {
         if (saved) {
           const [seat, ticket] = saved.split(".");
           await enter(seat, ticket);
           sessionStorage.removeItem("ofx_team_invitation");
+        } else if (pending) {
+          await request("/invitation-context/accept", "POST", {});
         } else {
           await enter(localInvites[0].id);
         }
@@ -213,7 +216,7 @@
     }
     if (invitationError) {
       status.textContent = invitationError.message || "Não foi possível acessar a equipe. Tente novamente.";
-      if (saved && invitationError.status === 403) {
+      if ((saved || pending) && invitationError.status === 403) {
         const switchAccount = element("a", "Entrar com outro e-mail", "client-action");
         switchAccount.href = "./login.html?force_auth=1&next=%2Fclient-area.html%23team-section";
         people.append(switchAccount);

@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Event, current_thread
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -81,6 +82,55 @@ def test_last_page_and_monthly_cycle(setup_team):
     future = access.now_provider() + timedelta(days=35)
     access.now_provider = lambda: future
     assert team.overview(access, owner)["remaining"] == 800
+
+
+def test_reopening_invitation_during_worker_debit_does_not_deadlock(setup_team, monkeypatch):
+    access, owner, member, worker = setup_team
+    seat, ticket = team.invite(access, owner, member.email)
+    team.accept(access, member, seat, ticket)
+    identity = access.resolve_identity(None, member.token)
+    subscription_locked, acceptance_waiting = Event(), Event()
+    original_lock = team._lock_subscription
+
+    def interleave(conn, sub):
+        if current_thread().name.startswith("debit"):
+            original_lock(conn, sub)
+            subscription_locked.set()
+            assert acceptance_waiting.wait(10)
+        else:
+            # accept() has already locked the user when it reaches this point.
+            acceptance_waiting.set()
+            original_lock(conn, sub)
+
+    monkeypatch.setattr(team, "_lock_subscription", interleave)
+    with ThreadPoolExecutor(1, thread_name_prefix="debit") as debits, ThreadPoolExecutor(1) as accepts:
+        debit = debits.submit(worker.consume_quota, identity, consumed_units=7, idempotency_key="concurrent")
+        assert subscription_locked.wait(10)
+        acceptance = accepts.submit(team.accept, access, member, seat, ticket)
+        assert debit.result(timeout=15) == 793
+        assert acceptance.result(timeout=15) is None
+    assert team.overview(access, owner)["used"] == 7
+    assert team.overview(access, member)["remaining"] == 793
+
+
+def test_concurrent_acceptances_cannot_join_two_teams(setup_team):
+    access, owner, member, _ = setup_team
+    other = access.register_user(name="Other", email="other@example.test", password="test-password")
+    access.activate_user_plan(user_id=other.user_id, plan_code="equipe")
+    invitations = [team.invite(access, person, member.email) for person in (owner, other)]
+
+    def accept(invitation):
+        try:
+            team.accept(access, member, *invitation)
+            return True
+        except team.TeamError:
+            return False
+
+    with ThreadPoolExecutor(2) as executor:
+        assert sorted(executor.map(accept, invitations)) == [False, True]
+    with access._connect() as conn:
+        assert conn.execute("SELECT count(*) AS n FROM converter_team_seats WHERE user_id=%s",
+                            (member.user_id,)).fetchone()["n"] == 1
 
 
 def test_member_limit_tracks_saved_cap_and_remaining_shared_balance(setup_team):
@@ -211,6 +261,130 @@ def test_local_recipient_can_enter_without_email_delivery(setup_team, monkeypatc
     assert data["local_preview"] and [item["id"] for item in data["invitations"]] == [seat]
     assert client.post(url, headers=headers, json={}).status_code == 200
     assert client.get("/auth/me", headers=headers).json()["plan_code"] == "equipe"
+
+
+def test_invitation_cookie_is_temporary_private_and_still_requires_recipient(setup_team, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.dependencies import get_access_control_service
+    from app.main import app
+    from app.routers.converter_team import INVITATION_COOKIE
+
+    access, owner, member, _ = setup_team
+    monkeypatch.setitem(app.dependency_overrides, get_access_control_service, lambda: access)
+    monkeypatch.setenv("APP_ENV", "production")
+    client = TestClient(app, base_url="https://testserver")
+    seat, ticket = team.invite(access, owner, member.email)
+    path = "/client/team/invitation-context"
+    payload = {"invitation": f"{seat}.{ticket}"}
+    guard = {"X-OFX-Equipe": "web"}
+    assert client.post(path, json=payload).status_code == 403
+    assert client.post(path, json={"invitation": "invalid"}, headers=guard).status_code == 400
+    saved = client.post(path, json=payload, headers=guard)
+    assert saved.status_code == 204 and not saved.content
+    cookie = saved.headers["set-cookie"]
+    for attribute in ("HttpOnly", "Secure", "SameSite=strict", "Path=/client/team", "Max-Age=259200"):
+        assert attribute in cookie
+    assert saved.headers["cache-control"] == "no-store"
+    assert client.post(path + "/accept", headers=guard).status_code == 401
+    owner_headers = {**guard, "Authorization": f"Bearer {owner.token}"}
+    member_headers = {**guard, "Authorization": f"Bearer {member.token}"}
+    assert client.post(path + "/accept", headers=owner_headers).status_code == 403
+    assert INVITATION_COOKIE in client.cookies
+    data = client.get("/client/team", headers=member_headers).json()
+    assert data["invitation_pending"] and ticket not in str(data)
+    accepted = client.post(path + "/accept", headers=member_headers)
+    assert accepted.status_code == 200 and accepted.json()["accepted"]
+    assert INVITATION_COOKIE not in client.cookies
+    assert team.overview(access, member)["role"] == "member"
+    assert client.post(path + "/accept", headers=member_headers).json() == {"accepted": False}
+
+
+def test_cancelled_invitation_cookie_is_discarded_and_pilot_is_required(setup_team, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.dependencies import get_access_control_service
+    from app.main import app
+    from app.routers.converter_team import INVITATION_COOKIE
+
+    access, owner, member, _ = setup_team
+    monkeypatch.setitem(app.dependency_overrides, get_access_control_service, lambda: access)
+    client = TestClient(app, base_url="https://testserver")
+    seat, ticket = team.invite(access, owner, member.email)
+    path = "/client/team/invitation-context"
+    payload = {"invitation": f"{seat}.{ticket}"}
+    headers = {"X-OFX-Equipe": "web", "Authorization": f"Bearer {member.token}"}
+    assert client.post(path, json=payload, headers=headers).status_code == 204
+    team.manage_seat(access, owner, seat, remove=True)
+    assert client.post(path + "/accept", headers=headers).status_code == 410
+    assert INVITATION_COOKIE not in client.cookies
+    monkeypatch.setenv("CONVERTER_TEAM_ENABLED", "false")
+    assert client.post(path, json=payload, headers=headers).status_code == 404
+    assert INVITATION_COOKIE not in client.cookies
+
+
+def test_invitation_survives_signup_and_email_confirmation_in_another_tab(setup_team, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+
+    from app.dependencies import get_access_control_service, get_contact_service
+    from app.main import app
+    from tests.http_runtime import serve_http
+    from tests.test_email_verification_api import _FakeEmailService
+
+    access, owner, _, _ = setup_team
+    access.email_verification_required = True
+    email, password = "new-member@example.test", "strong-password"
+    seat, ticket = team.invite(access, owner, email)
+    mailbox = _FakeEmailService()
+    monkeypatch.setitem(app.dependency_overrides, get_access_control_service, lambda: access)
+    monkeypatch.setitem(app.dependency_overrides, get_contact_service, lambda: mailbox)
+    monkeypatch.setenv("CONVERTER_TEAM_LOCAL_PREVIEW", "false")
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
+    with serve_http(app) as api, sync_playwright() as playwright:
+        # A .localhost hostname keeps the frontend/API on the same ephemeral port.
+        base = api.replace("127.0.0.1", "team.localhost")
+        monkeypatch.setenv("AUTH_EMAIL_VERIFICATION_FRONTEND_URL", base + "/verificar-email.html")
+        browser = playwright.chromium.launch(headless=True)
+        context = browser.new_context()
+        context.route("https://**", lambda route: route.abort())
+        first = context.new_page()
+        first.goto(f"{base}/login.html#equipe={seat}.{ticket}")
+        expect(first).to_have_url(base + "/login.html?next=%2Fclient-area.html%23team-section")
+        cookie = next(item for item in context.cookies() if item["name"] == "ofx_team_invitation")
+        assert cookie["httpOnly"] and cookie["sameSite"] == "Strict"
+        assert cookie["path"] == "/client/team"
+        assert ticket not in first.evaluate("document.cookie")
+        first.locator("#signup-link").click()
+        first.locator("#name").fill("Pessoa convidada")
+        first.locator("#email").fill(email)
+        first.locator("#password").fill(password)
+        first.locator("#accepted-terms").check()
+        first.locator("#signup-form button[type=submit]").click()
+        expect(first).to_have_url(base + "/verificar-email.html?pending=1")
+        assert len(mailbox.messages) == 1
+        blocked = first.evaluate("""async payload => {
+            const response = await fetch('/auth/session/login', {method: 'POST',
+                headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+            return {status: response.status, body: await response.json()};
+        }""", {"email": email, "password": password})
+        assert blocked["status"] == 403
+        assert blocked["body"]["detail"]["code"] == "email_verification_required"
+        confirmation = mailbox.messages[0]["text"].split("Confirme seu e-mail: ", 1)[1].splitlines()[0]
+        second = context.new_page()
+        second.goto(confirmation)
+        expect(second.locator("#status-msg")).to_contain_text("E-mail confirmado com sucesso")
+        assert second.evaluate("sessionStorage.getItem('ofx_team_invitation')") is None
+        second.locator("#login-link").click()
+        second.locator("#email").fill(email)
+        second.locator("#password").fill(password)
+        second.locator("#login-form button[type=submit]").click()
+        expect(second.locator("#team-summary")).to_contain_text("Disponíveis para você: 800 páginas")
+        data = second.evaluate("async () => (await fetch('/client/team')).json()")
+        assert data["role"] == "member" and not data.get("local_preview")
+        assert second.evaluate("localStorage.getItem('ofx_team_invitation')") is None
+        assert not any(item["name"] == "ofx_team_invitation" for item in context.cookies())
+        assert team.overview(access, owner)["occupied"] == 2
+        browser.close()
 
 
 def test_downgrade_preserves_team_contract_and_usage(setup_team, monkeypatch):

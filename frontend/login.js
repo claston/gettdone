@@ -9,11 +9,9 @@
   const session = window.OfxSession;
 
   const invitation = new URLSearchParams(window.location.hash.slice(1)).get("equipe");
-  if (invitation && /^[0-9a-f]{32}\.[0-9a-f]{48}$/.test(invitation)) {
-    sessionStorage.setItem("ofx_team_invitation", invitation);
-    window.history.replaceState(null, "", "./login.html?next=%2Fclient-area.html%23team-section");
-  }
-  if (getNextPath() === "/client-area.html#team-section") {
+  const hasInvitation = invitation && /^[0-9a-f]{32}\.[0-9a-f]{48}$/.test(invitation);
+  const invitationReady = preserveInvitation();
+  if (hasInvitation || getNextPath() === "/client-area.html#team-section") {
     document.getElementById("login-description").textContent = "Entre com o e-mail que recebeu o convite da equipe.";
   }
 
@@ -25,6 +23,7 @@
   }
 
   function getNextPath() {
+    if (hasInvitation) return "/client-area.html#team-section";
     const params = new URLSearchParams(window.location.search);
     const next = String(params.get("next") || "").trim();
     if (!next.startsWith("/") || /[\\\x00-\x20\x7f]/.test(next)) return "/client-area.html";
@@ -45,12 +44,29 @@
 
   async function bootstrapExistingSession() {
     if (!session) return;
+    await invitationReady;
     if (shouldForceAuth()) {
       await session.logout();
       return;
     }
     const currentUser = await session.getCurrentUser();
     if (currentUser) window.location.href = getNextPath();
+  }
+
+  async function preserveInvitation() {
+    if (!hasInvitation) return;
+    try {
+      const response = await fetch(session.apiBase + "/client/team/invitation-context", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json", "X-OFX-Equipe": "web" },
+        body: JSON.stringify({ invitation }),
+      });
+      if (!response.ok) throw new Error();
+    } catch {
+      throw new Error("Não foi possível abrir o convite. Recarregue esta página para tentar novamente.");
+    }
+    sessionStorage.removeItem("ofx_team_invitation");
+    window.history.replaceState(null, "", "./login.html?next=%2Fclient-area.html%23team-section");
   }
 
   async function postLogin(payload) {
@@ -72,6 +88,13 @@
 
   if (signupLink) {
     signupLink.href = `./signup.html?next=${encodeURIComponent(getNextPath())}`;
+    if (hasInvitation) signupLink.addEventListener("click", async function (event) {
+      event.preventDefault();
+      try {
+        await invitationReady;
+        window.location.href = signupLink.href;
+      } catch (error) { setStatus(error.message, "error"); }
+    });
   }
 
   if (form) {
@@ -82,6 +105,7 @@
       if (!(email instanceof HTMLInputElement) || !(password instanceof HTMLInputElement)) return;
       try {
         setStatus("Validando acesso...", null);
+        await invitationReady;
         await postLogin({ email: email.value, password: password.value });
         setStatus("Login realizado com sucesso.", "success");
         window.location.href = getNextPath();
@@ -97,11 +121,14 @@
   }
 
   if (googleLoginBtn && session) {
-    googleLoginBtn.addEventListener("click", function () {
-      const next = encodeURIComponent(getNextPath());
-      window.location.href = `${session.apiBase}/auth/google/start?next=${next}&flow=login`;
+    googleLoginBtn.addEventListener("click", async function () {
+      try {
+        await invitationReady;
+        const next = encodeURIComponent(getNextPath());
+        window.location.href = `${session.apiBase}/auth/google/start?next=${next}&flow=login`;
+      } catch (error) { setStatus(error.message, "error"); }
     });
   }
 
-  void bootstrapExistingSession();
+  bootstrapExistingSession().catch((error) => setStatus(error.message, "error"));
 })();
