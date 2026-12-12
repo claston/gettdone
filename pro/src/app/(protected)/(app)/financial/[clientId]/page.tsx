@@ -1,6 +1,10 @@
 import { notFound } from "next/navigation";
 import { LiveFinancialCenter } from "@/components/financial/live-financial-center";
-import { financialCenterVisible } from "@/config/product-visibility";
+import {
+  financialCenterVisible,
+  proV2PreviewEnabled,
+} from "@/config/product-visibility";
+import { MovementsPage } from "@/components/pro-v2/movements-page";
 
 export default async function Page({
   params,
@@ -11,6 +15,8 @@ export default async function Page({
 }) {
   if (!financialCenterVisible) notFound();
   const { clientId } = await params;
+  if (proV2PreviewEnabled)
+    return <MovementsPage key={clientId} clientId={clientId} />;
   const values = await searchParams;
   const query = new URLSearchParams();
   for (const key of ["month", "accounts", "day", "tab", "pending"]) {

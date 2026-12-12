@@ -219,7 +219,7 @@ export function ClientsPage({
   );
 }
 
-function ClientForm({
+export function ClientForm({
   client,
   service,
   onSaved,
