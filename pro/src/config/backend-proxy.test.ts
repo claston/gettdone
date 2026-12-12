@@ -37,6 +37,14 @@ describe("buildBackendProxyRewrites", () => {
           source: "/api/pro/conversions",
           destination: "https://api.ofxsimples.com.br/api/pro/conversions",
         },
+        ...[
+          "/api/pro/document-work",
+          "/api/pro/document-work/:path*",
+          "/api/pro/financial-incorporations/:path*",
+        ].map((path) => ({
+          source: path,
+          destination: `https://api.ofxsimples.com.br${path}`,
+        })),
         {
           source: "/api/pro/documents",
           destination: "https://api.ofxsimples.com.br/api/pro/documents",

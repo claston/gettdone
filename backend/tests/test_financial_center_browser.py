@@ -1,4 +1,4 @@
-"""Real browser -> HTTP -> PostgreSQL: Central/editor/Central without mock rows."""
+"""Previous financial URL opens the E3 query against real HTTP and PostgreSQL."""
 import json
 import os
 from types import SimpleNamespace
@@ -17,7 +17,7 @@ def database(tmp_path):
     yield from canonical_database.__wrapped__(tmp_path)
 
 
-def test_calendar_editor_return_and_refresh(database, tmp_path, monkeypatch):
+def test_previous_financial_url_opens_e3_and_preserves_month(database, tmp_path, monkeypatch):
     from playwright.sync_api import expect, sync_playwright
 
     from app.adapters.conversion.canonical_artifacts import LocalCanonicalObjects
@@ -70,23 +70,14 @@ def test_calendar_editor_return_and_refresh(database, tmp_path, monkeypatch):
                 route.continue_()
         page.route("**/*", forward)
         page.goto(f"{BROWSER_URL}/dashboard")
-        expect(page.get_by_role("link", name="Central Financeira", exact=True)).to_be_visible(timeout=60000)
-        page.get_by_role("link", name="Central Financeira", exact=True).click()
+        expect(page.get_by_role("link", name="Central de Documentos", exact=True)).to_be_visible(timeout=60000)
         page.goto(f"{BROWSER_URL}/financial/{scope.client_id}?month=2026-04")
-        expect(page.get_by_role("button", name="01/04/2026: 1 movimentações, com pendências")).to_be_visible(timeout=60000)
-        page.get_by_role("button", name="01/04/2026: 1 movimentações, com pendências").click()
-        expect(page.get_by_text("Original", exact=True)).to_be_visible()
-        page.get_by_role("link", name="Abrir origem", exact=False).click()
-        expect(page.get_by_role("table", name="Lançamentos extraídos")).to_be_visible(timeout=60000)
-        editor = page.locator("tr[data-transaction-id='stable'] input").nth(1)
-        editor.fill("Revisão vista na Central")
-        editor.press("Tab")
-        expect(page.get_by_text("Salvo", exact=True)).to_be_visible(timeout=15000)
-        back = page.locator(f'a[href^="/financial/{scope.client_id}"]')
-        expect(back).to_be_visible()
-        back.click()
-        expect(page.get_by_text("Revisão vista na Central", exact=True)).to_be_visible(timeout=15000)
-        assert "month=2026-04" in page.url and "day=2026-04-01" in page.url
+        expect(page.get_by_role("heading", name="Movimentações", exact=True)).to_be_visible(timeout=60000)
+        expect(page.get_by_role("cell", name="01/04/2026", exact=True)).to_be_visible(timeout=15000)
+        expect(page.get_by_label("De", exact=True)).to_have_value("2026-04")
+        assert "/central?" in page.url and "from=2026-04" in page.url
+        page.reload()
+        expect(page.get_by_role("cell", name="01/04/2026", exact=True)).to_be_visible(timeout=15000)
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         assert not errors, errors

@@ -25,10 +25,17 @@ def financial_service():
 def month(client_id: str, month: str | None = Query(default=None, pattern=r"^20\d{2}-(0[1-9]|1[0-2])$"),
           account: list[str] = Query(default=[], max_length=50), day: int | None = Query(default=None, ge=1, le=31),
           pending: bool = False, limit: int = Query(default=50, ge=1, le=100), cursor: str | None = Query(default=None, max_length=200),
-          owner: str = Depends(organization_owner), service=Depends(financial_service)):
+          owner: str = Depends(organization_owner), service=Depends(financial_service),
+          search: str = Query(default="", max_length=200), direction: str = Query(default="all", pattern="^(all|in|out)$"),
+          end_month: str | None = Query(default=None, pattern=r"^20\d{2}-(0[1-9]|1[0-2])$"),
+          start_date: date | None = None, end_date: date | None = None,
+          source: str = Query(default="", max_length=128),
+          currency: str = Query(default="", pattern="^([A-Z]{3})?$")):
     try:
         result = service.month(owner, client_id, month=date.fromisoformat(month+"-01") if month else None, accounts=account,
-                               day=day, pending=pending, limit=limit, cursor=cursor)
+                               day=day, pending=pending, limit=limit, cursor=cursor,
+                               search=search, direction=direction, end_month=date.fromisoformat(end_month+"-01") if end_month else None,
+                               start_date=start_date, end_date=end_date, source=source, currency=currency)
         from app.routers.pro_fiscal import features
         result["features"] = features()
         result["features"]["document_conference"] = True
@@ -36,7 +43,7 @@ def month(client_id: str, month: str | None = Query(default=None, pattern=r"^20\
     except AnalysisNotFoundError:
         raise HTTPException(404, "Cliente ou conta não disponível.") from None
     except AnalysisAccessDeniedError:
-        raise HTTPException(403, "A consulta exige acesso ativo ao PRO. A degustação ainda não dispõe de movimentos canônicos.") from None
+        raise HTTPException(403, "Seu acesso atual não permite consultar o Financeiro. Confira seu plano.") from None
     except AnalysisEditConflictError:
         raise HTTPException(409, "O acesso aos documentos mudou. Atualize a consulta.") from None
     except ValueError:
