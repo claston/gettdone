@@ -310,7 +310,7 @@ async def register(
             ),
         )
     except UserAlreadyExistsError:
-        raise HTTPException(status_code=409, detail="Email already registered.")
+        raise HTTPException(status_code=409, detail="Este e-mail já está cadastrado. Entre na sua conta.")
 
     if user.email_verification_status == "pending":
         issued_token = service.issue_email_verification_token(user_id=user.user_id)

@@ -5,10 +5,14 @@
   const pricingGrid = document.getElementById("pricing-grid");
   const menuToggle = document.getElementById("menu-toggle");
   const topLinks = document.getElementById("top-links");
+  const signupCard = document.getElementById("plans-signup");
+  const signupLink = document.getElementById("plans-signup-link");
   const session = window.OfxSession;
   const commercial = window.OfxPlanCommercial;
   const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
   const COLD_START_TIMEOUT_MS = 5000;
+  let pageUserPromise = null;
+  let telemetryIdentityPromise = null;
 
   if (yearNode) {
     yearNode.textContent = "(c) " + new Date().getFullYear() + " OFX Simples. Todos os direitos reservados.";
@@ -58,20 +62,47 @@
     return RETRYABLE_STATUS.has(Number(statusCode || 0));
   }
 
-  async function ensureTelemetryIdentity() {
-    if (!session) return false;
-    await session.ready();
-    const currentUser = await session.getCurrentUser().catch(function () {
-      return null;
-    });
-    if (currentUser) return true;
-    const response = await fetch(`${session.apiBase}/auth/anonymous-session`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      credentials: "include",
-      body: "{}",
-    });
-    return response.ok;
+  function getPageUser() {
+    if (!pageUserPromise) {
+      pageUserPromise = session.request(`${session.apiBase}/auth/me`).then(function (response) {
+        if (response.status === 401) return null;
+        if (!response.ok) throw new Error("session-unavailable");
+        return response.json();
+      });
+    }
+    return pageUserPromise;
+  }
+
+  function showSignupInvitation() {
+    if (!signupCard) return;
+    signupCard.classList.remove("hidden");
+    if (typeof IntersectionObserver !== "function") return;
+    const observer = new IntersectionObserver(function (entries) {
+      if (!entries.some(function (entry) { return entry.isIntersecting && entry.intersectionRatio >= 0.5; })) return;
+      observer.disconnect();
+      void recordProductEvent("plans_signup_view", "free");
+    }, { threshold: 0.5 });
+    observer.observe(signupCard);
+  }
+
+  function ensureTelemetryIdentity() {
+    if (!telemetryIdentityPromise) {
+      telemetryIdentityPromise = (async function () {
+        if (!session) return false;
+        await session.ready();
+        const currentUser = await getPageUser();
+        if (currentUser) return true;
+        const response = await fetch(`${session.apiBase}/auth/anonymous-session`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "include",
+          keepalive: true,
+          body: "{}",
+        });
+        return response.ok;
+      })();
+    }
+    return telemetryIdentityPromise;
   }
 
   async function recordProductEvent(eventType, planCode) {
@@ -212,9 +243,13 @@
 
   async function syncTopAuthBySession() {
     try {
-      const currentUser = session ? await session.getCurrentUser() : null;
+      if (!session) return;
+      const currentUser = await getPageUser();
       if (currentUser) renderLoggedInTop(currentUser.email);
-      else renderLoggedOutTop();
+      else {
+        renderLoggedOutTop();
+        showSignupInvitation();
+      }
     } catch (_error) {
       renderLoggedOutTop();
     }
@@ -232,6 +267,12 @@
     if (!target) return;
     void recordProductEvent("plan_cta_click", String(target.getAttribute("data-plan-code") || ""));
   });
+
+  if (signupLink) {
+    signupLink.addEventListener("click", function () {
+      void recordProductEvent("plans_signup_click", "free");
+    });
+  }
 
   void loadPlansCatalog();
   window.OfxWhatsApp?.create({

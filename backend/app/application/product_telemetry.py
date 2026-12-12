@@ -9,7 +9,7 @@ WORKSPACE_EVENT_TYPES = frozenset({"workspace_opened", "conversion_selected", "s
                                    "transaction_edited", "conversion_reviewed", "batch_export_requested"})
 COURSE_EVENT_TYPES = frozenset({"course_cta_view", "course_cta_click", "course_page_view", "course_outbound_click"})
 CLIENT_PRODUCT_EVENT_TYPES = (
-    frozenset({"plans_view", "plan_cta_click", "checkout_view", "client_area_view"})
+    frozenset({"plans_view", "plan_cta_click", "plans_signup_view", "plans_signup_click", "checkout_view", "client_area_view"})
     | WORKSPACE_EVENT_TYPES
     | COURSE_EVENT_TYPES
 )

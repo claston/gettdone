@@ -269,6 +269,10 @@ jobs:
         working-directory: .
         run: python scripts/smoke_black_friday.py
 
+      - name: Free signup invitation and registration journey (desktop and mobile)
+        working-directory: .
+        run: python scripts/smoke_plans_signup.py
+
       - name: Admin order confirmations and lost sales (desktop and mobile)
         working-directory: .
         run: python scripts/smoke_admin_orders.py

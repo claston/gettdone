@@ -18,6 +18,7 @@ _context: ContextVar[dict | None] = ContextVar("posthog_context", default=None)
 _send_slots = BoundedSemaphore(8)
 CLIENT_EVENTS = {"page_view", "upload_started", "preview_viewed", "quota_notice_viewed"}
 SERVER_EVENTS = {
+    "plans_signup_view", "plans_signup_click", "signup_created",
     "plans_view", "plan_cta_click", "checkout_view", "client_area_view", "download",
     "workspace_opened", "conversion_selected", "suspicious_filter_used", "transaction_edited",
     "conversion_reviewed", "batch_export_requested", "course_cta_view", "course_cta_click",
