@@ -38,7 +38,7 @@ const context = {
   normalizeBankBranchDisplay: String, normalizeAccountDisplay: String, normalizeQuotaMode: String,
   resolveInitialBankCode: () => '341', markChangedRow: noop, addRowBtn: null,
   setPreviewRows: rows => { state.previewRows = rows; }, setOriginalRows: noop, renderRows: noop,
-  analysisIdNode: null, processingIdNode: null, updateQuotaRemainingValue: noop,
+  analysisIdNode: null, processingIdNode: null, updateQuotaRemainingValue: noop, syncUploadLimitsBySession: noop,
   reviewSection: { classList: { remove: noop } }, downloadSection: { classList: { remove: noop } },
   setDownloadButtonsDisabled: noop, persistCurrentViewState: noop, showConversionFeedback: noop,
   isOpeningBalanceRow: () => false, roundMoney: n => Math.round(n * 100) / 100,

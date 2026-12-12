@@ -248,6 +248,8 @@ class FilesystemConversionJobRepository:
                 raise ValueError(f"Conversion identity is missing required field: {identity_field.name}")
         if payload.get("quota_anchor_at") is None:
             payload.pop("quota_anchor_at", None)
+        if payload.get("team_subscription_id") is None:
+            payload.pop("team_subscription_id", None)
         return payload
 
     def _record_path(self, job_id: str) -> Path:

@@ -560,6 +560,9 @@
     if (activationHintText) activationHintText.textContent = quotaMode === "pages"
       ? "Seu plano está ativo. Você já pode usar todas as funcionalidades da conta."
       : "Você ainda está no plano gratuito. Ative um plano para ampliar limites e liberar novos recursos.";
+    if (me.plan_code === "equipe") {
+      if (activationHintText) activationHintText.textContent = "Consulte seu saldo e os limites de uso na seção Equipe.";
+    }
     support?.update({
       enabled: quotaMode === "pages" && Boolean(me.plan_code),
       message: me.plan_name
@@ -725,5 +728,10 @@
   forceUnlockTransientUi();
   scheduleForceUnlockTransientUi();
   bootstrapAccountPreview();
-  void loadClientArea();
+  const initialLoad = loadClientArea();
+  document.addEventListener("ofx-team-updated", async () => {
+    await initialLoad;
+    if (refreshInFlight) await refreshInFlight;
+    await refreshAccountOrders();
+  });
 })();

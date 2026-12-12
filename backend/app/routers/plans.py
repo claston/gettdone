@@ -75,7 +75,7 @@ def cancel_office(payload: OfficePlanAccess, x_admin_token: str | None = Header(
     return office_admin('cancel', payload, access, x_admin_token, authorization, access_cookie_token)
 
 
-@router.get("/plans", response_model=PlanCatalogResponse)
+@router.get("/plans", response_model=PlanCatalogResponse, response_model_exclude_none=True)
 def list_plans(
     response: Response,
     access_control_service: AccessControlService = Depends(get_access_control_service),

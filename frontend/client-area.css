@@ -773,3 +773,16 @@ tbody tr:hover {
     padding: 0.8rem 0.86rem;
   }
 }
+.team-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .65rem;
+  margin-block: .75rem;
+}
+
+.team-controls.hidden, #team-nav.hidden { display: none; }
+.team-controls label { display: grid; gap: .3rem; }
+.team-controls input { max-width: 100%; padding: .55rem; font: inherit; }
+#team-people article { margin-block: .75rem; overflow-wrap: anywhere; }
+#team-title, #team-quota-detail, #team-history td { overflow-wrap: anywhere; }

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from app.application import converter_team
 from app.application.black_friday import monthly_window
 from app.application.errors import FileTooLargeError
 from app.application.quota_management import (
@@ -26,6 +27,9 @@ class AccessControlQuotaComponent:
             raise FileTooLargeError
 
     def ensure_quota_available(self, identity: IdentityContext, *, required_units: int = 1) -> None:
+        if identity.plan_code == converter_team.PLAN:
+            converter_team.quota(self._service, identity, required=max(1, required_units))
+            return
         usage = self._service._read_usage(identity)
         require_quota_available(
             used_count=int(usage["used_count"]),
@@ -43,6 +47,8 @@ class AccessControlQuotaComponent:
         normalized_key = (idempotency_key or "").strip()
         if len(normalized_key) > 200:
             raise ValueError("Quota consumption idempotency key is too long.")
+        if identity.plan_code == converter_team.PLAN:
+            return converter_team.quota(self._service, identity, debit=max(1, consumed_units), operation=normalized_key)
         with self._service._lock:
             with self._service._connect() as conn:
                 if self._service._use_postgres:
@@ -154,6 +160,8 @@ class AccessControlQuotaComponent:
                 close()
 
     def get_remaining_quota(self, identity: IdentityContext) -> int:
+        if identity.plan_code == converter_team.PLAN:
+            return converter_team.quota(self._service, identity)
         usage = self._service._read_usage(identity)
         return compute_remaining_quota(
             used_count=int(usage["used_count"]),
@@ -161,9 +169,9 @@ class AccessControlQuotaComponent:
         )
 
     def get_quota_reset_at(self, identity: IdentityContext) -> str:
-        usage = self._service._read_usage(identity)
         if identity.quota_anchor_at:
             return monthly_window(datetime.fromisoformat(identity.quota_anchor_at), self._service.now_provider())[1].isoformat()
+        usage = self._service._read_usage(identity)
         return compute_quota_reset_at(
             window_started_at=usage["window_started_at"],
             quota_window_days=identity.quota_window_days,

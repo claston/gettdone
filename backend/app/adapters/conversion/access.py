@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from threading import RLock
 from typing import Any, Iterator
 
+from app.application import converter_team
 from app.application.active_plan_reader import read_active_user_plan
 from app.application.anonymous_conversion_history import (
     record_anonymous_conversion_event as record_anonymous_conversion_event_query,
@@ -83,6 +84,9 @@ class PostgresConversionAccessService:
             return read_active_user_plan(conn, fetchone=self._fetchone, user_id=user_id, now=self.now_provider())
 
     def ensure_quota_available(self, identity: IdentityContext, *, required_units: int = 1) -> None:
+        if identity.plan_code == converter_team.PLAN:
+            converter_team.quota(self, identity, required=max(1, required_units))
+            return
         with self._lock:
             with self._connect() as conn:
                 snapshot = self._read_usage_snapshot(conn, identity=identity)
@@ -103,6 +107,8 @@ class PostgresConversionAccessService:
         normalized_key = (idempotency_key or "").strip()
         if len(normalized_key) > 200:
             raise ValueError("Quota consumption idempotency key is too long.")
+        if identity.plan_code == converter_team.PLAN:
+            return converter_team.quota(self, identity, debit=max(1, consumed_units), operation=normalized_key)
 
         with self._lock:
             with self._connect() as conn:

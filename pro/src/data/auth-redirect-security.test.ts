@@ -7,7 +7,7 @@ const origin = "https://www.ofxsimples.com.br";
 
 async function runPage(file: string, next: string) {
   const location = { origin, hostname: "www.ofxsimples.com.br", protocol: "https:", port: "",
-    search: `?next=${encodeURIComponent(next)}`, pathname: `/${file}.html`, href: "" };
+    search: `?next=${encodeURIComponent(next)}`, pathname: `/${file}.html`, hash: "", href: "" };
   const window = { location, OfxSession: { getCurrentUser: async () => ({ user_id: "synthetic" }) },
     history: { replaceState: vi.fn() }, setTimeout: (fn: () => void) => fn() };
   runInNewContext(readFileSync(resolve(process.cwd(), `../frontend/${file}.js`), "utf8"), {
