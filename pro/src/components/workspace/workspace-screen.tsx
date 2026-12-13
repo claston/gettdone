@@ -44,6 +44,7 @@ import type {
 } from "@/domain/workspace";
 import { useWorkspaceController } from "./use-workspace-controller";
 import { DocumentViewer } from "./document-viewer";
+import { DocumentDownload } from "./document-download";
 import { isFiscalInvoiceFailure } from "@/domain/conversion-failure";
 import { TransactionGrid } from "./transaction-grid";
 import { FinancialReportReview } from "./financial-report-review";
@@ -637,17 +638,11 @@ export function WorkspaceScreen({
             />
           </button>
           {activeConversion?.downloadUrl && (
-            <a
-              className="secondary-button"
-              href={
-                canReview && !busy ? activeConversion.downloadUrl : undefined
-              }
-              aria-disabled={!canReview || busy}
-              download
-            >
-              <Download size={15} /> Baixar{" "}
-              {activeConversion.financialDocument ? "Excel" : "OFX"}
-            </a>
+            <DocumentDownload
+              key={activeConversion.id}
+              conversion={activeConversion}
+              disabled={!canReview || busy}
+            />
           )}
           <button
             className="icon-button"

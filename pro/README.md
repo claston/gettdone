@@ -41,6 +41,10 @@ A revisão do Conversor ocupa a tela inteira, como a conferência de importaçã
 sem o menu lateral nem o cabeçalho global. Mantém suas ferramentas de correção,
 salvamento e exportação e oferece **Voltar ao Conversor**, inclusive se o lote não
 puder ser carregado. Ao voltar, o menu respeita a preferência de recolhimento.
+Na revisão, **Baixar** abre a mesma janela de formatos da Central de Documentos.
+Extratos oferecem OFX, CSV e Excel; outros documentos respeitam os formatos
+disponíveis. Relatórios que exigem conta de destino mantêm o fluxo **Exportar OFX**
+do próprio relatório. O download aguarda o salvamento e preserva a versão revisada.
 `/central` compartilha a proteção de sessão de `/conversions`, `/review` e
 `/account`; suas URLs não mudaram. As entradas antigas `/dashboard` e `/clients`
 redirecionam à Central Financeira, e `/documents` à Central de Documentos,

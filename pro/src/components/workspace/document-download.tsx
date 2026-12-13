@@ -1,0 +1,88 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { Download } from "lucide-react";
+import type { Conversion } from "@/domain/workspace";
+import { download } from "../e3/api";
+import { DocumentExportDialog } from "../e3/document-export-dialog";
+
+export function DocumentDownload({
+  conversion,
+  disabled,
+}: {
+  conversion: Pick<
+    Conversion,
+    "fileName" | "downloadUrl" | "financialDocument"
+  >;
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const downloading = useRef(false);
+  const policy = conversion.financialDocument?.export;
+  const needsAccount =
+    policy?.requires_destination_account &&
+    policy.available_formats.includes("ofx");
+  async function exportDocument(format: "ofx" | "csv" | "xlsx") {
+    if (disabled || downloading.current || !conversion.downloadUrl) return;
+    downloading.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const base = (process.env.NEXT_PUBLIC_API_URL ?? "/").replace(/\/+$/, "");
+      const relative = conversion.downloadUrl.startsWith(base)
+        ? conversion.downloadUrl.slice(base.length)
+        : conversion.downloadUrl;
+      const [path, query] = relative.split("?");
+      const params = new URLSearchParams(query);
+      params.set("format", format);
+      await download(
+        `${path}?${params}`,
+        conversion.fileName.replace(/\.[^.]+$/, "") + "." + format,
+      );
+      setOpen(false);
+    } catch (failure) {
+      setError(
+        failure instanceof Error && !(failure instanceof TypeError)
+          ? failure.message
+          : "Não foi possível baixar o arquivo. Tente novamente.",
+      );
+    } finally {
+      downloading.current = false;
+      setPending(false);
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="secondary-button"
+        disabled={disabled || pending}
+        onClick={() => {
+          setError("");
+          setOpen(true);
+        }}
+      >
+        <Download size={15} /> Baixar
+      </button>
+      {open && (
+        <DocumentExportDialog
+          busy={pending}
+          disabled={disabled}
+          error={error}
+          formats={policy?.available_formats.filter(
+            (format) => !needsAccount || format !== "ofx",
+          )}
+          notice={
+            needsAccount
+              ? "Para baixar em OFX, use “Exportar OFX” no relatório e informe a conta de destino."
+              : undefined
+          }
+          close={() => setOpen(false)}
+          onDownload={(format) => void exportDocument(format)}
+        />
+      )}
+    </>
+  );
+}
