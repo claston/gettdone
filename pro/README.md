@@ -41,6 +41,8 @@ A revisão do Conversor ocupa a tela inteira, como a conferência de importaçã
 sem o menu lateral nem o cabeçalho global. Mantém suas ferramentas de correção,
 salvamento e exportação e oferece **Voltar ao Conversor**, inclusive se o lote não
 puder ser carregado. Ao voltar, o menu respeita a preferência de recolhimento.
+No Conversor, os lançamentos ficam à esquerda e o PDF à direita, com divisão
+ajustável e sincronização preservadas. No celular, os lançamentos vêm acima do PDF.
 Na revisão, **Baixar** abre a mesma janela de formatos da Central de Documentos.
 Extratos oferecem OFX, CSV e Excel; outros documentos respeitam os formatos
 disponíveis. Relatórios que exigem conta de destino mantêm o fluxo **Exportar OFX**

@@ -38,7 +38,7 @@ export function ReviewPanels({
   return (
     <div
       ref={container}
-      className={`review-stage resizable-panels ${className}`}
+      className={`review-stage resizable-panels ${dataFirst ? "data-first" : ""} ${className}`}
       data-collapsed={collapsed ?? undefined}
       style={
         {

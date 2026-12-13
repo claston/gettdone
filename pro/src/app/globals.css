@@ -2203,6 +2203,30 @@ kbd {
     display: none;
   }
 }
+@media (min-width: 1001px) {
+  .workspace .resizable-panels.data-first {
+    grid-template-columns: minmax(0, var(--data-width)) 22px minmax(0, var(--pdf-width));
+  }
+  .workspace .resizable-panels.data-first[data-collapsed="pdf"] {
+    grid-template-columns: minmax(0, 1fr) 22px 0;
+  }
+  .workspace .resizable-panels.data-first[data-collapsed="data"] {
+    grid-template-columns: 0 22px minmax(0, 1fr);
+  }
+  .workspace .resizable-panels.data-first[data-collapsed="pdf"] > :first-child,
+  .workspace .resizable-panels.data-first[data-collapsed="data"] > :last-child {
+    display: flex;
+  }
+  .workspace .resizable-panels.data-first[data-collapsed="pdf"] > :last-child,
+  .workspace .resizable-panels.data-first[data-collapsed="data"] > :first-child {
+    display: none;
+  }
+}
+@media (max-width: 1000px) {
+  .workspace .resizable-panels.data-first {
+    grid-template-rows: minmax(0, 1fr) minmax(240px, 42%);
+  }
+}
 .conversion-views {
   display: flex;
   gap: 12px;
