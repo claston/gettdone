@@ -32,6 +32,11 @@ estado na revisão. Consultar o consumo não desmonta a revisão nem apaga rascu
 Respostas com os mesmos dados de consumo preservam o estado da sessão e evitam
 redesenhar a revisão inteira.
 
+No desktop, o botão **Recolher menu lateral** no cabeçalho libera a largura do
+menu para o conteúdo; **Expandir menu lateral** restaura a navegação. A preferência
+fica neste navegador e acompanha os módulos e recargas. Recolher não desmonta o
+conteúdo nem descarta edições. No celular, a navegação continua pelo botão **Menu**.
+
 A revisão do Conversor mantém suas ferramentas de correção e exportação dentro
 do novo layout, sem a barra de navegação antiga nem a cota histórica do lote.
 `/central` compartilha a proteção de sessão de `/conversions`, `/review` e
