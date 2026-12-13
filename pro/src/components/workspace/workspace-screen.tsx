@@ -751,84 +751,7 @@ export function WorkspaceScreen({
           }}
         />
         {activeConversion ? (
-          <ReviewPanels>
-            <DocumentViewer
-              key={`viewer-${activeConversion.id}`}
-              conversion={activeConversion}
-              repository={activeRepository}
-              navigation={activeNavigation}
-              review={
-                activeConversion.financialDocument &&
-                ["bank_receipt", "fiscal_invoice"].includes(
-                  activeConversion.financialDocument.document_type,
-                )
-                  ? undefined
-                  : {
-                      transactions: filterTransactions(
-                        activeConversion.transactions,
-                        transactionFilter,
-                      ),
-                      selectedId: activeNavigation?.transactionId,
-                      drawingFor,
-                      paused: editingDocument === activeConversion.id,
-                      onSelect: selectPdfTransaction,
-                      onStartDrawing: () => {
-                        if (
-                          selectedTransaction &&
-                          !selectedTransaction.isDeleted
-                        ) {
-                          setMarkError(null);
-                          setEditingDocument(null);
-                          setMarking({
-                            document: activeConversion.id,
-                            transactionId: selectedTransaction.id,
-                          });
-                        }
-                      },
-                      onCancelDrawing: () => {
-                        setMarking(null);
-                        setMarkError(null);
-                      },
-                      onCreateRegion: (region) =>
-                        changeReviewRegions([
-                          ...(selectedTransaction?.reviewRegions ?? []),
-                          region,
-                        ]),
-                      onClearRegions: () => changeReviewRegions([]),
-                    }
-              }
-              onReadingPosition={(position) => {
-                if (drawingFor) return;
-                const id = `${activeConversion.id}:${activeConversion.pdf?.url}`;
-                setReading({ ...position, id });
-                setNavigation((current) =>
-                  current?.id === id &&
-                  (current.origin === "grid" ||
-                    current.origin === "pdf-selection")
-                    ? {
-                        ...current,
-                        origin: "pdf",
-                        scroll: false,
-                        token: current.token + 1,
-                      }
-                    : current,
-                );
-              }}
-              onAvailability={(available) =>
-                setReadyDocument(
-                  available
-                    ? `${activeConversion.id}:${activeConversion.pdf?.url}`
-                    : null,
-                )
-              }
-              page={pages[activeConversion.id] ?? 1}
-              setPage={(page) =>
-                setPages((current) => ({
-                  ...current,
-                  [activeConversion.id]: page,
-                }))
-              }
-            />
+          <ReviewPanels dataFirst>
             {activeConversion.status === "FAILED" ? (
               <section className="transactions-panel viewer-state error">
                 <RotateCcw size={28} />
@@ -955,88 +878,163 @@ export function WorkspaceScreen({
                 }}
               />
             ) : (
-              <fieldset style={{ display: "contents" }}>
-                <TransactionGrid
-                  key={`grid-${activeConversion.id}`}
-                  conversion={activeConversion}
-                  onUpdate={controller.updateField}
-                  onAdd={controller.addTransaction}
-                  onRemove={controller.removeTransaction}
-                  onRestore={controller.restoreTransaction}
-                  groupByPage={groupByPage}
-                  onGroupChange={setGroupByPage}
-                  filterValue={transactionFilter}
-                  onFilterChange={(value) => {
-                    setTransactionFilter(value);
-                    setMarking(null);
-                    setMarkError(null);
-                    setReading(null);
-                  }}
-                  onSelectTransaction={(id, editing) =>
-                    selectPdfTransaction(id, undefined, editing)
-                  }
-                  onEditingChange={(editing) =>
-                    setEditingDocument(editing ? activeConversion.id : null)
-                  }
-                  syncPaused={Boolean(drawingFor)}
-                  selectedFromPdf={activeNavigation?.origin === "pdf-selection"}
-                  activePage={
-                    activeConversion.pdf &&
-                    (activeConversion.pdf.url.startsWith("/mock-statement") ||
-                      readyDocument ===
-                        `${activeConversion.id}:${activeConversion.pdf.url}`)
-                      ? (pages[activeConversion.id] ?? 1)
-                      : null
-                  }
-                  onLocateTransaction={(transactionId, options) => {
-                    setMarking(null);
-                    const transaction = activeConversion.transactions.find(
-                      (row) => row.id === transactionId,
-                    );
-                    const target = transaction && sourceLocation(transaction);
-                    if (!target) return;
-                    if (options?.scroll !== false)
-                      setPages((current) => ({
-                        ...current,
-                        [activeConversion.id]: target.page,
-                      }));
-                    setNavigation((current) => ({
-                      ...target,
-                      ...options,
-                      origin: options?.origin ?? "grid",
-                      id: `${activeConversion.id}:${activeConversion.pdf?.url}`,
-                      token: (current?.token ?? 0) + 1,
-                    }));
-                  }}
-                  locatedTransactionId={activeNavigation?.transactionId}
-                  onClearSource={() => {
-                    setNavigation(null);
-                    setMarking(null);
-                  }}
-                  followPdf={activeNavigation?.origin !== "grid"}
-                  readingPosition={
-                    reading?.id ===
-                    `${activeConversion.id}:${activeConversion.pdf?.url}`
-                      ? reading
-                      : undefined
-                  }
-                  onSourcePage={(page) => {
-                    setMarking(null);
-                    setReading(null);
+              <TransactionGrid
+                key={`grid-${activeConversion.id}`}
+                conversion={activeConversion}
+                onUpdate={controller.updateField}
+                onAdd={controller.addTransaction}
+                onRemove={controller.removeTransaction}
+                onRestore={controller.restoreTransaction}
+                groupByPage={groupByPage}
+                onGroupChange={setGroupByPage}
+                filterValue={transactionFilter}
+                onFilterChange={(value) => {
+                  setTransactionFilter(value);
+                  setMarking(null);
+                  setMarkError(null);
+                  setReading(null);
+                }}
+                onSelectTransaction={(id, editing) =>
+                  selectPdfTransaction(id, undefined, editing)
+                }
+                onEditingChange={(editing) =>
+                  setEditingDocument(editing ? activeConversion.id : null)
+                }
+                syncPaused={Boolean(drawingFor)}
+                selectedFromPdf={activeNavigation?.origin === "pdf-selection"}
+                activePage={
+                  activeConversion.pdf &&
+                  (activeConversion.pdf.url.startsWith("/mock-statement") ||
+                    readyDocument ===
+                      `${activeConversion.id}:${activeConversion.pdf.url}`)
+                    ? (pages[activeConversion.id] ?? 1)
+                    : null
+                }
+                onLocateTransaction={(transactionId, options) => {
+                  setMarking(null);
+                  const transaction = activeConversion.transactions.find(
+                    (row) => row.id === transactionId,
+                  );
+                  const target = transaction && sourceLocation(transaction);
+                  if (!target) return;
+                  if (options?.scroll !== false)
                     setPages((current) => ({
                       ...current,
-                      [activeConversion.id]: page,
+                      [activeConversion.id]: target.page,
                     }));
-                    setNavigation((current) => ({
-                      id: `${activeConversion.id}:${activeConversion.pdf?.url}`,
-                      page,
-                      regions: [],
-                      token: (current?.token ?? 0) + 1,
-                    }));
-                  }}
-                />
-              </fieldset>
+                  setNavigation((current) => ({
+                    ...target,
+                    ...options,
+                    origin: options?.origin ?? "grid",
+                    id: `${activeConversion.id}:${activeConversion.pdf?.url}`,
+                    token: (current?.token ?? 0) + 1,
+                  }));
+                }}
+                locatedTransactionId={activeNavigation?.transactionId}
+                onClearSource={() => {
+                  setNavigation(null);
+                  setMarking(null);
+                }}
+                followPdf={activeNavigation?.origin !== "grid"}
+                readingPosition={
+                  reading?.id ===
+                  `${activeConversion.id}:${activeConversion.pdf?.url}`
+                    ? reading
+                    : undefined
+                }
+                onSourcePage={(page) => {
+                  setMarking(null);
+                  setReading(null);
+                  setPages((current) => ({
+                    ...current,
+                    [activeConversion.id]: page,
+                  }));
+                  setNavigation((current) => ({
+                    id: `${activeConversion.id}:${activeConversion.pdf?.url}`,
+                    page,
+                    regions: [],
+                    token: (current?.token ?? 0) + 1,
+                  }));
+                }}
+              />
             )}
+            <DocumentViewer
+              key={`viewer-${activeConversion.id}`}
+              conversion={activeConversion}
+              repository={activeRepository}
+              navigation={activeNavigation}
+              review={
+                activeConversion.financialDocument &&
+                ["bank_receipt", "fiscal_invoice"].includes(
+                  activeConversion.financialDocument.document_type,
+                )
+                  ? undefined
+                  : {
+                      transactions: filterTransactions(
+                        activeConversion.transactions,
+                        transactionFilter,
+                      ),
+                      selectedId: activeNavigation?.transactionId,
+                      drawingFor,
+                      paused: editingDocument === activeConversion.id,
+                      onSelect: selectPdfTransaction,
+                      onStartDrawing: () => {
+                        if (
+                          selectedTransaction &&
+                          !selectedTransaction.isDeleted
+                        ) {
+                          setMarkError(null);
+                          setEditingDocument(null);
+                          setMarking({
+                            document: activeConversion.id,
+                            transactionId: selectedTransaction.id,
+                          });
+                        }
+                      },
+                      onCancelDrawing: () => {
+                        setMarking(null);
+                        setMarkError(null);
+                      },
+                      onCreateRegion: (region) =>
+                        changeReviewRegions([
+                          ...(selectedTransaction?.reviewRegions ?? []),
+                          region,
+                        ]),
+                      onClearRegions: () => changeReviewRegions([]),
+                    }
+              }
+              onReadingPosition={(position) => {
+                if (drawingFor) return;
+                const id = `${activeConversion.id}:${activeConversion.pdf?.url}`;
+                setReading({ ...position, id });
+                setNavigation((current) =>
+                  current?.id === id &&
+                  (current.origin === "grid" ||
+                    current.origin === "pdf-selection")
+                    ? {
+                        ...current,
+                        origin: "pdf",
+                        scroll: false,
+                        token: current.token + 1,
+                      }
+                    : current,
+                );
+              }}
+              onAvailability={(available) =>
+                setReadyDocument(
+                  available
+                    ? `${activeConversion.id}:${activeConversion.pdf?.url}`
+                    : null,
+                )
+              }
+              page={pages[activeConversion.id] ?? 1}
+              setPage={(page) =>
+                setPages((current) => ({
+                  ...current,
+                  [activeConversion.id]: page,
+                }))
+              }
+            />
           </ReviewPanels>
         ) : (
           <div className="viewer-state">
