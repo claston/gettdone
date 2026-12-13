@@ -3,6 +3,7 @@
 import { LoaderCircle, LockKeyhole } from "lucide-react";
 import {
   createContext,
+  useCallback,
   type FormEvent,
   type ReactNode,
   useContext,
@@ -24,6 +25,7 @@ import {
 interface ProSessionContextValue {
   user: ProUser;
   logout(): Promise<void>;
+  refreshUser(): Promise<void>;
 }
 
 const ProSessionContext = createContext<ProSessionContextValue | null>(null);
@@ -67,6 +69,17 @@ export function ProSessionGate({
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ownerId = user?.user_id;
+  const refreshUser = useCallback(async () => {
+    if (!ownerId) return;
+    const updated = await activeService.currentUser();
+    // A late quota response must never restore a signed-out or different account.
+    setUser((current) =>
+      current?.user_id === ownerId && updated?.user_id === ownerId
+        ? updated
+        : current,
+    );
+  }, [activeService, ownerId]);
 
   useEffect(() => {
     const expired = () => {
@@ -141,7 +154,7 @@ export function ProSessionGate({
 
   if (status === "authenticated" && user) {
     return (
-      <ProSessionContext.Provider value={{ user, logout }}>
+      <ProSessionContext.Provider value={{ user, logout, refreshUser }}>
         {children}
       </ProSessionContext.Provider>
     );

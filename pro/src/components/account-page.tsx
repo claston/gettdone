@@ -31,7 +31,7 @@ export function AccountPage() {
       : null;
 
   return (
-    <main className="standard-page">
+    <section className="standard-page">
       <div className="page-title">
         <div>
           <span className="eyebrow">OFX Simples PRO</span>
@@ -119,6 +119,6 @@ export function AccountPage() {
           </dl>
         </section>
       </div>
-    </main>
+    </section>
   );
 }

@@ -21,6 +21,7 @@ export function ClientWorkspace({
   );
   return (
     <WorkspaceScreen
+      embedded
       batchId={clientId}
       initialConversionId={conversionId}
       repository={repository}
