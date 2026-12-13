@@ -619,7 +619,7 @@ export function WorkspaceScreen({
           {(controller.saveStatus === "ERROR" ||
             controller.actionError?.includes("outra sessão")) && (
             <ConflictRecovery
-              key={controller.activeConversion?.id}
+              key={`conflict-${controller.activeConversion?.id}`}
               controller={controller}
             />
           )}

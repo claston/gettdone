@@ -72,3 +72,17 @@ def test_review_mark_uses_existing_repository_contract():
 
     assert ReviewCommandService(now_provider=lambda: NOW).mark_reviewed(Repository(), "job-1") == NOW.isoformat()
     assert calls == [("job-1", NOW.isoformat())]
+
+
+def test_positional_legacy_insert_preserves_identity_and_retry_contract():
+    service = ReviewCommandService(now_provider=lambda: NOW)
+    content = document()
+    for rows in (content["preview_transactions"], content["report_transactions"]):
+        rows[0]["transaction_id"] = None
+        rows[0]["source_sequence"] = None
+    insertion = {"action": "insert", "transaction_id": "manual", "anchor_transaction_id": "row_1",
+                 "insert_position": 1, "date": "2026-04-02", "description": "Manual", "credit": 12.34}
+    service.apply(content, [insertion], operation_id="insert-legacy")
+    assert content["preview_transactions"][1]["transaction_id"] is None
+    assert content["preview_transactions"][1]["amount"] == 12.34
+    assert service.apply(content, [insertion], operation_id="insert-legacy").replayed

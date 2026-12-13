@@ -141,16 +141,21 @@ class ReviewCommandService(LegacyAnalysisState):
                 )
                 anchor_id = edit.get("anchor_transaction_id")
                 anchor = next((row for row in preview_rows if row.transaction_id == anchor_id), None) if anchor_id else None
-                if anchor_id and (anchor is None or anchor.is_deleted):
+                identified_rows = any(row.transaction_id or row.statement_account for row in preview_rows)
+                if identified_rows and anchor_id and (anchor is None or anchor.is_deleted):
                     raise ValueError("Escolha um lançamento ativo como referência para a inclusão.")
                 if any(row.statement_account for row in preview_rows):
                     if anchor is None or not anchor.statement_account:
                         raise InvalidFileContentError("Escolha um lançamento da conta de origem para inserir a nova linha.")
                     new_row.statement_account = dict(anchor.statement_account)
                     edited_account_blocks.add(anchor.statement_account.get("block_id"))
-                new_row.transaction_id = str(edit.get("transaction_id") or f"txn_{uuid4().hex}")
-                if any(row.transaction_id == new_row.transaction_id for row in preview_rows):
-                    raise ValueError("Transaction ID already exists.")
+                # Historical positional documents keep their existing identity
+                # contract. Account-aware documents retain the strict anchor
+                # validation even when source ordering is unavailable.
+                if identified_rows or all(row.source_sequence is not None for row in preview_rows):
+                    new_row.transaction_id = str(edit.get("transaction_id") or f"txn_{uuid4().hex}")
+                    if any(row.transaction_id == new_row.transaction_id for row in preview_rows):
+                        raise ValueError("Transaction ID already exists.")
                 if all(row.source_sequence is not None for row in preview_rows):
                     new_row.source_sequence = anchor.source_sequence if anchor else 0
                     new_row.source_subsequence = 1 + max(
