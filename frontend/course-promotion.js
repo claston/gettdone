@@ -1,8 +1,8 @@
 (function () {
   "use strict";
 
-  // Disable this experiment to restore the existing conversion survey.
-  const ENABLED = true;
+  // Historical landing pages remain available; acquisition research now occupies the converter slot.
+  const ENABLED = false;
   const ACTIVE_COURSE_ID = "reforma";
   const COURSES = {
     dcne: { path: "/curso-notas-explicativas.html" },

@@ -33,6 +33,7 @@ from app.routers import (
     report_router,
     telemetry_router,
 )
+from app.routers.acquisition_survey import router as acquisition_survey_router
 from app.routers.classification_shadow import router as classification_shadow_router
 from app.routers.conversion_pro import router as conversion_pro_router
 from app.routers.converter_team import router as converter_team_router
@@ -146,6 +147,7 @@ app.include_router(document_work_router)
 app.include_router(document_conference_router)
 app.include_router(reconcile_router)
 app.include_router(report_router)
+app.include_router(acquisition_survey_router)
 app.include_router(telemetry_router)
 
 frontend_dir = Path(__file__).resolve().parents[2] / "frontend"

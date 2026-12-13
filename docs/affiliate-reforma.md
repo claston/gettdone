@@ -1,5 +1,9 @@
 # Oferta do Kit de Infográficos da Reforma Tributária
 
+> A chamada no conversor foi substituída pela [pesquisa de perfil e aquisição](acquisition-survey.md).
+> A página do kit, os links e as métricas históricas continuam disponíveis.
+> Este documento registra a campanha anterior e suas opções de rollback.
+
 ## Experiência
 
 A oferta ativa após a conversão gratuita passa a ser o kit da Amplicode,

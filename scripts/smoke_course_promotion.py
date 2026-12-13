@@ -33,7 +33,13 @@ def check(browser, filename, width, identity):
             request.fulfill(body="Synthetic affiliate destination", content_type="text/html")
         elif source.is_file():
             mime = {".js": "application/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml"}.get(source.suffix, "image/png")
-            request.fulfill(body=source.read_bytes(), content_type=mime)
+            content = source.read_bytes()
+            # Historical affiliate rollback remains testable after research replaces its slot.
+            if source.name == "acquisition-survey.js":
+                content = b""
+            if source.name == "course-promotion.js":
+                content = content.replace(b"const ENABLED = false;", b"const ENABLED = true;")
+            request.fulfill(body=content, content_type=mime)
         elif path == "/auth/me":
             request.fulfill(status=401 if identity == "anonymous" else 200, json={} if identity == "anonymous" else user)
         elif path == "/auth/session/refresh":

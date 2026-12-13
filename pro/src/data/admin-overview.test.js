@@ -45,7 +45,7 @@ it("loads totals first and fetches details only on explicit request", async () =
         "42",
       ),
     );
-    expect(paths).toEqual(["/admin/me", "/admin/dashboard/overview"]);
+    expect(paths).toEqual(["/admin/me", "/admin/acquisition-survey", "/admin/dashboard/overview"]);
     expect(
       doc
         .querySelector("#dashboard-details-content")
@@ -94,7 +94,7 @@ it("keeps details unavailable until the overview succeeds without falling back t
         dom.window.document.querySelector("#dashboard-status").textContent,
       ).toContain("Resumo indisponível"),
     );
-    expect(paths).toEqual(["/admin/me", "/admin/dashboard/overview"]);
+    expect(paths).toEqual(["/admin/me", "/admin/acquisition-survey", "/admin/dashboard/overview"]);
     expect(
       dom.window.document.querySelector("#dashboard-details-btn").disabled,
     ).toBe(true);

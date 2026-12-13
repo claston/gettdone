@@ -1,0 +1,23 @@
+.acquisition-survey {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border, #d8e4e0);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  min-width: 0;
+  text-align: left;
+}
+.acquisition-survey h3 { margin: 0 0 .5rem; font-size: 1.1rem; }
+.acquisition-survey p { margin: .5rem 0; line-height: 1.5; }
+.acquisition-survey label { display: block; font-weight: 600; margin: .5rem 0; }
+.acquisition-survey select { display: block; width: 100%; min-height: 44px; padding: .5rem; font: inherit; }
+.acquisition-survey summary { cursor: pointer; font-size: .85rem; }
+.acquisition-survey details p { font-size: .85rem; }
+.acquisition-survey .survey-progress { font-size: .85rem; }
+.survey-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.survey-actions button { min-height: 44px; white-space: normal; font-family: inherit; }
+.acquisition-survey :focus-visible { outline: 2px solid #176d63; outline-offset: 3px; }
+@media (max-width: 600px) {
+  .survey-actions { flex-direction: column; }
+  .survey-actions button { width: 100%; }
+}
