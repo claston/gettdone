@@ -1,14 +1,41 @@
 "use client";
 
-import { Layers2, Menu, RefreshCw, X } from "lucide-react";
+import { Layers2, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useProSession } from "@/components/pro-session-gate";
 import { planUsage } from "@/domain/plan-usage";
 import { PrivacySettings } from "./privacy-settings";
 
 type Area = "documents" | "finance" | "converter" | "account";
+
+const sidebarPreference = "ofx-pro-sidebar-collapsed";
+const sidebarEvent = "ofx-pro-sidebar-change";
+let fallbackCollapsed = false;
+let memoryOnly = false;
+
+function readSidebarPreference() {
+  if (memoryOnly) return fallbackCollapsed;
+  try {
+    return window.localStorage.getItem(sidebarPreference) === "true";
+  } catch {
+    return fallbackCollapsed;
+  }
+}
+
+function subscribeSidebar(listener: () => void) {
+  window.addEventListener("storage", listener);
+  window.addEventListener(sidebarEvent, listener);
+  return () => {
+    window.removeEventListener("storage", listener);
+    window.removeEventListener(sidebarEvent, listener);
+  };
+}
+
+function expandedOnServer() {
+  return false;
+}
 
 export function CentralShell({
   area,
@@ -28,6 +55,11 @@ export function CentralShell({
   const { user, logout, refreshUser } = useProSession();
   const pathname = usePathname();
   const router = useRouter();
+  const collapsed = useSyncExternalStore(
+    subscribeSidebar,
+    readSidebarPreference,
+    expandedOnServer,
+  );
   const [mobile, setMobile] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -69,7 +101,7 @@ export function CentralShell({
 
   return (
     <div
-      className={`w-app ${reviewing ? "is-review" : ""} ${workspace ? "w-converter-workspace" : ""}`}
+      className={`w-app ${collapsed ? "sidebar-collapsed" : ""} ${reviewing ? "is-review" : ""} ${workspace ? "w-converter-workspace" : ""}`}
     >
       <div className="w-layout">
         {mobile && (
@@ -172,6 +204,26 @@ export function CentralShell({
         </aside>
         <main className="w-main">
           <div className="w-topbar">
+            <button
+              type="button"
+              className="w-sidebar-toggle"
+              aria-label={collapsed ? "Expandir menu lateral" : "Recolher menu lateral"}
+              title={collapsed ? "Expandir menu lateral" : "Recolher menu lateral"}
+              aria-expanded={!collapsed}
+              aria-controls="central-navigation"
+              onClick={() => {
+                fallbackCollapsed = !collapsed;
+                try {
+                  window.localStorage.setItem(sidebarPreference, String(!collapsed));
+                } catch {
+                  // Keep the control usable when browser storage is unavailable.
+                  memoryOnly = true;
+                }
+                window.dispatchEvent(new Event(sidebarEvent));
+              }}
+            >
+              {collapsed ? <PanelLeftOpen size={21} /> : <PanelLeftClose size={21} />}
+            </button>
             <button
               className="w-menu"
               aria-label="Menu"

@@ -429,6 +429,29 @@
 .w-close-menu {
   display: none;
 }
+.w-sidebar-toggle {
+  display: none;
+}
+@media (min-width: 761px) {
+  .w-sidebar-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+  .w-sidebar-toggle:hover {
+    background: #f0edf9;
+  }
+  .w-app.sidebar-collapsed .w-sidebar {
+    display: none;
+  }
+  .w-app.sidebar-collapsed .w-content {
+    max-width: none;
+  }
+}
 .w-page-heading {
   display: flex;
   justify-content: space-between;
