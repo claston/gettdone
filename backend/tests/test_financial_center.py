@@ -318,7 +318,9 @@ def test_identical_reimport_reuses_review_and_original_retention(database, tmp_p
     assert record.result.payload["analysis"]["preview_transactions"][0]["description"] == "Correção preservada"
     assert record.expires_at <= datetime.fromisoformat(database[2]["expires_at"])
     with pytest.raises(Exception, match="SQL command adapter"):
-        database[4].update_analysis(record.job.job_id, analysis=database[2])
+        # An older projection is ignored before SQL. Use an attempted newer
+        # write so this assertion always exercises the alias authority guard.
+        database[4].update_analysis(record.job.job_id, analysis={**database[2], "updated_at": "9999"})
     other_client = database[5].save_client(scope.actor_id, name="Other client", tax_id="98765432100")
     with pytest.raises(Exception, match="scope reassignment"):
         database[5].save_context(scope.actor_id, job_id=record.job.job_id, client_id=other_client["id"],
