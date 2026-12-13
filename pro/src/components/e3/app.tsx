@@ -268,7 +268,7 @@ export function E3App() {
           >
             <X />
           </button>
-          <div className="w-area-switch">
+          <div className="w-area-switch" role="navigation" aria-label="Módulos">
             <button
               className={area === "documents" ? "active" : ""}
               onClick={() => navigate({ area: "documents", review: null })}
@@ -281,6 +281,7 @@ export function E3App() {
             >
               Central Financeira
             </button>
+            <Link href="/conversions">Conversor</Link>
           </div>
           <div className="w-side-label">
             {area === "documents" ? "TRABALHO" : "CONSULTA POR EMPRESA"}

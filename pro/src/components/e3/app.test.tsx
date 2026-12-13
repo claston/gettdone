@@ -91,6 +91,43 @@ beforeEach(() => {
   });
 });
 
+it.each(["", "area=finance"])(
+  "offers the independent converter without requiring a client (%s)",
+  async (query) => {
+    mocks.query = query;
+    render(<E3App />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Conversor" })).toHaveAttribute(
+        "href",
+        "/conversions",
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: "Central de Documentos" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Central Financeira" }),
+    ).toBeInTheDocument();
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.preview).not.toHaveBeenCalled();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps the converter accessible when the document queue cannot load", async () => {
+  mocks.request.mockRejectedValue(
+    new Error("Não foi possível carregar a fila."),
+  );
+  render(<E3App />);
+
+  await screen.findByText("Não foi possível carregar a fila.");
+  expect(screen.getByRole("link", { name: "Conversor" })).toHaveAttribute(
+    "href",
+    "/conversions",
+  );
+});
+
 it("shows page allowance and file limits as distinct import failures", async () => {
   const failures = [
     ["Extrato.pdf", "page_quota"],
