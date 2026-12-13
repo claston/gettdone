@@ -65,6 +65,7 @@ import {
 } from "./source-location";
 
 interface WorkspaceScreenProps {
+  embedded?: boolean;
   clientMode?: boolean;
   batchId: string;
   initialConversionId?: string;
@@ -362,6 +363,7 @@ function ConversionNavigator({
 }
 
 export function WorkspaceScreen({
+  embedded = false,
   batchId,
   initialConversionId,
   repository,
@@ -400,6 +402,13 @@ export function WorkspaceScreen({
     pollIntervalMs,
     preservedConversionHref,
   );
+  const consumptionVersion = controller.batch?.conversions
+    .map((conversion) => `${conversion.id}:${conversion.status}`)
+    .join("|");
+  const refreshUser = session?.refreshUser;
+  useEffect(() => {
+    if (embedded && consumptionVersion) void refreshUser?.().catch(() => {});
+  }, [embedded, consumptionVersion, refreshUser]);
   const [navigatorCollapsed, setNavigatorCollapsed] = useState(false);
   const [focusMode, setFocusMode] = useState(true);
   const [groupByPage, setGroupByPage] = useState(false);
@@ -630,16 +639,21 @@ export function WorkspaceScreen({
   const canReview = !["DIRTY", "SAVING", "ERROR"].includes(
     controller.saveStatus,
   );
+  const WorkspaceRoot = embedded ? "section" : "main";
 
   return (
-    <main className={`workspace ${focusMode ? "focus-mode" : ""}`}>
-      <ReviewRail
-        userName={
-          dataMode === "demo"
-            ? "Usuário de demonstração"
-            : (session?.user.name ?? "Usuário PRO")
-        }
-      />
+    <WorkspaceRoot
+      className={`workspace ${embedded ? "embedded-workspace" : ""} ${focusMode ? "focus-mode" : ""}`}
+    >
+      {!embedded && (
+        <ReviewRail
+          userName={
+            dataMode === "demo"
+              ? "Usuário de demonstração"
+              : (session?.user.name ?? "Usuário PRO")
+          }
+        />
+      )}
       <header className="workspace-header">
         <div className="batch-heading">
           <Link href={reviewReturnTo(returnTo)} className="back-link">
@@ -682,12 +696,14 @@ export function WorkspaceScreen({
           <span className="pending-copy">{pending} pendências</span>
         </div>
         <div className="header-actions">
-          <span className="quota">
-            Cota{" "}
-            <strong>
-              {batch.quota.used}/{batch.quota.limit}
-            </strong>
-          </span>
+          {!embedded && (
+            <span className="quota">
+              Cota{" "}
+              <strong>
+                {batch.quota.used}/{batch.quota.limit}
+              </strong>
+            </span>
+          )}
           <SaveIndicator
             status={controller.saveStatus}
             error={controller.saveError}
@@ -1215,6 +1231,6 @@ export function WorkspaceScreen({
           </button>
         </div>
       )}
-    </main>
+    </WorkspaceRoot>
   );
 }

@@ -2,6 +2,11 @@
   --accent: #6254b8;
   --accent-dark: #51449e;
   --accent-soft: #efecfa;
+  --blue-700: #51449e;
+  --blue-600: #6254b8;
+  --blue-500: #9182c7;
+  --blue-100: #efecfa;
+  --blue-50: #f7f5fc;
   min-height: 100vh;
   background: #f8f9fb;
   color: #252934;
@@ -221,7 +226,8 @@
   padding: 28px 18px 22px;
   position: sticky;
   top: 0;
-  height: calc(100vh - 43px);
+  height: 100dvh;
+  overflow-y: auto;
 }
 .w-sidebar .brand {
   margin: 0 10px 28px;
@@ -309,6 +315,82 @@
   display: block;
   color: #7c8190;
   font-size: 0.75rem;
+}
+.w-account-link {
+  display: block;
+  margin-top: 18px;
+  color: #6254b8;
+}
+.w-plan-usage {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 0.8125rem;
+  color: #666879;
+}
+.w-plan-usage > a {
+  color: #51449e;
+}
+.w-plan-usage > span {
+  flex-basis: 100%;
+}
+.w-app .standard-page {
+  padding: 0;
+  min-width: 0;
+}
+.w-app .conversion-upload-page {
+  max-width: none;
+  margin: 0;
+}
+.w-app .history-table-scroll {
+  position: relative;
+}
+.w-app .upload-card {
+  max-width: none;
+  margin: 0 0 24px;
+  padding: 22px;
+}
+.w-app .page-title h1 {
+  font-size: 1.4rem;
+}
+.w-converter-workspace .w-main {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.w-converter-workspace .w-content {
+  padding: 0;
+  margin: 0;
+  max-width: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.w-app .embedded-workspace {
+  height: auto;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+}
+.w-app
+  .embedded-workspace
+  > :is(
+    .workspace-header,
+    .workspace-body,
+    .workspace-alerts,
+    .workspace-footer
+  ) {
+  grid-column: 1;
+}
+.w-app .embedded-workspace .workspace-header {
+  grid-template-columns: minmax(180px, 1fr) auto;
+}
+.w-app .embedded-workspace .batch-progress {
+  display: none;
 }
 .w-sidebar-bottom button {
   display: flex;
@@ -1267,6 +1349,10 @@
   }
   .w-topbar {
     padding: 11px 15px;
+    flex-wrap: wrap;
+  }
+  .w-plan-usage {
+    font-size: 0.75rem;
   }
   .w-topbar-status {
     font-size: 0.6875rem;

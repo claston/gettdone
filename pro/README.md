@@ -20,14 +20,28 @@ seletor lateral, também acessível pelo menu no celular:
 - **Central de Documentos**: importa arquivos para identificação, conferência e
   envio explícito ao Financeiro.
 - **Central Financeira**: consulta os movimentos enviados por empresa.
-- **Conversor**: abre `/conversions`, com upload, lotes, revisão e download
-  existentes, sem exigir a escolha de um cliente. O menu do Conversor permite
-  retornar à **Central de Documentos**.
+- **Conversor**: abre `/conversions` dentro do mesmo layout, com upload, lotes,
+  revisão e download existentes, sem exigir a escolha de um cliente.
+
+Os três módulos compartilham menu, identidade visual, sessão e cabeçalho de
+consumo. **Conta e plano** também usa essa estrutura. O consumo apresenta os
+valores reais de `/auth/me`, respeitando páginas ou conversões; dados ausentes ou
+inconsistentes não viram zero. A informação é atualizada ao navegar, ao voltar à
+janela, pelo botão **Atualizar consumo** e quando o processamento do lote muda de
+estado na revisão. Consultar o consumo não desmonta a revisão nem apaga rascunhos.
+
+A revisão do Conversor mantém suas ferramentas de correção e exportação dentro
+do novo layout, sem a barra de navegação antiga nem a cota histórica do lote.
+`/central` compartilha a proteção de sessão de `/conversions`, `/review` e
+`/account`; suas URLs não mudaram. As entradas antigas `/dashboard` e `/clients`
+redirecionam à Central Financeira, e `/documents` à Central de Documentos,
+preservando o cliente quando informado. Os arquivos do Conversor continuam no
+seu histórico; esses redirecionamentos não migram documentos ao Financeiro.
 
 O acesso ao Conversor não abre a importação documental nem envia movimentos ao
 Financeiro. A importação da Central mantém `purpose=financial_import`; o Conversor
 mantém seu contrato atual. Não há nova flag, migração ou mudança de plano para
-exibir o atalho. As permissões e os requisitos existentes de cada operação
+usar o layout unificado. As permissões e os requisitos existentes de cada operação
 continuam sendo verificados pelo backend.
 
 Para conferir em desenvolvimento, use uma branch que contenha a implementação

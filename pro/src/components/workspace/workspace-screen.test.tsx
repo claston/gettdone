@@ -77,6 +77,25 @@ const completedBatch: Batch = {
 };
 
 describe("WorkspaceScreen", () => {
+  it("embeds converter review without its old menu or historical batch quota", async () => {
+    const repository = createMockWorkspaceRepository({
+      fixture: completedBatch,
+      latencyMs: 0,
+    });
+    render(
+      <WorkspaceScreen
+        embedded
+        batchId={completedBatch.id}
+        repository={repository}
+        dataMode="demo"
+      />,
+    );
+    await screen.findByRole("heading", { name: completedBatch.name });
+    expect(
+      screen.queryByRole("complementary", { name: "Navegação rápida" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Cota")).not.toBeInTheDocument();
+  });
   it("abre a página de origem do evento mesmo quando seu ID difere da projeção bancária", async () => {
     const batch: Batch = {
       ...completedBatch,
@@ -324,7 +343,15 @@ describe("WorkspaceScreen", () => {
     );
     expect(
       screen.getAllByRole("columnheader").map((cell) => cell.textContent),
-    ).toEqual(["Data", "Descrição", "Documento", "Crédito", "Débito", "Saldo", "Ações"]);
+    ).toEqual([
+      "Data",
+      "Descrição",
+      "Documento",
+      "Crédito",
+      "Débito",
+      "Saldo",
+      "Ações",
+    ]);
   });
 
   it("valida a inclusão e permite cancelar sem alterar o documento", async () => {
@@ -393,7 +420,9 @@ describe("WorkspaceScreen", () => {
     expect(screen.getAllByRole("row")[1]).toContainElement(
       screen.getByDisplayValue("Transação manual"),
     );
-    expect(screen.getByLabelText("Documento de Transação manual")).toHaveValue("000MANUAL");
+    expect(screen.getByLabelText("Documento de Transação manual")).toHaveValue(
+      "000MANUAL",
+    );
     await waitFor(
       () => expect(repository.saveTransactions).toHaveBeenCalled(),
       { timeout: 1800 },

@@ -152,7 +152,7 @@ export function NewConversionForm({
     }
   };
 
-  const Container = importContext ? "section" : "main";
+  const Container = "section";
   return (
     <Container
       className={
