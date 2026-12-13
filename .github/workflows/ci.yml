@@ -333,6 +333,7 @@ jobs:
           tests/test_canonical_pro.py tests/test_canonical_receipt_recovery.py tests/test_admin_overview.py tests/test_pro_workspace_refresh.py
           tests/test_financial_preparation.py tests/test_financial_preparation_postgres.py tests/test_document_retention_postgres.py
           tests/test_central_rollout.py
+          tests/test_e3_product.py tests/test_financial_center.py tests/test_document_conference.py
           tests/test_document_type_correction_postgres.py
           tests/test_office_postgres.py tests/test_converter_team.py tests/test_converter_team_offer.py
           tests/test_pro_fiscal_service.py tests/test_pro_fiscal_http.py tests/test_classification_shadow_postgres.py
