@@ -22,6 +22,7 @@ import type {
 import { decimalCents, financialMoney } from "@/data/financial-center-service";
 import { request, download } from "./api";
 import { Modal } from "./modal";
+import { DocumentExportDialog } from "./document-export-dialog";
 import { Original } from "./original";
 import { NEW_DOCUMENT_CLIENT, Registration } from "./registration";
 import {
@@ -1245,50 +1246,21 @@ export function Review({
         </Modal>
       )}
       {format && (
-        <Modal
-          title="Exportar documento como"
+        <DocumentExportDialog
           busy={busy}
           close={() => setFormat(false)}
-        >
-          <p>Exporte os dados da versão atual deste documento.</p>
-          <div className="e3-export-options">
-            {(
-              [
-                ["ofx", "OFX"],
-                ["csv", "CSV"],
-                ["xlsx", "Excel"],
-              ] as const
-            )
-              .filter(
-                ([type]) =>
-                  !evidence || evidence.export.available_formats.includes(type),
-              )
-              .map(([type, label]) => (
-                <button
-                  key={type}
-                  className="button"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      await download(
-                        `/convert-report/${id}?format=${type}&expected_version=${doc.version}`,
-                        doc.filename.replace(/\.[^.]+$/, "") + "." + type,
-                      );
-                      setFormat(false);
-                    }, false)
-                  }
-                >
-                  <Download size={18} />
-                  {label}
-                </button>
-              ))}
-          </div>
-          {error && (
-            <p className="w-error" role="alert">
-              {error}
-            </p>
-          )}
-        </Modal>
+          formats={evidence?.export.available_formats}
+          error={error}
+          onDownload={(type) =>
+            void run(async () => {
+              await download(
+                `/convert-report/${id}?format=${type}&expected_version=${doc.version}`,
+                doc.filename.replace(/\.[^.]+$/, "") + "." + type,
+              );
+              setFormat(false);
+            }, false)
+          }
+        />
       )}
       {history && (
         <Modal title="Histórico do documento" close={() => setHistory(false)}>

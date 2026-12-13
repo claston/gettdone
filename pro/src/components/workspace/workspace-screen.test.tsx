@@ -209,10 +209,9 @@ describe("WorkspaceScreen", () => {
         "A conversão foi concluída. Você pode baixar o OFX sem lançamentos.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Baixar OFX" })).toHaveAttribute(
-      "href",
-      "/convert-report/an_empty?format=ofx",
-    );
+    expect(
+      screen.getByRole("button", { name: "Baixar" }),
+    ).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "Marcar revisado" }),
     ).toBeEnabled();
