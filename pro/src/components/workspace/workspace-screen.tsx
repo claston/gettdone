@@ -484,6 +484,11 @@ export function WorkspaceScreen({
         <button className="secondary-button" onClick={controller.retryLoad}>
           Tentar abrir novamente
         </button>
+        {embedded && (
+          <Link href={reviewReturnTo(returnTo)} className="back-link">
+            Voltar ao Conversor
+          </Link>
+        )}
       </main>
     );
   }
@@ -574,7 +579,7 @@ export function WorkspaceScreen({
         <div className="batch-heading">
           <Link href={reviewReturnTo(returnTo)} className="back-link">
             <ChevronLeft size={16} />{" "}
-            {returnTo ? "Voltar ao Conversor" : "Lotes"}
+            {embedded || returnTo ? "Voltar ao Conversor" : "Lotes"}
           </Link>
           <div>
             <span className="eyebrow">{batch.clientName}</span>

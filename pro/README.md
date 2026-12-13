@@ -37,8 +37,10 @@ menu para o conteúdo; **Expandir menu lateral** restaura a navegação. A prefe
 fica neste navegador e acompanha os módulos e recargas. Recolher não desmonta o
 conteúdo nem descarta edições. No celular, a navegação continua pelo botão **Menu**.
 
-A revisão do Conversor mantém suas ferramentas de correção e exportação dentro
-do novo layout, sem a barra de navegação antiga nem a cota histórica do lote.
+A revisão do Conversor ocupa a tela inteira, como a conferência de importação,
+sem o menu lateral nem o cabeçalho global. Mantém suas ferramentas de correção,
+salvamento e exportação e oferece **Voltar ao Conversor**, inclusive se o lote não
+puder ser carregado. Ao voltar, o menu respeita a preferência de recolhimento.
 `/central` compartilha a proteção de sessão de `/conversions`, `/review` e
 `/account`; suas URLs não mudaram. As entradas antigas `/dashboard` e `/clients`
 redirecionam à Central Financeira, e `/documents` à Central de Documentos,
