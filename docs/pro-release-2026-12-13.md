@@ -82,3 +82,9 @@ Restaurar imagens anteriores da API/worker e frontend conforme o impacto, preser
 ## Validação
 
 Resultados finais e links das esteiras serão registrados no PR de consolidação. Revisão de mensagens: navegação, importação, identificação, revisão, envio, exportação e erros de API mantêm textos em PT-BR e avisos financeiros relevantes.
+
+## Compatibilidade da extração
+
+A autorização do proprietário nesta conversa foi publicar a versão local já aceita (`9a84c0b`): “Agora já temos uma versão que dá para atualizar o OFX Simples PRO [...] faça o merge dessa versão que temos para a main”. As diferenças abaixo já pertencem a essa versão, não constituem uma mudança financeira nova introduzida pela consolidação.
+
+O comparador de 90 documentos identificou 43 adições de metadados: 23 campos de saldo inicial/final impresso e 20 ocorrências do campo opcional `balance_check.net_yield` com valor nulo. Não houve mudança de datas, valores, sinais, quantidade de lançamentos ou movimentos exportados. Essas diferenças exatas ficam registradas no manifesto de compatibilidade, vinculadas ao commit de referência e à árvore da aplicação; o gate permanece estrito para qualquer diferença adicional.
