@@ -4,6 +4,27 @@
 
 This document defines the default execution rules for the `gettdone` repository.
 
+### Estratégia de produto e desenvolvimento modular
+
+1. O OFX Simples desenvolve produtos completos a partir de capacidades de software reutilizáveis.
+2. Produtos, capacidades técnicas e módulos de apresentação são conceitos diferentes.
+3. O Conversor PRO é um produto independente: sua jornada de conversão, revisão e exportação não exige cadastrar empresas, organizar documentos permanentemente ou utilizar a Central Financeira. Seu motor também pode ser utilizado como capacidade interna de outros produtos, sem dependência da interface do conversor.
+4. A organização documental é uma capacidade compartilhável e não deve ser presumida como produto comercial independente.
+5. Cada produto deve possuir uma experiência própria, orientada ao problema que resolve.
+6. Reutilizar engenharia, contratos, componentes e conhecimento de domínio não significa reutilizar obrigatoriamente telas, menus e jornadas antigas.
+7. Não expor entidades, estados, estruturas de persistência ou etapas internas de arquitetura sem valor operacional para o usuário.
+8. Uma capacidade existente não precisa possuir interface própria nem ser exposta em todos os produtos.
+9. Evitar acumular funcionalidades apenas porque já foram implementadas.
+10. Priorizar jornadas verticais pequenas, completas e utilizáveis, capazes de demonstrar valor de produto.
+11. Desenvolver novas capacidades de maneira incremental, considerando reutilização concreta por produtos futuros.
+12. Modularidade não implica automaticamente microsserviços, novos bancos, repositórios ou infraestrutura distribuída.
+13. Preservar a independência dos produtos existentes e evitar regressões.
+14. A experiência aprovada no UX Lab deve orientar a implementação, sem ser silenciosamente reinterpretada pelas limitações das interfaces anteriores.
+15. Preservar integridade, rastreabilidade, autorização, auditoria e autoridade única dos dados. Documento de origem, extração, preparação revisada e dados incorporados têm ciclos de vida distintos; extração não implica incorporação financeira. A incorporação exige confirmação explícita, idempotente, autorizada, versionada e auditável. Reprocessamento não sobrescreve automaticamente dados incorporados, suas correções, histórico ou vínculos.
+16. Decisões experimentais de produto podem ser reconsideradas. Preservar conhecimento e investimento técnico não obriga a preservar indefinidamente experiências experimentais; isso não autoriza excluir código, dados ou funcionalidades em produção.
+17. Antes de acrescentar um módulo, menu ou fluxo, identificar qual problema concreto do usuário ele resolve.
+18. Evitar reescritas integrais e generalizações prematuras. Preferir fronteiras claras e reutilização comprovada.
+
 ## Branching Rules
 
 1. Always update local `main` from `origin/main` before starting a new task.
@@ -20,7 +41,7 @@ This document defines the default execution rules for the `gettdone` repository.
 2. Keep refactors incremental and verifiable.
 3. Use Conventional Commits for every commit.
 4. Always run Python tooling through project virtual environment (`venv\Scripts\python.exe`) when available.
-5. Keep V1 architecture aligned with product constraints:
+5. Keep the original Free V1 converter aligned with its product constraints; these do not prescribe the experience of other products:
    - single-page flow
    - no login/dashboard in MVP
    - upload -> processing -> preview -> report download
