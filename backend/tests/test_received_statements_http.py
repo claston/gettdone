@@ -70,7 +70,8 @@ def test_native_pdf_processing_identifies_holder_and_original_report_stays_avail
             receipt_recorder=ReceivedStatements(access.db).receive)
         with LoopbackClient(base_url=base, headers={"Authorization": f"Bearer {token}",
             "Origin": "http://localhost:3000", "X-OFX-Pro-Client": "web"}) as client:
-            response = client.post("/api/pro/conversion-batches", headers={"Idempotency-Key": "holder-pdf"}, json={"files": [
+            response = client.post("/api/pro/conversion-batches", headers={"Idempotency-Key": "holder-pdf"},
+                json={"purpose": "financial_import", "files": [
                 {"filename": "titular.pdf", "content_type": "application/pdf", "size_bytes": len(raw),
                  "sha256_hex": hashlib.sha256(raw).hexdigest()}]})
             assert response.status_code == 201, response.text

@@ -51,6 +51,7 @@ class FinancialIncorporations:
             LEFT JOIN {p}pro_conversion_contexts x ON x.job_id=a.job_id AND x.organization_id=a.organization_id
             LEFT JOIN {p}pro_clients c ON c.id=a.client_id AND c.organization_id=a.organization_id
             WHERE a.analysis_id=ANY(%s) AND a.organization_id=%s AND b.identity_id=%s
+                AND l.intent='explicit' AND j.financial_intent='explicit'
                 AND b.identity_type='user' AND j.identity->>'identity_id'=%s AND j.status='completed'
                 AND j.pro_document_purged_at IS NULL
                 AND x.client_id IS NOT DISTINCT FROM a.client_id
@@ -62,7 +63,7 @@ class FinancialIncorporations:
                 m.movement_date,m.analysis_id FROM {p}bank_movements m
             JOIN {p}canonical_analyses a ON a.analysis_id=m.analysis_id
             JOIN {p}canonical_analysis_lifecycle l ON l.analysis_id=a.analysis_id
-            WHERE m.organization_id=%s AND l.state IN ('accepted','legacy_accepted') AND NOT m.is_deleted
+            WHERE m.organization_id=%s AND l.intent='explicit' AND l.state='accepted' AND NOT m.is_deleted
                 AND a.expires_at>clock_timestamp() ORDER BY m.id''', (org,)).fetchall()
         candidates = []
         for row in rows:

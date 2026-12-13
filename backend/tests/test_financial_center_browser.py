@@ -70,7 +70,7 @@ def test_previous_financial_url_opens_e3_and_preserves_month(database, tmp_path,
                 route.continue_()
         page.route("**/*", forward)
         page.goto(f"{BROWSER_URL}/dashboard")
-        expect(page.get_by_role("link", name="Central de Documentos", exact=True)).to_be_visible(timeout=60000)
+        expect(page.get_by_role("button", name="Central de Documentos", exact=True)).to_be_visible(timeout=60000)
         page.goto(f"{BROWSER_URL}/financial/{scope.client_id}?month=2026-04")
         expect(page.get_by_role("heading", name="Movimentações", exact=True)).to_be_visible(timeout=60000)
         expect(page.get_by_role("cell", name="01/04/2026", exact=True)).to_be_visible(timeout=15000)

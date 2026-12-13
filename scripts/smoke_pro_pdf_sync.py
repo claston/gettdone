@@ -167,6 +167,9 @@ def run(base_url: str) -> None:
         stage = page.get_by_role("region", name="Visualizador do extrato original")
         expect(page.locator(".pdf-controls")).to_contain_text("de 30", timeout=60000)
         expect(page.locator("canvas").first).to_be_visible()
+        # Touch coordinates must hit the document, not the first-visit consent banner.
+        page.get_by_role("button", name="Recusar opcionais", exact=True).click()
+        expect(page.locator("#privacy-consent-banner")).to_be_hidden()
         expect(page.get_by_text("Página 1: sem lançamentos associados")).to_be_visible()
         grid = page.locator(".table-scroll")
 
@@ -526,8 +529,15 @@ def run(base_url: str) -> None:
         # Real touch events in a narrow viewport draw in the same normalized
         # coordinate system, without turning the gesture into native panning.
         page.set_viewport_size({"width": 390, "height": 844})
-        rectangle = evidence_rect("tx-3-14", 3)
         page.get_by_role("button", name="Marcar no PDF", exact=True).click()
+        # The mobile toolbar can wrap when marking starts. Locate the real line
+        # after that layout change, and scroll it into the touchable viewport.
+        wheel_to(3)
+        expect(page.locator("[data-pdf-page='3'] .pdf-interaction-layer[data-drawing-for='tx-2-9']")).to_be_visible()
+        rectangle = evidence_rect("tx-3-14", 3)
+        hit = page.evaluate("""r => document.elementFromPoint(r.x, r.y)
+            ?.closest('[data-drawing-for]')?.getAttribute('data-drawing-for')""", rectangle)
+        assert hit == "tx-2-9", {"hit": hit, "rectangle": rectangle, "stage": stage.bounding_box()}
         touch = context.new_cdp_session(page)
         touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": rectangle["x"], "y": rectangle["y"]}]})
         touch.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": rectangle["x"] + rectangle["width"], "y": rectangle["y"] + rectangle["height"]}]})

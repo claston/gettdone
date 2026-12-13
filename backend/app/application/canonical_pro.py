@@ -137,12 +137,13 @@ class CanonicalCompletion:
         explicit = conn.execute(f'''SELECT 1 FROM {repo.p}conversion_jobs j
             WHERE j.job_id=%s AND j.product='pro' AND j.financial_intent='explicit' ''',
             (record.job.job_id,)).fetchone()
-        # Identify within completion, before selecting authority. The cohort must
-        # already exist; this does not enable ingestion or migrate exposed jobs.
+        # Identify Central imports within completion. A standalone conversion
+        # must not create client/account registrations from extracted headers.
+        # The cohort must already exist; this does not migrate exposed jobs.
         selected = conn.execute(f'''SELECT c.* FROM {repo.p}canonical_pro_cohorts c
             JOIN {repo.p}pro_organizations o ON o.id=c.organization_id
             WHERE o.owner_user_id=%s FOR UPDATE OF o''', (identity.identity_id,)).fetchone()
-        if selected and selected["ingestion_enabled"] and selected["ui_enabled"]:
+        if explicit and selected and selected["ingestion_enabled"] and selected["ui_enabled"]:
             receive_in_transaction(repo, conn, record)
         cohort = conn.execute(f'''SELECT c.*, x.client_id FROM {repo.p}canonical_pro_cohorts c
             JOIN {repo.p}pro_organizations o ON o.id = c.organization_id
@@ -196,6 +197,7 @@ class CanonicalCompletion:
             JOIN {repo.p}conversion_jobs j ON j.job_id=a.job_id
             JOIN {repo.p}conversion_batches b ON b.batch_id=j.batch_id
             WHERE a.organization_id=%s AND a.client_id=%s AND a.analysis_id<>%s
+                AND j.financial_intent='legacy'
                 AND j.document->>'sha256_hex'=%s AND j.document->>'file_type'=%s
                 AND j.status='completed' AND b.identity_id=%s
                 AND LEAST(a.expires_at,j.expires_at,b.expires_at)>clock_timestamp()

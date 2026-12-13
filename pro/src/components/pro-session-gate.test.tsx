@@ -14,6 +14,37 @@ import type { ProUser } from "@/data/pro-auth-service";
 afterEach(() => forgetProSession());
 
 describe("ProSessionGate", () => {
+  it("does not redraw the review when a usage refresh returns unchanged data", async () => {
+    const user = {
+      user_id: "usage",
+      name: "Teste",
+      email: "test@example.test",
+      quota_remaining: 100,
+    };
+    const authService = {
+      currentUser: vi.fn().mockImplementation(async () => ({ ...user })),
+      login: vi.fn(),
+      logout: vi.fn(),
+    };
+    const redraw = vi.fn();
+    let refresh!: () => Promise<void>;
+    function Review() {
+      refresh = useProSession().refreshUser;
+      redraw();
+      return <span>Revisão aberta</span>;
+    }
+    render(
+      <ProSessionGate authService={authService}>
+        <Review />
+      </ProSessionGate>,
+    );
+    await screen.findByText("Revisão aberta");
+    const initial = redraw.mock.calls.length;
+    await act(() => refresh());
+    expect(authService.currentUser).toHaveBeenCalledTimes(2);
+    expect(redraw).toHaveBeenCalledTimes(initial);
+  });
+
   it("refreshes account usage without unmounting the workspace", async () => {
     const user = {
       user_id: "usage",
