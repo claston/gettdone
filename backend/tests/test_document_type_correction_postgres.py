@@ -13,7 +13,7 @@ database = paid_database
 pytestmark = pytest.mark.skipif(not DSN, reason="Requires disposable local PostgreSQL")
 
 
-def test_correction_versions_preserve_baseline_and_remove_cash_from_financial_center(database, tmp_path):
+def test_converter_type_correction_preserves_baseline_without_financial_acceptance(database, tmp_path):
     repo, scope, content, _, batches, _ = database
     enroll(database)
     enable(database)
@@ -21,7 +21,7 @@ def test_correction_versions_preserve_baseline_and_remove_cash_from_financial_ce
         conn.execute(f"UPDATE {repo.p}canonical_analyses SET ui_enabled=TRUE")
     service = CanonicalProService(repo, LocalCanonicalObjects(tmp_path / "exports"))
     center = FinancialCenterService(repo)
-    assert len(center.month(scope.actor_id, scope.client_id, month=date(2026, 4, 1))["movements"]) == 1
+    assert center.month(scope.actor_id, scope.client_id, month=date(2026, 4, 1))["movements"] == []
     changed = service.edit(
         scope,
         [],
@@ -53,8 +53,21 @@ def test_correction_versions_preserve_baseline_and_remove_cash_from_financial_ce
     )
     assert restored["version"] == 3 and restored["net_total"] == 10
     assert not restored["preview_transactions"][0]["is_deleted"]
-    assert len(center.month(scope.actor_id, scope.client_id, month=date(2026, 4, 1))["movements"]) == 1
+    assert center.month(scope.actor_id, scope.client_id, month=date(2026, 4, 1))["movements"] == []
     assert service.download(scope, "converted.ofx", expected_version=3)[0].count(b"<STMTTRN>") == 1
+
+
+def test_accepted_statement_type_cannot_remove_financial_movements(database, tmp_path):
+    from test_financial_center import adopt
+
+    repo = database[0]
+    _, scope = adopt(database)
+    service = CanonicalProService(repo, LocalCanonicalObjects(tmp_path / "exports"))
+    with pytest.raises(ValueError, match="já está no Financeiro"):
+        service.edit(scope, [], expected_version=1, operation_id="invalid-type-change",
+                     document_type="bank_receipt", actor_id=scope.actor_id,
+                     editing_context="financial", correction_reason="Type correction")
+    assert len(FinancialCenterService(repo).month(scope.actor_id, scope.client_id, month=date(2026, 4, 1))["movements"]) == 1
 
 
 def test_receipts_and_invoices_are_not_reported_as_missing_bank_sources(database):

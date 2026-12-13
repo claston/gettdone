@@ -28,6 +28,7 @@ class ConversionJob:
     batch_id: str | None = None
     ocr_mode: str = "standard"
     product: str = "free"
+    financial_intent: str = "legacy"
 
     @classmethod
     def create(
@@ -42,11 +43,14 @@ class ConversionJob:
         batch_id: str | None = None,
         ocr_mode: str = "standard",
         product: str = "free",
+        financial_intent: str = "legacy",
     ) -> ConversionJob:
         if ocr_mode not in {"standard", "pro"}:
             raise ValueError("Unknown OCR mode")
         if product not in {'free', 'pro'}:
             raise ValueError('Unknown conversion product')
+        if financial_intent not in {"legacy", "explicit"} or (financial_intent == "explicit" and product != "pro"):
+            raise ValueError("Esta operação de importação não está disponível.")
         resolved_job_id = (job_id or "").strip() or f"job_{uuid4().hex[:24]}"
         return cls(
             job_id=resolved_job_id,
@@ -60,6 +64,7 @@ class ConversionJob:
             batch_id=(batch_id or "").strip() or None,
             ocr_mode=ocr_mode,
             product=product,
+            financial_intent=financial_intent,
         )
 
 

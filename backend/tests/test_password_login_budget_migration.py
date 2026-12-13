@@ -19,12 +19,12 @@ def test_shadow_and_login_migrations_have_one_deployable_head():
     scripts = ScriptDirectory(str(Path(__file__).resolve().parents[1] / "alembic"))
     head = scripts.get_current_head()
     assert head is not None
-    for deployed in ("20261117_01", "20261118_01"):
+    for deployed in ("20261117_01", "20261118_01", "20261207_01", "20261211_02"):
         assert list(scripts.iterate_revisions(head, deployed))
 
 
 @pytest.mark.skipif(not os.getenv("AUTH_RATE_LIMIT_TEST_DATABASE_URL"), reason="Requires isolated local PostgreSQL")
-@pytest.mark.parametrize("deployed", ["20261117_01", "20261118_01"])
+@pytest.mark.parametrize("deployed", ["20261117_01", "20261118_01", "20261207_01", "20261211_02"])
 def test_upgrade_from_either_reviewed_head_and_rollback_preserve_data(deployed):
     import psycopg
 

@@ -52,19 +52,19 @@ def runner():
 
 
 def test_browser_suites_cover_all_current_scenarios_once_with_slow_receipt():
-    commands = [command for suite in ["workspace", "pdf"] for command in runner()["commands"](suite, "http://local")]
+    commands = [command for suite in ["workspace", "pdf", "central"] for command in runner()["commands"](suite, "http://local")]
     files = [Path(command[1]).name for command in commands]
     assert Counter(files) == Counter(["smoke_pro_workspace.py", "smoke_pro_idle_navigation.py",
-                                     "smoke_pro_pdf_sync.py", "smoke_pro_financial_reports.py", "smoke_pro_organization.py",
-                                     "smoke_document_preparation.py"])
+                                     "smoke_pro_pdf_sync.py", "smoke_pro_financial_reports.py", "smoke_central_modules.py"])
     workspace = next(command for command in commands if command[1].endswith("smoke_pro_workspace.py"))
     assert workspace[-2:] == ["--save-receipt-delay-ms", "6000"]
 
 
-def test_statement_works_browser_suite_uses_real_disposable_backend():
-    commands = runner()["commands"]("works", "http://local")
-    assert len(commands) == 1 and commands[0][1].endswith("smoke_statement_works.py")
+def test_central_browser_suite_includes_real_financial_isolation():
+    commands = runner()["commands"]("central", "http://local")
+    assert len(commands) == 1 and commands[0][1].endswith("smoke_central_modules.py")
     assert "backend/requirements.txt" in job("pro-browser")
+    assert "test_converter_financial_isolation.py" in job("pro-browser")
 
 
 def test_suite_runs_serially_and_reports_failure_without_omitting_later_scenario(tmp_path):
@@ -77,9 +77,9 @@ def test_suite_runs_serially_and_reports_failure_without_omitting_later_scenario
 
     result = runner()["run"]("workspace", "http://local", output=tmp_path, execute=execute, ready=lambda url: None)
     assert result == 1
-    assert len(calls) == 4
+    assert len(calls) == 2
     summary = json.loads((tmp_path / "suite-workspace.json").read_text())
-    assert [case["returncode"] for case in summary["scenarios"]] == [1, 0, 0, 0]
+    assert [case["returncode"] for case in summary["scenarios"]] == [1, 0]
 
 
 def test_suite_returns_success_only_after_both_scenarios_pass(tmp_path):
@@ -120,12 +120,12 @@ def test_workflow_preserves_validation_and_isolates_browser_resources():
     checks, browser = job("pro-checks"), job("pro-browser")
     assert all(command in checks for command in ["npm run test:run", "npm run lint", "npm run typecheck"])
     assert "npm run build" in browser and "NEXT_PUBLIC_API_URL: /" in browser
-    assert "suite: [workspace, pdf, works]" in browser and "fail-fast: false" in browser
+    assert "suite: [workspace, pdf, central]" in browser and "fail-fast: false" in browser
     assert "run_pro_browser_suite.py" in browser and "--suite" in browser
     assert "playwright install-deps chromium" in browser
     assert "playwright install --only-shell chromium" in browser
     assert "requirements-pro-browser.txt" in browser
-    assert "if: matrix.suite == 'works'" in browser and "-r backend/requirements.txt" in browser
+    assert "if: matrix.suite == 'central'" in browser and "-r backend/requirements.txt" in browser
     assert 'trap ' in browser and 'kill "$pro_pid"' in browser
     assert "if: always()" in browser and "matrix.suite" in browser
 

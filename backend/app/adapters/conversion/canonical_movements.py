@@ -61,6 +61,10 @@ class PostgresMovementRepository:
             self.failure_hook(stage)
 
     def _source(self, conn, scope, *, for_read=False):
+        # Reads also lock source rows. Coordinate before those locks, as consent
+        # does, so a concurrent preview cannot invert source/organization order.
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                     (self.schema + ":pro-fiscal:" + scope.organization_id,))
         columns = "j.job_id" if for_read else "j.*"
         source = conn.execute(f"""SELECT {columns}, b.expires_at AS batch_expires_at
             FROM {self.p}conversion_jobs j JOIN {self.p}conversion_batches b ON b.batch_id = j.batch_id
@@ -288,6 +292,8 @@ class PostgresMovementRepository:
     def apply(self, scope: MovementScope, edits: list[dict], *, expected_version: int | None = None, operation_id: str,
               channel: str, expected_updated_at: str | None = None, expected_movement_versions: dict | None = None,
               mark_reviewed: bool = False, require_edit_enabled: bool = False, **overrides):
+        editing_context = overrides.pop("editing_context", None)
+        correction_reason = overrides.pop("correction_reason", "")
         if not operation_id or len(operation_id) > 128 or not channel or len(channel) > 80:
             raise ValueError("An operation identity and source channel are required")
         if expected_version is not None and (
@@ -309,11 +315,21 @@ class PostgresMovementRepository:
                     exact_amount(patch[name])
             if patch.get("date") is not None:
                 date.fromisoformat(patch["date"])
-        request_hash = _hash({"edits": edits, "expected_version": expected_version, "expected_updated_at": expected_updated_at,
+        request_hash = _hash({**({"editing_context": editing_context} if editing_context is not None else {}),
+                              **({"correction_reason": correction_reason} if correction_reason else {}),
+                              "edits": edits, "expected_version": expected_version, "expected_updated_at": expected_updated_at,
                               "overrides": overrides, "mark_reviewed": mark_reviewed,
                               "movement_versions": expected_movement_versions, "channel": channel})
         with self._connect() as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                         (self.schema + ":pro-fiscal:" + scope.organization_id,))
             analysis, source = self._analysis(conn, scope)
+            lifecycle = conn.execute(f'''SELECT intent,state FROM {self.p}canonical_analysis_lifecycle
+                WHERE analysis_id=%s''', (scope.analysis_id,)).fetchone()
+            if lifecycle and lifecycle["intent"] == "explicit":
+                expected_context = "financial" if lifecycle["state"] == "accepted" else "preparation"
+                if editing_context != expected_context:
+                    raise AnalysisEditConflictError
             if require_edit_enabled:
                 plan = conn.execute(f'''SELECT s.id FROM {self.p}user_plan_subscriptions s
                     JOIN {self.p}plan_versions p ON p.id = s.plan_version_id
@@ -335,6 +351,11 @@ class PostgresMovementRepository:
             if operation_id in (analysis["metadata"].get("legacy_edit_operations") or {}) and (
                     mark_reviewed or expected_version is not None or expected_movement_versions):
                 raise AnalysisEditConflictError
+            if (overrides.get('document_type') and lifecycle
+                    and lifecycle['state'] in {'accepted', 'legacy_accepted'}
+                    and (editing_context == 'financial' or lifecycle['intent'] == 'explicit')):
+                raise ValueError('Este documento já está no Financeiro. '
+                                 'A alteração de tipo exige revisar sua utilização antes de continuar.')
             legacy_receipt = self._legacy_receipt(conn, analysis, operation_id, edits=edits,
                                                   expected_updated_at=expected_updated_at, overrides=overrides)
             if legacy_receipt is not None:
@@ -342,7 +363,8 @@ class PostgresMovementRepository:
                 return legacy_receipt
             if expected_version is None and not expected_updated_at:
                 raise AnalysisEditConflictError
-            if require_edit_enabled and not (analysis["read_enabled"] and analysis["edit_enabled"]):
+            prepared = lifecycle and lifecycle["intent"] == "explicit" and lifecycle["state"] in {"prepared", "candidate"}
+            if require_edit_enabled and not (prepared or (analysis["read_enabled"] and analysis["edit_enabled"])):
                 raise AnalysisEditConflictError
             if expected_version is not None and analysis["version"] != expected_version:
                 raise AnalysisEditConflictError
@@ -401,14 +423,47 @@ class PostgresMovementRepository:
                     # No extracted PDF geometry is fabricated for manual rows.
                     if not row.get("transaction_id"):
                         row["transaction_id"] = f"txn_{uuid4().hex}"
-                    movement = self._insert_row(conn, scope, row, ordinal, analysis["currency"], baseline=False)
+                    destination = None
+                    if editing_context is not None:
+                        patch = next((item for item in edits if item.get('action') == 'insert'
+                                      and item.get('transaction_id') == row['transaction_id']), {})
+                        anchor_id = patch.get('anchor_transaction_id')
+                        anchor = by_id.get(anchor_id) if anchor_id else None
+                        if anchor_id and (anchor is None or anchor['is_deleted']):
+                            raise ValueError('Escolha um movimento ativo deste documento como referência para a conta.')
+                        if anchor:
+                            destination = anchor['account_id']
+                        else:
+                            destinations = {m['account_id'] for m in original if not m['is_deleted']}
+                            if len(destinations) > 1:
+                                raise ValueError('Escolha um movimento de referência para identificar a conta da inclusão.')
+                            destination = next(iter(destinations), None)
+                        if editing_context == 'financial' and destination is None:
+                            raise ValueError('A inclusão no Financeiro precisa de uma conta identificada neste documento.')
+                    movement = self._insert_row(conn, scope, row, ordinal, analysis["currency"],
+                                                baseline=False, account_id=destination)
                 elif before != row or old["review_state"] != review_state:
+                    destination = old['account_id']
+                    if editing_context is not None and old['is_deleted'] and not row.get('is_deleted') and destination is None:
+                        patch = next((item for item in edits if item.get('row_id') == row['transaction_id']), {})
+                        anchor_id = patch.get('anchor_transaction_id')
+                        anchor = by_id.get(anchor_id) if anchor_id else None
+                        if anchor_id and (anchor is None or anchor['is_deleted']):
+                            raise ValueError('Escolha um movimento ativo deste documento como referência para a conta.')
+                        if anchor:
+                            destination = anchor['account_id']
+                        else:
+                            destinations = {m['account_id'] for m in original if not m['is_deleted']}
+                            if len(destinations) == 1:
+                                destination = next(iter(destinations))
+                        if editing_context == 'financial' and destination is None:
+                            raise ValueError('Escolha a conta para restaurar este movimento no Financeiro.')
                     changed = conn.execute(f"""UPDATE {self.p}bank_movements SET movement_date = %s, amount = %s,
                         description = %s, is_deleted = %s, attributes = %s, ordinal = %s, version = version + 1,
-                        review_state = %s WHERE id = %s AND version = %s RETURNING *""",
+                        review_state = %s, account_id = %s WHERE id = %s AND version = %s RETURNING *""",
                         (date.fromisoformat(row["date"]), exact_amount(row["amount"]), row["description"],
                          bool(row.get("is_deleted")), Jsonb({k: v for k, v in row.items() if k not in _TYPED}),
-                         ordinal, review_state, old["id"], old["version"])).fetchone()
+                         ordinal, review_state, destination, old["id"], old["version"])).fetchone()
                     if changed is None:
                         raise AnalysisEditConflictError
                     movement = changed
@@ -420,8 +475,10 @@ class PostgresMovementRepository:
                     (analysis_id,movement_id,version,operation_id,actor_id,channel,before_value,after_value)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
                     (scope.analysis_id, movement["id"], movement["version"], operation_id, scope.actor_id, channel,
-                     Jsonb({"row": before, "review_state": old["review_state"]}) if before else None,
-                     Jsonb({"row": row, "review_state": movement["review_state"]})))
+                     Jsonb({"row": before, "review_state": old["review_state"],
+                            "account_id": old['account_id']}) if before else None,
+                     Jsonb({"row": row, "review_state": movement["review_state"],
+                            "account_id": movement['account_id']})))
             updated = conn.execute(f"""UPDATE {self.p}canonical_analyses SET version = version + 1, metadata = %s
                 WHERE analysis_id = %s AND version = %s RETURNING *""",
                 (Jsonb(self._metadata(content)), scope.analysis_id, analysis["version"])).fetchone()
@@ -437,7 +494,8 @@ class PostgresMovementRepository:
                 (analysis_id,operation_id,request_hash,actor_id,channel,version,response,metadata_change)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
                 (scope.analysis_id, operation_id, request_hash, scope.actor_id, channel, updated["version"],
-                 Jsonb(response), Jsonb({"before": before_metadata, "after": self._metadata(content)})))
+                 Jsonb(response), Jsonb({"before": before_metadata, "after": self._metadata(content),
+                                        **({"reason": correction_reason} if correction_reason else {})})))
             self._hook("before_commit")
             self._unexpired(conn, scope)
         self._hook("after_commit")

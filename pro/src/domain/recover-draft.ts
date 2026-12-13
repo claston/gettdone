@@ -23,7 +23,12 @@ export function recoverDraft(
     const changed = local.get(row.id);
     if (!original) {
       return changed
-        ? { ...row, ...Object.fromEntries(fields.map((field) => [field, changed[field]])) }
+        ? {
+            ...row,
+            ...Object.fromEntries(
+              fields.map((field) => [field, changed[field]]),
+            ),
+          }
         : row;
     }
     if (!changed) return { ...row, isDeleted: true };
@@ -35,7 +40,15 @@ export function recoverDraft(
         )
         .map((field) => [field, changed[field]]),
     );
-    return { ...row, ...patch };
+    const amountChanged =
+      original.credit !== changed.credit || original.debit !== changed.debit;
+    return {
+      ...row,
+      ...patch,
+      ...(amountChanged
+        ? { credit: changed.credit, debit: changed.debit }
+        : {}),
+    };
   });
   const latestIds = new Set(latest.map((row) => row.id));
   return [

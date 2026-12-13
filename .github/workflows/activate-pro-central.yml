@@ -1,0 +1,54 @@
+name: CD | Activate PRO Central
+
+on:
+  workflow_dispatch:
+    inputs:
+      enabled:
+        description: Enable Central for existing PRO entitlements (false pauses automatic enrollment)
+        required: true
+        type: boolean
+        default: false
+
+concurrency:
+  group: activate-pro-central
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  activate:
+    if: github.ref == 'refs/heads/main'
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require product gates and the deployed worker on this main commit
+        if: inputs.enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/verify_worker_release_gates.py
+          python3 - <<'PY'
+          import os
+          from scripts.verify_worker_release_gates import api
+          sha, repo = os.environ['GITHUB_SHA'], os.environ['GITHUB_REPOSITORY']
+          runs = api(f'repos/{repo}/actions/workflows/deploy-worker-ecr.yml/runs?branch=main&per_page=100')['workflow_runs']
+          matching = [run for run in runs if run['head_sha'] == sha and run['event'] == 'workflow_dispatch']
+          latest = max(matching, key=lambda run: (run['run_number'], run.get('run_attempt', 1)), default=None)
+          if not latest or latest['status'] != 'completed' or latest['conclusion'] != 'success':
+              raise SystemExit('Deploy the worker for this exact commit before enabling Central.')
+          pages = api(f"repos/{repo}/actions/runs/{latest['id']}/jobs?filter=latest&per_page=100", paginate=True)
+          if not any(job['name'] == 'deploy-worker' and job['conclusion'] == 'success'
+                     for page in pages for job in page['jobs']):
+              raise SystemExit('The worker deployment job must have run successfully, not been skipped.')
+          print('Worker deployment verified:', latest['id'])
+          PY
+      - name: Set the Central flag and wait for the API deployment
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_STAGING_SERVICE_ID }}
+          CENTRAL_ENABLED: ${{ inputs.enabled }}
+        run: python3 scripts/activate_pro_central.py --enabled "$CENTRAL_ENABLED"

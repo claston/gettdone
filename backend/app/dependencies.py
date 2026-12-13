@@ -291,14 +291,14 @@ def get_conversion_batch_repository() -> ConversionBatchRepository:
         active_ttl_seconds=int(os.getenv("CONVERSION_JOB_ACTIVE_TTL_SECONDS", "86400")),
         terminal_ttl_seconds=int(os.getenv("CONVERSION_JOB_TERMINAL_TTL_SECONDS", "86400")),
     )
-    if read_bool_env("CANONICAL_PRO_COMPLETION_ENABLED", default=False):
-        from app.adapters.conversion.canonical_movements import PostgresMovementRepository
-        from app.application.canonical_pro import CanonicalCompletion
+    from app.adapters.conversion.canonical_movements import PostgresMovementRepository
+    from app.application.canonical_pro import CanonicalCompletion
 
-        _conversion_batch_repository.canonical_completion = CanonicalCompletion(
-            PostgresMovementRepository(database_url, schema=os.getenv("DATABASE_SCHEMA", "public")),
-            (get_async_conversion_report_service() or get_report_service()).storage,
-        )
+    _conversion_batch_repository.canonical_completion = CanonicalCompletion(
+        PostgresMovementRepository(database_url, schema=os.getenv("DATABASE_SCHEMA", "public")),
+        (get_async_conversion_report_service() or get_report_service()).storage,
+        explicit_only=not read_bool_env("CANONICAL_PRO_COMPLETION_ENABLED", default=False),
+    )
     return _conversion_batch_repository
 
 

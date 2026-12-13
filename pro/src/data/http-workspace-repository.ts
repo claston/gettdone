@@ -31,6 +31,7 @@ interface HttpWorkspaceRepositoryOptions {
 }
 
 interface ApiTransaction {
+  edited_fields?: string[];
   document_number?: string | null;
   statement_account?: {
     bank_branch?: unknown;
@@ -80,7 +81,7 @@ function publicFailureMessage(job: ApiJob): string | undefined {
   return job.error_message?.trim().slice(0, 500) || undefined;
 }
 
-interface ApiAnalysis {
+export interface ApiAnalysis {
   document_type?: string;
   document_type_history?: Conversion["documentTypeHistory"];
   review_guidance?: Conversion["reviewGuidance"];
@@ -100,8 +101,40 @@ interface ApiAnalysis {
     statement_no_activity?: number;
     partial_statement?: number;
     ocr_balance_arithmetic_matches?: number;
+    balance_bounds_unavailable?: number;
+    balance_validation_status?: string;
+    financial_controls_validated?: number;
+    printed_opening_balance?: number | null;
+    printed_closing_balance?: number | null;
+    printed_net_yield?: number | null;
+    first_failed_control_date?: string | null;
+    first_failed_control_page?: number | null;
   } | null;
   preview_transactions?: ApiTransaction[];
+  reviewed_at?: string | null;
+}
+
+/** Shared presentation mapping; document products do not need a batch workspace. */
+export function mapDocumentReview(
+  analysis: ApiAnalysis,
+  source: {
+    job_id: string;
+    batch_id: string;
+    filename: string;
+    analysis_id: string;
+  },
+): Conversion {
+  return mapConversion({
+    apiUrl: "",
+    batchId: source.batch_id,
+    contexts: new Map(),
+    job: {
+      ...source,
+      status: "completed",
+      reviewed_at: analysis.reviewed_at,
+      result: { analysis },
+    },
+  });
 }
 
 interface ApiJob {
@@ -1016,6 +1049,22 @@ function mapTransaction(row: ApiTransaction, index: number): Transaction {
   const warningTypes = row.warning_types ?? [];
   for (const field of reviewFields(warningTypes, amount))
     fieldStates[field] = "SUSPECTED";
+  for (const field of row.edited_fields ?? []) {
+    const fields =
+      field === "amount"
+        ? ["credit", "debit"]
+        : [field === "document_number" ? "documentNumber" : field];
+    for (const name of fields) {
+      if (
+        ["date", "description", "documentNumber", "credit", "debit"].includes(
+          name,
+        )
+      ) {
+        const key = name as keyof Transaction["fieldStates"];
+        if (fieldStates[key] !== "SUSPECTED") fieldStates[key] = "EDITED";
+      }
+    }
+  }
   return {
     statementAccount: mapStatementAccount(row),
     id: row.transaction_id ?? `row_${index + 1}`,
@@ -1088,6 +1137,9 @@ function mapBalanceCheck(value: unknown): BalanceCheck | undefined {
       typeof check.reference_line === "number"
         ? check.reference_line
         : undefined,
+    ...(typeof check.net_yield === "number" && Number.isFinite(check.net_yield)
+      ? { netYield: check.net_yield }
+      : {}),
   };
 }
 

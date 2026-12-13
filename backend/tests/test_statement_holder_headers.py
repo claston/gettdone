@@ -75,10 +75,12 @@ def test_new_document_client_without_tax_is_reused_only_by_complete_account(rece
     assert client["historical_count"] == 2 and len(client["accounts"]) == 1
     account_record = service.catalog(owner)["accounts"][0]
     assert account_record["branch"] == "" and cooperative in account_record["name"]
-    # Same name/account at another cooperative is a separate documentary identity.
+    # The same number at another cooperative provides no identity match.
     separate = identify_statement({"bank_code": bank}, page_texts=[header.replace(cooperative, "0999")])
     service.receive(record(owner, "different_cooperative", source=separate, days=30))
-    assert len(service.dashboard(owner)["clients"]) == 2
+    page = service.dashboard(owner)
+    assert len(page["clients"]) == 1
+    assert [item["job_id"] for item in page["pending"]] == ["different_cooperative"]
     assert service.dashboard(other)["clients"] == []
 
 
@@ -224,3 +226,23 @@ def test_refresh_without_native_text_keeps_previous_ocr_evidence_and_confidence(
     recovered = service._recover_native_source(owner, item)
     assert recovered["holder_name"] == original["holder_name"]
     assert recovered["confidence"] == "name" and recovered["native_identity_checked"]
+
+
+def test_refresh_saves_recovered_identity_of_an_existing_canonical_document(receipts):
+    from app.application.statement_identity import IDENTITY_VERSION
+    from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
+
+    service, owner, _ = receipts
+    item = record(owner, days=30, source={"version": IDENTITY_VERSION - 1, "confidence": "ambiguous", "bank_code": "197"})
+    item.result.payload["authority"] = "postgres_v1"
+    service.receive(item)
+    raw = generate_native_text_pdf((("Extrato de conta corrente", "Titular: EMPRESA AURORA LTDA",
+                                     "CNPJ: 12.345.678/0001-90", "Agência: 0001", "Conta: 00123-4"),))
+    service.document_store = SimpleNamespace(load=lambda _: SimpleNamespace(raw_bytes=raw))
+    recovered = service._recover_native_source(owner, item)
+    service.receive(item, recovered_source=recovered)
+    pending = service.dashboard(owner)["pending"]
+    assert len(pending) == 1
+    assert pending[0]["source"]["holder_tax_id"] == "12345678000190"
+    assert pending[0]["source"]["account_number"] == "00123-4"
+    assert service.contexts(owner, [item.job.job_id]) == {}

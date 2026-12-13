@@ -51,6 +51,7 @@ class ConversionBatchService:
         idempotency_key: str,
         ocr_mode: str = "standard",
         product: str = "free",
+        financial_intent: str = "legacy",
     ) -> PreparedConversionBatch:
         if ocr_mode not in {"standard", "pro"}:
             raise ValueError("Unknown OCR mode")
@@ -88,11 +89,14 @@ class ConversionBatchService:
                 idempotency_key=f"{normalized_idempotency_key}:{index}",
                 ocr_mode=ocr_mode,
                 product=product,
+                financial_intent=financial_intent,
             )
             for index, item in enumerate(initially_prepared)
         ]
         submission = self.repository.create(batch=batch, jobs=jobs)
         if not submission.created:
+            if any(record.job.financial_intent != financial_intent for record in submission.snapshot.jobs):
+                raise ValueError("Este envio já existe em outra operação. Inicie um novo envio.")
             if any(record.job.product != product for record in submission.snapshot.jobs):
                 raise ValueError('Este envio já existe em outro fluxo. Inicie um novo envio.')
             if any(record.job.ocr_mode != ocr_mode for record in submission.snapshot.jobs):

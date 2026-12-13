@@ -138,7 +138,9 @@ def test_paid_individual_estimate_worker_report_and_idempotency(tmp_path, monkey
             assert source["holder_name"] == "EMPRESA AURORA LTDA" and source["holder_tax_id"] == "12345678000190"
             receipts = client.get("/api/pro/receipts")
             assert receipts.status_code == 200, receipts.text
-            assert receipts.json()["clients"][0]["name"] == "EMPRESA AURORA LTDA"
+            # A standalone conversion preserves extracted identity but cannot
+            # rename a client or register a document in the financial workspace.
+            assert receipts.json()["clients"][0]["name"] == "ASAAS"
             assert len(receipts.json()["clients"]) == 1
             assert receipts.json()["clients"][0]["id"] == legacy_client_id
             assert [r["amount"] for r in analysis["preview_transactions"]] == [20, -5, -5]

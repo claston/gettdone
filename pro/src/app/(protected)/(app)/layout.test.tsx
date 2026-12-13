@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import StandardLayout from "./layout";
 
-vi.mock("@/components/app-shell", () => ({
-  AppShell: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="app-shell">{children}</div>
+vi.mock("next/navigation", () => ({ usePathname: () => "/conversions" }));
+
+vi.mock("@/components/e3/central-shell", () => ({
+  CentralShell: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="central-shell">{children}</div>
   ),
 }));
 
@@ -17,7 +19,7 @@ describe("StandardLayout", () => {
       </StandardLayout>,
     );
 
-    expect(screen.getByTestId("app-shell")).toContainElement(
+    expect(screen.getByTestId("central-shell")).toContainElement(
       screen.getByText("Conteúdo real"),
     );
     expect(screen.getByText("Conteúdo real")).toBeInTheDocument();

@@ -203,7 +203,7 @@ def run(base: str, *, save_receipt_delay_ms: int = 0):
             divider = page.get_by_role("separator", name="Ajustar largura do PDF e dos lançamentos")
             divider.focus()
             divider.press("ArrowRight")
-            expect(divider).to_have_attribute("aria-valuenow", "50")
+            expect(divider).to_have_attribute("aria-valuenow", "58")
             page.get_by_role("button", name="Recolher PDF", exact=True).click()
             expect(page.locator(".pdf-panel")).to_be_hidden()
             page.get_by_role("button", name="Mostrar PDF", exact=True).click()

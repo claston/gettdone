@@ -189,7 +189,8 @@ worker.S3ConversionDocumentStore = ExternalResource
 worker.build_s3_canonical_layout_capture_service = lambda **kwargs: None
 worker.build_ai_recovery_shadow_dispatcher = lambda: None
 processor = worker.build_lambda_processor()
-assert (processor.repository.canonical_completion is not None) == (sys.argv[1] == "true")
+assert processor.repository.canonical_completion is not None
+assert processor.repository.canonical_completion.explicit_only == (sys.argv[1] != "true")
 assert callable(processor.completion_resumer)
 assert callable(processor.receipt_recorder)
 print("Worker bootstrap passed")

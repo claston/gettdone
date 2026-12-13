@@ -55,7 +55,8 @@ def test_source_and_movement_edits_require_new_confirmation(database):
     service.link_document(scope.actor_id, scope.client_id, movement, job_id=job, source=evidence["source"],
                           movement_version=1, operation_id="link")
     service.repo.apply(scope, [{"movement_id": movement, "date": "2026-04-01", "description": "Corrigido", "credit": 11}],
-                       expected_version=1, operation_id="edit", channel="pro")
+                       expected_version=1, operation_id="edit", channel="pro", editing_context="financial",
+                       correction_reason="Correct the confirmed movement")
     assert service.movement_links(scope.actor_id, scope.client_id, movement)["links"][0]["state"] == "review_required"
     with pytest.raises(AnalysisEditConflictError):
         service.link_document(scope.actor_id, scope.client_id, movement, job_id=job, source=evidence["source"],
@@ -238,7 +239,8 @@ def test_real_http_confirmation_undo_conflict_and_owner_checks(database, tmp_pat
         from app.application.errors import AnalysisAccessDeniedError
         assert canonical.read(scope)['preview_transactions']
         with pytest.raises(AnalysisAccessDeniedError):
-            canonical.edit(scope, [], expected_version=1, operation_id='grace-edit')
+            canonical.edit(scope, [], expected_version=1, operation_id='grace-edit', editing_context='financial',
+                           correction_reason='Attempt to edit after subscription expiry')
 
 
 def test_review_and_renewal_keep_documentary_links_but_financial_edits_do_not(database):

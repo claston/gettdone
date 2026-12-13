@@ -101,6 +101,7 @@ export interface BalanceCheck {
   referenceDate?: string;
   referencePage?: number;
   referenceLine?: number;
+  netYield?: number;
 }
 
 export interface FinancialDocument {

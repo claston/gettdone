@@ -149,7 +149,7 @@ def get_report(
     except AnalysisEditConflictError:
         canonical = resolve_canonical(identity, analysis_id, access=access_control_service)
         if canonical is None:
-            raise HTTPException(409, "A análise aguarda a conclusão da revisão canônica.") from None
+            raise HTTPException(409, "O resultado ou seu acesso mudou. Atualize o documento antes de continuar.") from None
         data, version = canonical_bytes(canonical.canonical, canonical.scope, "report.xlsx")
         return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Cache-Control": "private, no-store", "X-Analysis-Version": str(version),
@@ -285,7 +285,7 @@ def get_convert_report(
             )
             if hasattr(active_service, "canonical"):
                 if any(value is not None for value in (closing_balance, bank_branch, account_number, bank_code)):
-                    raise HTTPException(409, "Salve os ajustes antes de exportar a análise canônica.")
+                    raise HTTPException(409, "Salve os ajustes antes de baixar o arquivo.")
                 data, version = canonical_bytes(active_service.canonical, active_service.scope,
                                                 f"converted.{file_format}", expected_version=expected_version)
                 filename = _build_convert_download_filename(processing_id, active_service.get_upload_filename(processing_id), file_format)
@@ -306,7 +306,7 @@ def get_convert_report(
             )
             upload_filename = active_service.get_upload_filename(processing_id)
     except AnalysisEditConflictError:
-        raise HTTPException(409, "A análise aguarda a conclusão da revisão canônica.") from None
+        raise HTTPException(409, "O resultado ou seu acesso mudou. Atualize o documento antes de continuar.") from None
     except InvalidFileContentError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except AnalysisNotFoundError:
@@ -428,6 +428,7 @@ def apply_convert_edits(
                 operation_options.update(document_type=payload.document_type, actor_id=identity.identity_id)
             if hasattr(active_service, "canonical"):
                 operation_options.update(expected_version=payload.expected_version,
+                                         editing_context=payload.editing_context,
                                          expected_movement_versions=payload.expected_movement_versions)
             elif payload.expected_version is not None or any(item.movement_id for item in payload.edits):
                 raise AnalysisEditConflictError

@@ -6949,5 +6949,625 @@
 {"case":"s3/zero/update","path":"$.response.preview_transactions[1].document_number","before":null,"after":null,"change":"added"},
 {"case":"s3/zero/update","path":"$.response.preview_transactions[1].document_reference_type","before":null,"after":null,"change":"added"}
 ]},
-{"reference_commit":"cd6b2fb555ce4d760a4a0800b9794e6a0ea5c27c","candidate_app_tree":"2a502e0edf081c83aaa64058f6dfe62aa2ade496","approved_by":"Repository owner: explicit instruction to preserve existing Free behavior in this conversation (2026-11-22); exact restoration audited by Codex.","approval_reference":"https://github.com/claston/gettdone/blob/feat/ofx79-office-mvp/docs/office-mvp.md#atualizacao-da-base-apos-o-merge-da-ofx-59","reason":"Preserve the Free baseline requested before OFX-59 was squash-merged. Product code is identical to tested PR revision 09ed1f8. Only the classifier version metadata returns from 2026-11-22.1 to 2026-10-27.1 in the exact listed snapshots; financial values, source provenance, exports and FITIDs are unchanged. New classification remains scoped to PRO. No wildcard or gate change.","differences":[{"case":"bradesco_unified_two_products","path":"$.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"omie_realized_and_pending_cash","path":"$.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"xp_investment_identity","path":"$.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/annotate","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/annotate","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/changed-retry","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/changed-retry","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/clear-annotation","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/clear-annotation","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/confirm","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/confirm","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/delete","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/delete","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/initial","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/initial","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/insert","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/insert","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/insert-retry","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/insert-retry","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/invalid-batch","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/invalid-batch","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/reject-download-settings","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/reject-download-settings","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/reject-global-settings","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/reject-global-settings","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/replay","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/replay","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/restore","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/restore","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/stale-version","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/stale-version","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/superseded-receipt","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/superseded-receipt","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/update","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/update","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/initial","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/initial","path":"$.metadata.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/initial","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/initial","path":"$.metadata.structured_result.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/reject-edit","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/reject-edit","path":"$.metadata.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/reject-edit","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/reject-edit","path":"$.metadata.structured_result.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/annotate","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/annotate","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/changed-retry","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/changed-retry","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/clear-annotation","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/clear-annotation","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/confirm","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/confirm","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/delete","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/delete","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/initial","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/initial","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/insert","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/insert","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/insert-retry","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/insert-retry","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/invalid-batch","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/invalid-batch","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/reject-download-settings","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/reject-download-settings","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/reject-global-settings","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/reject-global-settings","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/replay","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/replay","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/restore","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/restore","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/stale-version","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/stale-version","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/superseded-receipt","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/superseded-receipt","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/update","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/update","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/initial","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/initial","path":"$.metadata.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/initial","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/initial","path":"$.metadata.structured_result.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/reject-edit","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/reject-edit","path":"$.metadata.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/reject-edit","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/reject-edit","path":"$.metadata.structured_result.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"}]}
+{"reference_commit":"cd6b2fb555ce4d760a4a0800b9794e6a0ea5c27c","candidate_app_tree":"2a502e0edf081c83aaa64058f6dfe62aa2ade496","approved_by":"Repository owner: explicit instruction to preserve existing Free behavior in this conversation (2026-11-22); exact restoration audited by Codex.","approval_reference":"https://github.com/claston/gettdone/blob/feat/ofx79-office-mvp/docs/office-mvp.md#atualizacao-da-base-apos-o-merge-da-ofx-59","reason":"Preserve the Free baseline requested before OFX-59 was squash-merged. Product code is identical to tested PR revision 09ed1f8. Only the classifier version metadata returns from 2026-11-22.1 to 2026-10-27.1 in the exact listed snapshots; financial values, source provenance, exports and FITIDs are unchanged. New classification remains scoped to PRO. No wildcard or gate change.","differences":[{"case":"bradesco_unified_two_products","path":"$.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"omie_realized_and_pending_cash","path":"$.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"xp_investment_identity","path":"$.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/annotate","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/annotate","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/changed-retry","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/changed-retry","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/clear-annotation","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/clear-annotation","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/confirm","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/confirm","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/delete","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/delete","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/initial","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/initial","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/insert","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/insert","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/insert-retry","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/insert-retry","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/invalid-batch","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/invalid-batch","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/reject-download-settings","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/reject-download-settings","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/reject-global-settings","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/reject-global-settings","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/replay","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/replay","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/restore","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/restore","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/stale-version","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/stale-version","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/superseded-receipt","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/superseded-receipt","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/update","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/multiconta/update","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/initial","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/initial","path":"$.metadata.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/initial","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/initial","path":"$.metadata.structured_result.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/reject-edit","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/reject-edit","path":"$.metadata.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/reject-edit","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"local/specialized/reject-edit","path":"$.metadata.structured_result.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/annotate","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/annotate","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/changed-retry","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/changed-retry","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/clear-annotation","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/clear-annotation","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/confirm","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/confirm","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/delete","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/delete","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/initial","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/initial","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/insert","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/insert","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/insert-retry","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/insert-retry","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/invalid-batch","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/invalid-batch","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/reject-download-settings","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/reject-download-settings","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/reject-global-settings","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/reject-global-settings","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/replay","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/replay","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/restore","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/restore","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/stale-version","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/stale-version","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/superseded-receipt","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/superseded-receipt","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/update","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/multiconta/update","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/initial","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/initial","path":"$.metadata.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/initial","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/initial","path":"$.metadata.structured_result.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/reject-edit","path":"$.metadata.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/reject-edit","path":"$.metadata.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/reject-edit","path":"$.metadata.structured_result.document.document_classification_version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"},{"case":"s3/specialized/reject-edit","path":"$.metadata.structured_result.financial_document.classification.version","before":"2026-11-22.1","after":"2026-10-27.1","change":"changed"}]},
+{
+  "reference_commit": "f6659f629a7f2ecbf328457c2ea432db2b81c8b3",
+  "candidate_app_tree": "a6b8917b5227976fab6fec9f4386980ad2eba3ca",
+  "approved_by": "Product owner: approved current local PRO version for release on 2026-12-13",
+  "approval_reference": "docs/pro-release-2026-12-13.md#compatibilidade-da-extração",
+  "reason": "Release authorization covers the already approved local version 9a84c0b. Only existing printed-balance metadata and optional null net_yield fields are added; dates, amounts, signs, transaction counts and exported financial rows are unchanged.",
+  "differences": [
+    {
+      "case": "bb_duplicate_printed_opening",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 150.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_duplicate_printed_opening",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_native_pending_marker_balance",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_native_pending_marker_balance",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_complete_amount_trailing_mark",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 150.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_complete_amount_trailing_mark",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_overlapping_sign_stroke",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 95.55,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_overlapping_sign_stroke",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_pending_deposit",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 150.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_pending_deposit",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_detached",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_detached",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_detached_balance_sign",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_detached_balance_sign",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_merged_text",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_merged_text",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_merged_words",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_merged_words",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_mismatch",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_mismatch",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_value_before_page_break",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 130.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_value_before_page_break",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "generic_opening_control_is_metadata",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.canonical[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.canonical[2].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.persisted_preview[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.persisted_preview[2].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.persisted_rows[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.persisted_rows[2].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.preview[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.preview[2].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.rows[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.rows[2].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.canonical[0].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.canonical[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.persisted_preview[0].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.persisted_preview[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.persisted_rows[0].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.persisted_rows[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.preview[0].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.preview[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.rows[0].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.rows[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    }
+  ]
+},
+{
+  "reference_commit": "26d1b7b231daa09d69d68ee0fcfed515cef8ec4b",
+  "candidate_app_tree": "a6b8917b5227976fab6fec9f4386980ad2eba3ca",
+  "approved_by": "Product owner: approved current local PRO version for release on 2026-12-13",
+  "approval_reference": "docs/pro-release-2026-12-13.md#compatibilidade-da-extração",
+  "reason": "Release authorization covers the already approved local version 9a84c0b. Only existing printed-balance metadata and optional null net_yield fields are added; dates, amounts, signs, transaction counts and exported financial rows are unchanged.",
+  "differences": [
+    {
+      "case": "bb_duplicate_printed_opening",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 150.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_duplicate_printed_opening",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_native_pending_marker_balance",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_native_pending_marker_balance",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_complete_amount_trailing_mark",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 150.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_complete_amount_trailing_mark",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_overlapping_sign_stroke",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 95.55,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_overlapping_sign_stroke",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_pending_deposit",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 150.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_ocr_pending_deposit",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_detached",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_detached",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_detached_balance_sign",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_detached_balance_sign",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_merged_text",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_merged_text",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_merged_words",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_merged_words",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_mismatch",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 350.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_pending_marker_mismatch",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_value_before_page_break",
+      "path": "$.metrics.printed_closing_balance",
+      "before": null,
+      "after": 130.0,
+      "change": "added"
+    },
+    {
+      "case": "bb_value_before_page_break",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "generic_opening_control_is_metadata",
+      "path": "$.metrics.printed_opening_balance",
+      "before": null,
+      "after": 100.0,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.canonical[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.canonical[2].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.persisted_preview[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.persisted_preview[2].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.persisted_rows[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.persisted_rows[2].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.preview[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.preview[2].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.rows[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicoob_split_balance_True",
+      "path": "$.rows[2].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.canonical[0].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.canonical[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.persisted_preview[0].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.persisted_preview[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.persisted_rows[0].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.persisted_rows[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.preview[0].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.preview[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.rows[0].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    },
+    {
+      "case": "sicredi_combined_True",
+      "path": "$.rows[1].balance_check.net_yield",
+      "before": null,
+      "after": null,
+      "change": "added"
+    }
+  ]
+}
 ]

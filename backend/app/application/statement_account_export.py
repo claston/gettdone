@@ -80,13 +80,15 @@ def refresh_edited_account_rows(preview_rows, report_rows, block_ids):
         running = {}
         for row in rows:
             scope = row.statement_account
-            if not scope or scope["block_id"] not in block_ids:
+            if not scope or scope.get("block_id") not in block_ids:
                 continue
             row.statement_account = {**scope, "controls_validated": False}
             row.warning_types = list(dict.fromkeys([*row.warning_types, "manual_review_recommended", "statement_account_edited"]))
-            key = scope["block_id"]
+            key = scope.get("block_id")
             if key not in running:
-                running[key] = Decimal(str(scope["opening_balance"])) if scope.get("opening_balance") is not None else None
+                # Older reviews can identify an account without independent
+                # statement blocks. Never combine their balances under a fake block.
+                running[key] = Decimal(str(scope["opening_balance"])) if key and scope.get("opening_balance") is not None else None
             if not row.is_deleted and running[key] is not None:
                 running[key] += Decimal(str(row.amount))
             row.running_balance = float(running[key]) if running[key] is not None else None

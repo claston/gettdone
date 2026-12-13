@@ -46,10 +46,13 @@ def unidentified(database, storage, suffix, *, rows=None):
     path.write_text(json.dumps(content), encoding="utf-8")
     record, _ = add_document(database, suffix=suffix, rows=rows, context=False,
         source={"confidence": "missing"}, completion=CanonicalCompletion(database[0], storage))
+    # Model a receipt retained from the old experience. New independent
+    # conversions deliberately no longer create these registrations.
+    ReceivedStatements(database[0].test_access.db, database[4]).receive(record)
     return record, content, path
 
 
-def test_three_confirmations_publish_all_months_once_and_preserve_source(database, tmp_path):
+def test_three_legacy_confirmations_preserve_source_without_financial_acceptance(database, tmp_path):
     repo, scope, original, _, batches, _ = database
     storage, _, receipts = setup_recovery(database, tmp_path)
     records = []
@@ -65,9 +68,8 @@ def test_three_confirmations_publish_all_months_once_and_preserve_source(databas
         assert current.result.payload["analysis"]["preview_transactions"] == rows
         assert current.expires_at == record.expires_at
         central = FinancialCenterService(repo).month(scope.actor_id, scope.client_id, month=date(2026, month, 1))
-        assert len(central["movements"]) == 1
-        assert central["movements"][0]["source"]["analysis_id"] == content["analysis_id"]
-        assert central["movements"][0]["source"]["page"] == 2
+        assert central["movements"] == []
+        assert current.result.payload["analysis"]["preview_transactions"][0]["source_page"] == 2
     receipts.sync(scope.actor_id)
     receipts.sync(scope.actor_id)
     with repo._connect() as conn:
@@ -107,7 +109,7 @@ def test_refresh_recovers_already_confirmed_statement_preserving_edits(database,
                                 (content["analysis_id"],)).fetchone()["baseline"]
         assert baseline["edit_operations"] == content["edit_operations"]
     central = FinancialCenterService(repo).month(scope.actor_id, scope.client_id, month=date(2026, 4, 1))
-    assert central["movements"][0]["amount"] == "-12.75"
+    assert central["movements"] == []
     revised = repo.apply(imported_scope, [{"row_id": "stable", "date": "2026-04-03", "description": "Nova revisão", "credit": 20}],
                          expected_version=1, operation_id="after-import", channel="pro")
     assert revised["version"] == 2
@@ -229,8 +231,7 @@ def test_s3_recovery_uses_latest_remote_state_and_preserves_delete_insert_and_an
     assert imported["preview_transactions"] == content["preview_transactions"]
     assert json.loads(client.objects[key])["authority"] == "canonical_pending"
     result = FinancialCenterService(repo).month(scope.actor_id, scope.client_id, month=date(2026, 4, 1))
-    assert [row["amount"] for row in result["movements"]] == ["7.25"]
-    assert result["movements"][0]["source"]["page"] is None
+    assert result["movements"] == []
 
 
 def test_recovery_waits_for_other_api_publication_and_retains_its_edit(database, tmp_path):
@@ -321,10 +322,10 @@ def test_http_edit_confirm_central_replay_export_and_negative_paths(database, tm
         confirmation = client.post(f"/api/pro/receipts/documents/{record.job.job_id}/confirm", json={
             "expected_version": 0, "name": "Cliente", "client_id": scope.client_id})
         assert confirmation.status_code == 200, confirmation.text
-        central = client.get(f"/api/pro/financial-center/clients/{scope.client_id}")
+        central = client.get(f"/api/pro/financial-center/clients/{scope.client_id}?month=2026-04")
         assert central.status_code == 200, central.text
         assert central.json()["month"] == "2026-04"
-        assert central.json()["movements"][0]["amount"] == "-19.25"
+        assert central.json()["movements"] == []
         assert client.post(edit_path, json=edit).json()["version"] == 1
         assert client.get(edit_path + "/operations/http-before").status_code == 200
         assert client.get(f"/api/pro/receipts/clients/{scope.client_id}/workspace").status_code == 200
@@ -356,7 +357,7 @@ def test_http_interruption_reports_saved_identity_and_refresh_recovers(database,
         assert client.get("/api/pro/receipts").json()["pending_count"] == 0
         repo.failure_hook = None
         assert client.post("/api/pro/receipts/refresh").status_code == 200
-        assert len(client.get(f"/api/pro/financial-center/clients/{scope.client_id}").json()["movements"]) == 1
+        assert client.get(f"/api/pro/financial-center/clients/{scope.client_id}").json()["movements"] == []
 
 
 def test_recovery_rollout_is_explicit_and_disabled_by_default(monkeypatch):
@@ -452,13 +453,13 @@ def test_refresh_isolates_problematic_origin_and_recovers_older_valid_document(d
             assert batches.get(good.job.job_id).result.payload["authority"] == "postgres_v1"
             assert "authority" not in batches.get(bad.job.job_id).result.payload
             central = client.get(f"/api/pro/financial-center/clients/{scope.client_id}").json()
-            assert len(central["movements"]) == 1
-            assert central["legacy_sources"] == 1
+            assert central["movements"] == []
+            assert central["legacy_sources"] == 0
         if problem == "transient":
             assert json.loads(path.read_text(encoding="utf-8"))["authority"] == "canonical_pending"
             monkeypatch.setattr(storage, "fence_canonical_analysis", original)
             assert client.post("/api/pro/receipts/refresh").json()["recovery_issues"] == []
-            assert len(client.get(f"/api/pro/financial-center/clients/{scope.client_id}").json()["movements"]) == 2
+            assert client.get(f"/api/pro/financial-center/clients/{scope.client_id}").json()["movements"] == []
 
 
 @pytest.mark.real_http

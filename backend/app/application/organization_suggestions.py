@@ -25,6 +25,11 @@ def _name(value):
                            if not unicodedata.combining(c)).casefold().split())
 
 
+def same_holder_name(value, client):
+    name = _name(value)
+    return bool(name and name in {_name(client.get("name")), _name(client.get("trade_name"))})
+
+
 def build_source_evidence(analysis: dict) -> dict:
     """Capture once, before export-account settings or reviewed transactions can change."""
     financial = analysis.get("financial_document") or {}
@@ -51,16 +56,18 @@ def build_source_evidence(analysis: dict) -> dict:
 
 def suggest_organization(source: dict, catalog: dict) -> dict:
     clients, accounts = [], []
-    tax, name = source.get("holder_tax_id"), _name(source.get("holder_name"))
+    tax, name = source.get("holder_tax_id"), source.get("holder_name")
     for client in catalog["clients"]:
-        if tax:
-            basis = "holder_tax_id" if tax == client.get("tax_id") else None
+        client_tax = _identifier(client.get("tax_id"))
+        if tax and tax == client_tax:
+            basis = "holder_tax_id"
+        elif (not tax or not client_tax) and same_holder_name(name, client):
+            basis = "holder_name"
         else:
-            basis = "holder_name" if name and name in {_name(client.get("name")), _name(client.get("trade_name"))} else None
-        if basis:
-            clients.append({"id": client["id"], "basis": basis,
-                            "evidence": f"CPF/CNPJ do titular: {tax}" if tax else f"Nome do titular: {source['holder_name']}",
-                            "confidence": "strong" if tax else "name"})
+            continue
+        clients.append({"id": client["id"], "basis": basis,
+                        "evidence": f"CPF/CNPJ do titular: {tax}" if basis == "holder_tax_id" else f"Nome do titular: {name}",
+                        "confidence": "strong" if basis == "holder_tax_id" else "name"})
     bank, branch, number = (_identifier(source.get(field)) for field in ("bank_code", "branch", "account_number"))
     if bank and bank != "000" and branch and number:
         for account in catalog["accounts"]:
@@ -72,7 +79,10 @@ def suggest_organization(source: dict, catalog: dict) -> dict:
                 evidence = f"Conta de origem: banco {source['bank_code']}, agência {source['branch']}, conta {source['account_number']}."
                 accounts.append({"id": account["id"], "client_id": account["client_id"], "basis": "source_account",
                                  "evidence": evidence, "confidence": "strong"})
-                if not any(c["id"] == account["client_id"] for c in clients):
+                name_match = next((c for c in clients if c["id"] == account["client_id"]), None)
+                if name_match and name_match["basis"] == "holder_name":
+                    name_match.update(basis="source_account", evidence=evidence, confidence="strong")
+                elif name_match is None:
                     clients.append({"id": account["client_id"], "basis": "source_account", "evidence": evidence,
                                     "confidence": "strong"})
     for candidates in (clients, accounts):

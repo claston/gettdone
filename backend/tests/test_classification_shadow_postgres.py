@@ -35,7 +35,8 @@ def test_shadow_is_idempotent_isolated_and_invalidates_on_edit(database):
     with pytest.raises(AnalysisNotFoundError):
         service.read(scope.actor_id, "another-client", first["id"])
     fiscal.repo.apply(scope, [{"movement_id": movement, "date": "2026-04-01", "description": "Changed", "credit": 11}],
-                     expected_version=1, operation_id="shadow-source-edit", channel="pro")
+                     expected_version=1, operation_id="shadow-source-edit", channel="pro",
+                     editing_context="financial", correction_reason="Correct the reviewed source")
     assert service.read(scope.actor_id, scope.client_id, first["id"])["stale"]
     with pytest.raises(AnalysisEditConflictError):
         service.evaluate(scope.actor_id, scope.client_id, first["id"], item_id=movement, verdict="agree")

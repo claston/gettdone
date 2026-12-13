@@ -1,7 +1,4 @@
-import { notFound } from "next/navigation";
-import { LiveFinancialCenter } from "@/components/financial/live-financial-center";
-import { financialCenterVisible } from "@/config/product-visibility";
-
+import { redirect } from "next/navigation";
 export default async function Page({
   params,
   searchParams,
@@ -9,18 +6,11 @@ export default async function Page({
   params: Promise<{ clientId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  if (!financialCenterVisible) notFound();
   const { clientId } = await params;
-  const values = await searchParams;
-  const query = new URLSearchParams();
-  for (const key of ["month", "accounts", "day", "tab", "pending"]) {
-    if (typeof values[key] === "string") query.set(key, values[key]);
-  }
-  return (
-    <LiveFinancialCenter
-      key={clientId}
-      clientId={clientId}
-      initialQuery={query.toString()}
-    />
-  );
+  const previous = await searchParams;
+  const query = new URLSearchParams({ area: "finance", client: clientId });
+  if (typeof previous.month === "string") query.set("from", previous.month);
+  if (typeof previous.account === "string")
+    query.set("account", previous.account);
+  redirect(`/central?${query}`);
 }
