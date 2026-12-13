@@ -12,6 +12,44 @@ npm run dev
 
 Abra `http://localhost:3000/demo/review/batch-setembro-2026` para acessar o vertical slice completo com dados de demonstração, sem depender do backend.
 
+### Nova Central — módulos independentes
+
+A experiência E3 de desenvolvimento, em `/central`, oferece três opções no
+seletor lateral, também acessível pelo menu no celular:
+
+- **Central de Documentos**: importa arquivos para identificação, conferência e
+  envio explícito ao Financeiro.
+- **Central Financeira**: consulta os movimentos enviados por empresa.
+- **Conversor**: abre `/conversions`, com upload, lotes, revisão e download
+  existentes, sem exigir a escolha de um cliente. O menu do Conversor permite
+  retornar à **Central de Documentos**.
+
+O acesso ao Conversor não abre a importação documental nem envia movimentos ao
+Financeiro. A importação da Central mantém `purpose=financial_import`; o Conversor
+mantém seu contrato atual. Não há nova flag, migração ou mudança de plano para
+exibir o atalho. As permissões e os requisitos existentes de cada operação
+continuam sendo verificados pelo backend.
+
+Para conferir em desenvolvimento, use uma branch que contenha a implementação
+E3 e esta alteração, conectada à API de desenvolvimento compatível:
+
+```powershell
+cd pro
+$env:NEXT_PUBLIC_API_URL = '/'
+$env:BACKEND_API_URL = 'http://127.0.0.1:8105' # API local previamente iniciada
+npm.cmd run dev -- --hostname 127.0.0.1 --port 3203
+```
+
+Abra `http://127.0.0.1:3203/central`, entre com sua conta de desenvolvimento e
+selecione **Conversor**. Se houver um servidor rodando outro checkout, atualize
+o checkout servido e reinicie o frontend. Para `next start`, faça também um novo
+build. Iniciar somente o Next não inicia a API. Preserve o banco e os arquivos
+do ambiente de desenvolvimento ao retomar seus serviços.
+
+Os requisitos da Central e do ambiente local estão em
+[implementação E3](../docs/e3-product-implementation.md). A demonstração financeira
+antiga descrita abaixo não habilita a nova Central.
+
 ### Central Financeira — OFX-65
 
 O protótipo fica desligado por padrão. Para executar a demonstração local:

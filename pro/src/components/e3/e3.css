@@ -241,12 +241,22 @@
   gap: 4px;
   margin-bottom: 27px;
 }
-.w-area-switch button {
+.w-area-switch button,
+.w-area-switch a {
   text-align: left;
   padding: 11px 12px;
   border-radius: 6px;
   font-size: 0.875rem;
   color: #666879;
+  text-decoration: none;
+}
+.w-area-switch a:hover {
+  background: #efecfa;
+  color: #51449e;
+}
+.w-area-switch a:focus-visible {
+  outline: 2px solid #6254b8;
+  outline-offset: 2px;
 }
 .w-area-switch .active {
   background: #fff;
