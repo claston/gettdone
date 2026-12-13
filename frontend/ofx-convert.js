@@ -1120,6 +1120,7 @@
     state.feedback = null;
     feedbackPanel.classList.add("hidden");
     if (window.OfxCoursePromotion) window.OfxCoursePromotion.hide();
+    if (window.OfxAcquisitionSurvey) window.OfxAcquisitionSurvey.hide();
     state.restoredFileMeta = null;
     state.previewRows = [];
     state.originalRows = [];
@@ -2884,6 +2885,10 @@
     if (!processingId) return;
     feedbackPanel.classList.add("hidden");
     state.feedback = null;
+    if (window.OfxAcquisitionSurvey) {
+      const surveyed = await window.OfxAcquisitionSurvey.show(processingId, state.quotaMode);
+      if (surveyed || processingId !== (state.processingId || state.analysisId)) return;
+    }
     if (window.OfxCoursePromotion) {
       const promoted = await window.OfxCoursePromotion.show(processingId, state.quotaMode);
       if (promoted || processingId !== (state.processingId || state.analysisId)) return;

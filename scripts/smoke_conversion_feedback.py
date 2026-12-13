@@ -32,7 +32,9 @@ def check_converter(browser, width, count, filename):
         if source.is_file():
             mime = {".js": "application/javascript", ".css": "text/css", ".html": "text/html"}.get(source.suffix, "image/png")
             content = source.read_bytes()
-            # Exercise the supported rollback switch while the affiliate experiment is active.
+            # Exercise the legacy quality survey when acquisition research is disabled.
+            if source.name == "acquisition-survey.js":
+                content = b""
             if source.name == "course-promotion.js":
                 content = content.replace(b"const ENABLED = true;", b"const ENABLED = false;")
             request.fulfill(body=content, content_type=mime)

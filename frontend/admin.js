@@ -181,6 +181,7 @@
     if (!isAuthenticated) {
       activeUsersGeneration++;
       dashboardGeneration++;
+      document.getElementById("dashboard-acquisition")?.replaceChildren();
       dashboardOverviewReady = false;
       resetDashboardDetails();
     }
@@ -1157,6 +1158,77 @@
     return { response, payload };
   }
 
+  async function loadAcquisitionSurvey(days, identityType, generation) {
+    const container = document.getElementById("dashboard-acquisition");
+    if (!container) return;
+    container.textContent = "Carregando pesquisa...";
+    function node(tag, text) {
+      const result = document.createElement(tag);
+      result.textContent = text;
+      return result;
+    }
+    try {
+      const { response, payload } = await apiRequest(`/admin/acquisition-survey?days=${encodeURIComponent(days)}&identity_type=${encodeURIComponent(identityType)}`);
+      if (generation !== dashboardGeneration) return;
+      if (!response.ok || payload.survey_id !== "acquisition_v1") {
+        if (response.status === 401 || response.status === 403) setAuthenticatedView(false);
+        throw new Error("survey_unavailable");
+      }
+      container.replaceChildren();
+      const totals = node("p", `Convites vistos: ${payload.exposed} · Iniciadas: ${payload.started} · Concluídas: ${payload.completed} · Dispensadas: ${payload.dismissed}`);
+      container.appendChild(totals);
+      container.appendChild(node("p", "Iniciadas incluem quem preferiu não responder a uma pergunta. Concluídas percorreram as 5 perguntas; dispensadas podem ter respostas parciais. Os grupos se sobrepõem."));
+      if (!payload.exposed) {
+        container.appendChild(node("p", "Ainda não há convites registrados neste período e filtro."));
+        return;
+      }
+      const labels = {};
+      for (const question of payload.questions) {
+        labels[question.id] = { skip: "Preferiu não responder" };
+        const details = document.createElement("details");
+        details.appendChild(node("summary", `${question.title} (${question.answered} ${question.answered === 1 ? "resposta" : "respostas"})`));
+        const list = document.createElement("ul");
+        for (const option of question.options) {
+          labels[question.id][option.value] = option.label;
+          if (option.count) list.appendChild(node("li", `${option.label}: ${option.count}`));
+        }
+        if (!question.answered) details.appendChild(node("p", "Sem respostas nesta pergunta."));
+        details.appendChild(list);
+        container.appendChild(details);
+      }
+      container.appendChild(node("p", "As contagens de cada pergunta incluem respostas parciais e excluem ‘Prefiro não responder’."));
+      if (payload.segments.length) {
+        const wrap = document.createElement("div");
+        wrap.className = "dashboard-table-wrap";
+        const table = document.createElement("table");
+        table.className = "dashboard-table";
+        table.appendChild(node("caption", `Até ${payload.segment_limit} combinações mais frequentes entre pesquisas concluídas`));
+        const head = document.createElement("thead");
+        const heading = document.createElement("tr");
+        ["Perfil", "Tarefa", "Frequência", "Solução anterior", "Origem declarada", "Respostas"].forEach(function (label) {
+          const th = node("th", label);
+          th.scope = "col";
+          heading.appendChild(th);
+        });
+        head.appendChild(heading);
+        const body = document.createElement("tbody");
+        for (const segment of payload.segments) {
+          const row = document.createElement("tr");
+          ["role", "task", "frequency", "alternative", "source"].forEach(function (field) {
+            row.appendChild(node("td", labels[field][segment[field]] || "Sem resposta"));
+          });
+          row.appendChild(node("td", String(segment.count)));
+          body.appendChild(row);
+        }
+        table.append(head, body);
+        wrap.appendChild(table);
+        container.appendChild(wrap);
+      }
+    } catch (_error) {
+      if (generation === dashboardGeneration) container.textContent = "Não foi possível carregar a pesquisa. Use Atualizar para tentar novamente.";
+    }
+  }
+
   async function loadDashboard() {
     if (!dashboardPeriodNode || !dashboardIdentityTypeNode) return;
     const generation = ++dashboardGeneration;
@@ -1169,6 +1241,7 @@
     });
     const days = String(dashboardPeriodNode.value || "30");
     const identityType = String(dashboardIdentityTypeNode.value || "all");
+    void loadAcquisitionSurvey(days, identityType, generation);
     const courseId = dashboardCourseId?.value || "reforma";
     setDashboardStatus("Carregando indicadores...", null);
     if (dashboardRefreshBtn) dashboardRefreshBtn.disabled = true;
