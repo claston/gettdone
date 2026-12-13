@@ -15,6 +15,7 @@ from psycopg.types.json import Jsonb
 from app.application.canonical_movements import MovementScope
 from app.application.canonical_pro import CanonicalProService
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError
+from app.application.financial_visibility import accepted_source_sql
 from app.application.pro_financial_policy import (
     CATEGORIES,
     classify_tax_payment,
@@ -63,7 +64,8 @@ class ProFiscalService:
         row = conn.execute(
             f"""SELECT m.*,a.job_id FROM {self.repo.p}bank_movements m
             JOIN {self.repo.p}canonical_analyses a ON a.analysis_id=m.analysis_id
-            WHERE m.id=%s AND m.organization_id=%s AND m.client_id=%s {"" if allow_deleted else "AND NOT m.is_deleted"}""",
+            WHERE {accepted_source_sql(self.repo.p)} AND m.id=%s AND m.organization_id=%s AND m.client_id=%s
+                {"" if allow_deleted else "AND NOT m.is_deleted"}""",
             (UUID(str(movement_id)), client["organization_id"], client["id"]),
         ).fetchone()
         if not row:
@@ -487,11 +489,14 @@ class ProFiscalService:
                 ).fetchall()
                 if any(possible_duplicate_note(note, other["payload"]) for other in peers):
                     raise ValueError("Há uma possível duplicata documental. Confira as notas antes de vincular.")
-                # Stale allocations still reserve their amounts until explicitly
-                # undone. Editing a source never silently releases a payment.
+                # Stale allocations of accepted imports still reserve their amounts.
+                # Converter links belong to the retired workflow, not this ledger.
                 links = conn.execute(
-                    f"""SELECT * FROM {self.repo.p}pro_fiscal_links WHERE state='confirmed'
-                    AND (document_id=%s OR movement_id=%s) FOR UPDATE""",
+                    f"""SELECT l.* FROM {self.repo.p}pro_fiscal_links l
+                    JOIN {self.repo.p}bank_movements m ON m.id=l.movement_id
+                    JOIN {self.repo.p}canonical_analyses a ON a.analysis_id=m.analysis_id
+                    WHERE l.state='confirmed' AND {accepted_source_sql(self.repo.p)}
+                    AND (l.document_id=%s OR l.movement_id=%s) FOR UPDATE OF l""",
                     (doc["id"], movement["id"]),
                 ).fetchall()
                 if any(link["document_id"] == doc["id"] and link["movement_id"] == movement["id"] for link in links):
@@ -609,7 +614,9 @@ class ProFiscalService:
                      JOIN {self.repo.p}canonical_analyses oa ON oa.analysis_id=other.analysis_id
                      WHERE other.organization_id=m.organization_id AND other.client_id=m.client_id
                      AND other.account_id IS NOT DISTINCT FROM m.account_id AND other.movement_date=m.movement_date
-                     AND NOT other.is_deleted AND oa.expires_at>clock_timestamp()) AS possible_duplicate
+                     AND {accepted_source_sql(self.repo.p, "oa")}
+                     AND NOT other.is_deleted AND oa.read_enabled AND oa.ui_enabled
+                     AND oa.expires_at>clock_timestamp()) AS possible_duplicate
                 FROM {self.repo.p}bank_movements m
                 JOIN {self.repo.p}canonical_analyses a ON a.analysis_id=m.analysis_id
                 JOIN {self.repo.p}conversion_jobs j ON j.job_id=a.job_id AND j.result_analysis_id=a.analysis_id
@@ -618,6 +625,7 @@ class ProFiscalService:
                 LEFT JOIN {self.repo.p}pro_movement_classifications c ON c.movement_id=m.id
                 WHERE m.organization_id=%s AND m.client_id=%s AND x.client_id=m.client_id
                     AND a.client_id=m.client_id AND a.read_enabled AND a.ui_enabled AND NOT m.is_deleted
+                    AND {accepted_source_sql(self.repo.p)}
                     AND j.status='completed' AND b.identity_type='user' AND b.identity_id=%s
                     AND j.identity->>'identity_type'='user' AND j.identity->>'identity_id'=%s
                     AND LEAST(a.expires_at,j.expires_at,b.expires_at)>clock_timestamp()
@@ -654,6 +662,7 @@ class ProFiscalService:
                 JOIN {self.repo.p}conversion_batches b ON b.batch_id=j.batch_id
                 JOIN {self.repo.p}pro_conversion_contexts x ON x.job_id=a.job_id AND x.organization_id=a.organization_id
                 WHERE l.organization_id=%s AND l.client_id=%s AND l.state='confirmed'
+                    AND {accepted_source_sql(self.repo.p)}
                     AND j.status='completed' AND b.identity_type='user' AND b.identity_id=%s
                     AND j.identity->>'identity_type'='user' AND j.identity->>'identity_id'=%s
                     AND LEAST(d.expires_at,a.expires_at,j.expires_at,b.expires_at)>clock_timestamp()
@@ -736,7 +745,7 @@ class ProFiscalService:
                     JOIN {self.repo.p}conversion_jobs j ON j.job_id=a.job_id
                     JOIN {self.repo.p}conversion_batches b ON b.batch_id=j.batch_id
                     JOIN {self.repo.p}pro_conversion_contexts x ON x.job_id=a.job_id AND x.organization_id=a.organization_id
-                    WHERE m.id=ANY(%s) AND NOT m.is_deleted AND a.read_enabled AND a.ui_enabled
+                    WHERE {accepted_source_sql(self.repo.p)} AND m.id=ANY(%s) AND NOT m.is_deleted AND a.read_enabled AND a.ui_enabled
                     AND m.client_id=%s AND a.client_id=m.client_id AND x.client_id=m.client_id
                     AND m.organization_id=%s AND j.result_analysis_id=a.analysis_id AND j.status='completed'
                     AND b.identity_type='user' AND b.identity_id=%s

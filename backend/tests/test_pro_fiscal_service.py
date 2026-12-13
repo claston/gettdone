@@ -92,6 +92,8 @@ def test_revised_movement_invalidates_classification_and_link(database):
         expected_version=1,
         operation_id="edit",
         channel="pro",
+        editing_context="financial",
+        correction_reason="Test correction",
     )
     result = service.workspace(scope.actor_id, scope.client_id, month="2026-04")
     assert result["movements"][0]["classification"]["state"] == "review_required"

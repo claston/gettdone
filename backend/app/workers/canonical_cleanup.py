@@ -4,6 +4,7 @@ Wire to the deployment's existing maintenance scheduler before enrolling a cohor
 It only removes documents expired under their original analysis/job/batch TTL.
 """
 from app.application.canonical_artifacts import CanonicalCleanupService
+from app.application.financial_preparation_cleanup import cleanup_financial_preparation
 from app.application.office_documents import OfficeReviews
 from app.application.paid_document_cleanup import PaidDocumentCleanup
 
@@ -27,7 +28,8 @@ def handler(event=None, context=None):
     storage = (get_async_conversion_report_service() or get_report_service()).storage
     removed = CanonicalCleanupService(service.repository, service.artifacts.objects, storage).run()
     documents = PaidDocumentCleanup(service.repository, get_conversion_batch_document_store(), storage).run()
-    return {"expired_analyses_removed": removed, "expired_pro_documents_removed": documents}
+    return {"expired_analyses_removed": removed, "expired_pro_documents_removed": documents,
+            **cleanup_financial_preparation(service.repository)}
 
 
 def worker_handler():
@@ -58,7 +60,8 @@ def worker_handler():
             conn.execute(f'DELETE FROM {repo.p}{table} WHERE expires_at::timestamptz<=clock_timestamp()')
     removed = CanonicalCleanupService(repo, canonical_objects(storage), storage).run()
     documents = PaidDocumentCleanup(repo, originals, storage).run()
-    return {'expired_analyses_removed': removed, 'expired_pro_documents_removed': documents}
+    return {'expired_analyses_removed': removed, 'expired_pro_documents_removed': documents,
+            **cleanup_financial_preparation(repo)}
 
 
 if __name__ == "__main__":

@@ -80,6 +80,7 @@ from app.application.parsers.pdf.caixa_manager_ocr import is_caixa_manager
 from app.application.parsers.pdf.empty_statement import has_complete_santander_inactive_summary, has_explicit_no_activity
 from app.application.parsers.pdf.generic_title_reports import MESSAGE as TITLE_REPORT_VALIDATION_MESSAGE
 from app.application.parsers.pdf.generic_title_reports import parse_native_title_report, parse_ocr_title_report
+from app.application.parsers.pdf.grouped_description import apply_positioned_descriptions, extend_grouped_description
 from app.application.parsers.pdf.late_statement_variants import (
     UNICRED_CARD,
     identify_late_statement,
@@ -721,8 +722,15 @@ def _parse_pdf_transactions_strict(
         page_texts = _extract_pdf_page_texts(raw_bytes, on_ocr_progress)
     using_native_text = bool(native_pages) and page_texts == native_pages
     try:
+        context = LayoutSpecificParseContext(reference_month_year=reference_month_year, is_native_text=using_native_text)
+        if using_native_text:
+            from app.application.parsers.pdf.layout_specific.nubank_daily import NUBANK_LAYOUT, has_nubank_daily_controls
+            joined = "\n".join(page_texts)
+            if infer_pdf_layout(joined).layout_name == NUBANK_LAYOUT and has_nubank_daily_controls(joined):
+                from app.application.parsers.pdf.native_table_source import read_native_table_source
+                context = replace(context, source_extraction=read_native_table_source(raw_bytes))
         primary_result = _parse_pdf_transactions_from_page_texts(
-            page_texts, context=LayoutSpecificParseContext(reference_month_year=reference_month_year, is_native_text=using_native_text)
+            page_texts, context=context,
         )
     except InvalidFileContentError as native_parse_error:
         if isinstance(
@@ -774,7 +782,7 @@ def _parse_pdf_transactions_strict(
     if primary_result.financial_document is not None:
         return _with_parse_observability(primary_result, textract_attempted=textract_attempted,
                                          native_text_detected=native_text_detected)
-    if using_native_text:
+    if using_native_text and (context.source_extraction is None or primary_result.parse_metrics.get("selected_parser") == "grouped"):
         primary_result = _maybe_upgrade_native_parse_with_layout_text(raw_bytes=raw_bytes, baseline_result=primary_result)
     primary_result = _with_parse_observability(
         primary_result,
@@ -1732,7 +1740,7 @@ def _parse_statement_page_texts(
             parsed_rows=specialized_rows,
             tabular_profile=layout_profile,
         )
-        return _build_pdf_parse_result(
+        result = _build_pdf_parse_result(
             parsed_rows=specialized_rows,
             layout=layout,
             layout_profile=layout_profile,
@@ -1754,7 +1762,9 @@ def _parse_statement_page_texts(
             columnar_candidates_count=0,
             columnar_transactions_count=0,
             balance_checkpoints=specialized_balance_checkpoints,
+            validate_running_balances=not specialized_selection.metrics.get("printed_net_yield"),
         )
+        return replace(result, parse_metrics={**result.parse_metrics, **specialized_selection.metrics})
     from app.application.parsers.pdf.statement_control_rows import movement_candidates
 
     grouped_rows = movement_candidates((_parse_grouped_statement_lines(lines, layout_profile=layout_profile), 0))[0]
@@ -1770,10 +1780,14 @@ def _parse_statement_page_texts(
             layout_profile=profile,
         )),
     )
-    parsed_rows = _normalize_asaas_parsed_rows(
-        selection.rows,
-        layout_name=layout.layout_name,
-    )
+    parsed_rows = selection.rows
+    if selection.selected_parser == "grouped" and preserve_layout_spacing and context and context.is_native_text:
+        positioned_rows = _parse_grouped_statement_lines(
+            lines, layout_profile=layout_profile, has_native_layout_spacing=True,
+        )
+        positioned_rows = movement_candidates((positioned_rows, 0))[0]
+        parsed_rows = apply_positioned_descriptions(parsed_rows, positioned_rows)
+    parsed_rows = _normalize_asaas_parsed_rows(parsed_rows, layout_name=layout.layout_name)
     parsed_rows = _adjust_forward_year_rollover_rows(parsed_rows, line_texts=_extract_line_texts(lines))
     selected_parser = selection.selected_parser
     balance_checkpoints = (
@@ -2201,6 +2215,7 @@ def _build_pdf_parse_result(
     multiline_coverage_gain: int = 0,
     multiline_conflict_count: int = 0,
     balance_checkpoints: dict[int, float] | None = None,
+    validate_running_balances: bool = True,
 ) -> PdfParseResult:
     from app.application.parsers.pdf.statement_control_rows import is_opening_control
 
@@ -2242,7 +2257,7 @@ def _build_pdf_parse_result(
     balance_checked_count, balance_failed_count = annotate_balance_consistency(
         canonical_transactions,
         balance_checkpoints=balance_checkpoints,
-    )
+    ) if validate_running_balances else (0, 0)
     canonical_quality_metrics = build_canonical_quality_metrics(canonical_transactions)
     parse_metrics = build_pdf_parse_metrics(
         page_count=page_count,
@@ -2411,7 +2426,10 @@ def _extract_leading_date_candidate(raw_line: str) -> str | None:
 
 
 def _parse_grouped_statement_lines(
-    lines: list[_PdfLine], *, layout_profile: DeclarativeLayoutProfile | None = None
+    lines: list[_PdfLine],
+    *,
+    layout_profile: DeclarativeLayoutProfile | None = None,
+    has_native_layout_spacing: bool = False,
 ) -> list[_ParsedTransaction]:
     transactions: list[_ParsedTransaction] = []
     current_date: str | None = None
@@ -2429,8 +2447,11 @@ def _parse_grouped_statement_lines(
     skipping_repeated_page_header = False
     last_attached_running_balance_line: tuple[int, int, int] | None = None
     contact_footer_page: int | None = None
+    description_end_index = -1
 
     for index, line in enumerate(lines):
+        if index <= description_end_index:
+            continue
         if current_page_number is None:
             description_parts = _flush_grouped_description_continuation(
                 transactions=transactions,
@@ -2686,6 +2707,10 @@ def _parse_grouped_statement_lines(
                     transaction=inherited_date_transaction,
                     running_balance=inherited_date_transaction.running_balance,
                     previous_running_balance=previous_running_balance,
+                )
+            if has_native_layout_spacing:
+                inherited_date_transaction, description_end_index = extend_grouped_description(
+                    inherited_date_transaction, lines, index,
                 )
             transactions.append(inherited_date_transaction)
             last_transaction_index = len(transactions) - 1
@@ -4679,6 +4704,14 @@ def _maybe_upgrade_native_parse_with_layout_text(*, raw_bytes: bytes, baseline_r
 def _should_prefer_layout_text_result(*, candidate: PdfParseResult, baseline: PdfParseResult) -> bool:
     if len(candidate.transactions) != len(baseline.transactions):
         return False
+    if candidate.parse_metrics.get("selected_parser") == "grouped":
+        candidate_rows = candidate.canonical_transactions or []
+        baseline_rows = baseline.canonical_transactions or []
+        return (
+            any(row.source_line_refs for row in candidate_rows)
+            and [(row.date, row.amount, row.source_page) for row in candidate_rows]
+            == [(row.date, row.amount, row.source_page) for row in baseline_rows]
+        )
     if str(candidate.parse_metrics.get("selected_parser")) != "tabular":
         return False
     if str(baseline.parse_metrics.get("selected_parser")) == "tabular":

@@ -45,10 +45,18 @@ function BalanceEquation({
           movimentos para chegar ao saldo anterior.
         </p>
       )}
+      {statement && !!check.netYield && (
+        <p>Rendimento líquido do resumo {money(check.netYield)}.</p>
+      )}
       <p className="balance-calculation">
         {money(check.referenceBalance)} {backwards ? "−" : "+"}{" "}
         {money(check.creditsTotal)} {backwards ? "+" : "−"}{" "}
-        {money(check.debitsTotal)} = {money(check.expectedBalance)}
+        {money(check.debitsTotal)}
+        {statement &&
+          !!check.netYield &&
+          ` ${check.netYield < 0 ? "−" : "+"} ${money(Math.abs(check.netYield))}`}
+        {" = "}
+        {money(check.expectedBalance)}
       </p>
       {showResult && (
         <>

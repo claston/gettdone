@@ -70,7 +70,8 @@ def test_native_pdf_processing_identifies_holder_and_original_report_stays_avail
             receipt_recorder=ReceivedStatements(access.db).receive)
         with LoopbackClient(base_url=base, headers={"Authorization": f"Bearer {token}",
             "Origin": "http://localhost:3000", "X-OFX-Pro-Client": "web"}) as client:
-            response = client.post("/api/pro/conversion-batches", headers={"Idempotency-Key": "holder-pdf"}, json={"files": [
+            response = client.post("/api/pro/conversion-batches", headers={"Idempotency-Key": "holder-pdf"},
+                json={"purpose": "financial_import", "files": [
                 {"filename": "titular.pdf", "content_type": "application/pdf", "size_bytes": len(raw),
                  "sha256_hex": hashlib.sha256(raw).hexdigest()}]})
             assert response.status_code == 201, response.text
@@ -135,7 +136,7 @@ def test_receipts_real_http_multi_batch_workspace_export_permissions_and_expiry(
                 batches.repository.mark_completed(job_id, result=ConversionJobResultReference(analysis_id=f"an_receipt_{index}", payload={
                     "organization_source": {"holder_name": "Padaria" if index < 2 else "Outro cliente",
                         "holder_tax_id": "12345678000190" if index < 2 else "11111111000111", "confidence": "strong",
-                        "bank_code": "341", "branch": "0001", "account_number": "0001234"},
+                        "bank_code": "341", "branch": "0001", "account_number": "0001234" if index < 2 else "0005678"},
                     "analysis": {"file_type": "csv", "preview_transactions": []}}))
                 receipts.receive(batches.repository.get(job_id))
                 jobs.append((batch_id, job_id))

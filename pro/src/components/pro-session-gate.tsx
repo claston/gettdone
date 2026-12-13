@@ -3,6 +3,7 @@
 import { LoaderCircle, LockKeyhole } from "lucide-react";
 import {
   createContext,
+  useCallback,
   type FormEvent,
   type ReactNode,
   useContext,
@@ -24,6 +25,7 @@ import {
 interface ProSessionContextValue {
   user: ProUser;
   logout(): Promise<void>;
+  refreshUser(): Promise<void>;
 }
 
 const ProSessionContext = createContext<ProSessionContextValue | null>(null);
@@ -43,8 +45,12 @@ export function useOptionalProSession(): ProSessionContextValue | null {
 export function ProSessionGate({
   authService,
   children,
+  title = "Entre no OFX Simples PRO",
+  description = "Use sua conta cadastrada para validar o plano e liberar a conversão em lote.",
 }: {
   authService?: ProAuthService;
+  title?: string;
+  description?: string;
   children: ReactNode;
 }) {
   const defaultService = useMemo(
@@ -63,6 +69,27 @@ export function ProSessionGate({
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ownerId = user?.user_id;
+  const refreshUser = useCallback(async () => {
+    if (!ownerId) return;
+    const updated = await activeService.currentUser();
+    // A late quota response must never restore a signed-out or different account.
+    setUser((current) => {
+      if (
+        !current ||
+        !updated ||
+        current.user_id !== ownerId ||
+        updated.user_id !== ownerId
+      )
+        return current;
+      // Refreshing unchanged usage must not redraw a large document review.
+      const keys = Object.keys(updated) as (keyof ProUser)[];
+      return keys.length === Object.keys(current).length &&
+        keys.every((key) => Object.is(current[key], updated[key]))
+        ? current
+        : updated;
+    });
+  }, [activeService, ownerId]);
 
   useEffect(() => {
     const expired = () => {
@@ -137,7 +164,7 @@ export function ProSessionGate({
 
   if (status === "authenticated" && user) {
     return (
-      <ProSessionContext.Provider value={{ user, logout }}>
+      <ProSessionContext.Provider value={{ user, logout, refreshUser }}>
         {children}
       </ProSessionContext.Provider>
     );
@@ -151,11 +178,8 @@ export function ProSessionGate({
         </span>
         <div>
           <span className="eyebrow">Acesso seguro</span>
-          <h1>Entre no OFX Simples PRO</h1>
-          <p>
-            Use sua conta cadastrada para validar o plano e liberar a conversão
-            em lote.
-          </p>
+          <h1>{title}</h1>
+          <p>{description}</p>
         </div>
 
         <form

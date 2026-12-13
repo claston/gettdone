@@ -139,6 +139,14 @@ class PostgresConversionBatchRepository:
                         created=False,
                     )
                 for job in jobs:
+                    intent_column = ', financial_intent' if job.financial_intent == 'explicit' else ''
+                    intent_value = ', %s' if intent_column else ''
+                    if intent_column:
+                        cursor.execute(f'''SELECT c.organization_id FROM "{self.database_schema}".financial_preparation_capabilities c
+                            JOIN "{self.database_schema}".pro_organizations o ON o.id=c.organization_id
+                            WHERE o.owner_user_id=%s AND c.enabled FOR SHARE OF c''', (job.identity.identity_id,))
+                        if cursor.fetchone() is None:
+                            raise ValueError("A importação financeira não está habilitada para esta conta.")
                     pro_column = ", ocr_mode" if job.ocr_mode != "standard" else ""
                     pro_value = ", %s" if job.ocr_mode != "standard" else ""
                     product_column = ', product' if job.product != 'free' else ''
@@ -147,8 +155,8 @@ class PostgresConversionBatchRepository:
                         f"""
                         INSERT INTO {self._jobs_table} (
                             job_id, batch_id, idempotency_key, status, document, identity,
-                            preflight_result, created_at, updated_at, expires_at{pro_column}{product_column}
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s{pro_value}{product_value})
+                            preflight_result, created_at, updated_at, expires_at{pro_column}{product_column}{intent_column}
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s{pro_value}{product_value}{intent_value})
                         """,
                         (
                             job.job_id,
@@ -162,7 +170,8 @@ class PostgresConversionBatchRepository:
                             batch.created_at,
                             batch.created_at,
                             expires_at,
-                        ) + ((job.ocr_mode,) if pro_column else ()) + ((job.product,) if product_column else ()),
+                        ) + ((job.ocr_mode,) if pro_column else ()) + ((job.product,) if product_column else ())
+                        + ((job.financial_intent,) if intent_column else ()),
                     )
             return ConversionBatchSubmission(snapshot=self._snapshot(conn, batch.batch_id), created=True)
 
@@ -583,6 +592,20 @@ class PostgresConversionBatchRepository:
         now = self._normalize_datetime(self.clock())
         ttl = self.terminal_ttl_seconds if terminal else self.active_ttl_seconds
         with self._connection() as conn:
+            if target == ConversionJobStatus.COMPLETED and self.canonical_completion is not None:
+                # Completion can prepare another document in a batch being read.
+                # Coordinate before locking either the job or its shared batch,
+                # matching review/consent; ingestion must not acquire it last.
+                candidate = self._fetch_job(conn, job_id)
+                identity = self._mapping_value(candidate["identity"]) if candidate else {}
+                if identity.get("identity_type") == "user" and identity.get("batch_conversion_enabled"):
+                    with conn.cursor() as cursor:
+                        cursor.execute(f'''SELECT id FROM "{self.database_schema}".pro_organizations
+                            WHERE owner_user_id=%s''', (identity["identity_id"],))
+                        owner = cursor.fetchone()
+                        if owner:
+                            cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                                           (self.database_schema + ":pro-fiscal:" + owner["id"],))
             current_row = self._fetch_job(conn, job_id, for_update=True)
             if current_row is None:
                 raise KeyError(f"Conversion job not found: {job_id}")
@@ -727,6 +750,7 @@ class PostgresConversionBatchRepository:
             preflight_result=DocumentPreflightResult(**preflight_payload),
             ocr_mode=row.get("ocr_mode", "standard"),
             product=row.get('product', 'free'),
+            financial_intent=row.get('financial_intent', 'legacy'),
         )
         result_analysis_id = str(row.get("result_analysis_id") or "").strip()
         result_payload = row.get("result_payload")

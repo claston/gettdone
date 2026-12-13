@@ -204,7 +204,8 @@ def run(base):
             for client in clients:
                 expect(page.get_by_role("link", name=client["name"], exact=True)).to_be_visible()
             navigation = page.get_by_role("navigation", name="Navegação principal")
-            expect(navigation.get_by_role("link")).to_have_text(["Clientes", "Documentos", "Conversor"])
+            expect(navigation.get_by_role("link")).to_have_text(["Clientes", "Documentos", "Central de Documentos", "Conversor"])
+            expect(navigation.get_by_role("link", name="Central de Documentos", exact=True)).to_have_attribute("href", "/central")
             expect(page.locator(".mobile-menu")).to_be_hidden()
             assert not writes, "Listing clients must not trigger synchronization or writes"
             # Keep analytics opted out while exercising the client editor below the banner.

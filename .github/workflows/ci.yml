@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [workspace, pdf, works]
+        suite: [workspace, pdf, central]
     defaults:
       run:
         working-directory: pro
@@ -94,7 +94,6 @@ jobs:
         run: npm run build
         env:
           NEXT_PUBLIC_API_URL: /
-          PRO_INTERNAL_LEGACY_ORGANIZATION_UI: ${{ matrix.suite == 'works' && 'true' || 'false' }}
 
       - name: Set up Python for browser acceptance
         uses: actions/setup-python@v5
@@ -107,8 +106,8 @@ jobs:
         working-directory: .
         run: python -m pip install -r scripts/requirements-pro-browser.txt
 
-      - name: Install disposable backend for SQL and statement work acceptance
-        if: matrix.suite == 'works' || matrix.suite == 'workspace'
+      - name: Install disposable backend for converter and Central acceptance
+        if: matrix.suite == 'central' || matrix.suite == 'workspace'
         working-directory: .
         run: python -m pip install -r backend/requirements.txt
 
@@ -126,7 +125,6 @@ jobs:
 
       - name: Browser acceptance and performance budgets
         env:
-          PRO_INTERNAL_LEGACY_ORGANIZATION_UI: ${{ matrix.suite == 'works' && 'true' || 'false' }}
           CANONICAL_MOVEMENTS_TEST_DATABASE_URL: postgresql://ofx24_test:local-ci-test-only@127.0.0.1:5432/ofx24_test
           OFX70_BROWSER_URL: http://127.0.0.1:3100
         working-directory: .
@@ -138,7 +136,11 @@ jobs:
           python scripts/run_pro_browser_suite.py --suite "${{ matrix.suite }}" --url http://127.0.0.1:3100
           if [ "${{ matrix.suite }}" = "workspace" ]; then
             cd backend
-            python -m pytest tests/test_canonical_pro_browser.py tests/test_office_browser.py -q --basetemp "$RUNNER_TEMP/ofx70-browser" --junitxml=../tmp/ofx70-browser.xml
+            python -m pytest tests/test_canonical_pro_browser.py -q --basetemp "$RUNNER_TEMP/ofx70-browser" --junitxml=../tmp/ofx70-browser.xml
+          fi
+          if [ "${{ matrix.suite }}" = "central" ]; then
+            cd backend
+            python -m pytest tests/test_converter_financial_isolation.py -q --basetemp "$RUNNER_TEMP/central-isolation" --junitxml=../tmp/central-isolation.xml
           fi
 
       - name: Preserve synthetic browser evidence
@@ -156,6 +158,7 @@ jobs:
             tmp/ofx79-browser/
             tmp/ofx61-browser/
             tmp/ofx70-browser.xml
+            tmp/central-isolation.xml
           if-no-files-found: ignore
 
   # Keep the required check and worker release contract unchanged. A skipped
@@ -328,6 +331,8 @@ jobs:
           tests/test_pro_organization_postgres.py tests/test_statement_period_migration.py
           tests/test_conversion_pro_migration.py tests/test_canonical_movements.py tests/test_canonical_movements_postgres.py
           tests/test_canonical_pro.py tests/test_canonical_receipt_recovery.py tests/test_admin_overview.py tests/test_pro_workspace_refresh.py
+          tests/test_financial_preparation.py tests/test_financial_preparation_postgres.py tests/test_document_retention_postgres.py
+          tests/test_central_rollout.py
           tests/test_document_type_correction_postgres.py
           tests/test_office_postgres.py tests/test_converter_team.py tests/test_converter_team_offer.py
           tests/test_pro_fiscal_service.py tests/test_pro_fiscal_http.py tests/test_classification_shadow_postgres.py

@@ -11,6 +11,7 @@ export default async function Page({
   const query = await searchParams;
   return (
     <WorkspaceScreen
+      embedded
       batchId={batchId}
       initialConversionId={conversionId}
       returnTo={

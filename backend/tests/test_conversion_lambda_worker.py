@@ -45,7 +45,7 @@ class TimeoutPipeline:
 
 
 def test_receipt_failure_retries_only_indexing_of_a_completed_job():
-    repository, job = _queued_repository(product="pro")
+    repository, job = _queued_repository(product="pro", financial_intent="explicit")
     pipeline = SuccessfulPipeline()
     calls = []
 
@@ -62,16 +62,18 @@ def test_receipt_failure_retries_only_indexing_of_a_completed_job():
     assert second["batchItemFailures"] == [] and len(calls) == 2 and pipeline.calls == 1
 
 
-@pytest.mark.parametrize("product", ["free", "pro"])
-def test_worker_indexes_only_pro_uploads(product):
-    repository, job = _queued_repository(product=product)
+@pytest.mark.parametrize("product,intent", [("free", "legacy"), ("pro", "legacy"), ("pro", "explicit")])
+def test_worker_indexes_only_explicit_document_imports(product, intent):
+    repository, job = _queued_repository(product=product, financial_intent=intent)
     indexed = []
     processor = ConversionLambdaProcessor(repository=repository, document_store=FakeDocumentStore(),
         pipeline=SuccessfulPipeline(), receipt_recorder=lambda record: indexed.append(record.job.job_id))
     result = handle_sqs_event(_event(job.job_id), processor=processor, request_id="product-index")
     assert result["batchItemFailures"] == []
     assert repository.get(job.job_id).status == ConversionJobStatus.COMPLETED
-    assert indexed == ([job.job_id] if product == "pro" else [])
+    assert indexed == ([job.job_id] if intent == "explicit" else [])
+    handle_sqs_event(_event(job.job_id, receive_count=2), processor=processor, request_id="redelivery")
+    assert indexed == ([job.job_id, job.job_id] if intent == "explicit" else [])
 
 
 class InvalidPipeline:
@@ -79,7 +81,7 @@ class InvalidPipeline:
         raise ValueError("invalid document")
 
 
-def _queued_repository(*, product="free") -> tuple[InMemoryConversionBatchRepository, ConversionJob]:
+def _queued_repository(*, product="free", financial_intent="legacy") -> tuple[InMemoryConversionBatchRepository, ConversionJob]:
     repository = InMemoryConversionBatchRepository()
     batch = ConversionBatch(
         batch_id="batch_worker",
@@ -103,6 +105,7 @@ def _queued_repository(*, product="free") -> tuple[InMemoryConversionBatchReposi
         ),
         identity=IdentityContext(identity_type="user", identity_id="usr_123", quota_limit=20),
         product=product,
+        financial_intent=financial_intent,
     )
     repository.create(batch=batch, jobs=[job])
     repository.mark_uploaded(job.job_id)
@@ -286,6 +289,7 @@ def test_build_lambda_processor_uses_worker_access_without_token_secret(monkeypa
     processor = conversion_lambda.build_lambda_processor()
 
     assert isinstance(processor.pipeline.access_control_service, WorkerAccess)
+    assert processor.repository.canonical_completion.explicit_only
     assert captured == {
         "database_url": "postgresql://worker:test@database.example/gettdone",
         "database_schema": "public",

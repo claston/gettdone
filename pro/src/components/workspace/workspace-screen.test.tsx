@@ -77,6 +77,56 @@ const completedBatch: Batch = {
 };
 
 describe("WorkspaceScreen", () => {
+  it("keeps failed fiscal conversions out of the old financial import flow", async () => {
+    const fixture: Batch = {
+      ...completedBatch,
+      conversions: [
+        {
+          ...completedBatch.conversions[0],
+          status: "FAILED",
+          errorCode: "fiscal_invoice",
+          errorMessage:
+            "Este arquivo é uma nota fiscal eletrônica (NF-e ou NFS-e).",
+        },
+      ],
+    };
+    render(
+      <WorkspaceScreen
+        embedded
+        batchId={fixture.id}
+        repository={createMockWorkspaceRepository({ fixture, latencyMs: 0 })}
+      />,
+    );
+    await screen.findByText(/Este arquivo é uma nota fiscal/);
+    expect(
+      screen.queryByLabelText("Empresa da nota fiscal"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Importar na gestão fiscal" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Abrir Central de Documentos" }),
+    ).toHaveAttribute("href", "/central");
+  });
+  it("embeds converter review without its old menu or historical batch quota", async () => {
+    const repository = createMockWorkspaceRepository({
+      fixture: completedBatch,
+      latencyMs: 0,
+    });
+    render(
+      <WorkspaceScreen
+        embedded
+        batchId={completedBatch.id}
+        repository={repository}
+        dataMode="demo"
+      />,
+    );
+    await screen.findByRole("heading", { name: completedBatch.name });
+    expect(
+      screen.queryByRole("complementary", { name: "Navegação rápida" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Cota")).not.toBeInTheDocument();
+  });
   it("abre a página de origem do evento mesmo quando seu ID difere da projeção bancária", async () => {
     const batch: Batch = {
       ...completedBatch,
@@ -159,10 +209,9 @@ describe("WorkspaceScreen", () => {
         "A conversão foi concluída. Você pode baixar o OFX sem lançamentos.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Baixar OFX" })).toHaveAttribute(
-      "href",
-      "/convert-report/an_empty?format=ofx",
-    );
+    expect(
+      screen.getByRole("button", { name: "Baixar" }),
+    ).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "Marcar revisado" }),
     ).toBeEnabled();
@@ -324,7 +373,15 @@ describe("WorkspaceScreen", () => {
     );
     expect(
       screen.getAllByRole("columnheader").map((cell) => cell.textContent),
-    ).toEqual(["Data", "Descrição", "Documento", "Crédito", "Débito", "Saldo", "Ações"]);
+    ).toEqual([
+      "Data",
+      "Descrição",
+      "Documento",
+      "Crédito",
+      "Débito",
+      "Saldo",
+      "Ações",
+    ]);
   });
 
   it("valida a inclusão e permite cancelar sem alterar o documento", async () => {
@@ -393,7 +450,9 @@ describe("WorkspaceScreen", () => {
     expect(screen.getAllByRole("row")[1]).toContainElement(
       screen.getByDisplayValue("Transação manual"),
     );
-    expect(screen.getByLabelText("Documento de Transação manual")).toHaveValue("000MANUAL");
+    expect(screen.getByLabelText("Documento de Transação manual")).toHaveValue(
+      "000MANUAL",
+    );
     await waitFor(
       () => expect(repository.saveTransactions).toHaveBeenCalled(),
       { timeout: 1800 },
