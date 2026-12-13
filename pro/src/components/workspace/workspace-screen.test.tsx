@@ -77,6 +77,37 @@ const completedBatch: Batch = {
 };
 
 describe("WorkspaceScreen", () => {
+  it("keeps failed fiscal conversions out of the old financial import flow", async () => {
+    const fixture: Batch = {
+      ...completedBatch,
+      conversions: [
+        {
+          ...completedBatch.conversions[0],
+          status: "FAILED",
+          errorCode: "fiscal_invoice",
+          errorMessage:
+            "Este arquivo é uma nota fiscal eletrônica (NF-e ou NFS-e).",
+        },
+      ],
+    };
+    render(
+      <WorkspaceScreen
+        embedded
+        batchId={fixture.id}
+        repository={createMockWorkspaceRepository({ fixture, latencyMs: 0 })}
+      />,
+    );
+    await screen.findByText(/Este arquivo é uma nota fiscal/);
+    expect(
+      screen.queryByLabelText("Empresa da nota fiscal"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Importar na gestão fiscal" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Abrir Central de Documentos" }),
+    ).toHaveAttribute("href", "/central");
+  });
   it("embeds converter review without its old menu or historical batch quota", async () => {
     const repository = createMockWorkspaceRepository({
       fixture: completedBatch,

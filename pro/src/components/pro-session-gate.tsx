@@ -74,11 +74,21 @@ export function ProSessionGate({
     if (!ownerId) return;
     const updated = await activeService.currentUser();
     // A late quota response must never restore a signed-out or different account.
-    setUser((current) =>
-      current?.user_id === ownerId && updated?.user_id === ownerId
-        ? updated
-        : current,
-    );
+    setUser((current) => {
+      if (
+        !current ||
+        !updated ||
+        current.user_id !== ownerId ||
+        updated.user_id !== ownerId
+      )
+        return current;
+      // Refreshing unchanged usage must not redraw a large document review.
+      const keys = Object.keys(updated) as (keyof ProUser)[];
+      return keys.length === Object.keys(current).length &&
+        keys.every((key) => Object.is(current[key], updated[key]))
+        ? current
+        : updated;
+    });
   }, [activeService, ownerId]);
 
   useEffect(() => {

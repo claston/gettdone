@@ -58,7 +58,8 @@ class ConversionLambdaProcessor:
         # Failure retries only receipt ingestion, never a completed conversion/quota charge.
         if self.receipt_recorder is not None:
             record = self.repository.get(kwargs["job_id"])
-            if record and record.job.product == "pro" and record.job.batch_id == kwargs["expected_batch_id"]:
+            if (record and record.job.product == "pro" and record.job.financial_intent == "explicit"
+                    and record.job.batch_id == kwargs["expected_batch_id"]):
                 self.receipt_recorder(record)
 
     def _process_conversion(

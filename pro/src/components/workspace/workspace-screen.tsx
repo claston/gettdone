@@ -1,6 +1,5 @@
 "use client";
 import { ConflictRecovery } from "./conflict-recovery";
-
 import {
   AlertCircle,
   ArrowRight,
@@ -26,11 +25,6 @@ import {
 import Link from "next/link";
 import { reviewReturnTo } from "@/domain/review-return";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ImportPreparationPanel,
-  useImportPreparation,
-} from "./import-preparation";
-
 import { useOptionalProSession } from "@/components/pro-session-gate";
 import { emitWorkspaceEvent } from "@/domain/workspace-events";
 import {
@@ -50,7 +44,6 @@ import type {
 } from "@/domain/workspace";
 import { useWorkspaceController } from "./use-workspace-controller";
 import { DocumentViewer } from "./document-viewer";
-import { FiscalConversionImport } from "./fiscal-conversion-import";
 import { isFiscalInvoiceFailure } from "@/domain/conversion-failure";
 import { TransactionGrid } from "./transaction-grid";
 import { FinancialReportReview } from "./financial-report-review";
@@ -63,10 +56,8 @@ import {
   type PdfNavigationRequest,
   type PdfReadingPosition,
 } from "./source-location";
-
 interface WorkspaceScreenProps {
   embedded?: boolean;
-  clientMode?: boolean;
   batchId: string;
   initialConversionId?: string;
   repository?: WorkspaceRepository;
@@ -75,10 +66,13 @@ interface WorkspaceScreenProps {
   returnTo?: string;
   conversionHref?: (id: string) => string;
 }
-
 const statusContent: Record<
   Conversion["status"],
-  { label: string; tone: string; icon: typeof Check }
+  {
+    label: string;
+    tone: string;
+    icon: typeof Check;
+  }
 > = {
   NEEDS_REVIEW: { label: "Revisar", tone: "warning", icon: AlertCircle },
   READY: { label: "Pronto", tone: "success", icon: CheckCircle2 },
@@ -87,7 +81,6 @@ const statusContent: Record<
   REVIEWED: { label: "Revisado", tone: "muted", icon: Check },
   EXPORTED: { label: "Exportado", tone: "muted", icon: Download },
 };
-
 function StatusBadge({ status }: { status: Conversion["status"] }) {
   const content = statusContent[status];
   const Icon = content.icon;
@@ -98,7 +91,6 @@ function StatusBadge({ status }: { status: Conversion["status"] }) {
     </span>
   );
 }
-
 function SaveIndicator({
   status,
   error,
@@ -139,7 +131,6 @@ function SaveIndicator({
     </span>
   );
 }
-
 function ReviewRail({ userName }: { userName: string }) {
   const avatar = userName
     .trim()
@@ -148,23 +139,18 @@ function ReviewRail({ userName }: { userName: string }) {
     .slice(0, 2)
     .map((part) => part[0]?.toLocaleUpperCase("pt-BR") ?? "")
     .join("");
-
   return (
     <aside className="review-rail" aria-label="Navegação rápida">
-      <Link
-        href="/dashboard"
-        className="rail-brand"
-        aria-label="OFX Simples PRO"
-      >
+      <Link href="/central" className="rail-brand" aria-label="OFX Simples PRO">
         <Zap size={20} fill="currentColor" />
       </Link>
       <Link href="/conversions" className="rail-link" aria-label="Conversor">
         <FileText size={20} />
       </Link>
       <Link
-        href="/dashboard"
+        href="/central"
         className="rail-link"
-        aria-label="Voltar aos clientes"
+        aria-label="Central de Documentos"
       >
         <Menu size={20} />
       </Link>
@@ -175,10 +161,7 @@ function ReviewRail({ userName }: { userName: string }) {
     </aside>
   );
 }
-
 function ConversionNavigator({
-  clientMode = false,
-  documentMode = false,
   conversions,
   activeId,
   collapsed,
@@ -186,8 +169,6 @@ function ConversionNavigator({
   onSelect,
   onNext,
 }: {
-  clientMode?: boolean;
-  documentMode?: boolean;
   conversions: Conversion[];
   activeId: string;
   collapsed: boolean;
@@ -212,7 +193,6 @@ function ConversionNavigator({
       return matchesSearch && matchesFilter;
     });
   }, [conversions, filter, search]);
-
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
@@ -221,18 +201,13 @@ function ConversionNavigator({
     const next = ordered[(index + direction + ordered.length) % ordered.length];
     if (next) onSelect(next.id);
   };
-
   if (collapsed) {
     return (
       <aside className="conversion-panel collapsed">
         <button
           className="icon-button"
           onClick={onCollapse}
-          aria-label={
-            documentMode
-              ? "Expandir lista de documentos"
-              : "Expandir lista de conversões"
-          }
+          aria-label="Expandir lista de conversões"
         >
           <PanelLeftOpen size={18} />
         </button>
@@ -240,31 +215,19 @@ function ConversionNavigator({
       </aside>
     );
   }
-
   return (
     <aside className="conversion-panel">
       <div className="panel-heading compact">
         <div>
-          <span className="eyebrow">
-            {documentMode
-              ? "Documentos recebidos"
-              : clientMode
-                ? "Extratos do cliente"
-                : "Navegação do lote"}
-          </span>
+          <span className="eyebrow">Navegação do lote</span>
           <h2>
-            {documentMode ? "Documentos" : "Conversões"}{" "}
-            <span>{conversions.length}</span>
+            Conversões <span>{conversions.length}</span>
           </h2>
         </div>
         <button
           className="icon-button"
           onClick={onCollapse}
-          aria-label={
-            documentMode
-              ? "Recolher lista de documentos"
-              : "Recolher lista de conversões"
-          }
+          aria-label="Recolher lista de conversões"
         >
           <PanelLeftClose size={18} />
         </button>
@@ -276,17 +239,10 @@ function ConversionNavigator({
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Buscar arquivo ou banco"
-            aria-label={
-              documentMode ? "Buscar documentos" : "Buscar conversões"
-            }
+            aria-label="Buscar conversões"
           />
         </label>
-        <label
-          className="select-box"
-          aria-label={
-            documentMode ? "Filtrar documentos" : "Filtrar conversões"
-          }
-        >
+        <label className="select-box" aria-label="Filtrar conversões">
           <Filter size={14} />
           <select
             value={filter}
@@ -303,13 +259,7 @@ function ConversionNavigator({
       <div
         className="conversion-list"
         role="listbox"
-        aria-label={
-          documentMode
-            ? "Documentos do envio"
-            : clientMode
-              ? "Extratos do cliente"
-              : "Conversões do lote"
-        }
+        aria-label="Conversões do lote"
         tabIndex={0}
         onKeyDown={handleKeyDown}
       >
@@ -348,11 +298,7 @@ function ConversionNavigator({
           </button>
         ))}
         {ordered.length === 0 && (
-          <div className="empty-list">
-            {documentMode
-              ? "Nenhum documento encontrado."
-              : "Nenhuma conversão encontrada."}
-          </div>
+          <div className="empty-list">Nenhuma conversão encontrada.</div>
         )}
       </div>
       <button className="next-pending" onClick={onNext}>
@@ -361,7 +307,6 @@ function ConversionNavigator({
     </aside>
   );
 }
-
 export function WorkspaceScreen({
   embedded = false,
   batchId,
@@ -371,23 +316,10 @@ export function WorkspaceScreen({
   pollIntervalMs,
   returnTo,
   conversionHref,
-  clientMode = false,
 }: WorkspaceScreenProps) {
   const session = useOptionalProSession();
   const activeRepository = repository ?? resolveWorkspaceRepository(dataMode);
-  const preparationMode =
-    dataMode === "api" &&
-    !clientMode &&
-    reviewReturnTo(returnTo).startsWith("/documents");
-  const suggestedClient =
-    new URL(reviewReturnTo(returnTo), "https://local.invalid").searchParams.get(
-      "client",
-    ) ?? "";
-  const reviewBasePath = clientMode
-    ? "/client-review"
-    : dataMode === "demo"
-      ? "/demo/review"
-      : "/review";
+  const reviewBasePath = dataMode === "demo" ? "/demo/review" : "/review";
   const preservedConversionHref = useCallback(
     (id: string) =>
       conversionHref?.(id) ??
@@ -414,11 +346,17 @@ export function WorkspaceScreen({
   const [groupByPage, setGroupByPage] = useState(false);
   const [pages, setPages] = useState<Record<string, number>>({});
   const [navigation, setNavigation] = useState<
-    (PdfNavigationRequest & { id: string }) | null
+    | (PdfNavigationRequest & {
+        id: string;
+      })
+    | null
   >(null);
   const [readyDocument, setReadyDocument] = useState<string | null>(null);
   const [reading, setReading] = useState<
-    (PdfReadingPosition & { id: string }) | null
+    | (PdfReadingPosition & {
+        id: string;
+      })
+    | null
   >(null);
   const [transactionFilter, setTransactionFilter] =
     useState<TransactionFilter>("ALL");
@@ -433,25 +371,9 @@ export function WorkspaceScreen({
       emitWorkspaceEvent(activeRepository, "suspicious_filter_used");
   }, [transactionFilter, activeRepository]);
   const activeConversion = controller.activeConversion;
-  const preparationKey =
-    activeConversion &&
-    ["READY", "NEEDS_REVIEW", "REVIEWED", "EXPORTED"].includes(
-      activeConversion.status,
-    )
-      ? `${activeConversion.id}:${activeConversion.documentType ?? ""}`
-      : "";
-  const preparation = useImportPreparation(
-    preparationMode,
-    preparationKey,
-    suggestedClient,
-  );
-  const readOnly = preparationMode && preparation.policy?.read_only === true;
   const confirmReview = useCallback(
-    () =>
-      controller.markReviewed(
-        preparationMode ? preparation.confirmContext : undefined,
-      ),
-    [controller, preparationMode, preparation.confirmContext],
+    () => controller.markReviewed(),
+    [controller],
   );
   const activeNavigation = useMemo(() => {
     if (
@@ -470,7 +392,6 @@ export function WorkspaceScreen({
     }
     return navigation;
   }, [activeConversion, navigation]);
-
   if (
     marking &&
     (marking.document !== activeConversion?.id ||
@@ -480,7 +401,6 @@ export function WorkspaceScreen({
       ))
   )
     setMarking(null);
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return;
@@ -529,7 +449,6 @@ export function WorkspaceScreen({
         }, 0);
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
-        if (readOnly) return;
         if (
           (event.target as HTMLElement).matches(
             "input, textarea, [contenteditable=true]",
@@ -542,8 +461,7 @@ export function WorkspaceScreen({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [controller, marking, readOnly, confirmReview]);
-
+  }, [controller, marking, confirmReview]);
   if (controller.loadState === "LOADING") {
     return (
       <main className="screen-state">
@@ -569,7 +487,6 @@ export function WorkspaceScreen({
       </main>
     );
   }
-
   const { batch } = controller;
   const selectedTransaction = activeConversion?.transactions.find(
     (row) => row.id === activeNavigation?.transactionId,
@@ -640,7 +557,6 @@ export function WorkspaceScreen({
     controller.saveStatus,
   );
   const WorkspaceRoot = embedded ? "section" : "main";
-
   return (
     <WorkspaceRoot
       className={`workspace ${embedded ? "embedded-workspace" : ""} ${focusMode ? "focus-mode" : ""}`}
@@ -658,26 +574,11 @@ export function WorkspaceScreen({
         <div className="batch-heading">
           <Link href={reviewReturnTo(returnTo)} className="back-link">
             <ChevronLeft size={16} />{" "}
-            {reviewReturnTo(returnTo).startsWith("/demo/financial/") ||
-            reviewReturnTo(returnTo).startsWith("/financial/")
-              ? "Voltar à Central Financeira"
-              : reviewReturnTo(returnTo).startsWith("/documents")
-                ? "Voltar aos documentos"
-                : clientMode || returnTo === "/dashboard"
-                  ? "Clientes"
-                  : returnTo
-                    ? reviewReturnTo(returnTo).startsWith("/works/")
-                      ? "Voltar ao trabalho"
-                      : "Voltar ao Conversor"
-                    : "Lotes"}
+            {returnTo ? "Voltar ao Conversor" : "Lotes"}
           </Link>
           <div>
             <span className="eyebrow">{batch.clientName}</span>
-            <h1>
-              {reviewReturnTo(returnTo).startsWith("/documents")
-                ? "Revisão de documentos"
-                : batch.name}
-            </h1>
+            <h1>{batch.name}</h1>
           </div>
           {dataMode === "demo" && (
             <span className="demo-badge">Dados de demonstração</span>
@@ -758,9 +659,7 @@ export function WorkspaceScreen({
             <Download size={15} />{" "}
             {controller.exportState === "EXPORTING"
               ? "Preparando…"
-              : clientMode
-                ? "Exportar extratos"
-                : "Exportar lote"}
+              : "Exportar lote"}
           </button>
           <button
             className="primary-button"
@@ -768,18 +667,11 @@ export function WorkspaceScreen({
             disabled={
               !activeConversion ||
               busy ||
-              (preparationMode &&
-                (!preparation.data ||
-                  preparation.data.job_id !== activeConversion.id ||
-                  !preparation.draft?.client_id ||
-                  preparation.policy?.read_only ||
-                  preparation.busy)) ||
               !canReview ||
               !["READY", "NEEDS_REVIEW"].includes(activeConversion.status)
             }
           >
-            <CheckCircle2 size={16} />{" "}
-            {preparationMode ? "Confirmar e próximo" : "Marcar revisado"}
+            <CheckCircle2 size={16} /> Marcar revisado
           </button>
         </div>
       </header>
@@ -788,16 +680,7 @@ export function WorkspaceScreen({
         {batch.conversions.length > 0 &&
           reviewed === batch.conversions.length && (
             <div className="workspace-complete" role="status">
-              {preparationMode ? (
-                <>
-                  Importação revisada.{" "}
-                  <Link href={reviewReturnTo(returnTo)}>Preparar entrega</Link>
-                </>
-              ) : clientMode ? (
-                "Revisão dos extratos concluída. Você já pode exportar os arquivos."
-              ) : (
-                "Revisão do lote concluída. Você já pode exportar os arquivos."
-              )}
+              Revisão do lote concluída. Você já pode exportar os arquivos.
             </div>
           )}
         {controller.exportError && (
@@ -816,11 +699,7 @@ export function WorkspaceScreen({
             <span>{controller.actionError}</span>
             <button
               className="secondary-button small"
-              onClick={() =>
-                controller.retryAction(
-                  preparationMode ? preparation.confirmContext : undefined,
-                )
-              }
+              onClick={() => controller.retryAction()}
             >
               Tentar ação novamente
             </button>
@@ -841,18 +720,13 @@ export function WorkspaceScreen({
           <DocumentTypeControl
             key={activeConversion.id}
             conversion={activeConversion}
-            disabled={busy || readOnly}
+            disabled={busy}
             onChange={controller.changeDocumentType}
           />
-        )}
-        {preparationMode && preparationKey && (
-          <ImportPreparationPanel preparation={preparation} disabled={busy} />
         )}
       </div>
       <div className="workspace-body" inert={busy}>
         <ConversionNavigator
-          documentMode={reviewReturnTo(returnTo).startsWith("/documents")}
-          clientMode={clientMode}
           conversions={batch.conversions}
           activeId={activeConversion?.id ?? ""}
           collapsed={navigatorCollapsed}
@@ -884,11 +758,10 @@ export function WorkspaceScreen({
               repository={activeRepository}
               navigation={activeNavigation}
               review={
-                readOnly ||
-                (activeConversion.financialDocument &&
-                  ["bank_receipt", "fiscal_invoice"].includes(
-                    activeConversion.financialDocument.document_type,
-                  ))
+                activeConversion.financialDocument &&
+                ["bank_receipt", "fiscal_invoice"].includes(
+                  activeConversion.financialDocument.document_type,
+                )
                   ? undefined
                   : {
                       transactions: filterTransactions(
@@ -963,14 +836,16 @@ export function WorkspaceScreen({
                   activeConversion.errorCode,
                   activeConversion.errorMessage,
                 ) ? (
-                  <FiscalConversionImport
-                    key={activeConversion.id}
-                    conversionId={activeConversion.id}
-                    filename={activeConversion.fileName}
-                    loadDocument={activeRepository.loadDocument?.bind(
-                      activeRepository,
-                    )}
-                  />
+                  <>
+                    <h3>Arquivo não convertido</h3>
+                    <p>
+                      {activeConversion.errorMessage ??
+                        "Este arquivo é uma nota fiscal."}
+                    </p>
+                    <Link className="primary-button" href="/central">
+                      Abrir Central de Documentos
+                    </Link>
+                  </>
                 ) : activeConversion.errorCode === "upload_failed" ? (
                   <>
                     <h3>Falha no envio do arquivo</h3>
@@ -1080,7 +955,7 @@ export function WorkspaceScreen({
                 }}
               />
             ) : (
-              <fieldset disabled={readOnly} style={{ display: "contents" }}>
+              <fieldset style={{ display: "contents" }}>
                 <TransactionGrid
                   key={`grid-${activeConversion.id}`}
                   conversion={activeConversion}
@@ -1195,7 +1070,7 @@ export function WorkspaceScreen({
         <button
           className="footer-action"
           onClick={controller.undo}
-          disabled={busy || readOnly || !controller.canUndo}
+          disabled={busy || !controller.canUndo}
         >
           <Undo2 size={14} /> Desfazer
         </button>

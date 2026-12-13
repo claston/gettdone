@@ -1,10 +1,4 @@
-import { PlaceholderPage } from "@/components/placeholder-page";
-
+import { redirect } from "next/navigation";
 export default function Page() {
-  return (
-    <PlaceholderPage
-      title="Conciliação"
-      description="Esta área será habilitada em uma fase posterior do produto."
-    />
-  );
+  redirect("/central");
 }

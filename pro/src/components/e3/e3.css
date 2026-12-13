@@ -172,10 +172,11 @@
     grid-column: 2 / 4;
   }
 }
-.w-app button,
-.w-app input,
-.w-app select,
-.w-app textarea {
+/* Element defaults must yield to the shared converter/review components. */
+:where(.w-app) button,
+:where(.w-app) input,
+:where(.w-app) select,
+:where(.w-app) textarea {
   font: inherit;
 }
 .w-app .button,
@@ -183,7 +184,7 @@
 .w-app .text-button {
   font-size: 0.875rem;
 }
-.w-app small {
+:where(.w-app) small {
   font-size: 0.8125rem;
 }
 .w-labbar {
@@ -1835,32 +1836,32 @@
   color: white;
   border-color: #6254b8;
 }
-.w-app input,
-.w-app select,
-.w-app textarea {
+:where(.w-app) input,
+:where(.w-app) select,
+:where(.w-app) textarea {
   padding: 8px;
   border: 1px solid #dedee8;
   border-radius: 6px;
   background: white;
   color: #252934;
 }
-.w-app label {
+:where(.w-app) label {
   display: grid;
   gap: 5px;
 }
-.w-app table {
+:where(.w-app) table {
   width: 100%;
   border-collapse: collapse;
   background: white;
 }
-.w-app th,
-.w-app td {
+:where(.w-app) th,
+:where(.w-app) td {
   text-align: left;
   padding: 11px 14px;
   border-bottom: 1px solid #e6e8ee;
   font-size: 13px;
 }
-.w-app th {
+:where(.w-app) th {
   font-weight: 600;
   color: #737b88;
   background: #fafafd;

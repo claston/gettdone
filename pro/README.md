@@ -29,6 +29,8 @@ valores reais de `/auth/me`, respeitando páginas ou conversões; dados ausentes
 inconsistentes não viram zero. A informação é atualizada ao navegar, ao voltar à
 janela, pelo botão **Atualizar consumo** e quando o processamento do lote muda de
 estado na revisão. Consultar o consumo não desmonta a revisão nem apaga rascunhos.
+Respostas com os mesmos dados de consumo preservam o estado da sessão e evitam
+redesenhar a revisão inteira.
 
 A revisão do Conversor mantém suas ferramentas de correção e exportação dentro
 do novo layout, sem a barra de navegação antiga nem a cota histórica do lote.
@@ -61,25 +63,35 @@ build. Iniciar somente o Next não inicia a API. Preserve o banco e os arquivos
 do ambiente de desenvolvimento ao retomar seus serviços.
 
 Os requisitos da Central e do ambiente local estão em
-[implementação E3](../docs/e3-product-implementation.md). A demonstração financeira
-antiga descrita abaixo não habilita a nova Central.
+[implementação E3](../docs/e3-product-implementation.md).
 
-### Central Financeira — OFX-65
+### Descontinuação da experiência antiga
 
-O protótipo fica desligado por padrão. Para executar a demonstração local:
+As telas antigas de Clientes, Documentos, Financeiro, revisão por cliente e
+Trabalhos foram removidas, assim como `/demo/financial` e seus componentes
+exclusivos. As URLs antigas autenticadas servem apenas como redirecionamentos;
+flags antigas não reativam essas telas. O histórico e as ferramentas de revisão
+do Conversor continuam disponíveis na experiência atual.
 
-```powershell
-$env:PRO_FINANCIAL_CENTER_DEMO = 'true'
-npm.cmd run dev -- --port 3185
-```
+A Central Financeira consulta somente fontes com intenção explícita e estado
+`accepted`, gerado pela ação **Enviar ao Financeiro**. Conversões comuns, inclusive
+as antigas vinculadas a clientes, não participam de movimentos, saldos, totais,
+classificação fiscal ou avisos de sobreposição. A consulta de documentos também
+rejeita acesso direto a uma conversão pelo endereço de revisão da Central.
 
-Abra `http://localhost:3185/demo/financial/clients`. A jornada usa Clientes e o
-revisor existentes, com nove cenários fictícios, calendário, filtros, fechamento
-simulado e CSV compatível com Excel. Não exige backend ou autenticação real.
-A flag também acrescenta um acesso identificado no shell e em Clientes do PRO.
-Não altera permissões, TTL ou flags canônicas. Reinicie o servidor ao mudar a flag.
+Conversões comuns também não cadastram clientes ou contas automaticamente a
+partir do cabeçalho extraído. Converter novamente os mesmos bytes de um documento financeiro cria uma revisão
+independente: o Conversor não reutiliza a fonte da importação financeira.
+O compartilhamento de extração, armazenamento e revisão permanece; nenhuma
+conversão, cadastro, comprovante de envio ou tabela é apagada ou reclassificada.
+`legacy_sources` permanece na resposta da API com zero para compatibilidade:
+conversões não são documentos financeiros incompletos.
 
-Consulte [execução, arquitetura, limitações e próximos incrementos](../docs/financial-center-prototype.md).
+Publicar API/worker e frontend da mesma alteração. Validar uma conversão vinculada
+a cliente (ausente na Central), uma importação ainda não enviada (ausente no
+Financeiro) e a mesma importação após envio (presente). O rollback consiste em
+restaurar as versões anteriores da aplicação; não requer rollback de dados,
+mas volta a permitir a consulta financeira dos registros antigos.
 
 ## Scripts
 
@@ -92,13 +104,9 @@ Consulte [execução, arquitetura, limitações e próximos incrementos](../docs
 
 ## Rotas
 
-- `/dashboard`
+- `/central` e `/central?area=finance`
 - `/conversions`
 - `/conversions?view=files` (arquivos individuais; filtros de organização quando disponíveis)
-- `/clients`
-- `/periods`
-- `/works` e `/works/[workId]` (piloto de fechamento de extratos)
-- `/reconciliation`
 - `/account`
 - `/demo/review/[batchId]`
 - `/demo/review/[batchId]/[conversionId]`
@@ -107,27 +115,8 @@ Consulte [execução, arquitetura, limitações e próximos incrementos](../docs
 
 ## Arquitetura de dados
 
-Extratos recebidos separa **Clientes** e **Não identificados** em abas com
-navegação por teclado, sem repetir consultas ao alternar entre elas. Clientes
-ficam em ordem alfabética, ignorando caixa e acentos, também entre páginas;
-cada lista conserva sua própria paginação. A abertura mostra indicador de
-carregamento e cartões provisórios; atualizações mantêm os dados já exibidos.
-
-O frontend solicita `GET /api/pro/receipts?sort=name`. A API ordena os nomes
-antes de paginar, com desempate pelo ID, e carrega contagens/contas apenas da
-página solicitada. O parâmetro é opcional: clientes antigos continuam usando
-a ordenação por ID e os mesmos cursores. Publicar a API antes do PRO para
-garantir A–Z entre páginas. Não há migração, backfill ou alteração financeira;
-rollback consiste em reverter o frontend e/ou a API.
-
-Trabalhos reutiliza os vínculos de cliente/conta/período e a revisão existente.
-Escopo confirmado, cobertura, pendências, conclusão com ressalvas e histórico
-versionado são descritos em [Trabalhos e fechamento](../docs/statement-works.md).
-Exige migration `20261027_01` e o flag `PRO_STATEMENT_WORKS_ENABLED` no backend;
-o conversor permanece disponível quando o piloto está desligado.
-
-Conversões reúne upload, Lotes e Todos os arquivos. O histórico completo está
-nesse módulo; Início apresenta os últimos cinco lotes e um atalho. Organização
+Conversões reúne upload, Lotes e Todos os arquivos. O histórico fica nesse
+módulo. Os serviços de cadastros e organização continuam compartilhados. Organização
 em massa, sugestões com evidência/confirmação e retorno da revisão são descritos
 em [`docs/pro-manual-organization.md`](../docs/pro-manual-organization.md).
 O conversor básico usa `/api/pro/conversions` sem depender de cadastros ou do
@@ -258,13 +247,13 @@ O zoom permanece entre 50% e 200%, mantém a página/posição de leitura e não
 
 ### Navegação após inatividade e linhas com texto quebrado
 
-Revisão e dashboard usam o mesmo layout autenticado, preservado na navegação. Leituras autenticadas consultam diretamente o endpoint e renovam a sessão quando ele indicar expiração; gravações continuam verificando a sessão após dez minutos. A autenticação e a propriedade dos documentos continuam validadas no servidor.
+Revisão e histórico do Conversor usam o mesmo layout autenticado, preservado na navegação. Leituras autenticadas consultam diretamente o endpoint e renovam a sessão quando ele indicar expiração; gravações continuam verificando a sessão após dez minutos. A autenticação e a propriedade dos documentos continuam validadas no servidor.
 
-Na sessão atual, o repository reutiliza até 12 PDFs (limite total de 64 MiB) e três snapshots de lote. O dashboard mantém até cinco páginas de histórico e antecipa a primeira enquanto a revisão está aberta. A reabertura mostra os dados disponíveis e atualiza em segundo plano, preservando edições locais; saves confirmados atualizam o snapshot. Logout, expiração confirmada ou troca de usuário invalidam esses caches. Não há persistência de PDFs ou tokens em localStorage. **Recarregar PDF** ignora o cache e faz um novo download.
+Na sessão atual, o repository reutiliza até 12 PDFs (limite total de 64 MiB) e três snapshots de lote. O Conversor mantém até cinco páginas de histórico e antecipa a primeira enquanto a revisão está aberta. A reabertura mostra os dados disponíveis e atualiza em segundo plano, preservando edições locais; saves confirmados atualizam o snapshot. Logout, expiração confirmada ou troca de usuário invalidam esses caches. Não há persistência de PDFs ou tokens em localStorage. **Recarregar PDF** ignora o cache e faz um novo download.
 
 Para PDFs nativos cujas células quebram em duas linhas, o associador recompõe palavras pelas coordenadas antes de exigir igualdade exata com a linha original. Isso cobre datas/valores centralizados junto a descrições menores, incluindo as primeiras linhas. Não altera valores, não chama OCR e não reprocessa conversões antigas automaticamente; para elas, as novas coordenadas exigem uma nova conversão iniciada pelo usuário.
 
-`backend\venv\Scripts\python.exe scripts/smoke_pro_idle_navigation.py` valida as duas primeiras linhas em um PDF sintético com células quebradas, simula 20 minutos de inatividade e mantém respostas do backend pendentes. Cada troca de PDF já aberto, ida ao dashboard e reabertura do lote deve concluir em até 2 s no cenário controlado, sem novo download dos PDFs nem perda da edição salva. Evidências sintéticas ficam em `tmp/pro-idle-navigation/` e são preservadas na CI. Esse orçamento não mede latência de produção nem evita a espera necessária para documentos ainda não abertos.
+`backend\venv\Scripts\python.exe scripts/smoke_pro_idle_navigation.py` valida as duas primeiras linhas em um PDF sintético com células quebradas, simula 20 minutos de inatividade e mantém respostas do backend pendentes. Cada troca de PDF já aberto, ida ao histórico e reabertura do lote deve concluir em até 2 s no cenário controlado, sem novo download dos PDFs nem perda da edição salva. Evidências sintéticas ficam em `tmp/pro-idle-navigation/` e são preservadas na CI. Esse orçamento não mede latência de produção nem evita a espera necessária para documentos ainda não abertos.
 
 ## Configuração
 
@@ -295,7 +284,7 @@ Neste estágio, `BACKEND_API_URL` aponta para o backend FastAPI já existente do
 
 A Conversão PRO usa `StartDocumentAnalysis`/`GetDocumentAnalysis` assíncronos para o PDF inteiro. Em caso de falha, o workspace mostra a mensagem pública disponível e orienta um novo envio, com aviso de possível consumo de páginas. Uma recusa de reprocessamento não é apresentada como conflito entre sessões; o aviso de conflito fica restrito às operações de edição. Respostas antigas sem `ocr_mode` continuam compatíveis com o fluxo padrão.
 
-Os novos avisos do OCR separam confiança da data/valor e ressalvas do documento. Só o campo afetado recebe destaque amarelo. O topo pode informar que o cálculo confere com os saldos lidos, mantendo as ressalvas de leitura; isso não declara o documento integralmente validado. Divergência financeira impede essa mensagem positiva. Resultados antigos mantêm seus avisos genéricos. Em Extratos recebidos, CPF/CNPJ continua definindo o cliente e o nome consistente do documento mais recente tem preferência sobre o nome salvo.
+Os novos avisos do OCR separam confiança da data/valor e ressalvas do documento. Só o campo afetado recebe destaque amarelo. O topo pode informar que o cálculo confere com os saldos lidos, mantendo as ressalvas de leitura; isso não declara o documento integralmente validado. Divergência financeira impede essa mensagem positiva. Resultados antigos mantêm seus avisos genéricos. Na identificação dos documentos importados, CPF/CNPJ continua definindo o cliente e o nome consistente do documento mais recente tem preferência sobre o nome salvo.
 
 Depois de configurar ou alterar `NEXT_PUBLIC_API_URL`, faça um novo build do serviço. Essa variável é incorporada ao bundle do navegador durante o build; um redeploy sem rebuild não aplica a mudança.
 

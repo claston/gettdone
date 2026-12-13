@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from app.application.canonical_pro import CanonicalProService
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError
 from app.application.financial_balances import balance_summaries
+from app.application.financial_visibility import accepted_source_sql
 from app.application.statement_period_history import statement_period_from_parts
 
 
@@ -61,8 +62,7 @@ class FinancialCenterService:
                 JOIN {repo.p}conversion_batches b ON b.batch_id=j.batch_id
                 JOIN {repo.p}pro_conversion_contexts x ON x.job_id=a.job_id AND x.organization_id=a.organization_id
                 WHERE a.organization_id=%(org)s AND a.client_id=%(client)s AND x.client_id=a.client_id
-                    AND EXISTS (SELECT 1 FROM {repo.p}canonical_analysis_lifecycle l
-                        WHERE l.analysis_id=a.analysis_id AND l.state IN ('accepted','legacy_accepted'))
+                    AND {accepted_source_sql(repo.p)}
                     AND j.status='completed' AND b.identity_type='user' AND b.identity_id=%(actor)s
                     AND j.identity->>'identity_type'='user' AND j.identity->>'identity_id'=%(actor)s
                     AND LEAST(a.expires_at,j.expires_at,b.expires_at)>clock_timestamp()'''
@@ -165,16 +165,9 @@ class FinancialCenterService:
                 WHERE (%(day)s::date IS NULL OR movement_date=%(day)s) AND (NOT %(pending)s OR pending)
                     AND (movement_date,id)>(%(after_date)s,%(after_id)s)
                 ORDER BY movement_date,id LIMIT %(limit)s''', params).fetchall()
-            # Metadata counts only for still-authorized source documents that have
-            # not adopted SQL. We never expose their legacy financial payload here.
-            legacy = conn.execute(f'''SELECT count(*) AS count FROM {repo.p}pro_conversion_contexts x
-                JOIN {repo.p}conversion_jobs j ON j.job_id=x.job_id
-                JOIN {repo.p}conversion_batches b ON b.batch_id=j.batch_id
-                WHERE x.organization_id=%s AND x.client_id=%s AND b.identity_id=%s AND b.identity_type='user'
-                    AND j.status='completed' AND LEAST(j.expires_at,b.expires_at)>clock_timestamp()
-                    AND COALESCE(j.result_payload->>'authority','')<>'postgres_v1'
-                    AND COALESCE(j.result_payload->'analysis'->'financial_document'->>'document_type','')
-                        NOT IN ('bank_receipt','fiscal_invoice') ''', (org, client_id, actor_id)).fetchone()
+            # Retain the response field for older clients; converter sources are
+            # outside this workspace, not incomplete financial imports.
+            legacy = {"count": 0}
             balance_scope = required_accounts | {"unidentified"} if any(r["account_id"] is None for r in reports) else required_accounts
             balances_by_period = []
             if (balances and len(balance_scope) == 1 and "unidentified" not in balance_scope

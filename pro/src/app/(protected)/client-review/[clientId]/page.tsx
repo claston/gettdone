@@ -1,10 +1,9 @@
-import { ClientWorkspace } from "@/components/client-workspace";
-
+import { redirect } from "next/navigation";
 export default async function Page({
   params,
 }: {
   params: Promise<{ clientId: string }>;
 }) {
   const { clientId } = await params;
-  return <ClientWorkspace clientId={clientId} />;
+  redirect(`/central?${new URLSearchParams({ client: clientId, tab: "all" })}`);
 }

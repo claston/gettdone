@@ -20,12 +20,18 @@ database = paid_database
 pytestmark = pytest.mark.skipif(not DSN, reason="Requires disposable local PostgreSQL")
 
 
-def add_document(database, *, suffix, rows=None, context=True, source=None, completion=None, digest=None):
+def add_document(database, *, suffix, rows=None, context=True, source=None, completion=None, digest=None, financial_import=False):
     repo, scope, original, _, batches, organization = database
     identity = repo.test_access.resolve_identity(anonymous_fingerprint=None, user_token=repo.test_user.token)
     batch = ConversionBatch.create(identity_type="user", identity_id=scope.actor_id, files_count=1, idempotency_key=suffix)
     document = replace(batches.get(scope.job_id).job.document, sha256_hex=digest or (suffix[0] * 64))
-    job = ConversionJob.create(batch_id=batch.batch_id, identity=identity, idempotency_key=suffix, document=document)
+    if financial_import:
+        with repo._connect() as conn:
+            conn.execute(f"""INSERT INTO {repo.p}financial_preparation_capabilities(organization_id,capability,enabled)
+                VALUES (%s,'explicit_v1',TRUE) ON CONFLICT DO NOTHING""", (scope.organization_id,))
+    job = ConversionJob.create(batch_id=batch.batch_id, identity=identity, idempotency_key=suffix, document=document,
+                               product="pro" if financial_import else batches.get(scope.job_id).job.product,
+                               financial_intent="explicit" if financial_import else "legacy")
     batches.create(batch=batch, jobs=[job])
     if context:
         organization.save_context(scope.actor_id, job_id=job.job_id, client_id=scope.client_id,
@@ -43,7 +49,7 @@ def add_document(database, *, suffix, rows=None, context=True, source=None, comp
     return record, content
 
 
-def adopt(database, record=None, content=None):
+def adopt(database, record=None, content=None, *, accepted=True):
     repo, scope, original, _, batches, _ = database
     if record:
         scope = replace(scope, job_id=record.job.job_id, analysis_id=content["analysis_id"])
@@ -51,6 +57,11 @@ def adopt(database, record=None, content=None):
                          rollout=CanonicalRollout(True, frozenset({scope.organization_id})), resolve_accounts=True)
     enable(database)
     with repo._connect() as conn:
+        # Projection fixtures represent documents already accepted by the user.
+        # Real import/review/acceptance transitions are covered separately.
+        if accepted:
+            conn.execute(f"UPDATE {repo.p}canonical_analysis_lifecycle SET intent='explicit',state='accepted' WHERE analysis_id=%s",
+                         (scope.analysis_id,))
         conn.execute(f'UPDATE {repo.p}canonical_analyses SET ui_enabled=TRUE')
     return result, scope
 
@@ -118,7 +129,8 @@ def test_calendar_reads_current_revision_decimal_and_source(database):
     initial, _ = adopt(database)
     repo.apply(scope, [{"movement_id": initial["movement_ids"]["stable"], "date": "2026-04-02",
                        "description": "Recebimento corrigido", "debit": 2.75}],
-               expected_version=1, operation_id="central", channel="pro")
+               expected_version=1, operation_id="central", channel="pro",
+               editing_context="financial", correction_reason="Test correction")
     result = query(database)
     assert result["movements"][0]["description"] == "Recebimento corrigido"
     assert result["movements"][0]["amount"] == "-2.75"
@@ -175,7 +187,8 @@ def test_balance_summary_uses_printed_bounds_and_dated_daily_evidence(database, 
     assert full["balance_summaries"][0]["difference"] == "0.00"
     repo.apply(scope, [{"movement_id": imported["movement_ids"]["february"], "date": "2026-02-27",
                        "description": "Saída revisada", "debit": 26}],
-               expected_version=1, operation_id="edit-balance", channel="pro")
+               expected_version=1, operation_id="edit-balance", channel="pro",
+               editing_context="financial", correction_reason="Test correction")
     revised = query(database, start_date=date(2026, 1, 1), end_date=date(2026, 3, 5))["balance_summaries"]
     assert revised[0]["difference"] == "1.00"
     assert revised[2]["closing"]["kind"] == "last_reported"
@@ -247,7 +260,7 @@ def test_completion_identifies_client_before_adoption_and_resolves_row_account(d
             (organization_id,ingestion_enabled,read_enabled,edit_enabled,ui_enabled) VALUES (%s,TRUE,TRUE,TRUE,TRUE)''',
                      (scope.organization_id,))
     record, _ = add_document(database, suffix="automatic", context=False, source=source,
-                             completion=CanonicalCompletion(repo, storage))
+                             completion=CanonicalCompletion(repo, storage), financial_import=True)
     assert record.result.payload["authority"] == "postgres_v1"
     with repo._connect() as conn:
         movement = conn.execute(f'SELECT client_id, account_id FROM {repo.p}bank_movements').fetchone()
@@ -288,7 +301,7 @@ def test_identical_reimport_reuses_review_and_original_retention(database, tmp_p
     from app.application.storage_service import TempAnalysisStorage
 
     repo, scope, *_ = database
-    adopt(database)
+    adopt(database, accepted=False)
     repo.apply(scope, [{"row_id": "stable", "date": "2026-04-01", "description": "Correção preservada", "credit": 12.50}],
                expected_version=1, operation_id="before-reimport", channel="pro")
     with repo._connect() as conn:
@@ -503,17 +516,20 @@ def test_documented_no_activity_is_distinct_from_unknown_coverage(database):
     assert days[0]["coverage"] == "no_activity_confirmed"
     assert days[14]["coverage"] == "no_activity_confirmed"
     assert days[15]["coverage"] == "unknown"
-    repo.apply(replace(scope, analysis_id=content["analysis_id"], job_id=record.job.job_id),
-               [{"action": "insert", "date": "2026-04-01", "description": "Incluído na revisão", "credit": 5}],
-               expected_version=1, operation_id="no-activity-correction", channel="pro")
-    assert query(database)["days"][1]["coverage"] == "unknown"
+    # An empty accepted source has no movement account to anchor a new row.
+    with pytest.raises(ValueError, match="conta"):
+        repo.apply(replace(scope, analysis_id=content["analysis_id"], job_id=record.job.job_id),
+                   [{"action": "insert", "date": "2026-04-01", "description": "Manual", "credit": 5}],
+                   expected_version=1, operation_id="no-activity-correction", channel="pro", editing_context="financial")
+    assert query(database)["days"][1]["coverage"] == "no_activity_confirmed"
+
 
 
 def test_suspended_sources_legacy_and_mixed_currency_are_honest(database):
     repo, scope, *_ = database
     adopt(database)
     record, content = add_document(database, suffix="legacy")
-    assert query(database)["legacy_sources"] == 1
+    assert query(database)["legacy_sources"] == 0
     with repo._connect() as conn:
         conn.execute(f'UPDATE {repo.p}canonical_analyses SET ui_enabled=FALSE')
     result = query(database)
@@ -525,6 +541,10 @@ def test_suspended_sources_legacy_and_mixed_currency_are_honest(database):
                 rollout=CanonicalRollout(True, frozenset({scope.organization_id})))
     enable(database)
     with repo._connect() as conn:
+        # Projection fixtures represent documents already accepted by the user.
+        # Real import/review/acceptance transitions are covered separately.
+        conn.execute(f"UPDATE {repo.p}canonical_analysis_lifecycle SET intent='explicit',state='accepted' WHERE analysis_id=%s",
+                     (other_scope.analysis_id,))
         conn.execute(f'UPDATE {repo.p}canonical_analyses SET ui_enabled=TRUE')
     assert query(database)["days"][0]["inflows"] is None
 
@@ -561,7 +581,8 @@ def test_http_financial_center_real_auth_failure_and_revision(database, monkeypa
         assert client.get(path + "&day=31").status_code == 400
         assert client.get(path + "&account=foreign-account").status_code == 404
         repo.apply(scope, [{"row_id": "stable", "date": "2026-04-01", "description": "Atualizado", "credit": 11}],
-                   expected_version=1, operation_id="http-central", channel="pro")
+                   expected_version=1, operation_id="http-central", channel="pro",
+               editing_context="financial", correction_reason="Test correction")
         assert client.get(path).json()["movements"][0]["description"] == "Atualizado"
         def fail(*args, **kwargs):
             raise ConnectionError("private database details")
@@ -603,6 +624,8 @@ def test_two_tenants_and_other_client_rows_never_enter_totals(database):
                     rollout=CanonicalRollout(True, frozenset({org})))
         enable(database)
         with repo._connect() as conn:
+            conn.execute(f"UPDATE {repo.p}canonical_analysis_lifecycle SET intent='explicit',state='accepted' WHERE analysis_id=%s",
+                         (content["analysis_id"],))
             conn.execute(f'UPDATE {repo.p}canonical_analyses SET ui_enabled=TRUE')
         other = FinancialCenterService(repo).month(owner.user_id, other_client["id"], month=date(2027, 1, 1))
         assert other["days"][29]["inflows"] == "999.00"
