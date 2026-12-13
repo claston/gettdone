@@ -136,6 +136,14 @@ após o deploy. Não há alerta ou monitoramento agendado criado por esta entreg
 
 ## Validação
 
+Na preparação para publicação, a CI identificou que o teste do admin ainda
+esperava apenas a consulta do resumo. O contrato foi atualizado para incluir
+a consulta independente da pesquisa, mantendo os detalhes pesados sob demanda.
+O comparador de 90 PDFs mostrou zero diferenças contra `main` (`19247de`).
+As 43 diferenças contra o retrato histórico são exatamente os metadados já
+aprovados na release PRO de 13/12/2026; essa aprovação foi preservada e vinculada
+também à árvore atual da aplicação, sem nova exceção ou alteração do gate.
+
 - `test_acquisition_survey.py`: retomada, persistência, idempotência, coortes,
   filtros, não resposta, dispensa, exclusão de administradores e códigos inválidos.
 - `test_acquisition_survey_http.py`: servidor HTTP real, CSV via `/convert`,
