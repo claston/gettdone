@@ -143,6 +143,55 @@ def test_user_identification_uses_pseudonym_and_links_only_consented_visitor(col
     assert "internal-user-id" not in json.dumps(batches)
 
 
+@pytest.mark.parametrize("method", ["local", "google"])
+@pytest.mark.parametrize("allowed", [True, False])
+def test_signup_created_links_consented_visitor_once_without_personal_data(collector, tmp_path, method, allowed):
+    from app.application.access_control import AccessControlService
+    from app.application.errors import UserAlreadyExistsError
+
+    client, batches = collector
+    service = AccessControlService(state_file=tmp_path / "access.json", token_secret="test-secret")
+
+    @client.app.post("/signup")
+    def signup():
+        if method == "google":
+            service.register_or_authenticate_google_user(
+                provider_user_id="private-google-id", email="private@example.com", name="Private Name",
+            )
+        else:
+            try:
+                service.register_user(name="Private Name", email="private@example.com", password="strong-pass")
+            except UserAlreadyExistsError:
+                pass
+        return {"ok": True}
+
+    consent(client, allowed)
+    assert client.post("/signup").status_code == 200
+    assert client.post("/signup").status_code == 200
+    assert [event["event"] for event in batches] == (["$identify", "signup_created"] if allowed else [])
+    assert "private" not in json.dumps(batches).lower()
+
+
+@pytest.mark.parametrize("event_type", ["plans_signup_view", "plans_signup_click"])
+def test_plans_signup_events_are_exported_without_counting_as_paid_interest(collector, tmp_path, event_type):
+    from app.main import app
+    from tests.test_product_telemetry_api import _build_client
+
+    _, batches = collector
+    client, service, _, _ = _build_client(tmp_path)
+    try:
+        consent(client)
+        assert client.post("/auth/anonymous-session", json={}).status_code == 200
+        assert client.post("/telemetry/events", json={
+            "event_type": event_type, "page_path": "/planos.html", "plan_code": "free",
+        }).status_code == 202
+        assert [event["event"] for event in batches] == [event_type]
+        with service._connect() as conn:
+            assert service._fetchone(conn, "SELECT COUNT(*) AS total FROM product_events WHERE event_type = 'plan_cta_click'")["total"] == 0
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_existing_product_event_is_exported_once_after_database_record(collector, tmp_path):
     from app.main import app
     from tests.test_product_telemetry_api import _build_client

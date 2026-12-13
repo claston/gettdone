@@ -114,14 +114,15 @@ def test_registered_product_events_feed_active_user_purchase_signals(tmp_path: P
         app.dependency_overrides.clear()
 
 
-def test_anonymous_event_identity_is_taken_from_signed_cookie(tmp_path: Path) -> None:
+@pytest.mark.parametrize("event_type", ["plans_view", "plans_signup_view", "plans_signup_click"])
+def test_anonymous_event_identity_is_taken_from_signed_cookie(tmp_path: Path, event_type: str) -> None:
     client, service, clock, _buyer = _build_client(tmp_path)
     try:
         session = client.post("/auth/anonymous-session", json={})
         assert session.status_code == 200
         event = client.post(
             "/telemetry/events",
-            json={"event_type": "plans_view", "page_path": "/planos.html"},
+            json={"event_type": event_type, "page_path": "/planos.html"},
         )
         assert event.status_code == 202
 
@@ -132,7 +133,7 @@ def test_anonymous_event_identity_is_taken_from_signed_cookie(tmp_path: Path) ->
             )
         assert row is not None
         assert row["identity_type"] == "anonymous"
-        assert row["event_type"] == "plans_view"
+        assert row["event_type"] == event_type
         assert row["identity_id"]
     finally:
         app.dependency_overrides.clear()

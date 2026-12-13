@@ -50,7 +50,23 @@
       return;
     }
     const currentUser = await session.getCurrentUser();
-    if (currentUser) window.location.href = getNextPath();
+    if (currentUser) await continueAfterLogin();
+  }
+
+  async function continueAfterLogin() {
+    let destination = getNextPath();
+    // An invitation survives email confirmation in an HttpOnly cookie, including
+    // when the confirmation opens in another tab without the original next URL.
+    if (destination === "/ofx-convert.html") {
+      try {
+        const response = await session.request(session.apiBase + "/client/team", { cache: "no-store" });
+        const team = response.ok ? await response.json() : null;
+        if (team && team.invitation_pending) destination = "/client-area.html#team-section";
+      } catch (_error) {
+        // Team availability must not block normal access to the converter.
+      }
+    }
+    window.location.href = destination;
   }
 
   async function preserveInvitation() {
@@ -108,7 +124,7 @@
         await invitationReady;
         await postLogin({ email: email.value, password: password.value });
         setStatus("Login realizado com sucesso.", "success");
-        window.location.href = getNextPath();
+        await continueAfterLogin();
       } catch (error) {
         if (error instanceof Error && error.code === "email_verification_required") {
           sessionStorage.setItem(PENDING_EMAIL_KEY, email.value.trim());

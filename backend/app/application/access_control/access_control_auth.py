@@ -13,6 +13,7 @@ from app.application.errors import (
     UserAlreadyExistsError,
 )
 from app.application.marketing_consent import normalize_product_updates_consent_version
+from app.posthog_analytics import record_event
 
 if TYPE_CHECKING:
     from app.application.access_control import AccessControlService, RegisteredUser
@@ -100,6 +101,7 @@ class AccessControlAuthComponent:
                     ),
                 )
                 conn.commit()
+        record_event("signup_created", user_id=user_id, page_path="/signup.html")
         return self._service._registered_user_factory(
             user_id=user_id,
             email=normalized_email,
@@ -423,6 +425,7 @@ class AccessControlAuthComponent:
                     ),
                 )
                 conn.commit()
+                record_event("signup_created", user_id=user_id, page_path="/signup.html")
                 return self._service._registered_user_factory(
                     user_id=user_id,
                     email=normalized_email,
