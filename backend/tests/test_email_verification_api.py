@@ -36,13 +36,14 @@ class _FakeEmailService:
     def __init__(self) -> None:
         self.messages: list[dict[str, str]] = []
 
-    async def send_text_email(self, *, to_email: str, subject: str, text: str, reply_to=None):
-        self.messages.append({"to_email": to_email, "subject": subject, "text": text})
+    async def send_text_email(self, *, to_email: str, subject: str, text: str, reply_to=None, html=None, idempotency_key=None):
+        self.messages.append({"to_email": to_email, "subject": subject, "text": text, "html": html,
+                              "idempotency_key": idempotency_key})
         return ContactDeliveryResult(delivery_mode="resend", provider_message_id=f"msg_{len(self.messages)}")
 
 
 class _FailingEmailService:
-    async def send_text_email(self, *, to_email: str, subject: str, text: str, reply_to=None):
+    async def send_text_email(self, *, to_email: str, subject: str, text: str, reply_to=None, html=None, idempotency_key=None):
         _ = (to_email, subject, text, reply_to)
         raise ContactDeliveryError("provider unavailable")
 
@@ -82,6 +83,7 @@ def test_local_registration_requires_email_confirmation_before_login(monkeypatch
         assert payload["user_token"] is None
         assert payload["quota_remaining"] == 0
         assert len(email_service.messages) == 1
+        assert 'Obrigado pelo cadastro!' in email_service.messages[0]['html']
         confirmation_url = email_service.messages[0]["text"].split("Confirme seu e-mail: ", 1)[1].splitlines()[0]
         assert "verificar-email.html#token=" in confirmation_url
         token = confirmation_url.split("#token=", 1)[1]
@@ -96,6 +98,9 @@ def test_local_registration_requires_email_confirmation_before_login(monkeypatch
         confirmed = client.post("/auth/email-verification/confirm", json={"token": token})
         assert confirmed.status_code == 200
         assert confirmed.json()["verification_status"] == "verified"
+        assert len(email_service.messages) == 2
+        assert 'Sua conta está pronta' in email_service.messages[1]['html']
+        assert email_service.messages[1]['idempotency_key'] == f'signup-welcome/{payload["user_id"]}'
 
         login = client.post(
             "/auth/login",
@@ -107,6 +112,7 @@ def test_local_registration_requires_email_confirmation_before_login(monkeypatch
         reused = client.post("/auth/email-verification/confirm", json={"token": token})
         assert reused.status_code == 400
         assert reused.json()["detail"]["code"] == "invalid_or_expired_email_verification_token"
+        assert len(email_service.messages) == 2
     finally:
         app.dependency_overrides.clear()
         shutil.rmtree(state_dir, ignore_errors=True)
@@ -168,3 +174,49 @@ def test_email_verification_frontend_assets_exist() -> None:
     assert "Confirme seu e-mail" in html
     assert "/auth/email-verification/confirm" in script
     assert "window.location.hash" in script
+
+
+def test_welcome_failure_does_not_undo_confirmation(tmp_path):
+    client, service, mail = _build_client(tmp_path)
+    try:
+        user = service.register_user(name='Ana', email='welcome@example.test', password='strong-pass')
+        token = service.issue_email_verification_token(user_id=user.user_id)
+        app.dependency_overrides[get_contact_service] = lambda: _FailingEmailService()
+        confirmed = client.post('/auth/email-verification/confirm', json={'token': token.token})
+        assert confirmed.status_code == 200
+        assert service.authenticate_user(email=user.email, password='strong-pass').email_verification_status == 'verified'
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_direct_registration_sends_welcome_once_without_confirmation_claim(tmp_path):
+    client, service, mail = _build_client(tmp_path)
+    service.email_verification_required = False
+    try:
+        payload = dict(name='Ana', email='direct@example.test', password='strong-pass', accepted_terms=True)
+        response = client.post('/auth/register', json=payload)
+        assert response.status_code == 200
+        assert response.json()['verification_required'] is False
+        assert len(mail.messages) == 1
+        assert 'Sua conta está pronta' in mail.messages[0]['html']
+        assert 'Seu e-mail foi confirmado' not in mail.messages[0]['html']
+        assert client.post('/auth/register', json=payload).status_code == 409
+        assert len(mail.messages) == 1
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_optional_catalog_failure_preserves_confirmation_email(tmp_path, monkeypatch):
+    client, service, mail = _build_client(tmp_path)
+    def unavailable():
+        raise RuntimeError('catalog offline')
+    monkeypatch.setattr(service, 'list_public_plans', unavailable)
+    try:
+        response = client.post('/auth/register', json=dict(name='Ana', email='catalog@example.test',
+            password='strong-pass', accepted_terms=True))
+        assert response.status_code == 200
+        assert response.json()['email_delivery_status'] == 'sent'
+        assert 'Confirmar meu e-mail' in mail.messages[0]['html']
+        assert 'Conhecer os planos' not in mail.messages[0]['html']
+    finally:
+        app.dependency_overrides.clear()

@@ -222,15 +222,20 @@ async def _deliver_verification_email(
     contact_service: ContactService,
     issued_token,
 ) -> str:
+    from app.application.signup_email_service import render_signup_email, signup_catalog
+
+    message = dict(subject="Confirme seu e-mail no OFX Simples", text=_build_verification_email_text(
+        name=issued_token.name, token=issued_token.token, expires_at=issued_token.expires_at))
+    try:
+        message = render_signup_email('confirmation', name=issued_token.name, plans=signup_catalog(service),
+            confirmation_url=f"{_email_verification_frontend_url()}#token={issued_token.token}",
+            expires_at=issued_token.expires_at)
+    except Exception:
+        logger.warning('signup_confirmation_render_failed user_id=%s', issued_token.user_id, exc_info=True)
     try:
         delivery = await contact_service.send_text_email(
             to_email=issued_token.email,
-            subject="Confirme seu e-mail no OFX Simples",
-            text=_build_verification_email_text(
-                name=issued_token.name,
-                token=issued_token.token,
-                expires_at=issued_token.expires_at,
-            ),
+            **message,
         )
     except (ContactProviderNotConfiguredError, ContactDeliveryError):
         service.mark_email_verification_delivery(token_id=issued_token.token_id, status="failed")
@@ -334,6 +339,9 @@ async def register(
             email_delivery_status=delivery_status,
         )
 
+    from app.application.signup_email_service import deliver_welcome_email
+
+    await deliver_welcome_email(service, contact_service, user)
     record_successful_login_safely(service, user_id=user.user_id, auth_method="local_password")
 
     identity = service.resolve_identity(anonymous_fingerprint=None, user_token=user.token)
@@ -356,12 +364,13 @@ async def register(
 
 
 @router.post("/auth/email-verification/confirm", response_model=EmailVerificationConfirmResponse)
-def confirm_email_verification(
+async def confirm_email_verification(
     payload: EmailVerificationConfirmRequest,
     service: AccessControlService = Depends(get_access_control_service),
+    contact_service: ContactService = Depends(get_contact_service),
 ) -> EmailVerificationConfirmResponse:
     try:
-        service.confirm_email_verification_token(token=payload.token)
+        user = service.confirm_email_verification_token(token=payload.token)
     except InvalidEmailVerificationTokenError:
         raise HTTPException(
             status_code=400,
@@ -370,6 +379,9 @@ def confirm_email_verification(
                 "message": "O link de confirmação é inválido, expirou ou já foi utilizado.",
             },
         )
+    from app.application.signup_email_service import deliver_welcome_email
+
+    await deliver_welcome_email(service, contact_service, user)
     return EmailVerificationConfirmResponse()
 
 
