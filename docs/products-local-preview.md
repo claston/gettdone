@@ -52,3 +52,11 @@ Resultado desta prévia: suíte completa com **5.851 passed, 246 skipped, 2 xfai
 O teste HTTP cobre eventos de interesse, autorização do Admin, conversão CSV em `POST /convert` (200), download em `GET /report/{analysis_id}` (200) e identificador inexistente (404). A rota antiga `POST /analyze` responde 405 na versão atual; esse comportamento foi preservado.
 
 Após a inclusão dos conversores e o ajuste da apresentação contábil, a suíte completa passou novamente: **5.851 passed, 246 skipped, 2 xfailed**, em 768 segundos. Evidência em `tmp/test-runs/products-converters/20261214T104337Z-f504ae13/`. A aceitação no navegador confirmou os destinos dos dois conversores, responsividade, consentimento e métricas do Admin. Lints de texto, navegação, Ruff e sintaxe JavaScript também passaram. Nenhuma publicação foi realizada.
+
+## Preparação para publicação autorizada em 14/12/2026
+
+O proprietário aprovou a publicação da página local. O PR #702 também atualiza a versão de cache do JavaScript do Admin. Não há alterações na extração financeira ou nas migrações.
+
+A comparação de compatibilidade do CI, execução `49270555779`, avaliou 90 PDFs contra a `main` `a945664` e encontrou zero diferenças entre as versões. O bloqueio inicial estava na referência histórica congelada: as 43 diferenças eram exatamente as mesmas já aprovadas em `docs/pro-release-2026-12-13.md`, incluindo o vínculo posterior da pesquisa de aquisição. A igualdade foi conferida campo a campo, inclusive caso, caminho, valor anterior, valor posterior e tipo de alteração.
+
+O registro de aprovação foi preservado e vinculado também à árvore `2c414acf70d258e564c8de56134ba81cbb1ce3db` desta publicação. São 23 campos de saldo impresso e 20 campos opcionais `net_yield` nulos já existentes. Não houve nova diferença autorizada, alteração de baseline, wildcard ou mudança nas regras do gate. Os testes continuam rejeitando quaisquer diferenças adicionais.
