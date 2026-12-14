@@ -41,7 +41,11 @@ def main():
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(args.origin + "/produtos.html")
             expect(page.locator("h1")).to_contain_text("cuidar dos clientes")
-            expect(page.locator("#contabil")).to_contain_text("ainda não está disponível")
+            expect(page.locator("#conversores h2")).to_have_text("Conversores de Arquivos")
+            for output_format in ("ofx", "excel"):
+                target = f"./converter-pdf-para-{output_format}.html"
+                expect(page.locator(f"#conversores a[href='{target}']")).to_be_visible()
+                assert context.request.get(args.origin + target[1:]).status == 200
             expect(page.locator("[data-product='geral']")).to_have_attribute("href", re.compile(r"https://wa\.me/.*"))
             before = metrics()
             assert before["views_count"] == baseline["views_count"] + index * 2

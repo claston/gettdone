@@ -1,6 +1,6 @@
 # Prévia local da página Produtos
 
-Página comercial para pequenos escritórios de contabilidade, com o link **Produtos** ao lado de **Planos**. Apresenta Central de Documentos, Central Financeira e a proposta de Lançamentos Contábeis. Não apresenta preços. O módulo contábil está identificado como **Em desenvolvimento**, inclusive na mensagem do WhatsApp.
+Página comercial para pequenos escritórios de contabilidade, com o link **Produtos** ao lado de **Planos**. Apresenta os conversores PDF para OFX e PDF para Excel, Central de Documentos, Central Financeira e a proposta de Lançamentos Contábeis. Não apresenta preços. A apresentação contábil convida a conhecer a proposta pelo WhatsApp, sem selo de desenvolvimento ou promessa de acesso imediato.
 
 ## Abrir a prévia
 
@@ -45,8 +45,10 @@ Os contatos usam o telefone de `/public-config`, com mensagens diferentes por so
 
 No ambiente Codex Windows, pytest e o runner de backend devem ser executados fora do sandbox, conforme `AGENTS.md`. O teste de navegador valida consentimento, visitas repetidas, visitantes distintos, cliques, Admin e larguras de 320 a 1440 pixels. Intercepta o WhatsApp sem enviar mensagens. As capturas ficam em `tmp/products-preview/screenshots/`.
 
-A revisão de texto confirmou a ausência de preços, o aviso de indisponibilidade do módulo contábil, a identificação dos exemplos fictícios e a distinção entre interesse, mensagem e contratação. Foram verificados os destinos dos contatos e o menu em desktop e celular.
+A revisão de texto confirmou a ausência de preços, a apresentação contábil como proposta, a identificação dos exemplos fictícios e a distinção entre interesse, mensagem e contratação. Foram verificados os destinos dos contatos, dos conversores e o menu em desktop e celular. A inclusão dos conversores não altera o backend nem as métricas existentes: os links abrem os conversores diretamente; não são contados como cliques no WhatsApp.
 
 Resultado desta prévia: suíte completa com **5.851 passed, 246 skipped, 2 xfailed**, sem falhas, em 468 segundos. Casos condicionais ignorados e detalhes estão no JUnit em `tmp/test-runs/products/20261214T024705Z-f8669369/`. A validação local utilizou SQLite; os casos condicionais de PostgreSQL não foram executados. Ruff, lint de texto/encoding, navegação e sintaxe JavaScript passaram. A aceitação no Chromium validou também o filtro sem visitantes e a exclusão de acessos autenticados do administrador.
 
 O teste HTTP cobre eventos de interesse, autorização do Admin, conversão CSV em `POST /convert` (200), download em `GET /report/{analysis_id}` (200) e identificador inexistente (404). A rota antiga `POST /analyze` responde 405 na versão atual; esse comportamento foi preservado.
+
+Após a inclusão dos conversores e o ajuste da apresentação contábil, a suíte completa passou novamente: **5.851 passed, 246 skipped, 2 xfailed**, em 768 segundos. Evidência em `tmp/test-runs/products-converters/20261214T104337Z-f504ae13/`. A aceitação no navegador confirmou os destinos dos dois conversores, responsividade, consentimento e métricas do Admin. Lints de texto, navegação, Ruff e sintaxe JavaScript também passaram. Nenhuma publicação foi realizada.

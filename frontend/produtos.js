@@ -7,7 +7,7 @@
     geral: "Olá! Vi a página de Produtos do OFX Simples. Tenho um pequeno escritório de contabilidade e gostaria de conhecer as soluções para a minha rotina.",
     documentos: "Olá! Vi a página de Produtos do OFX Simples e tenho interesse na Central de Documentos para o meu escritório. Podemos conversar?",
     financeiro: "Olá! Vi a página de Produtos do OFX Simples e tenho interesse na Central Financeira para o meu escritório. Podemos conversar?",
-    contabil: "Olá! Vi a proposta de Lançamentos Contábeis em desenvolvimento no OFX Simples e tenho interesse em acompanhar essa solução para o meu escritório.",
+    contabil: "Olá! Vi a proposta de Lançamentos Contábeis no OFX Simples e tenho interesse em conhecer essa solução para o meu escritório.",
   };
   let identityPromise;
   let visitRecorded = false;
