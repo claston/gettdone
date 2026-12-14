@@ -124,6 +124,7 @@
     } else {
       pageView();
     }
+    window.dispatchEvent(new CustomEvent('ofx:privacy-changed'));
   }
 
   function createPreferencesPanel(currentPrefs) {
