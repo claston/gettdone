@@ -225,15 +225,8 @@ jobs:
               raw_body = response_stream.read().strip()
 
           if not raw_body:
-              print(
-                  "::warning::Render API response body was empty; "
-                  "continuing because request succeeded."
-              )
-              print(
-                  "::notice::Render deploy request accepted "
-                  "(deploy_id=n/a, service_id=n/a, status=n/a)."
-              )
-              sys.exit(0)
+              print("::error::Render API response was empty; cannot verify the deployment.")
+              sys.exit(1)
 
           try:
               payload = json.loads(raw_body)
@@ -277,4 +270,34 @@ jobs:
               f"(deploy_id={deploy_id}, "
               f"service_id={service_id or 'n/a'}, status={status or 'n/a'})."
           )
+          # A successful request is not yet a live release. Verify this exact deploy.
+          import time
+          from urllib.error import HTTPError
+          from urllib.parse import quote
+          from urllib.request import Request, urlopen
+
+          deploy_url = (
+              "https://api.render.com/v1/services/"
+              + quote(expected_service_id, safe="") + "/deploys/" + quote(deploy_id, safe="")
+          )
+          for attempt in range(60):
+              request = Request(deploy_url, headers={"Authorization": "Bearer " + os.environ["RENDER_API_KEY"]})
+              try:
+                  with urlopen(request, timeout=30) as response:
+                      current = json.load(response)
+              except HTTPError as error:
+                  if error.code not in {429, 500, 502, 503, 504}:
+                      raise
+                  time.sleep(10)
+                  continue
+              status = current.get("status", "unknown")
+              print(f"Render deploy {deploy_id}: {status}", flush=True)
+              if status == "live":
+                  print("::notice::Render deployment is live.")
+                  break
+              if status in {"build_failed", "update_failed", "pre_deploy_failed", "canceled", "deactivated"}:
+                  raise SystemExit("Render deployment did not become live: " + status)
+              time.sleep(10)
+          else:
+              raise SystemExit("Timed out waiting for Render deployment to become live.")
           PY
