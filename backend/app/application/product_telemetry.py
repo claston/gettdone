@@ -8,10 +8,13 @@ from app.posthog_analytics import record_event
 WORKSPACE_EVENT_TYPES = frozenset({"workspace_opened", "conversion_selected", "suspicious_filter_used",
                                    "transaction_edited", "conversion_reviewed", "batch_export_requested"})
 COURSE_EVENT_TYPES = frozenset({"course_cta_view", "course_cta_click", "course_page_view", "course_outbound_click"})
+PRODUCTS_EVENT_TYPES = frozenset({"products_page_view", "products_whatsapp_click"})
+PRODUCTS_CLICK_PATHS = frozenset(f"/produtos.html#{item}" for item in ("geral", "documentos", "financeiro", "contabil"))
 CLIENT_PRODUCT_EVENT_TYPES = (
     frozenset({"plans_view", "plan_cta_click", "plans_signup_view", "plans_signup_click", "checkout_view", "client_area_view"})
     | WORKSPACE_EVENT_TYPES
     | COURSE_EVENT_TYPES
+    | PRODUCTS_EVENT_TYPES
 )
 PRODUCT_EVENT_TYPES = CLIENT_PRODUCT_EVENT_TYPES | {"download", "office_upload", "office_package_generated",
     "office_document_verified", "office_activated", "office_renewed", "office_cancelled", "office_client_identified"}
