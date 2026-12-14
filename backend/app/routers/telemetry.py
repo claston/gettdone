@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+import json
+from urllib.parse import unquote
+
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.application import AccessControlService, InvalidUserTokenError
-from app.application.product_telemetry import CLIENT_PRODUCT_EVENT_TYPES, WORKSPACE_EVENT_TYPES
+from app.application.product_telemetry import (
+    CLIENT_PRODUCT_EVENT_TYPES,
+    PRODUCTS_CLICK_PATHS,
+    PRODUCTS_EVENT_TYPES,
+    WORKSPACE_EVENT_TYPES,
+)
 from app.dependencies import get_access_control_service
 from app.posthog_analytics import CLIENT_EVENTS, record_event
 from app.routers.auth_session import (
@@ -45,6 +53,17 @@ def record_client_product_event(
     event_type = payload.event_type.strip().lower()
     if event_type not in CLIENT_PRODUCT_EVENT_TYPES:
         raise HTTPException(status_code=400, detail="Unsupported product event type.")
+    if event_type in PRODUCTS_EVENT_TYPES:
+        paths = {"/produtos.html"} if event_type == "products_page_view" else PRODUCTS_CLICK_PATHS
+        if payload.page_path not in paths or payload.plan_code:
+            raise HTTPException(status_code=400, detail="Evento de interesse inválido.")
+        try:
+            preferences = json.loads(unquote(request.cookies.get("ofx_privacy_preferences_v1", "")[:2048]))
+            allowed = isinstance(preferences, dict) and preferences.get("analytics") is True
+        except (ValueError, TypeError):
+            allowed = False
+        if not allowed:
+            return Response(status_code=202, headers={"Cache-Control": "no-store"})
     workspace_event = event_type in WORKSPACE_EVENT_TYPES
     if workspace_event:
         require_pro_browser_request(request, request.headers.get(PRO_CLIENT_HEADER_NAME))

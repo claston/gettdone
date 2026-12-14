@@ -16,6 +16,7 @@ from app.application.admin_dashboard_service import (
     _parse_datetime,
     _percentage,
 )
+from app.application.admin_products_interest import products_interest
 from app.application.conversion_quality import assess_conversion_quality
 
 _EXCLUDED = ",".join(f"'{code}'" for code in sorted(NON_CONVERSION_ERROR_CODES))
@@ -49,9 +50,10 @@ class AdminOverviewService:
             interested = self._interested(conn, period, identity_type)
             course_metrics = course_funnel(self.service, conn, start_at=period[0], end_at=period[1],
                                            identity_type=identity_type, course_id=course_id)
+            products = products_interest(self.service, conn, start_at=period[0], end_at=period[1], identity_type=identity_type)
         return {"days": days, "start_at": start.isoformat(), "end_at": end.isoformat(), "timezone": DASHBOARD_TIMEZONE_NAME,
                 "summary": summary, "checkout_funnel": funnel, "commercial_interest": interested,
-                "course_funnel": course_metrics, "course_id": course_id}
+                "course_funnel": course_metrics, "course_id": course_id, "products_interest": products}
 
     def _history(self, identity_type):
         tables = [("registered", "user_conversions", "user_id"), ("anonymous", "anonymous_conversion_events", "anonymous_fingerprint")]

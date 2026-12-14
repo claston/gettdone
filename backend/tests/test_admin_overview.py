@@ -71,8 +71,10 @@ def test_overview_matches_existing_totals_and_commercial_interest(sample, identi
     full = AdminDashboardService(sample).get_dashboard(days=days, identity_type=identity_type)
     overview = AdminOverviewService(sample).get_overview(days=days, identity_type=identity_type)
     assert set(overview) == {"days", "start_at", "end_at", "timezone", "summary", "checkout_funnel", "commercial_interest",
-                             "course_funnel", "course_id"}
-    for key in overview:
+                             "course_funnel", "course_id", "products_interest"}
+    assert overview["products_interest"]["views_count"] == 0
+    assert overview["products_interest"]["visitors_count"] == 0
+    for key in set(overview) - {"products_interest"}:
         assert overview[key] == full[key], key
 
 

@@ -36,6 +36,8 @@
   const dashboardCanonicalCaptureNode = document.getElementById("dashboard-canonical-capture");
   const dashboardCheckoutFunnelNode = document.getElementById("dashboard-checkout-funnel");
   const dashboardCommercialInterestNode = document.getElementById("dashboard-commercial-interest");
+  const dashboardProductsNode = document.getElementById("dashboard-products-summary");
+  const dashboardProductsBreakdownNode = document.getElementById("dashboard-products-breakdown");
   const dashboardHeavyUsersNode = document.getElementById("dashboard-heavy-users");
   const dashboardReturningHeavyUsersNode = document.getElementById("dashboard-returning-heavy-users");
   const dashboardOcrHeavyUsersNode = document.getElementById("dashboard-ocr-heavy-users");
@@ -847,6 +849,33 @@
     dashboardLayoutsNode.appendChild(table);
   }
 
+  function renderProductsInterest(data) {
+    if (!dashboardProductsNode || !dashboardProductsBreakdownNode) return;
+    dashboardProductsNode.replaceChildren();
+    dashboardProductsBreakdownNode.replaceChildren();
+    if (!data) {
+      dashboardProductsNode.appendChild(createTextElement("p", "muted", "Indicadores de Produtos indisponíveis nesta versão."));
+      return;
+    }
+    appendMetricCard(dashboardProductsNode, "Visitas à página", formatInteger(data.views_count), "Inclui novas visitas do mesmo visitante", "");
+    appendMetricCard(dashboardProductsNode, "Visitantes", formatInteger(data.visitors_count), "Contas ou navegadores distintos", "");
+    appendMetricCard(dashboardProductsNode, "Cliques no WhatsApp", formatInteger(data.whatsapp_clicks_count), "Cliques nos contatos da página", "");
+    appendMetricCard(dashboardProductsNode, "Visitantes que clicaram", formatInteger(data.interested_visitors_count),
+      data.interest_rate == null ? "Sem visitantes medidos no período" : `${formatPercent(data.interest_rate)} dos visitantes medidos`, "");
+    const table = document.createElement("table");
+    table.className = "dashboard-table";
+    const head = document.createElement("thead"), header = document.createElement("tr");
+    ["Solução de interesse", "Visitantes que clicaram", "Cliques"].forEach(function (label) { appendTableCell(header, label, "th"); });
+    head.appendChild(header); table.appendChild(head);
+    const body = document.createElement("tbody");
+    (data.products || []).forEach(function (item) {
+      const row = document.createElement("tr");
+      [item.label, formatInteger(item.visitors_count), formatInteger(item.clicks_count)].forEach(function (value) { appendTableCell(row, value); });
+      body.appendChild(row);
+    });
+    table.appendChild(body); dashboardProductsBreakdownNode.appendChild(table);
+  }
+
   function renderCourseFunnel() {
     if (!dashboardCourseNode) return;
     dashboardCourseNode.replaceChildren();
@@ -1236,7 +1265,8 @@
     courseFunnel = [];
     if (dashboardCourseNode) dashboardCourseNode.replaceChildren();
     resetDashboardDetails();
-    [dashboardSummaryNode, dashboardCheckoutFunnelNode, dashboardCommercialInterestNode].forEach(function (node) {
+    [dashboardSummaryNode, dashboardCheckoutFunnelNode, dashboardCommercialInterestNode,
+      dashboardProductsNode, dashboardProductsBreakdownNode].forEach(function (node) {
       if (node) node.replaceChildren();
     });
     const days = String(dashboardPeriodNode.value || "30");
@@ -1260,6 +1290,7 @@
       renderDashboardSummary(payload.summary || {});
       renderDashboardCheckoutFunnel(payload.checkout_funnel || {});
       renderDashboardCommercialInterest(payload.commercial_interest || []);
+      renderProductsInterest(payload.products_interest);
       courseFunnel = (payload.course_id || "dcne") === courseId && Array.isArray(payload.course_funnel) ? payload.course_funnel : [];
       renderCourseFunnel();
       dashboardOverviewReady = true;
@@ -2551,6 +2582,8 @@
       if (dashboardPdfDocumentsNode) dashboardPdfDocumentsNode.replaceChildren();
       if (dashboardCheckoutFunnelNode) dashboardCheckoutFunnelNode.replaceChildren();
       if (dashboardCommercialInterestNode) dashboardCommercialInterestNode.replaceChildren();
+      if (dashboardProductsNode) dashboardProductsNode.replaceChildren();
+      if (dashboardProductsBreakdownNode) dashboardProductsBreakdownNode.replaceChildren();
       if (activeUsersSummaryNode) activeUsersSummaryNode.replaceChildren();
       if (activeUsersListNode) activeUsersListNode.replaceChildren();
       if (ordersListNode) ordersListNode.replaceChildren();

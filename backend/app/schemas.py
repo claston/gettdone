@@ -554,7 +554,24 @@ class CourseFunnelMetrics(BaseModel):
     page_ctr: float | None = None
 
 
+class ProductInterestItem(BaseModel):
+    product: str
+    label: str
+    clicks_count: int = 0
+    visitors_count: int = 0
+
+
+class ProductsInterestMetrics(BaseModel):
+    views_count: int = 0
+    visitors_count: int = 0
+    whatsapp_clicks_count: int = 0
+    interested_visitors_count: int = 0
+    interest_rate: float | None = None
+    products: list[ProductInterestItem] = Field(default_factory=list)
+
+
 class AdminOverviewResponse(BaseModel):
+    products_interest: ProductsInterestMetrics | None = None
     course_id: str = "dcne"
     course_funnel: list[CourseFunnelMetrics] = Field(default_factory=list)
     days: int
