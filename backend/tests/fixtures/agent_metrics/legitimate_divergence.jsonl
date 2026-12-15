@@ -1,0 +1,4 @@
+{"timestamp":"2026-01-01T00:00:01Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}
+{"timestamp":"2026-01-01T00:00:02Z","type":"token_usage_record","payload":{"turn_id":"t1","response_id":"r1","usage":{"input_tokens":8,"cached_input_tokens":2,"output_tokens":2,"total_tokens":10},"turn_token_usage":{"input_tokens":8,"cached_input_tokens":2,"output_tokens":2,"total_tokens":10},"thread_token_usage":{"input_tokens":9,"cached_input_tokens":2,"output_tokens":2,"total_tokens":11}}}
+{"timestamp":"2026-01-01T00:00:03Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":9,"cached_input_tokens":2,"output_tokens":2,"total_tokens":11}}}}
+{"timestamp":"2026-01-01T00:00:04Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}

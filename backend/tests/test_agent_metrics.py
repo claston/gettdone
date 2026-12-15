@@ -4,7 +4,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "agent_metrics.py"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "agent_metrics"
+
+
+def fixture_rows(name):
+    return [json.loads(line) for line in (FIXTURES / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 def record(second, kind, **payload):
@@ -211,3 +218,94 @@ def test_partial_snapshot_followed_by_unusable_record(tmp_path):
     out = inspect(tmp_path, "--latest", "--turns")
     assert "Reconciliação: inconclusiva" in out
     assert "Diferença: 2" in out
+
+
+def test_compaction_keeps_primary_total_and_separate_alternative(tmp_path):
+    session(tmp_path, fixture_rows("one_compaction"))
+    out = inspect(tmp_path, "--latest", "--turns")
+    assert "Total de tokens: 135" in out
+    assert "Soma incremental deduplicada: 135" in out
+    assert "Total thread_token_usage: 135" in out
+    assert "Total token_count.total_token_usage: 100" in out
+    assert "Diferença thread - token_count: 35" in out
+    assert "Compactações: 1" in out
+    assert "Total em compactações: 35" in out
+    assert "Entrada em cache nas compactações: 20" in out
+    assert "Entrada sem cache nas compactações: 10" in out
+    assert "Saída nas compactações: 5" in out
+    assert "Reconciliação principal: exata" in out
+    assert "Estado do total: reconciliado" in out
+
+
+def test_user_message_representations_are_deduplicated_without_context_messages(tmp_path):
+    session(tmp_path, fixture_rows("user_messages"))
+    assert "Mensagens do usuário: 2" in inspect(tmp_path)
+
+
+@pytest.mark.parametrize("fixture,total,compactions,compaction_total,alternative_gap", [
+    ("no_compaction", 23, 0, 0, 0),
+    ("multiple_compactions", 26, 2, 16, 16),
+])
+def test_synthetic_compaction_matrix(tmp_path, fixture, total, compactions, compaction_total, alternative_gap):
+    session(tmp_path, fixture_rows(fixture))
+    out = inspect(tmp_path, "--latest", "--turns")
+    assert f"Total de tokens: {total}" in out
+    assert f"Soma incremental deduplicada: {total}" in out
+    assert f"Compactações: {compactions}" in out
+    assert f"Total em compactações: {compaction_total}" in out
+    assert f"Diferença thread - token_count: {alternative_gap}" in out
+    assert "Reconciliação principal: exata" in out
+
+
+def test_alternative_source_can_be_outdated_without_replacing_thread(tmp_path):
+    session(tmp_path, fixture_rows("alternative_outdated"))
+    out = inspect(tmp_path, "--latest", "--turns")
+    assert "Total de tokens: 15" in out
+    assert "Total token_count.total_token_usage: 10" in out
+    assert "Fonte alternativa desatualizada: sim" in out
+    assert "Reconciliação principal: exata" in out
+
+
+def test_incomplete_main_source_falls_back_to_final_turns_with_uncertainty(tmp_path):
+    session(tmp_path, fixture_rows("primary_incomplete"))
+    out = inspect(tmp_path, "--latest", "--turns")
+    assert "Fonte dos tokens: turn_token_usage (cobertura incerta)" in out
+    assert "Total de tokens: 15" in out
+    assert "Total thread_token_usage: 10" in out
+    assert "Reconciliação principal: inconclusiva" in out
+    assert "Estado do total: inconclusivo" in out
+
+
+def test_legitimate_primary_divergence_does_not_claim_a_correct_total(tmp_path):
+    session(tmp_path, fixture_rows("legitimate_divergence"))
+    out = inspect(tmp_path, "--latest", "--turns")
+    assert "Diferença thread - turnos: 1" in out
+    assert "Reconciliação principal: divergente" in out
+    assert "Estado do total: inconclusivo" in out
+
+
+def test_duplicate_usage_record_is_not_counted_twice(tmp_path):
+    session(tmp_path, fixture_rows("duplicate_usage"))
+    out = inspect(tmp_path, "--latest", "--turns")
+    assert "Soma incremental deduplicada: 10" in out
+    assert "Soma dos acumulados finais dos turnos: 10" in out
+    assert "Reconciliação principal: exata" in out
+
+
+@pytest.mark.parametrize("fixture,count", [
+    ("traditional_message", 1), ("item_message", 2),
+    ("context_user", 0),
+])
+def test_human_message_formats_exclude_context(tmp_path, fixture, count):
+    session(tmp_path, fixture_rows(fixture))
+    assert f"Mensagens do usuário: {count}" in inspect(tmp_path)
+
+
+def test_legacy_partial_session_labels_uncertain_message_and_token_sources(tmp_path):
+    session(tmp_path, fixture_rows("legacy_partial"))
+    out = inspect(tmp_path, "--latest", "--turns")
+    assert "Fonte dos tokens: token_count.total_token_usage (fonte alternativa)" in out
+    assert "Total de tokens: 8" in out
+    assert "Mensagens do usuário: indisponível" in out
+    assert "mensagem humana sem identificador" in out
+    assert "Reconciliação principal: inconclusiva" in out
