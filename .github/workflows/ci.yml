@@ -359,9 +359,17 @@ jobs:
       - name: PDF product compatibility gate against base revision
         working-directory: .
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
         run: |
-          baseline_ref="$BASE_SHA"
+          baseline_ref="origin/main"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            baseline_ref="$PR_BASE_SHA"
+          elif [ "$REF_NAME" = "refs/heads/main" ]; then
+            baseline_ref="$BEFORE_SHA"
+          fi
           if [ -z "$baseline_ref" ] || [ "$baseline_ref" = "0000000000000000000000000000000000000000" ]; then
             baseline_ref="origin/main"
           fi
