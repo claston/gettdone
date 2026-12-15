@@ -73,7 +73,7 @@ def diff_values(before, after, path="$"):
 
 
 def compare_snapshots(baseline, candidate, *, approvals=(), reference_commit=None, candidate_app_tree=None,
-                      geometry_tolerance=0, inherited_approved_differences=()):
+                      geometry_tolerance=0, inherited_approved_differences=(), allow_historical_approvals=False):
     errors, differences, geometry_differences = [], [], []
     if not baseline or set(baseline) != set(candidate):
         errors.append("Missing/extra cases or empty baseline; comparison cannot pass")
@@ -96,10 +96,15 @@ def compare_snapshots(baseline, candidate, *, approvals=(), reference_commit=Non
             approval = next((item for item in approvals if (item.get("difference") == difference
                                                            or difference in item.get("differences", []))
                              and reference_commit and item.get("reference_commit") == reference_commit
-                             and candidate_app_tree and item.get("candidate_app_tree") == candidate_app_tree
+                             and candidate_app_tree and (
+                                 item.get("candidate_app_tree") == candidate_app_tree
+                                 or (allow_historical_approvals and item.get("candidate_app_tree"))
+                             )
                              and all(item.get(field) for field in ("approved_by", "approval_reference", "reason"))), None)
             if approval:
                 difference["approval"] = {field: approval[field] for field in ("approved_by", "approval_reference", "reason")}
+                if approval["candidate_app_tree"] != candidate_app_tree:
+                    difference["approval"]["approved_app_tree"] = approval["candidate_app_tree"]
             elif inherited := next((item for item in inherited_approved_differences
                                     if item["difference"] == difference), None):
                 difference["inherited_approval"] = inherited["approval"]
@@ -121,10 +126,10 @@ def compare_frozen_snapshots(frozen, candidate_report, **kwargs):
 
 def compare_frozen_with_trusted_base(frozen, base_report, candidate_report, *, approvals,
                                      reference_commit, base_app_tree, candidate_app_tree):
-    """Carry forward only exact frozen differences approved for the PR base."""
+    """Carry forward exact owner-approved differences already present on the trusted base."""
     base = compare_frozen_snapshots(
         frozen, base_report, approvals=approvals, reference_commit=reference_commit,
-        candidate_app_tree=base_app_tree,
+        candidate_app_tree=base_app_tree, allow_historical_approvals=True,
     )
     inherited = [] if base["errors"] else [
         {"difference": {key: value for key, value in item.items() if key != "approval"},

@@ -10,6 +10,13 @@ diffs em `differences`, mantendo a correspondência exata de cada item e os mesm
 vínculos de base, árvore e autorização. Não há normalização adicional de campos
 financeiros. As seções seguintes documentam a entrega original OFX-67.
 
+Na comparação de uma PR, a revisão Git de destino é a base confiável. Para
+validar essa base contra o snapshot congelado, o gate reconhece diferenças
+idênticas já autorizadas pelo responsável, mesmo quando commits posteriores
+mudaram a árvore da aplicação. O relatório preserva a árvore da aprovação
+original. A candidata só herda diferenças idênticas da base; diferenças novas
+continuam exigindo aprovação vinculada à árvore exata da candidata.
+
 Referência funcional: `c3cf02c4d4631ae591e2a59571dd9d1b557ec5f5`.
 Escopo inicial: testes, caracterização, ferramentas offline e CI. Após a
 autorização adicional do usuário, a correção isolada do [PR #534](https://github.com/claston/gettdone/pull/534)

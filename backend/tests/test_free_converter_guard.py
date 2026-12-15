@@ -79,7 +79,7 @@ def test_approval_is_bound_to_exact_values_revisions_and_owner_evidence(grouped)
     assert guard.compare_snapshots(old, new, **kwargs)["errors"]
 
 
-def test_frozen_gate_inherits_only_identical_differences_approved_on_base():
+def test_frozen_gate_inherits_only_historically_approved_differences_on_base():
     frozen = {"platform": "linux", "cases": {"a": {"snapshot": {"amount_cents": 100}}}}
     base = {"platform": "linux", "cases": {"a": {"snapshot": {"amount_cents": 200}}}}
     candidate = deepcopy(base)
@@ -98,9 +98,15 @@ def test_frozen_gate_inherits_only_identical_differences_approved_on_base():
     changed = deepcopy(candidate)
     changed["cases"]["a"]["snapshot"]["amount_cents"] = 201
     assert guard.compare_frozen_with_trusted_base(frozen, base, changed, **kwargs)["errors"]
-    assert guard.compare_frozen_with_trusted_base(
+    rebased = guard.compare_frozen_with_trusted_base(
         frozen, base, candidate, **{**kwargs, "base_app_tree": "other-tree"},
-    )["errors"]
+    )
+    assert not rebased["errors"]
+    assert rebased["inherited_approval_count"] == 1
+    assert rebased["differences"][0]["inherited_approval"]["approved_app_tree"] == "base-tree"
+    unapproved_base = deepcopy(base)
+    unapproved_base["cases"]["a"]["snapshot"]["amount_cents"] = 201
+    assert guard.compare_frozen_with_trusted_base(frozen, unapproved_base, candidate, **kwargs)["errors"]
     assert guard.compare_frozen_with_trusted_base(
         frozen, base, candidate, **{**kwargs, "approvals": []},
     )["errors"]
