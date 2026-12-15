@@ -309,3 +309,131 @@ def test_legacy_partial_session_labels_uncertain_message_and_token_sources(tmp_p
     assert "Mensagens do usuário: indisponível" in out
     assert "mensagem humana sem identificador" in out
     assert "Reconciliação principal: inconclusiva" in out
+
+
+@pytest.fixture
+def repo(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    yield tmp_path
+    # Git marks loose objects read-only, which prevents runner cleanup on Windows.
+    if sys.platform == "win32":
+        for obj in (tmp_path / ".git/objects").glob("??/*"):
+            if obj.is_file():
+                obj.chmod(0o600)
+
+
+def activity(root, *args, success=True):
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), *args], cwd=root,
+        env={**os.environ, "CODEX_HOME": str(root)}, capture_output=True, encoding="utf-8",
+    )
+    assert (result.returncode == 0) == success, result.stderr
+    assert "PRIVATE" not in result.stdout + result.stderr
+    assert "Traceback" not in result.stderr
+    return result.stdout
+
+
+def register(root, task="EXP-001", *selection, success=True):
+    return activity(root, "register", "--task", task, "--title", "Investigação sintética",
+                    "--category", "parser", "--complexity", "high",
+                    *(selection or ["--latest"]), success=success)
+
+
+def activity_rows(model, incoming, cached):
+    usage = dict(input_tokens=incoming, cached_input_tokens=cached, output_tokens=10,
+                 reasoning_output_tokens=3, total_tokens=incoming + 10)
+    return [
+        event(2, "task_started", turn_id="t"),
+        record(2, "turn_context", turn_id="t", model=model, effort="high"),
+        event(3, "user_message", client_id="m", message="PRIVATE"),
+        record(3, "response_item", type="function_call", call_id="c", arguments="PRIVATE"),
+        record(4, "token_usage_record", turn_id="t", response_id="r", usage=usage,
+               turn_token_usage=usage, thread_token_usage=usage),
+        event(5, "task_complete", turn_id="t"),
+    ]
+
+
+def test_activity_live_metrics_and_storage(repo):
+    session(repo, activity_rows("first", 100, 50))
+    register(repo)
+    path = session(repo, activity_rows("second", 900, 0), "def", start=1)
+    activity(repo, "attach", "--task", "EXP-001", "--session", "def")
+    assert "Investigação sintética" in activity(repo, "list")
+    registry = repo / ".git/agent-metrics/activities.json"
+    saved = registry.read_text(encoding="utf-8")
+    assert "PRIVATE" not in saved and "tokens" not in saved
+    assert json.loads(saved)["EXP-001"]["sessions"] == ["abc", "def"]
+    out = activity(repo, "show", "--task", "EXP-001")
+    for expected in ["Sessões: 2", "first: high", "second: high", "Turnos: 2",
+                     "Mensagens do usuário: 2", "Chamadas de ferramentas: 2",
+                     "Entrada: 1000", "Entrada em cache: 50", "Entrada sem cache: 950",
+                     "Saída: 20", "Reasoning: 6", "Total de tokens: 1020", "Cache: 5,00%",
+                     "Reconciliação principal: exata", "Sobreposição entre sessões: sim",
+                     "Tempo cronológico: 0:00:05", "turnos concluídos: 0:00:06"]:
+        assert expected in out
+    path.unlink()
+    out = activity(repo, "show", "--task", "EXP-001")
+    assert "def" in out and "Total de tokens: indisponível" in out
+    assert "Reconciliação principal: inconclusiva" in out
+
+
+def test_activity_ownership_and_project(repo):
+    session(repo, [], "other", cwd=repo / "other")
+    register(repo, "A", "--session", "other", success=False)
+    register(repo, "A", "--session", "missing", success=False)
+    session(repo, fixture_rows("no_compaction"))
+    register(repo, "A")
+    register(repo, "B", success=False)
+    session(repo, [event(1, "task_started", turn_id="t")], "def", start=1)
+    register(repo, "A", success=False)
+    register(repo, "B")
+    for task in ("A", "B"):
+        activity(repo, "attach", "--task", task, "--session", "abc", success=False)
+    out = activity(repo, "show", "--task", "B")
+    assert "Entrada: indisponível" in out and "Reconciliação principal: inconclusiva" in out
+    assert "turnos concluídos: indisponível" in out
+
+
+def test_activity_shared_worktrees(repo):
+    def git(*args):
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    git("-c", "user.name=Test", "-c", "user.email=test@example.org",
+        "commit", "--allow-empty", "-qm", "initial")
+    linked = repo / "linked"
+    git("worktree", "add", "--detach", str(linked))
+    session(repo, fixture_rows("no_compaction"), cwd=linked)
+    register(repo)
+    assert "EXP-001" in activity(linked, "list")
+    inspect(repo, "--latest", success=False)
+
+
+def test_registry_fails_closed(repo):
+    session(repo, fixture_rows("no_compaction"))
+    register(repo)
+    path = repo / ".git/agent-metrics/activities.json"
+    lock = path.with_suffix(".lock")
+    lock.touch()
+    saved = path.read_bytes()
+    session(repo, [], "new", start=1)
+    register(repo, "B", success=False)
+    assert lock.exists() and saved == path.read_bytes()
+    lock.unlink()
+    path.write_bytes(b"{")
+    register(repo, "B", success=False)
+    assert path.read_bytes() == b"{"
+
+
+def test_activity_preserves_uncertainty_and_refreshes(repo):
+    session(repo, fixture_rows("legitimate_divergence"))
+    register(repo)
+    out = activity(repo, "show", "--task", "EXP-001")
+    assert "Reconciliação principal: divergente" in out
+    session(repo, [], "empty", start=1)
+    activity(repo, "attach", "--task", "EXP-001", "--latest")
+    out = activity(repo, "show", "--task", "EXP-001")
+    assert "Reconciliação principal: inconclusiva" in out
+    assert "Total de tokens: indisponível" in out
+    session(repo, fixture_rows("one_compaction"), "empty", start=1)
+    out = activity(repo, "show", "--task", "EXP-001")
+    assert "Compactações: 1" in out
+    assert "Reconciliação principal: divergente" in out

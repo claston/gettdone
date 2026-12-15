@@ -4,7 +4,10 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -47,7 +50,7 @@ def header(line, project, *, primary_only=False):
         return None
     if primary_only and "subagent" in mapping(meta.get("source")):
         return None
-    if not Path(cwd).is_absolute() or Path(os.path.normpath(cwd)) != project:
+    if not Path(cwd).is_absolute() or Path(os.path.normpath(cwd)) not in project:
         return None
     start = timestamp(meta.get("timestamp")) or timestamp(row.get("timestamp"))
     return sid, start, label(mapping(meta.get("git")).get("branch")), label(meta.get("cli_version"))
@@ -362,7 +365,7 @@ class TurnReport:
                 self.responses.add(rid)
             row.add_usage(p, at, include_piece=include_piece)
 
-    def show(self, starts, ends, aborted, tokens, warnings):
+    def reconcile(self, starts, ends, aborted, tokens, warnings, *, display=False):
         timing, usage, totals = [], [], []
         reasons = []
         for i, (tid, row) in enumerate(self.rows.items(), 1):
@@ -399,9 +402,6 @@ class TurnReport:
             totals.append(total)
             usage.append((i, incoming, cached, incoming - cached if valid else None,
                           ratio, outgoing, reasoning, total))
-        table(("#", "Turn ID", "Modelo", "Esforço", "Início (UTC)", "Duração", "Estado", "Chamadas"), timing)
-        table(("#", "Entrada", "Em cache", "Sem cache", "Cache", "Saída", "Reasoning", "Total"), usage)
-        print("— indica dado indisponível. IDs abreviados. Chamadas sem ID de turno usam o único turno aberto.")
         if self.unassigned:
             reasons.append("eventos sem associação segura (" + ", ".join(sorted(self.unassigned)) + ")")
         if warnings - {"há turno interrompido"}:
@@ -416,10 +416,6 @@ class TurnReport:
         else:
             diff = session - counted
         status = "inconclusiva" if reasons else ("divergente" if diff else "exata")
-        print("Total consolidado da sessão:", session if session is not None else NA)
-        print("Total nos turnos:", counted if counted is not None else NA)
-        print("Diferença:", diff if diff is not None else NA)
-        print("Reconciliação:", status)
         incremental = token_total(tokens.incremental())
         final_turns = token_total(tokens.final_turns(starts.keys() | ends.keys() | aborted))
         alternative = token_total(tokens.alternative)
@@ -428,6 +424,15 @@ class TurnReport:
             principal = "inconclusiva"
         else:
             principal = "exata" if session == final_turns else "divergente"
+        if not display:
+            return principal
+        table(("#", "Turn ID", "Modelo", "Esforço", "Início (UTC)", "Duração", "Estado", "Chamadas"), timing)
+        table(("#", "Entrada", "Em cache", "Sem cache", "Cache", "Saída", "Reasoning", "Total"), usage)
+        print("— indica dado indisponível. IDs abreviados. Chamadas sem ID de turno usam o único turno aberto.")
+        print("Total consolidado da sessão:", session if session is not None else NA)
+        print("Total nos turnos:", counted if counted is not None else NA)
+        print("Diferença:", diff if diff is not None else NA)
+        print("Reconciliação:", status)
         print("Soma incremental deduplicada:", incremental if incremental is not None else NA)
         print("Soma dos acumulados finais dos turnos:", final_turns if final_turns is not None else NA)
         print("Total thread_token_usage:", session if session is not None else NA)
@@ -446,11 +451,22 @@ class TurnReport:
             print("Os acumulados diferem. Causa não identificada nos registros.")
 
 
-def inspect(stream, start, show_turns=False):
-    report = TurnReport() if show_turns else None
+@dataclass
+class Summary:
+    start: datetime | None
+    last: datetime | None
+    models: dict
+    metrics: dict
+    reconciliation: str
+    state: str
+    incomplete: bool
+
+
+def collect(stream, start, *, display=False, show_turns=False):
+    report = TurnReport() if show_turns or not display else None
     tokens = Tokens()
     compactions = Compactions()
-    last = start
+    last = start if display else None
     models = {}
     calls, messages = set(), HumanMessages()
     starts, ends = {}, {}
@@ -516,7 +532,38 @@ def inspect(stream, start, show_turns=False):
     turns = starts.keys() | ends.keys() | aborted
     if aborted:
         warnings.add("há turno interrompido")
-    if not turns or turns - ends.keys() or ends.keys() - starts.keys() or warnings:
+    incomplete = bool(not turns or starts.keys() != ends.keys() or aborted or warnings)
+    duration = sum(ends.values(), timedelta()) if None not in ends.values() and turns else NA
+    message_count = messages.count()
+    usage, source = tokens.result(turns)
+    incoming, cached, outgoing, reasoning, total = (usage.get(k) for k in FIELDS)
+    valid = incoming is not None and cached is not None and cached <= incoming
+    total = token_total(usage)
+    compaction_count, compaction_usage, unverified_compactions = compactions.result(tokens)
+    compaction_input = compaction_usage.get("input_tokens")
+    compaction_cached = compaction_usage.get("cached_input_tokens")
+    compaction_uncached = (compaction_input - compaction_cached
+                           if compaction_input is not None and compaction_cached is not None
+                           and compaction_cached <= compaction_input else None)
+    if not display:
+        metrics = {
+            "Turnos": len(turns) or None,
+            "Mensagens do usuário": message_count if message_count or starts else None,
+            "Chamadas de ferramentas": len(calls) if calls or starts else None,
+            "Duração somada dos turnos concluídos": duration if ends and duration != NA else None,
+            "Entrada": incoming,
+            "Entrada em cache": cached,
+            "Entrada sem cache": incoming - cached if valid else None,
+            "Saída": outgoing,
+            "Reasoning": reasoning,
+            "Total de tokens": total,
+            "Compactações": compaction_count if turns or compaction_count else None,
+        }
+        return Summary(start, last, models, metrics,
+                       report.reconcile(starts, ends, aborted, tokens, warnings),
+                       tokens.summary_state(starts, ends, aborted, warnings), incomplete)
+
+    if incomplete:
         print("Estado: em andamento ou incompleta")
     else:
         print("Estado: todos os turnos observados concluídos")
@@ -528,18 +575,12 @@ def inspect(stream, start, show_turns=False):
     print("Início (UTC):", start or NA)
     print("Última atividade (UTC):", last or NA)
     print("Tempo decorrido:", last - start if start and last else NA)
-    duration = sum(ends.values(), timedelta()) if None not in ends.values() and turns else NA
     print("Duração somada dos turnos concluídos:", duration)
     print("Tempos incluem esperas e não medem processamento ativo.")
     print("Turnos:", len(turns) if turns else NA)
-    message_count = messages.count()
     print("Mensagens do usuário:", message_count if message_count is not None and (message_count or starts) else NA)
     print("Chamadas de ferramentas:", len(calls) if calls or starts else NA)
-    usage, source = tokens.result(turns)
     print("Fonte dos tokens:", source)
-    incoming, cached, outgoing, reasoning, total = (usage.get(k) for k in FIELDS)
-    valid = incoming is not None and cached is not None and cached <= incoming
-    total = token_total(usage)
     print("Entrada:", usage.get("input_tokens", NA))
     print("Entrada em cache:", usage.get("cached_input_tokens", NA))
     print("Entrada sem cache:", incoming - cached if valid else NA)
@@ -548,12 +589,6 @@ def inspect(stream, start, show_turns=False):
     print("Total de tokens:", total if total is not None else NA)
     print("Estado do total:", tokens.summary_state(starts, ends, aborted, warnings))
     print("Cache:", f"{cached / incoming:.2%}".replace(".", ",") if valid and incoming else NA)
-    compaction_count, compaction_usage, unverified_compactions = compactions.result(tokens)
-    compaction_input = compaction_usage.get("input_tokens")
-    compaction_cached = compaction_usage.get("cached_input_tokens")
-    compaction_uncached = (compaction_input - compaction_cached
-                           if compaction_input is not None and compaction_cached is not None
-                           and compaction_cached <= compaction_input else None)
     print("Compactações:", compaction_count)
     print("Total em compactações:", token_total(compaction_usage) if compaction_usage else NA)
     print("Entrada em cache nas compactações:", compaction_cached if compaction_cached is not None else NA)
@@ -569,39 +604,229 @@ def inspect(stream, start, show_turns=False):
         print("Limitação:", warning)
     print("Somente eventos registrados. Uma chamada pode agrupar várias operações.")
     if report:
-        report.show(starts, ends, aborted, tokens, warnings)
+        report.reconcile(starts, ends, aborted, tokens, warnings, display=True)
+
+
+CATEGORIES = ("parser", "backend", "frontend", "infrastructure", "investigation",
+              "documentation", "harness", "other")
+COMPLEXITIES = ("low", "medium", "high", "unknown")
+
+
+def identifier(value):
+    return isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", value)
+
+
+def repository():
+    def git(*args):
+        return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL).decode("utf-8")
+
+    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").rstrip("\r\n"))
+    projects = set()
+    for entry in git("worktree", "list", "--porcelain", "-z").split("\0\0"):
+        fields = entry.split("\0")
+        if not fields[0].startswith("worktree ") or any(f.startswith("prunable") for f in fields):
+            continue
+        root = Path(fields[0][9:])
+        if root.is_dir() and "bare" not in fields:
+            projects.add(root)
+    if Path.cwd() not in projects:
+        raise ValueError("Execute na raiz de um worktree do projeto.")
+    return common / "agent-metrics" / "activities.json", projects
+
+
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Campo repetido no cadastro.")
+    return result
+
+
+def registry(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    except FileNotFoundError:
+        return {}
+    except (ValueError, RecursionError):
+        raise ValueError("Cadastro ilegível. Verifique activities.json.") from None
+    seen = set()
+    for task, item in mapping(data).items():
+        row = mapping(item)
+        ids = row.get("sessions")
+        if not (identifier(task) and label(row.get("title")) and timestamp(row.get("registered_at"))
+                and row.get("category") in CATEGORIES and row.get("complexity") in COMPLEXITIES
+                and isinstance(ids, list) and ids and all(map(identifier, ids))
+                and len(set(ids)) == len(ids) and seen.isdisjoint(ids)):
+            raise ValueError("Cadastro inválido ou com sessões repetidas.")
+        seen.update(ids)
+    if not isinstance(data, dict):
+        raise ValueError("Cadastro inválido.")
+    return data
+
+
+def associate(path, args, sid):
+    path.parent.mkdir(exist_ok=True)
+    lock = path.with_suffix(".lock")
+    try:
+        lock.touch(exist_ok=False)
+    except FileExistsError:
+        raise ValueError("Cadastro bloqueado. Verifique se há outra gravação em andamento.") from None
+    try:
+        data = registry(path)
+        if args.command == "register":
+            if args.task in data:
+                raise ValueError("Atividade já cadastrada.")
+            data[args.task] = dict(title=args.title, category=args.category, complexity=args.complexity,
+                                   registered_at=datetime.now(timezone.utc).isoformat(), sessions=[])
+        if args.task not in data:
+            raise ValueError("Atividade não encontrada.")
+        if any(sid in row["sessions"] for row in data.values()):
+            raise ValueError("Sessão já associada a uma atividade.")
+        data[args.task]["sessions"].append(sid)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            temp = Path(tmp.name)
+        try:
+            temp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+    finally:
+        lock.unlink()
+    print(f"Atividade {args.task} — sessão associada: {sid}")
+
+
+def show(task, row, directory, projects):
+    print("Atividade:", task)
+    print("Título:", row["title"])
+    print("Categoria:", row["category"])
+    print("Complexidade:", row["complexity"])
+    print("Registro (UTC):", row["registered_at"])
+    print("Sessões:", len(row["sessions"]))
+    print("Métricas calculadas a partir do estado atual das sessões.")
+    summaries = []
+    models = {}
+    for sid in row["sessions"]:
+        selected = select(directory, projects, sid)
+        result = None
+        if selected:
+            path, meta = selected
+            try:
+                with path.open("rb") as stream:
+                    if header(stream.readline(), projects) == meta:
+                        result = collect(stream, meta[1])
+            except OSError:
+                pass
+        if result is None:
+            print(sid, "— sessão ausente, ilegível ou fora do projeto")
+            continue
+        summaries.append(result)
+        print(sid, "—", result.reconciliation,
+              "(em andamento ou incompleta)" if result.incomplete else "")
+        for model, efforts in result.models.items():
+            models.setdefault(model, set()).update(efforts)
+    complete = len(summaries) == len(row["sessions"])
+    print("Modelos e reasoning effort observados:")
+    for model, efforts in models.items():
+        print(f"  {model}: {', '.join(sorted(efforts))}")
+    if not models:
+        print(" ", NA)
+    totals = {}
+    template = summaries[0] if summaries else collect([], None)
+    for key in template.metrics:
+        values = [s.metrics[key] for s in summaries]
+        if complete and None not in values:
+            totals[key] = sum(values[1:], values[0])
+        print(key + ":", totals.get(key, NA))
+    incoming = totals.get("Entrada")
+    ratio = NA
+    if incoming and "Entrada sem cache" in totals:
+        ratio = f"{totals['Entrada em cache'] / incoming:.2%}".replace(".", ",")
+    print("Cache:", ratio)
+    elapsed = overlap = NA
+    if complete and all(s.start and s.last and s.start <= s.last for s in summaries):
+        intervals = sorted((s.start, s.last) for s in summaries)
+        elapsed = max(end for _, end in intervals) - intervals[0][0]
+        overlap = "sim" if any(b[0] < a[1] for a, b in zip(intervals, intervals[1:])) else "não"
+    print("Tempo cronológico:", elapsed)
+    print("Sobreposição entre sessões:", overlap)
+    print("Os tempos podem incluir esperas. A soma dos turnos inclui sobreposições.")
+    states = {s.reconciliation for s in summaries}
+    status = "divergente" if "divergente" in states else "exata"
+    if not complete or "inconclusiva" in states:
+        status = "inconclusiva"
+    print("Reconciliação principal:", status)
+    valid = complete and all(s.state == "reconciliado" for s in summaries)
+    print("Estado do total:", "reconciliado" if valid else "inconclusivo")
 
 
 def main():
-    if sys.platform == "win32" and not sys.stdout.isatty():
-        sys.stdout.reconfigure(encoding="utf-8")
+    if sys.platform == "win32":
+        for stream in (sys.stdout, sys.stderr):
+            if not stream.isatty():
+                stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
-    cmd = parser.add_subparsers(required=True).add_parser("inspect")
-    cmd.add_argument("--turns", action="store_true", help="Detalhar turnos e reconciliar tokens")
-    group = cmd.add_mutually_exclusive_group(required=True)
-    group.add_argument("--latest", action="store_true", help="Sessão principal mais recente pelo início")
-    group.add_argument("--session", metavar="ID")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("inspect", "register", "attach", "show", "list"):
+        cmd = commands.add_parser(name)
+        if name == "inspect":
+            cmd.add_argument("--turns", action="store_true", help="Detalhar turnos e reconciliar tokens")
+        if name in ("register", "attach", "show"):
+            cmd.add_argument("--task", required=True)
+        if name == "register":
+            cmd.add_argument("--title", required=True)
+            cmd.add_argument("--category", required=True, choices=CATEGORIES)
+            cmd.add_argument("--complexity", required=True, choices=COMPLEXITIES)
+        if name in ("inspect", "register", "attach"):
+            group = cmd.add_mutually_exclusive_group(required=True)
+            group.add_argument("--latest", action="store_true", help="Sessão principal mais recente pelo início")
+            group.add_argument("--session", metavar="ID")
     args = parser.parse_args()
-    if args.session is not None and not re.fullmatch(r"[a-zA-Z0-9_-]+", args.session):
+    if any(value is not None and not identifier(value)
+           for value in (getattr(args, "session", None), getattr(args, "task", None))):
         parser.error("Identificador inválido.")
+    if args.command == "register" and (not label(args.title) or not args.title.strip()):
+        parser.error("Título inválido.")
     directory = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex").expanduser() / "sessions"
-    project = Path.cwd()
+    projects = {Path.cwd()}
     try:
-        selected = select(directory, project, args.session)
+        if args.command != "inspect":
+            path, projects = repository()
+            if args.command in ("list", "show"):
+                data = registry(path)
+                if args.command == "list":
+                    for task, row in sorted(data.items()):
+                        print(task, row["title"], row["category"], row["complexity"],
+                              row["registered_at"], "Sessões:", len(row["sessions"]))
+                    if not data:
+                        print("Nenhuma atividade cadastrada.")
+                elif args.task in data:
+                    show(args.task, data[args.task], directory, projects)
+                else:
+                    parser.error("Atividade não encontrada.")
+                return
+        selected = select(directory, projects, args.session)
         if not selected:
-            parser.error("Nenhuma sessão legível encontrada para o diretório atual.")
-        path, meta = selected
-        with path.open("rb") as stream:
-            if header(stream.readline(), project) != meta:
+            parser.error("Nenhuma sessão legível encontrada para o projeto atual.")
+        rollout, meta = selected
+        with rollout.open("rb") as stream:
+            if header(stream.readline(), projects) != meta:
                 parser.error("A sessão mudou durante a leitura.")
             sid, start, branch, version = meta
+            if args.command != "inspect":
+                if not identifier(sid):
+                    parser.error("Identificador de sessão inválido.")
+                associate(path, args, sid)
+                return
             print("Session ID:", sid)
-            print("Diretório do projeto:", project)
+            print("Diretório do projeto:", Path.cwd())
             print("Branch inicial:", branch or NA)
             print("Codex:", version or NA)
-            inspect(stream, start, args.turns)
+            collect(stream, start, display=True, show_turns=args.turns)
+    except subprocess.CalledProcessError:
+        sys.exit("Não foi possível identificar o repositório Git.")
+    except ValueError as exc:
+        parser.error(str(exc))
     except OSError:
-        sys.exit("Falha ao ler os registros locais do Codex.")
+        sys.exit("Falha ao acessar os registros locais ou o cadastro de atividades.")
 
 
 if __name__ == "__main__":
