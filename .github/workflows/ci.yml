@@ -45,6 +45,10 @@ jobs:
       - name: Run tests
         run: npm run test:run
 
+      - name: Test admin session refresh
+        working-directory: .
+        run: node frontend/admin-session.test.cjs
+
       - name: Lint
         run: npm run lint
 
