@@ -92,42 +92,111 @@ class Tokens:
     def __init__(self):
         self.snapshot = {}
         self.snapshot_at = None
+        self.snapshot_missing_after = False
+        self.last_record_at = None
+        self.alternative = {}
+        self.alternative_at = None
         self.turns = {}
+        self.turn_times = {}
+        self.turn_missing_after = set()
         self.responses = {}
-        self.seen = set()
-        self.partial = False
+        self.missing_responses = set()
+        self.unidentified_response = False
+        self.conflicting_responses = False
 
     def update_snapshot(self, at, values):
-        if at and self.snapshot_at and at < self.snapshot_at:
+        values = counters(values)
+        if not values or (at and self.snapshot_at and at < self.snapshot_at):
             return
-        self.snapshot = counters(values)
+        self.snapshot = values
         self.snapshot_at = at
+        self.snapshot_missing_after = False
+
+    def update_alternative(self, at, values):
+        values = counters(values)
+        if not values or (at and self.alternative_at and at < self.alternative_at):
+            return
+        self.alternative = values
+        self.alternative_at = at
 
     def add(self, p, at):
         response = label(p.get("response_id"))
         turn = label(p.get("turn_id"))
-        if response:
-            if response in self.seen:
-                return
-            self.seen.add(response)
-        self.update_snapshot(at, p.get("thread_token_usage"))
-        if turn and counters(p.get("turn_token_usage")):
-            self.turns[turn] = counters(p["turn_token_usage"])
-        if response and counters(p.get("usage")):
-            self.responses[response] = counters(p["usage"])
-        else:
-            self.partial = True
+        if at and (self.last_record_at is None or at > self.last_record_at):
+            self.last_record_at = at
+        if counters(p.get("thread_token_usage")):
+            self.update_snapshot(at, p["thread_token_usage"])
+        elif self.snapshot and (not at or not self.snapshot_at or at >= self.snapshot_at):
+            self.snapshot_missing_after = True
+        turn_values = counters(p.get("turn_token_usage"))
+        if turn and turn_values and (turn not in self.turn_times or not at or not self.turn_times[turn]
+                                     or at >= self.turn_times[turn]):
+            self.turns[turn] = turn_values
+            self.turn_times[turn] = at
+            self.turn_missing_after.discard(turn)
+        elif turn and not turn_values and turn in self.turns and (
+                not at or not self.turn_times[turn] or at >= self.turn_times[turn]):
+            self.turn_missing_after.add(turn)
+        piece = counters(p.get("usage"))
+        if response and piece:
+            if response in self.responses and self.responses[response] != piece:
+                self.conflicting_responses = True
+            else:
+                self.responses[response] = piece
+            self.missing_responses.discard(response)
+        elif response:
+            if response not in self.responses:
+                self.missing_responses.add(response)
+        elif piece:
+            self.unidentified_response = True
 
-    def result(self):
-        if self.snapshot:
-            return self.snapshot, "acumulado da sessão"
-        if self.responses and not self.partial:
-            values, source = self.responses.values(), "respostas distintas"
-        elif self.turns:
-            values, source = self.turns.values(), "acumulados por turno (cobertura incerta)"
-        else:
-            return {}, NA
-        return {k: sum(v[k] for v in values) for k in FIELDS if all(k in v for v in values)}, source
+    def summed(self, values):
+        values = list(values)
+        if not values or any(token_total(value) is None for value in values):
+            return {}
+        return {k: sum(token_total(v) if k == "total_tokens" else v[k] for v in values)
+                for k in FIELDS if k == "total_tokens" or all(k in v for v in values)}
+
+    def incremental(self):
+        if self.missing_responses or self.unidentified_response or self.conflicting_responses:
+            return {}
+        return self.summed(self.responses.values())
+
+    def final_turns(self, expected=()):
+        if self.turn_missing_after or (expected and not set(expected) <= self.turns.keys()):
+            return {}
+        return self.summed(self.turns.values())
+
+    def result(self, expected_turns=()):
+        if token_total(self.snapshot) is not None and not self.snapshot_missing_after:
+            return self.snapshot, "thread_token_usage"
+        if self.turns:
+            values = self.final_turns(expected_turns)
+            if values:
+                return values, "turn_token_usage (cobertura incerta)"
+        values = self.incremental()
+        if values:
+            return values, "usage por response_id (cobertura incerta)"
+        if self.alternative:
+            return self.alternative, "token_count.total_token_usage (fonte alternativa)"
+        return {}, NA
+
+    def alternative_outdated(self):
+        if not self.alternative or not self.alternative_at or not self.last_record_at:
+            return None
+        return self.alternative_at < self.last_record_at
+
+    def summary_state(self, starts, ends, aborted, warnings):
+        thread = token_total(self.snapshot)
+        turns = token_total(self.final_turns(starts.keys() | ends.keys() | aborted))
+        incremental = token_total(self.incremental())
+        if (not starts or starts.keys() != ends.keys() or aborted or warnings
+                or self.snapshot_missing_after or thread is None or turns is None
+                or incremental is None or self.conflicting_responses):
+            return "inconclusivo"
+        if thread != turns or (incremental is not None and incremental != thread):
+            return "inconclusivo"
+        return "reconciliado"
 
 
 def token_total(values):
@@ -136,6 +205,70 @@ def token_total(values):
     if "input_tokens" in values and "output_tokens" in values:
         return values["input_tokens"] + values["output_tokens"]
     return None
+
+
+class HumanMessages:
+    def __init__(self):
+        self.identities = []
+        self.unidentified = False
+
+    def add(self, item):
+        aliases = {(field, value) for field in ("client_id", "id")
+                   if (value := label(item.get(field)))}
+        if not aliases:
+            self.unidentified = True
+            return
+        matches = [known for known in self.identities if known & aliases]
+        if not matches:
+            self.identities.append(aliases)
+            return
+        merged = aliases | set().union(*matches)
+        self.identities = [known for known in self.identities if known not in matches]
+        self.identities.append(merged)
+
+    def count(self):
+        return None if self.unidentified else len(self.identities)
+
+
+class Compactions:
+    def __init__(self):
+        self.events = {}
+        self.items = []
+
+    def add(self, payload, order):
+        latest = mapping(payload.get("latest_token_usage_record"))
+        response = label(payload.get("compaction_response_id")) or label(latest.get("response_id"))
+        key = response or label(payload.get("window_id")) or order
+        self.events.setdefault(key, (order, label(latest.get("turn_id")), response, latest))
+
+    def add_item(self, payload, order):
+        self.items.append((order, label(payload.get("turn_id"))))
+
+    def result(self, tokens):
+        events = sorted(self.events.values())
+        matched = set()
+        unmatched = 0
+        for order, turn in self.items:
+            candidates = [(index, event) for index, event in enumerate(events)
+                          if index not in matched and event[0] <= order and event[1] == turn]
+            if candidates:
+                matched.add(candidates[-1][0])
+            else:
+                unmatched += 1
+        count = len(events) + unmatched
+        if not count:
+            return 0, {field: 0 for field in FIELDS}, False
+        usages = []
+        unverified = bool(unmatched)
+        for _, _, response, latest in events:
+            if response and response in tokens.responses:
+                usages.append(tokens.responses[response])
+            elif response and label(latest.get("response_id")) == response and counters(latest.get("usage")):
+                usages.append(counters(latest["usage"]))
+                unverified = True
+            else:
+                unverified = True
+        return count, tokens.summed(usages) if len(usages) == count else {}, unverified
 
 
 def table(headers, rows):
@@ -157,7 +290,7 @@ class Turn:
         self.after_snapshot = False
         self.stopped = None
 
-    def add_usage(self, p, at):
+    def add_usage(self, p, at, *, include_piece=True):
         snapshot = counters(p.get("turn_token_usage"))
         if snapshot and (not self.snapshot_at or not at or at >= self.snapshot_at):
             self.snapshot = snapshot
@@ -166,9 +299,9 @@ class Turn:
         elif not snapshot and self.snapshot and (not self.snapshot_at or not at or at >= self.snapshot_at):
             self.after_snapshot = True
         piece = counters(p.get("usage"))
-        if piece and label(p.get("response_id")):
+        if piece and label(p.get("response_id")) and include_piece:
             self.pieces.append(piece)
-        else:
+        elif not piece or not label(p.get("response_id")):
             self.missing_piece = True
 
     def values(self):
@@ -224,13 +357,12 @@ class TurnReport:
             row.models[model, effort] = None
         else:
             rid = label(p.get("response_id"))
-            if rid and rid in self.responses:
-                return
+            include_piece = not rid or rid not in self.responses
             if rid:
                 self.responses.add(rid)
-            row.add_usage(p, at)
+            row.add_usage(p, at, include_piece=include_piece)
 
-    def show(self, starts, ends, aborted, snapshot, warnings):
+    def show(self, starts, ends, aborted, tokens, warnings):
         timing, usage, totals = [], [], []
         reasons = []
         for i, (tid, row) in enumerate(self.rows.items(), 1):
@@ -274,7 +406,9 @@ class TurnReport:
             reasons.append("eventos sem associação segura (" + ", ".join(sorted(self.unassigned)) + ")")
         if warnings - {"há turno interrompido"}:
             reasons.append("há limitações nos registros da sessão")
-        session = token_total(snapshot)
+        if tokens.snapshot_missing_after:
+            reasons.append("o acumulado da sessão não foi atualizado no último registro de consumo")
+        session = token_total(tokens.snapshot)
         counted = sum(totals) if totals and None not in totals else None
         diff = None
         if session is None or counted is None:
@@ -286,6 +420,26 @@ class TurnReport:
         print("Total nos turnos:", counted if counted is not None else NA)
         print("Diferença:", diff if diff is not None else NA)
         print("Reconciliação:", status)
+        incremental = token_total(tokens.incremental())
+        final_turns = token_total(tokens.final_turns(starts.keys() | ends.keys() | aborted))
+        alternative = token_total(tokens.alternative)
+        if (reasons or session is None or final_turns is None or not starts
+                or starts.keys() != ends.keys() or aborted):
+            principal = "inconclusiva"
+        else:
+            principal = "exata" if session == final_turns else "divergente"
+        print("Soma incremental deduplicada:", incremental if incremental is not None else NA)
+        print("Soma dos acumulados finais dos turnos:", final_turns if final_turns is not None else NA)
+        print("Total thread_token_usage:", session if session is not None else NA)
+        print("Total token_count.total_token_usage:", alternative if alternative is not None else NA)
+        for name, value in (("incrementais", incremental), ("turnos", final_turns),
+                            ("token_count", alternative)):
+            difference = session - value if session is not None and value is not None else None
+            print(f"Diferença thread - {name}:", difference if difference is not None else NA)
+        print("Reconciliação principal:", principal)
+        outdated = tokens.alternative_outdated()
+        print("Fonte alternativa desatualizada:",
+              "sim" if outdated is True else "não" if outdated is False else NA)
         for reason in dict.fromkeys(reasons):
             print("Motivo:", reason)
         if status == "divergente":
@@ -295,14 +449,15 @@ class TurnReport:
 def inspect(stream, start, show_turns=False):
     report = TurnReport() if show_turns else None
     tokens = Tokens()
+    compactions = Compactions()
     last = start
     models = {}
-    calls, messages = set(), set()
+    calls, messages = set(), HumanMessages()
     starts, ends = {}, {}
     aborted = set()
     warnings = set()
     current = None
-    for line in stream:
+    for order, line in enumerate(stream):
         row = decode(line)
         p = mapping(row.get("payload"))
         if not p:
@@ -322,6 +477,8 @@ def inspect(stream, start, show_turns=False):
             models.setdefault(model, set()).add(effort)
         elif kind == "token_usage_record":
             tokens.add(p, at)
+        elif kind == "compacted":
+            compactions.add(p, order)
         elif kind == "response_item" and name in ("function_call", "custom_tool_call"):
             key = label(p.get("call_id")) or label(p.get("id"))
             if not key:
@@ -330,7 +487,13 @@ def inspect(stream, start, show_turns=False):
         elif kind == "event_msg":
             turn = label(p.get("turn_id"))
             if name == "user_message":
-                messages.add(label(p.get("client_id")) or label(p.get("id")) or at)
+                messages.add(p)
+            elif name == "item_completed":
+                item = mapping(p.get("item"))
+                if item.get("type") == "UserMessage":
+                    messages.add(item)
+                elif item.get("type") == "ContextCompaction":
+                    compactions.add_item(p, order)
             elif name == "task_started":
                 current = turn or at
                 starts.setdefault(current, at)
@@ -348,7 +511,7 @@ def inspect(stream, start, show_turns=False):
             elif name == "token_count":
                 snapshot = counters(mapping(p.get("info")).get("total_token_usage"))
                 if snapshot:
-                    tokens.update_snapshot(at, snapshot)
+                    tokens.update_alternative(at, snapshot)
 
     turns = starts.keys() | ends.keys() | aborted
     if aborted:
@@ -369,9 +532,10 @@ def inspect(stream, start, show_turns=False):
     print("Duração somada dos turnos concluídos:", duration)
     print("Tempos incluem esperas e não medem processamento ativo.")
     print("Turnos:", len(turns) if turns else NA)
-    print("Mensagens do usuário:", len(messages) if messages or starts else NA)
+    message_count = messages.count()
+    print("Mensagens do usuário:", message_count if message_count is not None and (message_count or starts) else NA)
     print("Chamadas de ferramentas:", len(calls) if calls or starts else NA)
-    usage, source = tokens.result()
+    usage, source = tokens.result(turns)
     print("Fonte dos tokens:", source)
     incoming, cached, outgoing, reasoning, total = (usage.get(k) for k in FIELDS)
     valid = incoming is not None and cached is not None and cached <= incoming
@@ -382,12 +546,30 @@ def inspect(stream, start, show_turns=False):
     print("Saída:", outgoing if outgoing is not None else NA)
     print("Reasoning:", reasoning if reasoning is not None else NA)
     print("Total de tokens:", total if total is not None else NA)
+    print("Estado do total:", tokens.summary_state(starts, ends, aborted, warnings))
     print("Cache:", f"{cached / incoming:.2%}".replace(".", ",") if valid and incoming else NA)
+    compaction_count, compaction_usage, unverified_compactions = compactions.result(tokens)
+    compaction_input = compaction_usage.get("input_tokens")
+    compaction_cached = compaction_usage.get("cached_input_tokens")
+    compaction_uncached = (compaction_input - compaction_cached
+                           if compaction_input is not None and compaction_cached is not None
+                           and compaction_cached <= compaction_input else None)
+    print("Compactações:", compaction_count)
+    print("Total em compactações:", token_total(compaction_usage) if compaction_usage else NA)
+    print("Entrada em cache nas compactações:", compaction_cached if compaction_cached is not None else NA)
+    print("Entrada sem cache nas compactações:", compaction_uncached if compaction_uncached is not None else NA)
+    print("Saída nas compactações:", compaction_usage.get("output_tokens", NA))
+    if messages.unidentified:
+        print("Limitação: há mensagem humana sem identificador para deduplicação segura")
+    if tokens.conflicting_responses:
+        print("Limitação: registros de consumo divergentes para o mesmo response_id")
+    if unverified_compactions:
+        print("Limitação: há compactação sem consumo associado a uma resposta registrada")
     for warning in sorted(warnings):
         print("Limitação:", warning)
     print("Somente eventos registrados. Uma chamada pode agrupar várias operações.")
     if report:
-        report.show(starts, ends, aborted, tokens.snapshot, warnings)
+        report.show(starts, ends, aborted, tokens, warnings)
 
 
 def main():

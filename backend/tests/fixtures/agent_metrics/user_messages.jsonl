@@ -1,0 +1,6 @@
+{"timestamp":"2026-01-01T00:00:01Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-a"}}
+{"timestamp":"2026-01-01T00:00:02Z","type":"event_msg","payload":{"type":"user_message","client_id":"human-1","id":"event-1","message":"PRIVATE"}}
+{"timestamp":"2026-01-01T00:00:03Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"turn-a","item":{"type":"UserMessage","client_id":"human-1","id":"item-1","content":"PRIVATE"}}}
+{"timestamp":"2026-01-01T00:00:04Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"turn-a","item":{"type":"UserMessage","client_id":"human-2","id":"item-2","content":"PRIVATE"}}}
+{"timestamp":"2026-01-01T00:00:05Z","type":"response_item","payload":{"type":"message","role":"user","content":"PRIVATE"}}
+{"timestamp":"2026-01-01T00:00:06Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-a"}}
