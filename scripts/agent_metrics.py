@@ -8,10 +8,12 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter, defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from statistics import mean, median
 
 NA = "indisponível"
 FIELDS = ("input_tokens", "cached_input_tokens", "output_tokens",
@@ -55,7 +57,11 @@ def header(line, project, *, primary_only=False):
     if not Path(cwd).is_absolute() or Path(os.path.normpath(cwd)) not in project:
         return None
     start = timestamp(meta.get("timestamp")) or timestamp(row.get("timestamp"))
-    return sid, start, label(mapping(meta.get("git")).get("branch")), label(meta.get("cli_version"))
+    git = mapping(meta.get("git"))
+    commit = label(git.get("commit_hash"))
+    if not commit or not re.fullmatch(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?", commit) or not int(commit, 16):
+        commit = None
+    return sid, start, label(git.get("branch")), label(meta.get("cli_version")), commit
 
 
 def select(directory, project, sid):
@@ -751,6 +757,8 @@ def registry(path):
                 and isinstance(ids, list) and ids and all(map(identifier, ids))
                 and len(set(ids)) == len(ids) and seen.isdisjoint(ids)):
             raise ValueError("Cadastro inválido ou com sessões repetidas.")
+        if row.get("harness_version") is not None and not identifier(row["harness_version"]):
+            raise ValueError("Versão de harness inválida.")
         seen.update(ids)
         if "review" in row:
             validate_review(row["review"])
@@ -787,13 +795,17 @@ def edit_registry(path):
         lock.unlink()
 
 
-def associate(path, args, sid):
+def associate(path, args, sid, commit):
     with edit_registry(path) as data:
         if args.command == "register":
             if args.task in data:
                 raise ValueError("Atividade já cadastrada.")
             data[args.task] = dict(title=args.title, category=args.category, complexity=args.complexity,
                                    registered_at=datetime.now(timezone.utc).isoformat(), sessions=[])
+            if args.harness:
+                data[args.task]["harness_version"] = args.harness
+            if commit:
+                data[args.task]["reference_commit"] = commit
         if args.task not in data:
             raise ValueError("Atividade não encontrada.")
         if any(sid in row["sessions"] for row in data.values()):
@@ -805,7 +817,7 @@ def associate(path, args, sid):
 def review_task(path, args):
     changes = {key: parse_field(key, vars(args)[key]) for key in REVIEW_FIELDS if key in vars(args)}
     snapshot = None
-    if not changes:
+    if not changes and not args.harness:
         if not sys.stdin.isatty():
             raise ValueError("Informe ao menos um campo de avaliação fora do terminal interativo.")
         snapshot = registry(path).get(args.task)
@@ -821,15 +833,19 @@ def review_task(path, args):
         row = data[args.task]
         if snapshot is not None and row != snapshot:
             raise ValueError("A atividade mudou durante a avaliação. Confira os dados e tente novamente.")
-        current = row.get("review", {})
-        updated = {**EMPTY_REVIEW, **current, **changes}
-        validate_review(updated)
-        if updated == current:
-            print("Avaliação sem alterações.")
-            return
-        updated["updated_at"] = datetime.now(timezone.utc).isoformat()
-        row["review"] = updated
-    print(f"Avaliação salva para {args.task}.")
+        if args.harness:
+            row["harness_version"] = args.harness
+        if changes:
+            current = row.get("review", {})
+            updated = {**EMPTY_REVIEW, **current, **changes}
+            validate_review(updated)
+            if updated != current:
+                updated["updated_at"] = datetime.now(timezone.utc).isoformat()
+                row["review"] = updated
+            elif not args.harness:
+                print("Avaliação sem alterações.")
+                return
+    print(f"Atividade {args.task} salva." if args.harness else f"Avaliação salva para {args.task}.")
 
 
 @dataclass
@@ -896,6 +912,8 @@ def show(task, row, directory, projects):
     print("Título:", row["title"])
     print("Categoria:", row["category"])
     print("Complexidade:", row["complexity"])
+    print("Harness:", row.get("harness_version") or NA)
+    print("Commit de referência:", row.get("reference_commit") or NA)
     print("Registro (UTC):", row["registered_at"])
     print("Sessões:", len(row["sessions"]))
     print("Métricas calculadas a partir do estado atual das sessões.")
@@ -941,7 +959,7 @@ CSV_COLUMNS = (
     "schema_version", "exported_at_utc", "task_id", "title", "category", "complexity",
     "registered_at_utc", "reviewed_at_utc", "session_count", "models", "reasoning_efforts",
     "codex_versions", *CSV_METRICS, "elapsed_seconds", "session_overlap", "cache_percentage",
-    *CSV_REVIEW, "reconciliation_status", "total_status", "data_completeness",
+    *CSV_REVIEW, "reconciliation_status", "total_status", "data_completeness", "harness_version",
 )
 
 
@@ -959,12 +977,16 @@ def observed(values):
     return " | ".join(sorted(set(values) - {None, NA})) or None
 
 
-def export_row(task, row, summary, exported_at, include_notes):
+def configuration(values):
+    distinct = set(values) - {None, NA}
+    return "Mista" if len(distinct) > 1 else next(iter(distinct), NA)
+
+
+def snapshot(task, row, summary):
     review = row.get("review", EMPTY_REVIEW)
     sessions = summary.sessions.values()
     efforts = {effort for group in summary.models.values() for effort in group}
     values = {
-        "schema_version": 1, "exported_at_utc": exported_at.isoformat(),
         "task_id": task, "title": row["title"], "category": row["category"], "complexity": row["complexity"],
         "registered_at_utc": timestamp(row["registered_at"]).isoformat(),
         "reviewed_at_utc": timestamp(review["updated_at"]).isoformat() if "updated_at" in review else None,
@@ -972,7 +994,7 @@ def export_row(task, row, summary, exported_at, include_notes):
         "reasoning_efforts": observed(efforts), "codex_versions": observed(s.version for s in sessions if s),
         **{key: summary.totals[name] for key, name in CSV_METRICS.items()},
         "elapsed_seconds": summary.elapsed, "session_overlap": summary.overlap,
-        "cache_percentage": None if summary.ratio is None else f"{summary.ratio:.2%}".removesuffix("%").replace(".", ","),
+        "cache_ratio": summary.ratio,
         **{key: review.get(key) for key in CSV_REVIEW},
         "reconciliation_status": summary.reconciliation, "total_status": summary.total_status,
     }
@@ -983,9 +1005,21 @@ def export_row(task, row, summary, exported_at, include_notes):
         or any(not s or s.incomplete or not s.version or not s.models for s in sessions)
     )
     values["data_completeness"] = "incompleta" if incomplete else "completa"
-    if include_notes:
-        values["notes"] = review.get("notes")
-    return {key: csv_cell(value) for key, value in values.items()}
+    values["harness_version"] = row.get("harness_version")
+    values["model"] = configuration(summary.models)
+    values["reasoning"] = configuration(efforts)
+    values["harness"] = values["harness_version"] or "Sem versão"
+    return values
+
+
+def snapshots(data, args, directory, projects):
+    for task, row in sorted(data.items()):
+        outcome = row.get("review", EMPTY_REVIEW)["outcome"]
+        if ((args.task and task != args.task) or (args.category and row["category"] != args.category)
+                or (args.complexity and row["complexity"] != args.complexity)
+                or (args.outcome and outcome != args.outcome)):
+            continue
+        yield snapshot(task, row, consolidate(row, directory, projects))
 
 
 def export_csv(data, args, directory, projects):
@@ -1007,25 +1041,143 @@ def export_csv(data, args, directory, projects):
         with stream:
             writer = csv.DictWriter(stream, fieldnames=columns, delimiter=";")
             writer.writeheader()
-            for task, row in sorted(data.items()):
-                outcome = row.get("review", EMPTY_REVIEW)["outcome"]
-                if ((args.task and task != args.task) or (args.category and row["category"] != args.category)
-                        or (args.complexity and row["complexity"] != args.complexity)
-                        or (args.outcome and outcome != args.outcome)):
-                    continue
-                summary = consolidate(row, directory, projects)
-                values = export_row(task, row, summary, now, args.include_notes)
-                writer.writerow(values)
+            for values in snapshots(data, args, directory, projects):
+                task = values["task_id"]
+                ratio = values["cache_ratio"]
+                values.update(schema_version=1, exported_at_utc=now.isoformat(),
+                              cache_percentage=None if ratio is None else f"{ratio * 100:.2f}".replace(".", ","))
+                if args.include_notes:
+                    values["notes"] = data[task].get("review", {}).get("notes")
+                writer.writerow({key: csv_cell(values[key]) for key in columns})
                 count += 1
                 incomplete += values["data_completeness"] == "incompleta"
-                if summary.reconciliation != "exata" or summary.total_status != "reconciliado":
-                    print(f"Aviso {task} — reconciliação {summary.reconciliation}, total {summary.total_status}.")
+                status, total = values["reconciliation_status"], values["total_status"]
+                if status != "exata" or total != "reconciliado":
+                    print(f"Aviso {task} — reconciliação {status}, total {total}.")
     except BaseException:
         output.unlink(missing_ok=True)
         raise
     print("Arquivo:", output.absolute())
     print("Atividades exportadas:", count)
     print("Dados incompletos:", incomplete)
+
+
+def known(rows, key):
+    return [row[key] for row in rows if row[key] is not None]
+
+
+def total(rows, key):
+    values = known(rows, key)
+    return sum(values) if len(values) == len(rows) else NA
+
+
+def rate(n, d):
+    percent = f"{n / d:.2%}".replace(".", ",") if d else NA
+    return f"{percent} ({n}/{d})"
+
+
+def acceptance(rows):
+    counts = Counter(row["outcome"] for row in rows)
+    return rate(counts["accepted"], counts["accepted"] + counts["rejected"])
+
+
+def number(value):
+    return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def minutes(value):
+    return f"{number(value)} min"
+
+
+def effort(rows):
+    closed = [r for r in rows if r["outcome"] in ("accepted", "rejected", "interrupted")]
+    times = known(closed, "human_minutes")
+    accepted = sum(r["outcome"] == "accepted" for r in closed)
+    if len(times) != len(closed) or not accepted:
+        return NA
+    return minutes(sum(times) / accepted)
+
+
+def statistics_line(title, rows, key, formatter=number, include_total=True):
+    values = known(rows, key)
+    if key == "completed_turn_seconds":
+        values = [duration.total_seconds() for duration in values]
+    parts = []
+    if include_total:
+        parts.append("total " + (formatter(sum(values)) if values else NA))
+    for name, fn in (("média", mean), ("mediana", median)):
+        parts.append(name + " " + (formatter(fn(values)) if values else NA))
+    parts.append(f"cobertura {len(values)}/{len(rows)}")
+    print(title + ":", " | ".join(parts))
+
+
+def report_groups(rows, field):
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row[field]].append(row)
+    table([field, "N", "Aceite final", "Esforço/aceita", "Tokens", "Parciais"],
+          [(name, len(group), acceptance(group), effort(group), total(group, "total_tokens"),
+            sum(r["data_completeness"] == "incompleta" for r in group))
+           for name, group in sorted(groups.items())])
+    if any(len(group) < 5 for group in groups.values()):
+        print("Amostra pequena nos grupos com N < 5. Resultados apenas descritivos.")
+
+
+def report(rows, group_by):
+    if not rows:
+        print("Nenhuma atividade para os filtros selecionados.")
+        return
+    n = len(rows)
+    counts = Counter(r["outcome"] for r in rows)
+    accepted = [r for r in rows if r["outcome"] == "accepted"]
+    print("Volume")
+    print(f"Atividades: {n} | Sessões: {total(rows, 'session_count')} | Turnos: {total(rows, 'turn_count')}")
+    print(f"Aceitas: {counts['accepted']} | Pendentes: {counts['pending']} | Rejeitadas: {counts['rejected']}")
+    print(f"Bloqueadas: {counts['blocked']} | Interrompidas: {counts['interrupted']}")
+
+    print("\nQualidade")
+    print("Aceite final:", acceptance(rows))
+    for title, key in (("Primeira entrega", "acceptance_first_pass"), ("Retrabalho", "rework")):
+        values = known(rows, key)
+        print(f"{title}: {rate(sum(values), len(values))} | cobertura {len(values)}/{n}")
+    corrections = known(accepted, "human_interventions")
+    print(f"Sem intervenção: {rate(corrections.count(0), len(corrections))} | cobertura {len(corrections)}/{len(accepted)}")
+    statistics_line("CI", rows, "ci_attempts")
+
+    print("\nSupervisão humana")
+    times = known(rows, "human_minutes")
+    print(f"Tempo humano conhecido: {minutes(sum(times)) if times else NA} | cobertura {len(times)}/{n}")
+    statistics_line("Aceitas", accepted, "human_minutes", minutes, include_total=False)
+    statistics_line("Intervenções", rows, "human_interventions")
+    per_delivery = effort(rows)
+    print("Esforço por entrega aceita:", per_delivery)
+    if per_delivery == NA:
+        print("É preciso ter um aceite e tempo informado em todas as tentativas encerradas.")
+
+    print("\nConsumo")
+    print("Por atividade, somente valores conhecidos. Turnos concluídos podem incluir esperas.")
+    statistics_line("Duração dos turnos", rows, "completed_turn_seconds", lambda s: str(timedelta(seconds=s)))
+    statistics_line("Chamadas de ferramentas", rows, "tool_call_count")
+    print(f"Entrada: {total(rows, 'input_tokens')} | Em cache: {total(rows, 'cached_input_tokens')} | "
+          f"Sem cache: {total(rows, 'uncached_input_tokens')}")
+    print(f"Saída: {total(rows, 'output_tokens')} | Reasoning: {total(rows, 'reasoning_tokens')} | "
+          f"Total de tokens: {total(rows, 'total_tokens')}")
+    incoming, cached = total(rows, "input_tokens"), total(rows, "cached_input_tokens")
+    cache = NA if NA in (incoming, cached, total(rows, "uncached_input_tokens")) else rate(cached, incoming)
+    print("Cache ponderado:", cache)
+    print(f"Compactações: {total(rows, 'compaction_count')} | Tokens em compactações: {total(rows, 'compaction_tokens')}")
+
+    print("\nQualidade da telemetria")
+    complete = sum(r["data_completeness"] == "completa" for r in rows)
+    states = Counter(r["reconciliation_status"] for r in rows)
+    print(f"Completas: {complete} | Parciais: {n - complete} | Sem avaliação: {n - len(known(rows, 'reviewed_at_utc'))}")
+    print(f"Divergentes: {states['divergente']} | Inconclusivas: {states['inconclusiva']}")
+    if n != complete:
+        print("Dados parciais. Confira as coberturas e a reconciliação em show antes de comparar.")
+    if group_by:
+        report_groups(rows, group_by)
+    elif n < 5:
+        print("Amostra pequena (N < 5). Resultados apenas descritivos.")
 
 
 def main():
@@ -1035,12 +1187,17 @@ def main():
                 stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("inspect", "register", "attach", "show", "list", "review", "export"):
+    for name in ("inspect", "register", "attach", "show", "list", "review", "export", "report"):
         cmd = commands.add_parser(name)
         if name == "export":
             cmd.add_argument("--format", required=True, choices=["csv"])
             cmd.add_argument("--output", type=Path)
             cmd.add_argument("--include-notes", action="store_true", help="Incluir observações privadas")
+        if name == "report":
+            cmd.add_argument("--group-by", choices=("category", "complexity", "model", "harness", "reasoning"))
+        if name in ("register", "review"):
+            cmd.add_argument("--harness", help="Versão experimental definida pelo responsável, como H0")
+        if name in ("report", "export"):
             cmd.add_argument("--task")
             cmd.add_argument("--category", choices=CATEGORIES)
             cmd.add_argument("--complexity", choices=COMPLEXITIES)
@@ -1064,7 +1221,7 @@ def main():
             group.add_argument("--session", metavar="ID")
     args = parser.parse_args()
     if any(value is not None and not identifier(value)
-           for value in (getattr(args, "session", None), getattr(args, "task", None))):
+           for value in (getattr(args, "session", None), getattr(args, "task", None), getattr(args, "harness", None))):
         parser.error("Identificador inválido.")
     if args.command == "register" and (not label(args.title) or not args.title.strip()):
         parser.error("Título inválido.")
@@ -1073,6 +1230,9 @@ def main():
     try:
         if args.command != "inspect":
             path, projects = repository()
+            if args.command == "report":
+                report(list(snapshots(registry(path), args, directory, projects)), args.group_by)
+                return
             if args.command == "export":
                 export_csv(registry(path), args, directory, projects)
                 return
@@ -1085,6 +1245,7 @@ def main():
                     for task, row in sorted(data.items()):
                         review = row.get("review", {})
                         print(task, row["title"], row["category"], row["complexity"],
+                              "Harness:", row.get("harness_version") or NA,
                               row["registered_at"], "Sessões:", len(row["sessions"]),
                               "Resultado:", formatted(review, "outcome"),
                               "Tempo humano ativo:", formatted(review, "human_minutes"))
@@ -1102,11 +1263,11 @@ def main():
         with rollout.open("rb") as stream:
             if header(stream.readline(), projects) != meta:
                 parser.error("A sessão mudou durante a leitura.")
-            sid, start, branch, version = meta
+            sid, start, branch, version, commit = meta
             if args.command != "inspect":
                 if not identifier(sid):
                     parser.error("Identificador de sessão inválido.")
-                associate(path, args, sid)
+                associate(path, args, sid, commit)
                 return
             print("Session ID:", sid)
             print("Diretório do projeto:", Path.cwd())

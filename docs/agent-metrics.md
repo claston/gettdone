@@ -48,6 +48,28 @@ percebida como `low`, `medium`, `high` ou `unknown`. O consumo não define essa 
 Cada sessão inteira pertence a uma única atividade. Repetir um vínculo ou
 registrar um ID já cadastrado resulta em erro.
 
+### Versão experimental do harness
+
+Use um identificador como `H0`, `H1` ou `H2` para a configuração experimental
+que você definiu. Registre o significado de cada versão antes de comparar
+resultados. São aceitos os mesmos caracteres do ID da atividade.
+
+```powershell
+python scripts/agent_metrics.py register --task EXP-001 --title "Investigar leitura" --category parser --complexity high --session sessao-a --harness H0
+python scripts/agent_metrics.py review --task EXP-001 --harness H1
+```
+
+O segundo comando corrige apenas a versão. Preserva inclusive a data da
+avaliação e não cria uma avaliação fictícia. `show`, `list` e o CSV exibem
+`harness_version`. Registros antigos ficam sem versão até informação explícita.
+A versão é independente do modelo, da categoria `harness` e da versão do Codex.
+
+No cadastro, o script guarda em `reference_commit` o hash completo não nulo
+(40 ou 64 dígitos hexadecimais) de `session_meta.payload.git.commit_hash`
+da sessão que originou o registro, quando disponível. `show` exibe essa
+referência inicial. Ela não identifica necessariamente o commit entregue.
+Anexar sessões não a substitui. Não há inferência pela branch ou pelo HEAD atual.
+
 ### Cadastro local
 
 Um arquivo UTF-8 em `<git-common-dir>/agent-metrics/activities.json` reúne as
@@ -202,14 +224,16 @@ indefinido. Zero e `não` são valores observados.
 | `outcome` | `pending` (inclusive sem avaliação), `accepted`, `blocked`, `interrupted` ou `rejected`. Todos entram por padrão. |
 | `reconciliation_status`, `total_status` | Reconciliação principal (`exata`, `divergente`, `inconclusiva`) e confiança no total (`reconciliado` ou `inconclusivo`). Um número disponível pode ter cobertura incerta. |
 | `data_completeness` | `completa` ou `incompleta`, conforme a regra abaixo. |
+| `harness_version` | Versão experimental opcional. Coluna adicional vazia quando não informada. |
 | `notes` | Observações livres, somente com `--include-notes`. |
 
 A marcação é conservadora. Uma linha é incompleta se faltar algum valor
-exceto observações (inclusive taxa indefinida), a complexidade for desconhecida,
+obrigatório para a análise (inclusive taxa indefinida), a complexidade for desconhecida,
 o resultado estiver pendente, alguma sessão estiver inacessível, incompleta ou
 sem configuração identificada, a reconciliação não for exata ou o total for
 inconclusivo. Isso não mede o sucesso da entrega. Os campos humanos opcionais
 podem ficar vazios e uma avaliação parcial nunca exclui a atividade.
+Notas, versão do harness e commit de referência não afetam a completude.
 
 ### Privacidade do CSV
 
@@ -222,6 +246,69 @@ financeiros, caminhos e credenciais nesses campos. Não há anonimização de
 texto livre. Use `--include-notes` apenas após revisar as observações.
 Revise também o arquivo antes de compartilhar e mantenha destinos personalizados
 fora do controle de versão.
+
+## Relatório consolidado de produtividade
+
+```powershell
+python scripts/agent_metrics.py report
+python scripts/agent_metrics.py report --group-by harness --category parser --complexity high
+python scripts/agent_metrics.py report --group-by model --outcome accepted
+python scripts/agent_metrics.py report --task EXP-001
+```
+
+O relatório relê as sessões com a consolidação de `show` e usa a mesma
+seleção do CSV. Os filtros de atividade, categoria, complexidade e resultado
+são cumulativos e valem para todos os cálculos. Filtrar apenas aceitas exclui
+as tentativas rejeitadas e interrompidas do esforço por entrega.
+
+**Volume e qualidade.** Cada atividade conta uma vez, incluindo as pendentes.
+Sessões são vínculos cadastrados e turnos vêm da telemetria. As frações entre
+parênteses mostram numerador e denominador. Cobertura indica quantas atividades
+têm o campo preenchido entre as elegíveis. Zero e `não` contam como respostas.
+Sem denominador, a taxa fica indisponível.
+
+| Indicador | Cálculo e leitura |
+| --- | --- |
+| Aceite final | Aceitas / (aceitas + rejeitadas). Inclui entregas aceitas após correções. |
+| Primeira entrega (First Pass Acceptance) | Respostas positivas / respostas conhecidas de `acceptance_first_pass`. Mede o aceite da primeira solução. |
+| Retrabalho | Respostas positivas / respostas conhecidas de `rework`. A cobertura pode diferir da primeira entrega. |
+| Sem intervenção | Aceitas com zero intervenções / aceitas com contagem informada. |
+| CI e intervenções | Soma, média aritmética e mediana por atividade com o respectivo campo conhecido, qualquer que seja o resultado. |
+
+**Supervisão humana.** O total soma todos os minutos ativos conhecidos.
+A média e a mediana das aceitas usam só os tempos informados desse conjunto.
+O esforço por entrega aceita divide os minutos das aceitas, rejeitadas e
+interrompidas pelo número de aceitas. Se faltar tempo em qualquer uma dessas
+tentativas ou se não houver aceite, o indicador fica indisponível.
+Por exemplo, uma aceita em 10 min e uma rejeitada em 20 min dão média de
+10 min nas aceitas e esforço de 30 min por entrega aceita.
+
+**Consumo.** A duração acumulada dos turnos concluídos e as chamadas de
+ferramentas têm soma, média e mediana sobre os totais conhecidos por atividade.
+A duração inclui possíveis esperas e sobreposições. Ela não mede processamento
+ativo do modelo nem economia de tempo humano. O cache ponderado divide a soma
+dos tokens em cache pela soma da entrada, sem fazer média dos percentuais.
+Entrada zero não define uma taxa. Cache e entrada sem cache compõem a entrada.
+Reasoning já integra a saída e tokens de compactação já integram o consumo.
+Use o total consolidado sem somar essas parcelas novamente. Contagens de turnos,
+tokens e compactações ficam indisponíveis se faltar algum valor da respectiva série.
+
+**Qualidade da telemetria.** Completas e parciais seguem `data_completeness`
+do CSV, inclusive os campos humanos. Sem avaliação significa ausência de
+`review`. Uma avaliação pode existir com resultado pendente. Divergências e
+reconciliações inconclusivas contam atividades conforme `show`. Um total
+observado pode continuar visível mesmo com divergência. Confira a atividade
+antes de interpretar o agregado.
+
+**Agrupamentos.** `--group-by` aceita `category`, `complexity`, `model`,
+`reasoning` ou `harness`. A tabela mostra tamanho, aceite final, esforço por
+entrega aceita, tokens e linhas parciais em ordem alfabética. Cada atividade
+entra em uma única linha. Dois ou mais valores distintos observados na dimensão
+escolhida formam o grupo `Mista`. Dois modelos com o mesmo reasoning continuam
+no grupo desse reasoning. Sem observação, o grupo é `indisponível` ou
+`Sem versão` para harness. O aviso para grupos com menos de cinco atividades
+é uma convenção descritiva. Mesmo acima desse limite, diferenças de escopo,
+complexidade e cobertura impedem atribuir causalidade ou estabelecer rankings.
 
 ## Leitura do relatório de sessão
 
