@@ -12,7 +12,7 @@ from app.application.ofx_writer import build_ofx_statement
 def build_unicred_columns_pdf(*, bank="UNICRED", wrong_balance=False, conflicting_credit=False,
                               document_heading="Nr.Docum.", credit_description="PAGAMENTO RECEBIDO",
                               missing_movement=False, iof_description="IOF", future_entry_page=None,
-                              future_heading="Lançamentos Futuros") -> bytes:
+                              future_heading="Lançamentos Futuros", first_balance_missing=False) -> bytes:
     """Fictional native statement: unsigned columns, wrapped names and nonfinancial notices."""
     writer = PdfWriter()
     font = DictionaryObject({
@@ -39,6 +39,8 @@ def build_unicred_columns_pdf(*, bank="UNICRED", wrong_balance=False, conflictin
         cell(25, 760, bank)
         cell(25, 740, "EXTRATO DE CONTA CORRENTE")
         cell(25, 720, "Conta: 123456-7 Agência: 0001")
+        if page_index == 0 and first_balance_missing:
+            money(580, 680, "1.000,00")
         # Composite TJ header reproduces pypdf's expanded horizontal spacing.
         tokens = [(25, "Data"), (95, document_heading), (390, "Débito"), (465, "Crédito"), (550, "Saldo")]
         pieces = []
@@ -48,11 +50,17 @@ def build_unicred_columns_pdf(*, bank="UNICRED", wrong_balance=False, conflictin
             previous_right = x + len(label) * 6
         ops.append("BT /F1 10 Tf 1 0 0 1 25 700 Tm [" + " ".join(pieces) + "] TJ ET")
         cell(155, 700, "Histórico")
-        cell(155, 680, "Saldo Anterior" if page_index == 0 else "De Transporte")
-        money(580, 680, "1.000,00" if page_index == 0 else "1.340,00")
+        if page_index == 0 and first_balance_missing:
+            # In the production PDF, text extraction places the printed
+            # balance before the column header despite the shared visual row.
+            cell(155, 680, "Saldo Anterior")
+        else:
+            cell(155, 680, "Saldo Anterior" if page_index == 0 else "De Transporte")
+            money(580, 680, "1.000,00" if page_index == 0 else "1.340,00")
         if page_index == 0:
             rows = [
-                ("04/03/2026", "SALDO DEV", iof_description, None if missing_movement else "10,00", None, "990,00"),
+                ("04/03/2026", "SALDO DEV", iof_description, None if missing_movement else "10,00", None,
+                 None if first_balance_missing else "990,00"),
                 ("04/03/2026", "CRED PIX", credit_description, None, "500,00", None),
                 ("05/03/2026", "000123", "CHEQUE COMPENSADO", "120,00", None, "1.370,00"),
                 ("05/03/2026", "000124", "ALTERAÇÃO TAXA 2,50", None, None, None),
@@ -142,7 +150,8 @@ def test_native_unicred_pipeline_preserves_bank_and_financial_totals(monkeypatch
     monkeypatch.setenv("TEXTRACT_ENABLED", "false")
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
     result = build_default_conversion_pipeline().run(
-        filename="synthetic.pdf", raw_bytes=build_unicred_columns_pdf(), analysis_id="an_synthetic_unicred",
+        filename="synthetic.pdf", raw_bytes=build_unicred_columns_pdf(first_balance_missing=True),
+        analysis_id="an_synthetic_unicred",
     ).analysis_data
 
     assert result.transactions_total == 6

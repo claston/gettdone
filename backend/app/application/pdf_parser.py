@@ -704,6 +704,8 @@ def _parse_pdf_transactions_strict(
                 ),
                 extraction_provider="native_pdfium_text", nonfinancial_date_rows_skipped=native_grid.nonfinancial_rows,
                 native_text_detected=1, textract_attempted=0,
+                **({"printed_opening_balance": native_grid.balance_checkpoints[0]}
+                   if 0 in native_grid.balance_checkpoints else {}),
             )
     if native_read_error is None and not native_pages:
         return _retry_insufficient_native_text_with_ocr(
