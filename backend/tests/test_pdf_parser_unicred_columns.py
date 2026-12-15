@@ -11,7 +11,8 @@ from app.application.ofx_writer import build_ofx_statement
 
 def build_unicred_columns_pdf(*, bank="UNICRED", wrong_balance=False, conflicting_credit=False,
                               document_heading="Nr.Docum.", credit_description="PAGAMENTO RECEBIDO",
-                              missing_movement=False, iof_description="IOF") -> bytes:
+                              missing_movement=False, iof_description="IOF", future_entry_page=None,
+                              future_heading="Lançamentos Futuros") -> bytes:
     """Fictional native statement: unsigned columns, wrapped names and nonfinancial notices."""
     writer = PdfWriter()
     font = DictionaryObject({
@@ -80,6 +81,11 @@ def build_unicred_columns_pdf(*, bank="UNICRED", wrong_balance=False, conflictin
         footer_y = 650 - 36 * (len(rows) - 1) - 20
         cell(130, footer_y, "A Transportar" if page_index == 0 else "Saldo Atual")
         money(580, footer_y, "1.340,00" if page_index == 0 else "1.345,00")
+        if future_entry_page == page_index:
+            cell(25, footer_y - 55, future_heading)
+            cell(25, footer_y - 80, "14/04/2026")
+            cell(155, footer_y - 80, "PAGAMENTO AGENDADO")
+            money(425, footer_y - 80, "99,00")
         content = DecodedStreamObject()
         content.set_data("\n".join(ops).encode("ascii"))
         page[NameObject("/Contents")] = writer._add_object(content)
@@ -116,6 +122,20 @@ def test_native_unicred_columns_recover_iof_and_exclude_rate_notice_without_ocr(
     assert result.parse_metrics["textract_attempted"] == 0
     assert result.parse_metrics["native_text_detected"] == 1
     assert build_ofx_statement(result.transactions).count("<STMTTRN>") == 6
+
+
+@pytest.mark.parametrize("future_entry_page", [0, 1])
+@pytest.mark.parametrize("future_heading", ["Lançamentos Futuros", "Lancamentos Futuros"])
+def test_native_unicred_excludes_dated_future_entries_after_statement_footer(future_entry_page, future_heading):
+    result = pdf_parser.parse_pdf_transactions(build_unicred_columns_pdf(
+        future_entry_page=future_entry_page, future_heading=future_heading,
+    ))
+
+    assert result.parse_metrics["selected_parser"] == "layout_specific_unicred_native_columns"
+    assert len(result.canonical_transactions) == 6
+    assert all(str(row.date) != "2026-04-14" for row in result.canonical_transactions)
+    assert {row.source_page for row in result.canonical_transactions} == {1, 2}
+    assert result.parse_metrics["balance_consistency_failed"] == 0
 
 
 def test_native_unicred_pipeline_preserves_bank_and_financial_totals(monkeypatch):
