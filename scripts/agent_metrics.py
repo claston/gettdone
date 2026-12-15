@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -610,6 +611,95 @@ def collect(stream, start, *, display=False, show_turns=False):
 CATEGORIES = ("parser", "backend", "frontend", "infrastructure", "investigation",
               "documentation", "harness", "other")
 COMPLEXITIES = ("low", "medium", "high", "unknown")
+OUTCOMES = ("pending", "accepted", "rejected", "blocked", "interrupted")
+PRIVACY = "Não registre dados reais de clientes, credenciais ou informações financeiras sensíveis."
+REVIEW_FIELDS = {
+    "human_minutes": ("--human-minutes", "Tempo humano ativo", "minutos inteiros ≥ 0"),
+    "human_interventions": ("--interventions", "Intervenções corretivas", "inteiro ≥ 0"),
+    "ci_attempts": ("--ci-attempts", "Tentativas de CI", "inteiro ≥ 0"),
+    "rework": ("--rework", "Retrabalho", "yes/no"),
+    "outcome": ("--outcome", "Resultado", "/".join(OUTCOMES)),
+    "acceptance_first_pass": ("--first-pass", "Aprovação na primeira entrega", "yes/no"),
+    "notes": ("--notes", "Observações", "até 500 caracteres"),
+}
+EMPTY_REVIEW = {**dict.fromkeys(REVIEW_FIELDS), "outcome": "pending"}
+
+
+def validate_field(key, value):
+    if key == "outcome":
+        valid = value in OUTCOMES
+    elif value is None:
+        return
+    elif key == "notes":
+        valid = label(value) and len(value) <= 500
+    elif key in ("rework", "acceptance_first_pass"):
+        valid = isinstance(value, bool)
+    else:
+        valid = type(value) is int and value >= 0
+    if not valid:
+        _, name, hint = REVIEW_FIELDS[key]
+        raise ValueError(f"{name} — informe {hint}.")
+
+
+def parse_field(key, raw):
+    value = raw.strip()
+    if value == "null":
+        value = None
+    elif key in ("rework", "acceptance_first_pass"):
+        value = {"yes": True, "no": False, "sim": True, "não": False}.get(value.lower(), value)
+    elif key not in ("notes", "outcome") and re.fullmatch("[0-9]+", value):
+        value = int(value)
+    validate_field(key, value)
+    return value
+
+
+def validate_review(review):
+    if not isinstance(review, dict):
+        raise ValueError("Avaliação inválida no cadastro.")
+    for key in REVIEW_FIELDS:
+        validate_field(key, review.get(key))
+    if review.get("rework") and review.get("acceptance_first_pass"):
+        raise ValueError("Aprovação na primeira entrega é incompatível com retrabalho.")
+
+
+def formatted(review, key):
+    value = review.get(key, EMPTY_REVIEW[key])
+    if value is None:
+        return NA
+    if isinstance(value, bool):
+        return "sim" if value else "não"
+    return f"{value} min" if key == "human_minutes" else str(value)
+
+
+def print_review(review):
+    for key, (_, name, _) in REVIEW_FIELDS.items():
+        print(name + ":", formatted(review, key))
+
+
+def prompt_review(row):
+    print("Título:", row["title"])
+    print("Enter mantém o valor atual. Use null para limpar campos opcionais.")
+    print(PRIVACY)
+    draft = {**EMPTY_REVIEW, **row.get("review", {})}
+    try:
+        for key, (_, name, hint) in REVIEW_FIELDS.items():
+            while True:
+                raw = input(f"{name} ({hint}) [{formatted(draft, key)}]: ")
+                try:
+                    value = parse_field(key, raw) if raw.strip() else draft[key]
+                    if key == "acceptance_first_pass":
+                        validate_review({**draft, key: value})
+                    draft[key] = value
+                    break
+                except ValueError as exc:
+                    print(exc)
+        print("Resumo da avaliação")
+        print_review(draft)
+        if input("Salvar? [s/N] ").strip().lower() in ("s", "sim", "yes"):
+            return draft
+    except (EOFError, KeyboardInterrupt):
+        pass
+    return None
 
 
 def identifier(value):
@@ -658,12 +748,17 @@ def registry(path):
                 and len(set(ids)) == len(ids) and seen.isdisjoint(ids)):
             raise ValueError("Cadastro inválido ou com sessões repetidas.")
         seen.update(ids)
+        if "review" in row:
+            validate_review(row["review"])
+            if not timestamp(row["review"].get("updated_at")):
+                raise ValueError("Data de avaliação inválida no cadastro.")
     if not isinstance(data, dict):
         raise ValueError("Cadastro inválido.")
     return data
 
 
-def associate(path, args, sid):
+@contextmanager
+def edit_registry(path):
     path.parent.mkdir(exist_ok=True)
     lock = path.with_suffix(".lock")
     try:
@@ -672,6 +767,24 @@ def associate(path, args, sid):
         raise ValueError("Cadastro bloqueado. Verifique se há outra gravação em andamento.") from None
     try:
         data = registry(path)
+        original = json.dumps(data, ensure_ascii=False, indent=2)
+        yield data
+        updated = json.dumps(data, ensure_ascii=False, indent=2)
+        if updated == original:
+            return
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            temp = Path(tmp.name)
+        try:
+            temp.write_text(updated + "\n", encoding="utf-8")
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+    finally:
+        lock.unlink()
+
+
+def associate(path, args, sid):
+    with edit_registry(path) as data:
         if args.command == "register":
             if args.task in data:
                 raise ValueError("Atividade já cadastrada.")
@@ -682,16 +795,37 @@ def associate(path, args, sid):
         if any(sid in row["sessions"] for row in data.values()):
             raise ValueError("Sessão já associada a uma atividade.")
         data[args.task]["sessions"].append(sid)
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-            temp = Path(tmp.name)
-        try:
-            temp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            temp.replace(path)
-        finally:
-            temp.unlink(missing_ok=True)
-    finally:
-        lock.unlink()
     print(f"Atividade {args.task} — sessão associada: {sid}")
+
+
+def review_task(path, args):
+    changes = {key: parse_field(key, vars(args)[key]) for key in REVIEW_FIELDS if key in vars(args)}
+    snapshot = None
+    if not changes:
+        if not sys.stdin.isatty():
+            raise ValueError("Informe ao menos um campo de avaliação fora do terminal interativo.")
+        snapshot = registry(path).get(args.task)
+        if snapshot is None:
+            raise ValueError("Atividade não encontrada.")
+        changes = prompt_review(snapshot)
+        if changes is None:
+            print("Avaliação cancelada.")
+            return
+    with edit_registry(path) as data:
+        if args.task not in data:
+            raise ValueError("Atividade não encontrada.")
+        row = data[args.task]
+        if snapshot is not None and row != snapshot:
+            raise ValueError("A atividade mudou durante a avaliação. Confira os dados e tente novamente.")
+        current = row.get("review", {})
+        updated = {**EMPTY_REVIEW, **current, **changes}
+        validate_review(updated)
+        if updated == current:
+            print("Avaliação sem alterações.")
+            return
+        updated["updated_at"] = datetime.now(timezone.utc).isoformat()
+        row["review"] = updated
+    print(f"Avaliação salva para {args.task}.")
 
 
 def show(task, row, directory, projects):
@@ -756,6 +890,11 @@ def show(task, row, directory, projects):
     print("Reconciliação principal:", status)
     valid = complete and all(s.state == "reconciliado" for s in summaries)
     print("Estado do total:", "reconciliado" if valid else "inconclusivo")
+    review = row.get("review", {})
+    print("\nAvaliação humana")
+    print_review(review)
+    print("Última avaliação (UTC):", review.get("updated_at", NA))
+    print("O tempo humano pode coincidir com o tempo cronológico e a duração dos turnos. Não some os três.")
 
 
 def main():
@@ -765,12 +904,17 @@ def main():
                 stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("inspect", "register", "attach", "show", "list"):
+    for name in ("inspect", "register", "attach", "show", "list", "review"):
         cmd = commands.add_parser(name)
         if name == "inspect":
             cmd.add_argument("--turns", action="store_true", help="Detalhar turnos e reconciliar tokens")
-        if name in ("register", "attach", "show"):
+        if name in ("register", "attach", "show", "review"):
             cmd.add_argument("--task", required=True)
+        if name == "review":
+            cmd.description = "Sem campos, abre o formulário no terminal. Use null para limpar campos opcionais."
+            cmd.epilog = PRIVACY
+            for key, (flag, title, hint) in REVIEW_FIELDS.items():
+                cmd.add_argument(flag, dest=key, default=argparse.SUPPRESS, help=f"{title} ({hint})")
         if name == "register":
             cmd.add_argument("--title", required=True)
             cmd.add_argument("--category", required=True, choices=CATEGORIES)
@@ -790,12 +934,18 @@ def main():
     try:
         if args.command != "inspect":
             path, projects = repository()
+            if args.command == "review":
+                review_task(path, args)
+                return
             if args.command in ("list", "show"):
                 data = registry(path)
                 if args.command == "list":
                     for task, row in sorted(data.items()):
+                        review = row.get("review", {})
                         print(task, row["title"], row["category"], row["complexity"],
-                              row["registered_at"], "Sessões:", len(row["sessions"]))
+                              row["registered_at"], "Sessões:", len(row["sessions"]),
+                              "Resultado:", formatted(review, "outcome"),
+                              "Tempo humano ativo:", formatted(review, "human_minutes"))
                     if not data:
                         print("Nenhuma atividade cadastrada.")
                 elif args.task in data:

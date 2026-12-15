@@ -62,17 +62,71 @@ pelos worktrees. O cadastro não acompanha um push nem um novo clone.
     "category": "parser",
     "complexity": "high",
     "registered_at": "2026-12-15T12:00:00+00:00",
-    "sessions": ["sessao-a", "sessao-b"]
+    "sessions": ["sessao-a", "sessao-b"],
+    "review": {
+      "human_minutes": 30,
+      "human_interventions": 3,
+      "ci_attempts": 2,
+      "rework": true,
+      "outcome": "accepted",
+      "acceptance_first_pass": false,
+      "notes": "Foi preciso explicar um critério de validação.",
+      "updated_at": "2026-12-15T13:00:00+00:00"
+    }
   }
 }
 ```
 
 O registro usa UTC. Escolha títulos sem conteúdo sensível. O coletor não copia
-JSONL, prompts, respostas, resultados de ferramentas ou métricas para o cadastro.
+JSONL, prompts, respostas, resultados de ferramentas ou métricas automáticas para o cadastro.
 O arquivo exclusivo `activities.lock` protege a leitura, validação e atualização.
 A gravação substitui o JSON atomicamente a partir de um temporário no mesmo
 diretório. Se uma interrupção deixar o bloqueio, confirme que nenhum processo
 está gravando antes de remover apenas `activities.lock`.
+
+### Avaliar esforço humano e qualidade com `review`
+
+A avaliação registra quanto acompanhamento foi necessário e se a entrega
+atendeu aos critérios de aceite. Só o responsável pela atividade informa
+esses dados. Mensagens, turnos, testes e CI não determinam o resultado.
+Atividades antigas sem `review` aparecem como `pending`, com os demais
+campos indisponíveis. Consultá-las não altera o cadastro.
+
+| Opção | O que informar |
+| --- | --- |
+| `--human-minutes` | Minutos ativos acumulados ao preparar prompts, ler respostas, orientar, revisar código e validar resultados. Exclua espera passiva. |
+| `--interventions` | Correções ou orientações adicionais necessárias para cumprir o escopo original. Uma intervenção pode envolver várias mensagens. Aprovações previstas e mudanças voluntárias de escopo por si só não contam. |
+| `--ci-attempts` | Conte manualmente cada execução ou reexecução da esteira da PR uma vez, independentemente do número de jobs. |
+| `--rework` | `yes` se foi preciso corrigir a primeira solução após apresentá-la para validação, `no` se não foi. |
+| `--first-pass` | `yes` se a primeira entrega cumpriu integralmente os critérios sem correção adicional, `no` se não cumpriu. Não pode ser `yes` junto com retrabalho. |
+| `--outcome` | `pending` (aguarda avaliação), `accepted` (aceita), `rejected` (recusada), `blocked` (impedida de avançar) ou `interrupted` (interrompida). |
+| `--notes` | Até 500 caracteres em uma linha sobre dificuldades, orientações ou limitações. |
+
+Não registre dados reais de clientes, credenciais ou informações financeiras
+sensíveis. As observações ficam em texto simples, aparecem em `show` e podem
+ficar no histórico do terminal quando passadas como argumento.
+
+```powershell
+python scripts/agent_metrics.py review --task EXP-001
+python scripts/agent_metrics.py review --task EXP-001 --human-minutes 30 --interventions 3 --ci-attempts 2 --rework yes --outcome accepted --first-pass no --notes "Foi preciso explicar um critério de validação."
+python scripts/agent_metrics.py review --task EXP-001 --outcome pending
+python scripts/agent_metrics.py review --task EXP-001 --outcome accepted --notes null
+```
+
+Somente com o ID, o formulário mostra cada valor atual. Pressione Enter
+para mantê-lo. Confira o resumo e confirme com `s` ou cancele com Enter.
+Sem terminal interativo, forneça pelo menos um campo. Com campos na linha
+de comando, a gravação dispensa confirmação.
+
+Informe totais inteiros a partir de zero. Cada valor substitui o anterior.
+Campos omitidos permanecem iguais, inclusive ao reabrir com `pending`.
+Use `null` para voltar a desconhecido em qualquer campo opcional, inclusive
+para apagar as observações. Zero e `no` são respostas conhecidas. Repetir
+os mesmos dados preserva a data da última alteração em UTC.
+
+`list` mostra o resultado e o tempo humano. Em `show`, consulte a avaliação
+completa separadamente. Tempo humano ativo, tempo cronológico da atividade
+e duração acumulada dos turnos podem se sobrepor. Não some essas medidas.
 
 ### Como interpretar `show`
 

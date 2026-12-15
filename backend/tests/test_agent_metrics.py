@@ -322,9 +322,14 @@ def repo(tmp_path):
                 obj.chmod(0o600)
 
 
-def activity(root, *args, success=True):
+def activity(root, *args, success=True, answers=None):
+    command = [sys.executable, str(SCRIPT)]
+    if answers is not None:
+        command = [sys.executable, "-c",
+                   "import runpy,sys; sys.stdin.isatty=lambda: True; sys.argv.pop(0); "
+                   "runpy.run_path(sys.argv[0], run_name='__main__')", str(SCRIPT)]
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), *args], cwd=root,
+        [*command, *args], cwd=root, input=answers or "",
         env={**os.environ, "CODEX_HOME": str(root)}, capture_output=True, encoding="utf-8",
     )
     assert (result.returncode == 0) == success, result.stderr
@@ -437,3 +442,92 @@ def test_activity_preserves_uncertainty_and_refreshes(repo):
     out = activity(repo, "show", "--task", "EXP-001")
     assert "Compactações: 1" in out
     assert "Reconciliação principal: divergente" in out
+
+
+@pytest.fixture
+def review_path(repo):
+    session(repo, activity_rows("demo", 90, 10))
+    register(repo, "DEMO")
+    return repo / ".git/agent-metrics/activities.json"
+
+
+REVIEW = ("review", "--task", "DEMO")
+
+
+def test_review_lifecycle(repo, review_path):
+    def row():
+        return json.loads(review_path.read_text(encoding="utf-8"))["DEMO"]
+
+    original = row()
+    assert "review" not in original
+    out = activity(repo, "show", "--task", "DEMO")
+    assert "Resultado: pending" in out and "Tempo humano ativo: indisponível" in out
+    assert row() == original
+    full = [*REVIEW, "--human-minutes", "30", "--interventions", "3", "--ci-attempts", "2",
+            "--rework", "yes", "--first-pass", "no", "--notes", "á" * 500, "--outcome", "accepted"]
+    activity(repo, *full)
+    saved = row()
+    review = saved.pop("review")
+    assert saved == original
+    assert review == dict(human_minutes=30, human_interventions=3, ci_attempts=2,
+                          rework=True, acceptance_first_pass=False, outcome="accepted",
+                          notes="á" * 500, updated_at=review["updated_at"])
+    assert review["updated_at"].endswith("+00:00")
+    activity(repo, *full)
+    assert row()["review"] == review
+    listing = activity(repo, "list")
+    assert "accepted" in listing and "30 min" in listing
+    out = activity(repo, "show", "--task", "DEMO")
+    assert "Total de tokens: 100" in out and "Retrabalho: sim" in out
+    activity(repo, *REVIEW, "--outcome", "pending")
+    reopened = row()["review"]
+    assert reopened["updated_at"] > review["updated_at"]
+    assert reopened == {**review, "outcome": "pending", "updated_at": reopened["updated_at"]}
+    activity(repo, *REVIEW, "--human-minutes", "0", "--interventions", "null",
+             "--ci-attempts", "0", "--rework", "null", "--notes", "null", "--first-pass", "null")
+    out = activity(repo, "show", "--task", "DEMO")
+    for value in ("Tempo humano ativo: 0 min", "Tentativas de CI: 0", "Retrabalho: indisponível",
+                  "Intervenções corretivas: indisponível", "Observações: indisponível",
+                  "Aprovação na primeira entrega: indisponível"):
+        assert value in out
+
+
+def test_invalid_reviews_do_not_write(repo, review_path):
+    activity(repo, *REVIEW, "--first-pass", "yes")
+    saved = review_path.read_bytes()
+    activity(repo, "review", "--task", "missing", "--outcome", "accepted", success=False)
+    for args in [(), ("--outcome", "done"), ("--notes", "a" * 501), ("--rework", "yes"),
+                 ("--first-pass", "1"), ("--human-minutes", "-1"), ("--interventions", "-1"),
+                 ("--ci-attempts", "-1")]:
+        activity(repo, *REVIEW, *args, success=False)
+    assert review_path.read_bytes() == saved
+
+
+def test_interactive_review(repo, review_path):
+    activity(repo, *REVIEW, "--human-minutes", "12")
+    saved = review_path.read_bytes()
+    answers = "\n-1\n2\n0\nno\naccepted\nyes\nTeste\n"
+    out = activity(repo, *REVIEW, answers=answers + "n\n")
+    assert "Investigação sintética" in out and "12 min" in out
+    assert "inteiro" in out and "Resumo" in out
+    assert review_path.read_bytes() == saved
+    activity(repo, *REVIEW, answers=answers + "s\n")
+    out = activity(repo, "show", "--task", "DEMO")
+    assert "Intervenções corretivas: 2" in out and "Resultado: accepted" in out
+    assert "Tempo humano ativo: 12 min" in out and "Observações: Teste" in out
+
+
+def test_review_respects_lock_and_invalid_storage(repo, review_path):
+    saved = review_path.read_bytes()
+    lock = review_path.with_suffix(".lock")
+    lock.touch()
+    activity(repo, *REVIEW, "--outcome", "blocked", success=False)
+    assert lock.exists() and review_path.read_bytes() == saved
+    lock.unlink()
+    data = json.loads(saved)
+    data["DEMO"]["review"] = dict(outcome="pending", human_minutes=True,
+                                  updated_at="2026-12-15T13:00:00Z")
+    damaged = json.dumps(data).encode()
+    review_path.write_bytes(damaged)
+    activity(repo, *REVIEW, "--outcome", "interrupted", success=False)
+    assert review_path.read_bytes() == damaged and not lock.exists()
