@@ -1,3 +1,4 @@
+import csv
 import json
 import os
 import subprocess
@@ -531,3 +532,99 @@ def test_review_respects_lock_and_invalid_storage(repo, review_path):
     review_path.write_bytes(damaged)
     activity(repo, *REVIEW, "--outcome", "interrupted", success=False)
     assert review_path.read_bytes() == damaged and not lock.exists()
+
+
+EXPORT = ("export", "--format", "csv")
+
+
+def read_csv(path):
+    assert path.read_bytes().startswith(b"\xef\xbb\xbfschema_version;")
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        return list(csv.DictReader(stream, delimiter=";"))
+
+
+def test_export_snapshot(repo, review_path):
+    session(repo, activity_rows("alpha", 110, 0), "sid-synthetic", start=1)
+    activity(repo, "attach", "--task", "DEMO", "--session", "sid-synthetic")
+    activity(repo, *REVIEW, "--human-minutes", "0", "--interventions", "0", "--ci-attempts", "1",
+             "--rework", "no", "--first-pass", "yes", "--outcome", "accepted", "--notes", "@PRIVATE")
+    saved = review_path.read_bytes()
+    out = activity(repo, *EXPORT)
+    path, = (repo / "local/agent-metrics/exports").glob("*.csv")
+    assert str(path) in out and "Atividades exportadas: 1" in out and "Dados incompletos: 0" in out
+    row, = read_csv(path)
+    assert row["title"] == "Investigação sintética" and row["schema_version"] == "1"
+    assert row["models"] == "alpha | demo" and row["reasoning_efforts"] == "high"
+    assert row["codex_versions"] == "0.171" and row["session_count"] == "2"
+    assert row["elapsed_seconds"] == "5" and row["completed_turn_seconds"] == "6"
+    assert row["session_overlap"] == "sim" and row["cache_percentage"] == "5,00"
+    assert row["human_minutes"] == row["human_interventions"] == "0"
+    assert row["rework"] == "não" and row["acceptance_first_pass"] == "sim"
+    assert row["reviewed_at_utc"].endswith("+00:00") and row["data_completeness"] == "completa"
+    assert row["total_tokens"] == "220" and row["reasoning_tokens"] == "6"
+    assert "notes" not in row
+    for secret in ("PRIVATE", "sid-synthetic", "feat/one", str(repo), "rollout-", "abc"):
+        assert secret not in path.read_text(encoding="utf-8-sig")
+    assert "privacidade" in activity(repo, *EXPORT, "--include-notes", "--output", "notes.csv").lower()
+    assert read_csv(repo / "notes.csv")[0]["notes"] == "'@PRIVATE"
+    assert saved == review_path.read_bytes()
+
+
+def test_export_filters_and_uncertainty(repo):
+    for task, fixture, outcome in [("Z", "one_compaction", "blocked"),
+                                   ("B", "legitimate_divergence", "rejected"),
+                                   ("C", None, "interrupted"), ("A", None, None)]:
+        session(repo, fixture_rows(fixture) if fixture else [], "sid-" + task)
+        register(repo, task, "--session", "sid-" + task)
+        if outcome:
+            activity(repo, "review", "--task", task, "--outcome", outcome)
+    out = activity(repo, *EXPORT, "--output", "all.csv")
+    rows = read_csv(repo / "all.csv")
+    assert [r["task_id"] for r in rows] == list("ABCZ")
+    assert [r["outcome"] for r in rows] == ["pending", "rejected", "interrupted", "blocked"]
+    assert rows[0]["reviewed_at_utc"] == rows[0]["human_minutes"] == rows[0]["total_tokens"] == ""
+    assert rows[1]["reconciliation_status"] == "divergente" and "divergente" in out
+    assert rows[2]["reconciliation_status"] == "inconclusiva" and "inconclusiva" in out
+    assert rows[3]["compaction_tokens"] == "35" and rows[3]["total_tokens"] == "135"
+    assert "Dados incompletos: 4" in out
+    for flag, value, expected in [("task", "C", ["C"]), ("outcome", "pending", ["A"]),
+                                  ("complexity", "low", []), ("category", "other", [])]:
+        activity(repo, *EXPORT, "--output", flag + ".csv", "--" + flag, value)
+        assert [r["task_id"] for r in read_csv(repo / (flag + ".csv"))] == expected
+
+
+def test_export_empty_and_exclusive(repo):
+    args = (*EXPORT, "--output", "test.csv")
+    activity(repo, *args)
+    path = repo / "test.csv"
+    assert read_csv(path) == []
+    path.write_bytes(b"original")
+    activity(repo, *args, success=False)
+    assert path.read_bytes() == b"original"
+
+
+def test_export_text_and_show(repo):
+    session(repo, activity_rows("+model", 0, 0))
+    title = '  =Teste; "ação"'
+    activity(repo, "register", "--task", "-1", "--title", title, "--category", "other",
+             "--complexity", "unknown", "--latest")
+    activity(repo, *EXPORT, "--output", "test.csv")
+    row, = read_csv(repo / "test.csv")
+    assert row["task_id"] == "'-1" and row["title"] == "'" + title and row["models"] == "'+model"
+    assert row["input_tokens"] == "0" and row["cache_percentage"] == ""
+    show = activity(repo, "show", "--task", "-1")
+    assert "Total de tokens: " + row["total_tokens"] in show
+    assert "Estado do total: " + row["total_status"] in show
+
+
+def test_export_refreshes_and_handles_missing_session(repo, review_path):
+    saved = review_path.read_bytes()
+    activity(repo, *EXPORT, "--output", "first.csv")
+    path = session(repo, activity_rows("demo", 190, 10))
+    activity(repo, *EXPORT, "--output", "second.csv")
+    path.unlink()
+    activity(repo, *EXPORT, "--output", "third.csv")
+    first, second, third = [read_csv(repo / name)[0] for name in ("first.csv", "second.csv", "third.csv")]
+    assert (first["total_tokens"], second["total_tokens"], third["total_tokens"]) == ("100", "200", "")
+    assert third["session_count"] == "1" and third["compaction_tokens"] == third["session_overlap"] == ""
+    assert third["data_completeness"] == "incompleta" and review_path.read_bytes() == saved

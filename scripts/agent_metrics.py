@@ -1,6 +1,7 @@
 """Inspect technical metadata from a local Codex rollout for the current directory."""
 
 import argparse
+import csv
 import json
 import os
 import re
@@ -461,6 +462,7 @@ class Summary:
     reconciliation: str
     state: str
     incomplete: bool
+    version: str | None = None
 
 
 def collect(stream, start, *, display=False, show_turns=False):
@@ -559,6 +561,8 @@ def collect(stream, start, *, display=False, show_turns=False):
             "Reasoning": reasoning,
             "Total de tokens": total,
             "Compactações": compaction_count if turns or compaction_count else None,
+            "Total em compactações": token_total(compaction_usage)
+            if (turns or compaction_count) and not unverified_compactions else None,
         }
         return Summary(start, last, models, metrics,
                        report.reconcile(starts, ends, aborted, tokens, warnings),
@@ -828,14 +832,20 @@ def review_task(path, args):
     print(f"Avaliação salva para {args.task}.")
 
 
-def show(task, row, directory, projects):
-    print("Atividade:", task)
-    print("Título:", row["title"])
-    print("Categoria:", row["category"])
-    print("Complexidade:", row["complexity"])
-    print("Registro (UTC):", row["registered_at"])
-    print("Sessões:", len(row["sessions"]))
-    print("Métricas calculadas a partir do estado atual das sessões.")
+@dataclass
+class ActivitySummary:
+    sessions: dict
+    models: dict
+    totals: dict
+    ratio: float | None
+    elapsed: timedelta | None
+    overlap: str | None
+    reconciliation: str
+    total_status: str
+
+
+def consolidate(row, directory, projects):
+    sessions = {}
     summaries = []
     models = {}
     for sid in row["sessions"]:
@@ -847,54 +857,175 @@ def show(task, row, directory, projects):
                 with path.open("rb") as stream:
                     if header(stream.readline(), projects) == meta:
                         result = collect(stream, meta[1])
+                        result.version = meta[3]
             except OSError:
                 pass
+        sessions[sid] = result
         if result is None:
-            print(sid, "— sessão ausente, ilegível ou fora do projeto")
             continue
         summaries.append(result)
-        print(sid, "—", result.reconciliation,
-              "(em andamento ou incompleta)" if result.incomplete else "")
         for model, efforts in result.models.items():
             models.setdefault(model, set()).update(efforts)
     complete = len(summaries) == len(row["sessions"])
-    print("Modelos e reasoning effort observados:")
-    for model, efforts in models.items():
-        print(f"  {model}: {', '.join(sorted(efforts))}")
-    if not models:
-        print(" ", NA)
     totals = {}
     template = summaries[0] if summaries else collect([], None)
     for key in template.metrics:
         values = [s.metrics[key] for s in summaries]
         if complete and None not in values:
             totals[key] = sum(values[1:], values[0])
-        print(key + ":", totals.get(key, NA))
-    incoming = totals.get("Entrada")
-    ratio = NA
-    if incoming and "Entrada sem cache" in totals:
-        ratio = f"{totals['Entrada em cache'] / incoming:.2%}".replace(".", ",")
-    print("Cache:", ratio)
-    elapsed = overlap = NA
+        else:
+            totals[key] = None
+    incoming = totals["Entrada"]
+    ratio = totals["Entrada em cache"] / incoming if incoming and totals["Entrada sem cache"] is not None else None
+    elapsed = overlap = None
     if complete and all(s.start and s.last and s.start <= s.last for s in summaries):
         intervals = sorted((s.start, s.last) for s in summaries)
         elapsed = max(end for _, end in intervals) - intervals[0][0]
         overlap = "sim" if any(b[0] < a[1] for a, b in zip(intervals, intervals[1:])) else "não"
-    print("Tempo cronológico:", elapsed)
-    print("Sobreposição entre sessões:", overlap)
-    print("Os tempos podem incluir esperas. A soma dos turnos inclui sobreposições.")
     states = {s.reconciliation for s in summaries}
     status = "divergente" if "divergente" in states else "exata"
     if not complete or "inconclusiva" in states:
         status = "inconclusiva"
-    print("Reconciliação principal:", status)
     valid = complete and all(s.state == "reconciliado" for s in summaries)
-    print("Estado do total:", "reconciliado" if valid else "inconclusivo")
+    return ActivitySummary(sessions, models, totals, ratio, elapsed, overlap, status,
+                           "reconciliado" if valid else "inconclusivo")
+
+
+def show(task, row, directory, projects):
+    print("Atividade:", task)
+    print("Título:", row["title"])
+    print("Categoria:", row["category"])
+    print("Complexidade:", row["complexity"])
+    print("Registro (UTC):", row["registered_at"])
+    print("Sessões:", len(row["sessions"]))
+    print("Métricas calculadas a partir do estado atual das sessões.")
+    summary = consolidate(row, directory, projects)
+    for sid, result in summary.sessions.items():
+        if result is None:
+            print(sid, "— sessão ausente, ilegível ou fora do projeto")
+        else:
+            print(sid, "—", result.reconciliation,
+                  "(em andamento ou incompleta)" if result.incomplete else "")
+    models = summary.models
+    print("Modelos e reasoning effort observados:")
+    for model, efforts in models.items():
+        print(f"  {model}: {', '.join(sorted(efforts))}")
+    if not models:
+        print(" ", NA)
+    for key, value in summary.totals.items():
+        print(key + ":", NA if value is None else value)
+    print("Cache:", NA if summary.ratio is None else f"{summary.ratio:.2%}".replace(".", ","))
+    print("Tempo cronológico:", NA if summary.elapsed is None else summary.elapsed)
+    print("Sobreposição entre sessões:", summary.overlap or NA)
+    print("Os tempos podem incluir esperas. A soma dos turnos inclui sobreposições.")
+    print("Reconciliação principal:", summary.reconciliation)
+    print("Estado do total:", summary.total_status)
     review = row.get("review", {})
     print("\nAvaliação humana")
     print_review(review)
     print("Última avaliação (UTC):", review.get("updated_at", NA))
     print("O tempo humano pode coincidir com o tempo cronológico e a duração dos turnos. Não some os três.")
+
+
+CSV_METRICS = {
+    "turn_count": "Turnos", "user_message_count": "Mensagens do usuário",
+    "tool_call_count": "Chamadas de ferramentas",
+    "completed_turn_seconds": "Duração somada dos turnos concluídos",
+    "input_tokens": "Entrada", "cached_input_tokens": "Entrada em cache",
+    "uncached_input_tokens": "Entrada sem cache", "output_tokens": "Saída",
+    "reasoning_tokens": "Reasoning", "total_tokens": "Total de tokens",
+    "compaction_count": "Compactações", "compaction_tokens": "Total em compactações",
+}
+CSV_REVIEW = ("human_minutes", "human_interventions", "ci_attempts", "rework", "outcome", "acceptance_first_pass")
+CSV_COLUMNS = (
+    "schema_version", "exported_at_utc", "task_id", "title", "category", "complexity",
+    "registered_at_utc", "reviewed_at_utc", "session_count", "models", "reasoning_efforts",
+    "codex_versions", *CSV_METRICS, "elapsed_seconds", "session_overlap", "cache_percentage",
+    *CSV_REVIEW, "reconciliation_status", "total_status", "data_completeness",
+)
+
+
+def csv_cell(value):
+    if isinstance(value, bool):
+        return "sim" if value else "não"
+    if isinstance(value, timedelta):
+        return f"{value.total_seconds():.6f}".rstrip("0").rstrip(".").replace(".", ",")
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def observed(values):
+    return " | ".join(sorted(set(values) - {None, NA})) or None
+
+
+def export_row(task, row, summary, exported_at, include_notes):
+    review = row.get("review", EMPTY_REVIEW)
+    sessions = summary.sessions.values()
+    efforts = {effort for group in summary.models.values() for effort in group}
+    values = {
+        "schema_version": 1, "exported_at_utc": exported_at.isoformat(),
+        "task_id": task, "title": row["title"], "category": row["category"], "complexity": row["complexity"],
+        "registered_at_utc": timestamp(row["registered_at"]).isoformat(),
+        "reviewed_at_utc": timestamp(review["updated_at"]).isoformat() if "updated_at" in review else None,
+        "session_count": len(summary.sessions), "models": observed(summary.models),
+        "reasoning_efforts": observed(efforts), "codex_versions": observed(s.version for s in sessions if s),
+        **{key: summary.totals[name] for key, name in CSV_METRICS.items()},
+        "elapsed_seconds": summary.elapsed, "session_overlap": summary.overlap,
+        "cache_percentage": None if summary.ratio is None else f"{summary.ratio:.2%}".removesuffix("%").replace(".", ","),
+        **{key: review.get(key) for key in CSV_REVIEW},
+        "reconciliation_status": summary.reconciliation, "total_status": summary.total_status,
+    }
+    incomplete = (
+        None in values.values() or review["outcome"] == "pending" or row["complexity"] == "unknown"
+        or summary.reconciliation != "exata" or summary.total_status != "reconciliado"
+        or NA in summary.models or NA in efforts
+        or any(not s or s.incomplete or not s.version or not s.models for s in sessions)
+    )
+    values["data_completeness"] = "incompleta" if incomplete else "completa"
+    if include_notes:
+        values["notes"] = review.get("notes")
+    return {key: csv_cell(value) for key, value in values.items()}
+
+
+def export_csv(data, args, directory, projects):
+    now = datetime.now(timezone.utc)
+    output = args.output or Path("local/agent-metrics/exports") / f"metrics-{now:%Y%m%dT%H%M%S%fZ}.csv"
+    columns = CSV_COLUMNS
+    if args.include_notes:
+        print("Aviso de privacidade: as observações podem conter dados sensíveis. Revise o arquivo antes de compartilhar.")
+        columns += ("notes",)
+    count = incomplete = 0
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        stream = output.open("x", encoding="utf-8-sig", newline="")
+    except FileExistsError:
+        raise ValueError("O destino já existe. Escolha outro arquivo com --output.") from None
+    except OSError:
+        raise ValueError("Não foi possível criar o CSV. Verifique o destino e as permissões.") from None
+    try:
+        with stream:
+            writer = csv.DictWriter(stream, fieldnames=columns, delimiter=";")
+            writer.writeheader()
+            for task, row in sorted(data.items()):
+                outcome = row.get("review", EMPTY_REVIEW)["outcome"]
+                if ((args.task and task != args.task) or (args.category and row["category"] != args.category)
+                        or (args.complexity and row["complexity"] != args.complexity)
+                        or (args.outcome and outcome != args.outcome)):
+                    continue
+                summary = consolidate(row, directory, projects)
+                values = export_row(task, row, summary, now, args.include_notes)
+                writer.writerow(values)
+                count += 1
+                incomplete += values["data_completeness"] == "incompleta"
+                if summary.reconciliation != "exata" or summary.total_status != "reconciliado":
+                    print(f"Aviso {task} — reconciliação {summary.reconciliation}, total {summary.total_status}.")
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
+    print("Arquivo:", output.absolute())
+    print("Atividades exportadas:", count)
+    print("Dados incompletos:", incomplete)
 
 
 def main():
@@ -904,8 +1035,16 @@ def main():
                 stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("inspect", "register", "attach", "show", "list", "review"):
+    for name in ("inspect", "register", "attach", "show", "list", "review", "export"):
         cmd = commands.add_parser(name)
+        if name == "export":
+            cmd.add_argument("--format", required=True, choices=["csv"])
+            cmd.add_argument("--output", type=Path)
+            cmd.add_argument("--include-notes", action="store_true", help="Incluir observações privadas")
+            cmd.add_argument("--task")
+            cmd.add_argument("--category", choices=CATEGORIES)
+            cmd.add_argument("--complexity", choices=COMPLEXITIES)
+            cmd.add_argument("--outcome", choices=OUTCOMES)
         if name == "inspect":
             cmd.add_argument("--turns", action="store_true", help="Detalhar turnos e reconciliar tokens")
         if name in ("register", "attach", "show", "review"):
@@ -934,6 +1073,9 @@ def main():
     try:
         if args.command != "inspect":
             path, projects = repository()
+            if args.command == "export":
+                export_csv(registry(path), args, directory, projects)
+                return
             if args.command == "review":
                 review_task(path, args)
                 return
