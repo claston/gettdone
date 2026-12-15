@@ -1,3 +1,4 @@
+import csv
 import json
 import os
 import subprocess
@@ -409,6 +410,7 @@ def test_activity_shared_worktrees(repo):
     session(repo, fixture_rows("no_compaction"), cwd=linked)
     register(repo)
     assert "EXP-001" in activity(linked, "list")
+    assert "Commit de referência: indisponível" in activity(linked, "show", "--task", "EXP-001")
     inspect(repo, "--latest", success=False)
 
 
@@ -531,3 +533,209 @@ def test_review_respects_lock_and_invalid_storage(repo, review_path):
     review_path.write_bytes(damaged)
     activity(repo, *REVIEW, "--outcome", "interrupted", success=False)
     assert review_path.read_bytes() == damaged and not lock.exists()
+
+
+EXPORT = ("export", "--format", "csv")
+
+
+def read_csv(path):
+    assert path.read_bytes().startswith(b"\xef\xbb\xbfschema_version;")
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        return list(csv.DictReader(stream, delimiter=";"))
+
+
+def test_export_snapshot(repo, review_path):
+    session(repo, activity_rows("alpha", 110, 0), "sid-synthetic", start=1)
+    activity(repo, "attach", "--task", "DEMO", "--session", "sid-synthetic")
+    activity(repo, *REVIEW, "--human-minutes", "0", "--interventions", "0", "--ci-attempts", "1",
+             "--rework", "no", "--first-pass", "yes", "--outcome", "accepted", "--notes", "@PRIVATE")
+    saved = review_path.read_bytes()
+    out = activity(repo, *EXPORT)
+    path, = (repo / "local/agent-metrics/exports").glob("*.csv")
+    assert str(path) in out and "Atividades exportadas: 1" in out and "Dados incompletos: 0" in out
+    row, = read_csv(path)
+    assert row["title"] == "Investigação sintética" and row["schema_version"] == "1"
+    assert row["models"] == "alpha | demo" and row["reasoning_efforts"] == "high"
+    assert row["codex_versions"] == "0.171" and row["session_count"] == "2"
+    assert row["elapsed_seconds"] == "5" and row["completed_turn_seconds"] == "6"
+    assert row["session_overlap"] == "sim" and row["cache_percentage"] == "5,00"
+    assert row["human_minutes"] == row["human_interventions"] == "0"
+    assert row["rework"] == "não" and row["acceptance_first_pass"] == "sim"
+    assert row["reviewed_at_utc"].endswith("+00:00") and row["data_completeness"] == "completa"
+    assert row["total_tokens"] == "220" and row["reasoning_tokens"] == "6"
+    assert "notes" not in row
+    for secret in ("PRIVATE", "sid-synthetic", "feat/one", str(repo), "rollout-", "abc"):
+        assert secret not in path.read_text(encoding="utf-8-sig")
+    assert "privacidade" in activity(repo, *EXPORT, "--include-notes", "--output", "notes.csv").lower()
+    assert read_csv(repo / "notes.csv")[0]["notes"] == "'@PRIVATE"
+    assert saved == review_path.read_bytes()
+
+
+def test_export_filters_and_uncertainty(repo):
+    for task, fixture, outcome in [("Z", "one_compaction", "blocked"),
+                                   ("B", "legitimate_divergence", "rejected"),
+                                   ("C", None, "interrupted"), ("A", None, None)]:
+        session(repo, fixture_rows(fixture) if fixture else [], "sid-" + task)
+        register(repo, task, "--session", "sid-" + task)
+        if outcome:
+            activity(repo, "review", "--task", task, "--outcome", outcome)
+    out = activity(repo, *EXPORT, "--output", "all.csv")
+    rows = read_csv(repo / "all.csv")
+    assert [r["task_id"] for r in rows] == list("ABCZ")
+    assert [r["outcome"] for r in rows] == ["pending", "rejected", "interrupted", "blocked"]
+    assert rows[0]["reviewed_at_utc"] == rows[0]["human_minutes"] == rows[0]["total_tokens"] == ""
+    assert rows[1]["reconciliation_status"] == "divergente" and "divergente" in out
+    assert rows[2]["reconciliation_status"] == "inconclusiva" and "inconclusiva" in out
+    assert rows[3]["compaction_tokens"] == "35" and rows[3]["total_tokens"] == "135"
+    assert "Dados incompletos: 4" in out
+    for flag, value, expected in [("task", "C", ["C"]), ("outcome", "pending", ["A"]),
+                                  ("complexity", "low", []), ("category", "other", [])]:
+        activity(repo, *EXPORT, "--output", flag + ".csv", "--" + flag, value)
+        assert [r["task_id"] for r in read_csv(repo / (flag + ".csv"))] == expected
+
+
+def test_export_empty_and_exclusive(repo):
+    args = (*EXPORT, "--output", "test.csv")
+    activity(repo, *args)
+    path = repo / "test.csv"
+    assert read_csv(path) == []
+    path.write_bytes(b"original")
+    activity(repo, *args, success=False)
+    assert path.read_bytes() == b"original"
+
+
+def test_export_text_and_show(repo):
+    session(repo, activity_rows("+model", 0, 0))
+    title = '  =Teste; "ação"'
+    activity(repo, "register", "--task", "-1", "--title", title, "--category", "other",
+             "--complexity", "unknown", "--latest")
+    activity(repo, *EXPORT, "--output", "test.csv")
+    row, = read_csv(repo / "test.csv")
+    assert row["task_id"] == "'-1" and row["title"] == "'" + title and row["models"] == "'+model"
+    assert row["input_tokens"] == "0" and row["cache_percentage"] == ""
+    show = activity(repo, "show", "--task", "-1")
+    assert "Total de tokens: " + row["total_tokens"] in show
+    assert "Estado do total: " + row["total_status"] in show
+
+
+def test_export_refreshes_and_handles_missing_session(repo, review_path):
+    saved = review_path.read_bytes()
+    activity(repo, *EXPORT, "--output", "first.csv")
+    path = session(repo, activity_rows("demo", 190, 10))
+    activity(repo, *EXPORT, "--output", "second.csv")
+    path.unlink()
+    activity(repo, *EXPORT, "--output", "third.csv")
+    first, second, third = [read_csv(repo / name)[0] for name in ("first.csv", "second.csv", "third.csv")]
+    assert (first["total_tokens"], second["total_tokens"], third["total_tokens"]) == ("100", "200", "")
+    assert third["session_count"] == "1" and third["compaction_tokens"] == third["session_overlap"] == ""
+    assert third["data_completeness"] == "incompleta" and review_path.read_bytes() == saved
+
+
+def test_report_empty_and_legacy(repo):
+    assert "Nenhuma atividade" in activity(repo, "report")
+    session(repo, activity_rows("demo", 0, 0))
+    register(repo)
+    path = repo / ".git/agent-metrics/activities.json"
+    saved = path.read_bytes()
+    out = activity(repo, "report", "--group-by", "harness")
+    for expected in ("Atividades: 1", "Pendentes: 1", "Aceite final: indisponível (0/0)",
+                     "Cache ponderado: indisponível", "Sem avaliação: 1", "Sem versão",
+                     "Tempo humano conhecido: indisponível", "Amostra pequena"):
+        assert expected in out
+    activity(repo, *EXPORT, "--output", "old.csv")
+    assert read_csv(repo / "old.csv")[0]["harness_version"] == ""
+    assert saved == path.read_bytes()
+    activity(repo, "review", "--task", "EXP-001", "--harness", "H0")
+    assert json.loads(path.read_bytes())["EXP-001"] == {**json.loads(saved)["EXP-001"], "harness_version": "H0"}
+
+
+def test_report_mixed_and_harness(repo):
+    path = session(repo, activity_rows("first", 100, 50))
+    sha = "a" * 40
+    path.write_text(path.read_text().replace('"branch":', f'"commit_hash": "{sha}", "branch":'), encoding="utf-8")
+    register(repo, "DEMO", "--latest", "--harness", "H0")
+    rows = activity_rows("second", 900, 0)
+    rows[1]["payload"]["effort"] = "low"
+    session(repo, rows, "second")
+    activity(repo, "attach", "--task", "DEMO", "--session", "second")
+    activity(repo, *REVIEW, "--outcome", "accepted", "--human-minutes", "0", "--ci-attempts", "0",
+             "--interventions", "0", "--first-pass", "yes", "--rework", "no")
+    registry = repo / ".git/agent-metrics/activities.json"
+    saved = json.loads(registry.read_bytes())["DEMO"]
+    assert saved["harness_version"] == "H0" and saved["reference_commit"] == sha
+    activity(repo, *REVIEW, "--harness", "H1")
+    assert json.loads(registry.read_bytes())["DEMO"] == {**saved, "harness_version": "H1"}
+    assert "H1" in activity(repo, "list")
+    show = activity(repo, "show", "--task", "DEMO")
+    assert "H1" in show and sha in show
+    activity(repo, *EXPORT, "--output", "demo.csv")
+    row, = read_csv(repo / "demo.csv")
+    assert row["harness_version"] == "H1"
+    for field, name in [("model", "Mista"), ("reasoning", "Mista"), ("harness", "H1"),
+                        ("category", "parser"), ("complexity", "high")]:
+        out = activity(repo, "report", "--group-by", field, "--category", "parser", "--task", "DEMO",
+                       "--complexity", "high", "--outcome", "accepted")
+        assert [line.split()[:2] for line in out.splitlines() if line.startswith(name + " ")] == [[name, "1"]]
+        for expected in ("Sessões: 2", "Turnos: 2", "Completas: 1", "Sem intervenção: 100,00% (1/1)",
+                         "Tempo humano conhecido: 0 min", "Total de tokens: " + row["total_tokens"],
+                         "Cache ponderado: " + row["cache_percentage"] + "%", "0:00:06"):
+            assert expected in out
+    assert "Nenhuma atividade" in activity(repo, "report", "--outcome", "blocked")
+
+
+def test_report_denominators_and_known_samples(repo):
+    for task, outcome, minutes, ci in [("A", "accepted", 10, 0), ("B", "accepted", 20, 1),
+                                       ("C", "rejected", 40, 8), ("D", "interrupted", 10, None),
+                                       ("E", "blocked", 60, None), ("F", "pending", None, None)]:
+        session(repo, activity_rows("demo", 100 if task == "A" else 20, 100 if task == "A" else 0), task)
+        register(repo, task, "--session", task)
+        if minutes is not None:
+            args = ["--ci-attempts", str(ci)] if ci is not None else []
+            if task == "A":
+                args += ["--interventions", "0", "--first-pass", "yes", "--rework", "no"]
+            if task == "C":
+                args += ["--first-pass", "no", "--rework", "yes"]
+            activity(repo, "review", "--task", task, "--outcome", outcome, "--human-minutes", str(minutes), *args)
+    out = activity(repo, "report")
+    for expected in ("Aceitas: 2", "Rejeitadas: 1", "Bloqueadas: 1", "Interrompidas: 1", "Pendentes: 1",
+                     "Aceite final: 66,67% (2/3)", "Primeira entrega: 50,00% (1/2)", "Retrabalho: 50,00% (1/2)",
+                     "Sem intervenção: 100,00% (1/1)", "CI: total 9 | média 3 | mediana 1 | cobertura 3/6",
+                     "Tempo humano conhecido: 140 min", "Aceitas: média 15 min | mediana 15 min",
+                     "Esforço por entrega aceita: 40 min", "Cache ponderado: 50,00%", "100/200",
+                     "Intervenções: total 0 | média 0 | mediana 0 | cobertura 1/6"):
+        assert expected in out
+    activity(repo, "review", "--task", "C", "--human-minutes", "null")
+    assert "Esforço por entrega aceita: indisponível" in activity(repo, "report")
+
+
+def test_report_partial_telemetry(repo):
+    for task, fixture in [("A", "one_compaction"), ("B", "legitimate_divergence"), ("C", None)]:
+        path = session(repo, fixture_rows(fixture) if fixture else [], task)
+        register(repo, task, "--session", task)
+    path.unlink()
+    out = activity(repo, "report")
+    for expected in ("Parciais: 3", "Divergentes: 1", "Inconclusivas: 1", "Total de tokens: indisponível"):
+        assert expected in out
+    out = activity(repo, "report", "--task", "A")
+    assert "Total de tokens: 135" in out and "Compactações: 1" in out and "Tokens em compactações: 35" in out
+
+
+def test_report_groups_keep_independent_samples(repo):
+    for task, model, duration, harness in [("A", "alpha", 1, "H0"), ("B", "beta", 2, "H0"),
+                                           ("C", "alpha", 9, "H1")]:
+        rows = activity_rows(model, 90, 10)
+        rows[-1]["payload"]["duration_ms"] = duration * 1000
+        if task == "A":
+            rows.insert(2, record(2, "turn_context", turn_id="t", model="beta", effort="high"))
+        session(repo, rows, task)
+        register(repo, task, "--session", task)
+        activity(repo, "review", "--task", task, "--harness", harness, "--outcome",
+                 "rejected" if task == "B" else "accepted", "--human-minutes", "5")
+    out = activity(repo, "report", "--group-by", "harness")
+    assert "total 0:00:12 | média 0:00:04 | mediana 0:00:02" in out
+    assert [" ".join(line.split()) for line in out.splitlines() if line.startswith("H")] == [
+        "H0 2 50,00% (1/2) 10 min 200 2", "H1 1 100,00% (1/1) 5 min 100 1"]
+    out = activity(repo, "report", "--group-by", "reasoning")
+    assert "high 3 66,67% (2/3)" in " ".join(out.split())
+    for flag, value in [("--task", "missing"), ("--category", "other"), ("--complexity", "low")]:
+        assert "Nenhuma atividade" in activity(repo, "report", flag, value)
