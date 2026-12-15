@@ -252,7 +252,7 @@ def main():
     from free_converter_guard import (
         FROZEN_BASELINE,
         SCHEMA_VERSION,
-        compare_frozen_snapshots,
+        compare_frozen_with_trusted_base,
         compare_performance,
         compare_snapshots,
         extra_cases,
@@ -292,6 +292,7 @@ def main():
     corpus.write_text(json.dumps(cases), encoding="utf-8")
     candidate_ref = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     candidate_app_tree = subprocess.check_output(["git", "rev-parse", "HEAD:backend/app"], cwd=ROOT, text=True).strip()
+    base_app_tree = subprocess.check_output(["git", "rev-parse", ref + ":backend/app"], cwd=ROOT, text=True).strip()
     approvals = json.loads(args.approvals.read_text(encoding="utf-8")) if args.approvals else []
     if approvals and subprocess.check_output(["git", "status", "--porcelain", "--", "backend/app"], cwd=ROOT, text=True).strip():
         parser.error("Approvals require committed application code so the candidate tree is exact")
@@ -318,7 +319,7 @@ def main():
                 return 1
             outputs.append(json.loads(report.read_text(encoding="utf-8")))
     old, new = [output["cases"] for output in outputs]
-    summary = {"baseline_commit": ref, "candidate_commit": candidate_ref,
+    summary = {"baseline_commit": ref, "base_app_tree": base_app_tree, "candidate_commit": candidate_ref,
                "candidate_app_tree": candidate_app_tree, "performance_gate_enforced": args.performance_gate,
                "candidate_dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()),
                "corpus_sha256": hashlib.sha256(corpus.read_bytes()).hexdigest(),
@@ -359,8 +360,11 @@ def main():
             frozen = json.loads(FROZEN_BASELINE.read_text(encoding="utf-8"))
             if frozen.get("schema_version") != SCHEMA_VERSION:
                 summary["errors"].append("Unsupported frozen baseline schema")
-            summary["frozen"] = compare_frozen_snapshots(frozen, outputs[1], approvals=approvals,
-                                                         reference_commit=frozen["reference_commit"], candidate_app_tree=candidate_app_tree)
+            summary["frozen"] = compare_frozen_with_trusted_base(
+                frozen, outputs[0], outputs[1], approvals=approvals,
+                reference_commit=frozen["reference_commit"], base_app_tree=base_app_tree,
+                candidate_app_tree=candidate_app_tree,
+            )
             summary["errors"].extend(summary["frozen"]["errors"])
     summary["platform_geometry_differences"] = len(summary.get("frozen", {}).get("platform_geometry_differences", []))
     (args.output_dir / "comparison.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

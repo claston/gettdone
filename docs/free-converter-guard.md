@@ -175,6 +175,13 @@ futura deve versionar o arquivo e a invocação CI com `--approvals`, mantendo o
 diffs visíveis no relatório. As referências Git e congelada são verificadas
 separadamente; aprovações precisam corresponder a cada referência aplicável.
 
+Se a revisão base já contém diferenças aprovadas perante a baseline congelada,
+o gate aceita no candidato somente as diferenças exatamente iguais (caso,
+caminho, valor anterior, valor novo e tipo de mudança). Antes disso, valida
+as aprovações contra a árvore de aplicação da própria base. Uma diferença nova
+ou alterada continua exigindo aprovação explícita para a árvore candidata;
+uma base sem aprovação válida também faz o gate falhar.
+
 Para revisar uma nova baseline, `--capture-baseline <arquivo-novo>` cria um
 artefato exclusivo e recusa sobrescrita. Não executá-lo automaticamente ao falhar.
 Após analisar/aprovar mudanças e validar as transcrições independentes, gerar a

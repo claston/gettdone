@@ -72,7 +72,8 @@ def diff_values(before, after, path="$"):
     return []
 
 
-def compare_snapshots(baseline, candidate, *, approvals=(), reference_commit=None, candidate_app_tree=None, geometry_tolerance=0):
+def compare_snapshots(baseline, candidate, *, approvals=(), reference_commit=None, candidate_app_tree=None,
+                      geometry_tolerance=0, inherited_approved_differences=()):
     errors, differences, geometry_differences = [], [], []
     if not baseline or set(baseline) != set(candidate):
         errors.append("Missing/extra cases or empty baseline; comparison cannot pass")
@@ -99,6 +100,9 @@ def compare_snapshots(baseline, candidate, *, approvals=(), reference_commit=Non
                              and all(item.get(field) for field in ("approved_by", "approval_reference", "reason"))), None)
             if approval:
                 difference["approval"] = {field: approval[field] for field in ("approved_by", "approval_reference", "reason")}
+            elif inherited := next((item for item in inherited_approved_differences
+                                    if item["difference"] == difference), None):
+                difference["inherited_approval"] = inherited["approval"]
             else:
                 unapproved += 1
             differences.append(difference)
@@ -113,6 +117,30 @@ def compare_frozen_snapshots(frozen, candidate_report, **kwargs):
     cross_platform = old_platform in platforms and new_platform in platforms and old_platform != new_platform
     return compare_snapshots(frozen["cases"], candidate_report["cases"],
                              geometry_tolerance=PLATFORM_GEOMETRY_TOLERANCE if cross_platform else 0, **kwargs)
+
+
+def compare_frozen_with_trusted_base(frozen, base_report, candidate_report, *, approvals,
+                                     reference_commit, base_app_tree, candidate_app_tree):
+    """Carry forward only exact frozen differences approved for the PR base."""
+    base = compare_frozen_snapshots(
+        frozen, base_report, approvals=approvals, reference_commit=reference_commit,
+        candidate_app_tree=base_app_tree,
+    )
+    inherited = [] if base["errors"] else [
+        {"difference": {key: value for key, value in item.items() if key != "approval"},
+         "approval": {**item["approval"], "base_app_tree": base_app_tree}}
+        for item in base["differences"] if "approval" in item
+    ]
+    candidate = compare_frozen_snapshots(
+        frozen, candidate_report, approvals=approvals, reference_commit=reference_commit,
+        candidate_app_tree=candidate_app_tree, inherited_approved_differences=inherited,
+    )
+    candidate["base_approval_errors"] = base["errors"]
+    candidate["inherited_approval_count"] = sum(
+        "inherited_approval" in item for item in candidate["differences"]
+    )
+    candidate["errors"] = [f"base: {error}" for error in base["errors"]] + candidate["errors"]
+    return candidate
 
 
 def normalize_ofx(content, *, empty):
