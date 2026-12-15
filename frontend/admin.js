@@ -114,6 +114,7 @@
   let activeUsersTotal = 0;
   let activeAdminSection = "dashboard";
   let isAdminAuthenticated = false;
+  let adminRefreshPromise = null;
 
   function resolveApiBase() {
     const host = window.location.hostname;
@@ -1165,12 +1166,23 @@
     renderDashboardAttention(payload.recent_attention || []);
   }
 
-  async function tryRefreshAdminSession() {
-    const response = await fetch(`${resolveApiBase()}/auth/session/refresh`, {
-      method: "POST",
-      credentials: "include",
-    });
-    return response.ok;
+  function tryRefreshAdminSession() {
+    if (!adminRefreshPromise) {
+      adminRefreshPromise = fetch(`${resolveApiBase()}/auth/session/refresh`, {
+        method: "POST",
+        credentials: "include",
+      })
+        .then(function (response) {
+          return response.ok;
+        })
+        .catch(function () {
+          return false;
+        })
+        .finally(function () {
+          adminRefreshPromise = null;
+        });
+    }
+    return adminRefreshPromise;
   }
 
   async function apiRequest(path, init, allowRetry) {
