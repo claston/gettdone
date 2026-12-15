@@ -15,6 +15,7 @@ from app.application.parsers.pdf.models import _ParsedTransaction
 UNICRED_NATIVE_COLUMNS_LAYOUT = "unicred_extrato_conta_corrente_debito_credito_v1"
 _DATE = re.compile(r"\b\d{2}/\d{2}/\d{4}\b")
 _MONEY = re.compile(r"(?<![\d,.])[+\-\u2212]?(?:\d{1,3}(?:\.\d{3})*|\d+),\d{2}(?![\d,.])")
+_FUTURE_ENTRIES_HEADINGS = ("Lançamentos Futuros", "Lancamentos Futuros")
 _PDFIUM_LOCK = Lock()
 
 
@@ -72,6 +73,7 @@ def parse_native_unicred_grid(raw_bytes: bytes, page_texts: list[str]) -> Native
                 columns = _find_columns(textpage)
                 if columns is None:
                     raise InvalidFileContentError("Unicred native grid is missing its column headings.")
+                future_entries_cutoff = _future_entries_cutoff(textpage, columns)
                 characters = []
                 for char_index in range(textpage.count_chars()):
                     char = chr(pdfium.raw.FPDFText_GetUnicode(textpage, char_index))
@@ -79,7 +81,8 @@ def parse_native_unicred_grid(raw_bytes: bytes, page_texts: list[str]) -> Native
                         characters.append(_TextBox(char, *textpage.get_charbox(char_index, loose=True)))
                 anchors = sorted(
                     (box for value in set(_DATE.findall(native_text)) for box in _find_boxes(textpage, value)
-                     if box.right < columns["document"].left and box.top < columns["date"].bottom),
+                     if box.right < columns["document"].left and box.top < columns["date"].bottom
+                     and (future_entries_cutoff is None or box.top >= future_entries_cutoff)),
                     key=lambda box: -box.bottom,
                 )
                 money_boxes = [
@@ -175,6 +178,14 @@ def _find_columns(textpage) -> dict[str, _TextBox] | None:
         ):
             return columns
     return None
+
+
+def _future_entries_cutoff(textpage, columns: dict[str, _TextBox]) -> float | None:
+    headings = (
+        box for label in _FUTURE_ENTRIES_HEADINGS for box in _find_boxes(textpage, label)
+        if box.left < columns["document"].left and box.top < columns["date"].bottom
+    )
+    return max((box.bottom for box in headings), default=None)
 
 
 def _row_money(anchor: _TextBox, boxes: list[_TextBox], columns: dict[str, _TextBox]) -> dict[str, _TextBox]:
