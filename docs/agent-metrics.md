@@ -150,6 +150,79 @@ individuais e o estado do total antes de interpretar números de sessões aberta
 ou incompletas. Para investigar, execute `inspect --session ID --turns` na raiz
 do worktree de origem.
 
+## Exportar atividades em CSV
+
+Na raiz do worktree, execute um dos exemplos abaixo. Os filtros são opcionais,
+exatos e cumulativos. A seleção segue a ordem dos IDs, com uma linha por
+atividade. Sem correspondências, o arquivo contém apenas o cabeçalho.
+
+```powershell
+python scripts/agent_metrics.py export --format csv
+python scripts/agent_metrics.py export --format csv --category parser --complexity high --outcome accepted --output local/parser.csv
+python scripts/agent_metrics.py export --format csv --task EXP-001 --include-notes --output local/revisao.csv
+```
+
+O destino padrão é `local/agent-metrics/exports/metrics-<data e hora UTC>.csv`,
+ignorado pelo Git. O comando cria as pastas necessárias e recusa um arquivo
+existente. O terminal mostra o caminho, a quantidade de atividades, quantas
+têm dados incompletos e avisos por atividade. Consulte `show --task EXP-001`
+para investigar um aviso.
+
+O CSV é uma fotografia. O comando lê o cadastro uma vez e usa a mesma
+consolidação de `show` para reler as sessões selecionadas, sem alterar o
+cadastro ou os JSONL. As leituras são sequenciais. Novos turnos durante ou
+depois da leitura podem mudar os resultados de outra exportação.
+
+### Abrir no Excel brasileiro
+
+Use **Dados → De Texto/CSV**, escolha UTF-8 (65001), delimitador ponto e
+vírgula e localidade Português (Brasil). O arquivo inclui BOM. Selecione
+Texto para IDs, versões e datas para preservar zeros à esquerda e o fuso.
+Os decimais usam vírgula. Mantenha a taxa de cache como número, pois
+`5,00` já significa 5%. Uma célula vazia indica valor desconhecido ou
+indefinido. Zero e `não` são valores observados.
+
+### Dicionário do CSV, versão 1
+
+| Colunas | Interpretação |
+| --- | --- |
+| `schema_version`, `exported_at_utc` | Versão do CSV e início da exportação, comum às linhas. Todas as datas usam ISO 8601 em UTC. |
+| `task_id`, `title`, `category`, `complexity` | ID literal, título, categoria e complexidade declarada. `unknown` é uma escolha de cadastro. |
+| `registered_at_utc`, `reviewed_at_utc` | Cadastro e última atualização da avaliação, se houver. |
+| `session_count` | Quantidade de sessões vinculadas, inclusive inacessíveis. |
+| `models`, `reasoning_efforts`, `codex_versions` | Listas independentes de valores observados, sem repetição, em ordem lexical e separados por uma barra vertical entre espaços. A posição não indica correspondência. |
+| `turn_count`, `user_message_count`, `tool_call_count` | Quantidades de turnos, mensagens humanas identificáveis e chamadas de ferramentas. |
+| `elapsed_seconds`, `completed_turn_seconds`, `session_overlap` | Segundos cronológicos, segundos acumulados dos turnos concluídos e sobreposição de sessões (`sim` ou `não`). Podem incluir espera. |
+| `input_tokens`, `cached_input_tokens`, `uncached_input_tokens` | Entrada total em tokens, parcela em cache e parcela sem cache. |
+| `output_tokens`, `reasoning_tokens`, `total_tokens` | Saída, raciocínio já incluído na saída e total da fonte selecionada pelo coletor. |
+| `cache_percentage` | Percentual da entrada total em cache, com duas casas. Fica vazio com entrada zero. |
+| `compaction_count`, `compaction_tokens` | Número de compactações e tokens associados a respostas verificadas, já incluídos no consumo. Sem associação verificável, o consumo fica vazio. |
+| `human_minutes`, `human_interventions`, `ci_attempts` | Minutos ativos informados, quantidade de intervenções corretivas e de tentativas de CI. Não some tempo humano aos tempos de sessão. |
+| `rework`, `acceptance_first_pass` | Retrabalho e aprovação na primeira entrega (`sim` ou `não`). |
+| `outcome` | `pending` (inclusive sem avaliação), `accepted`, `blocked`, `interrupted` ou `rejected`. Todos entram por padrão. |
+| `reconciliation_status`, `total_status` | Reconciliação principal (`exata`, `divergente`, `inconclusiva`) e confiança no total (`reconciliado` ou `inconclusivo`). Um número disponível pode ter cobertura incerta. |
+| `data_completeness` | `completa` ou `incompleta`, conforme a regra abaixo. |
+| `notes` | Observações livres, somente com `--include-notes`. |
+
+A marcação é conservadora. Uma linha é incompleta se faltar algum valor
+exceto observações (inclusive taxa indefinida), a complexidade for desconhecida,
+o resultado estiver pendente, alguma sessão estiver inacessível, incompleta ou
+sem configuração identificada, a reconciliação não for exata ou o total for
+inconclusivo. Isso não mede o sucesso da entrega. Os campos humanos opcionais
+podem ficar vazios e uma avaliação parcial nunca exclui a atividade.
+
+### Privacidade do CSV
+
+A exportação é local. A seleção de colunas exclui IDs de sessão, diretórios,
+usuários do sistema, branches, conversas e conteúdo de ferramentas. Textos
+iniciados por `=`, `+`, `-` ou `@`, mesmo após espaços, recebem um apóstrofo
+no início para impedir a execução como fórmula. O cadastro permanece intacto.
+Títulos e IDs de atividade são exportados. Evite dados de clientes, valores
+financeiros, caminhos e credenciais nesses campos. Não há anonimização de
+texto livre. Use `--include-notes` apenas após revisar as observações.
+Revise também o arquivo antes de compartilhar e mantenha destinos personalizados
+fora do controle de versão.
+
 ## Leitura do relatório de sessão
 
 O resumo informa a branch inicial, versão, modelos, esforços de raciocínio,
