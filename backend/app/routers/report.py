@@ -395,6 +395,7 @@ def apply_convert_edits(
             anonymous_fingerprint=resolved_anonymous_fingerprint,
             user_token=resolved_user_token or None,
         )
+        batch_updated_at = None
         if payload.batch_id or payload.job_id:
             snapshot = batch_service.repository.get_for_owner(
                 payload.batch_id or "", identity_type=identity.identity_type, identity_id=identity.identity_id,
@@ -402,6 +403,7 @@ def apply_convert_edits(
             record = next((item for item in snapshot.jobs if item.job.job_id == payload.job_id), None) if snapshot else None
             if record is None or record.result is None or record.result.analysis_id != processing_id:
                 raise HTTPException(status_code=404, detail="Conversion job not found.")
+            batch_updated_at = ((record.result.payload or {}).get("analysis") or {}).get("updated_at")
         with legacy_analysis_guard(identity, processing_id):
             active_service = _select_convert_report_service(
                 analysis_id=processing_id,
@@ -446,7 +448,10 @@ def apply_convert_edits(
                 bank_code=payload.bank_code,
                 **operation_options,
             )
-            if payload.job_id and batch_service and result.get("authority") != "postgres_v1":
+            # Project only a new edit revision. Updating the job also clears
+            # its review confirmation, even if the posted edits were empty.
+            if (payload.job_id and batch_service and result.get("authority") != "postgres_v1"
+                    and result.get("updated_at") != batch_updated_at):
                 try:
                     batch_service.repository.update_analysis(
                         payload.job_id, analysis=ConvertEditsResponse(**result).model_dump(exclude_unset=True))

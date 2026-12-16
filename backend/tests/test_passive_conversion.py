@@ -49,7 +49,7 @@ def read_export(client, identifier, owner, fmt):
     return {sheet.title: list(sheet.values) for sheet in book}
 
 
-def verify_passive(client, analysis, owner, directory, case):
+def verify_passive(client, analysis, owner, directory, case, batch_context=None):
     identifier = analysis["analysis_id"]
     metadata = directory / identifier / "analysis.json"
     before = json.loads(metadata.read_text(encoding="utf-8"))
@@ -99,11 +99,11 @@ def verify_passive(client, analysis, owner, directory, case):
     if case not in ("A", "B"):
         return
     # Destination and memo edits are legitimate writes, but have no balance effect.
-    endpoint = f"/convert-edits/{identifier}"
+    endpoint = f"/api/pro/convert-edits/{identifier}" if batch_context else f"/convert-edits/{identifier}"
     first = rows[0]
     edit = {"row_id": first["transaction_id"], "date": first["date"], "description": "ALFA EDITADO", "credit": 350.50}
     for changes in ({"edits": [], "bank_code": "341"}, {"edits": [edit]}):
-        saved = client.post(endpoint, params=owner, json=changes)
+        saved = client.post(endpoint, params=owner, json={**(batch_context or {}), **changes})
         assert saved.status_code == 200, saved.text
         assert saved.json()["closing_balance"] == analysis["closing_balance"]
         assert [r["running_balance"] for r in saved.json()["preview_transactions"]] == [r["running_balance"] for r in rows]
@@ -111,7 +111,12 @@ def verify_passive(client, analysis, owner, directory, case):
         assert exported["BANKID"] == ["341"]
         assert exported["BALAMT"] == ofx["BALAMT"]
     assert exported["MEMO"][0] == "ALFA EDITADO"
-    repeated = client.post(endpoint, params=owner, json={"edits": [edit]})
+    if batch_context:
+        batch_url = f"/api/pro/conversion-batches/{batch_context['batch_id']}"
+        updated = client.get(batch_url).json()["jobs"][0]
+        assert updated["reviewed_at"] is None
+        assert updated["result"]["analysis"]["preview_transactions"][0]["description"] == "ALFA EDITADO"
+    repeated = client.post(endpoint, params=owner, json={**(batch_context or {}), "edits": [edit]})
     assert repeated.status_code == 200 and repeated.json()["updated_at"] == saved.json()["updated_at"]
     stale = client.post(endpoint, params=owner, json={"edits": [], "expected_updated_at": before["updated_at"]})
     assert stale.status_code == 409
@@ -140,9 +145,9 @@ def test_download_and_empty_review_preserve_financial_state(tmp_path, case, pro)
     }[case]()
     if pro:
         with worker_case(tmp_path, raw, include_batch_id=True) as (client, job, batch_id):
+            context = {"job_id": job["job_id"], "batch_id": batch_id}
             if case in ("A", "B"):
                 batch_url = f"/api/pro/conversion-batches/{batch_id}"
-                context = {"job_id": job["job_id"], "batch_id": batch_id}
                 reviewed = client.post(f"{batch_url}/jobs/{job['job_id']}/review", json={})
                 assert reviewed.status_code == 200 and reviewed.json()["reviewed_at"]
                 before = client.get(batch_url).json()["jobs"][0]
@@ -150,7 +155,7 @@ def test_download_and_empty_review_preserve_financial_state(tmp_path, case, pro)
                                        json={**context, "edits": [], "operation_id": "review-without-edits"})
                 assert response.status_code == 200, response.text
                 assert client.get(batch_url).json()["jobs"][0] == before
-            verify_passive(client, job["result"]["analysis"], {}, tmp_path / "worker-analyses", case)
+            verify_passive(client, job["result"]["analysis"], {}, tmp_path / "worker-analyses", case, context)
     else:
         with public_client(tmp_path) as client:
             owner = {"anonymous_fingerprint": "synthetic-passive-review"}

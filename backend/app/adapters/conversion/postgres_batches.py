@@ -433,8 +433,7 @@ class PostgresConversionBatchRepository:
                 raise ValueError("Only completed conversion jobs can be edited.")
             payload = dict(current.result.payload or {})
             previous = dict(payload.get("analysis") or {})
-            # Replaying the same revision must not clear the job's review.
-            if previous.get("updated_at") and str(previous["updated_at"]) >= str(analysis.get("updated_at") or ""):
+            if str(previous.get("updated_at") or "") > str(analysis.get("updated_at") or ""):
                 return
             payload["analysis"] = {**previous, **analysis}
             payload.pop("reviewed_at", None)
