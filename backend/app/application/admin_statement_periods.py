@@ -1,5 +1,6 @@
 """Read existing result metadata; never infer a statement period from an upload or assignment."""
 import json
+import re
 from collections import Counter
 from datetime import date, datetime
 from hashlib import sha256
@@ -16,10 +17,10 @@ _BUCKETS = (
 )
 
 
-def attach_existing_statement_periods(service, conn, events, *, end_at):
+def attach_existing_statement_periods(service, conn, events, *, end_at, include_diagnostics=False):
     relevant = {(event["identity_type"], event["identity_id"], event["processing_id"]): event
-                for event in events if event.get("document_type") == "bank_statement"
-                and not normalize_statement_period(event.get("statement_period"))}
+                for event in events if include_diagnostics or (event.get("document_type") == "bank_statement"
+                and not normalize_statement_period(event.get("statement_period")))}
     if not relevant:
         return
     if service._use_postgres:
@@ -28,6 +29,8 @@ def attach_existing_statement_periods(service, conn, events, *, end_at):
         exists = service._fetchone(conn, "SELECT to_regclass(?) AS present", (table,))
         if not exists or not exists["present"]:
             return
+        bank = "result_payload #>> '{analysis,bank_code}'"
+        recommendation = "result_payload #>> '{analysis,pdf_processing_metrics,export_recommendation}'"
         period = "result_payload #> '{organization_source,period}'"
         owner_type = "identity ->> 'identity_type'"
         owner_id = "identity ->> 'identity_id'"
@@ -36,10 +39,14 @@ def attach_existing_statement_periods(service, conn, events, *, end_at):
         if not exists:
             return
         table = "conversion_jobs"
+        bank = "json_extract(result_payload, '$.analysis.bank_code')"
+        recommendation = "json_extract(result_payload, '$.analysis.pdf_processing_metrics.export_recommendation')"
         period = "json_extract(result_payload, '$.organization_source.period')"
         owner_type = "json_extract(identity, '$.identity_type')"
         owner_id = "json_extract(identity, '$.identity_id')"
-    # Project only the small immutable period object; no transaction arrays,
+    extra = f", {bank} AS bank_code, {recommendation} AS recommendation" if include_diagnostics else ""
+    period_filter = "" if include_diagnostics else f"AND {period} IS NOT NULL"
+    # Project only the requested metadata; no transaction arrays,
     # original PDFs, storage objects or manually assigned pro_periods are read.
     identifiers = sorted({f"an_{key[2][9:21]}" if key[0] == "anonymous" else key[2] for key in relevant})
     rows = []
@@ -47,22 +54,21 @@ def attach_existing_statement_periods(service, conn, events, *, end_at):
         chunk = identifiers[offset:offset + 400]
         placeholders = ",".join("?" for _ in chunk)
         rows.extend(service._fetchall(conn, f"""SELECT job_id, result_analysis_id,
-            {owner_type} AS owner_type, {owner_id} AS owner_id, {period} AS period
+            {owner_type} AS owner_type, {owner_id} AS owner_id, {period} AS period{extra}
             FROM {table} WHERE expires_at > ? AND created_at <= ?
-            AND result_analysis_id IN ({placeholders}) AND {period} IS NOT NULL""", (end_at, end_at, *chunk)))
+            AND result_analysis_id IN ({placeholders}) {period_filter}""", (end_at, end_at, *chunk)))
     found = {}
+    results = {}
     for row in rows:
         value = row["period"]
         if isinstance(value, str):
             try:
                 value = json.loads(value)
             except (ValueError, TypeError):
-                continue
+                value = None
         # Legacy source objects also contain boolean coverage and textual evidence.
         # Admin responses expose only the validated dates and their basis.
         value = normalize_statement_period(value)
-        if value is None:
-            continue
         kind = {"user": "registered", "anonymous": "anonymous"}.get(row["owner_type"])
         if kind is None:
             continue
@@ -71,9 +77,22 @@ def attach_existing_statement_periods(service, conn, events, *, end_at):
                    else [f"anon_evt_{digest[:24]}"])
         for identifier in set(aliases):
             key = (kind, str(row["owner_id"] or ""), identifier)
-            if key in relevant:
+            if key not in relevant:
+                continue
+            if include_diagnostics:
+                code = row["bank_code"]
+                recommendation = row["recommendation"]
+                result = (
+                    code if isinstance(code, str) and re.fullmatch(r"[0-9]{3}", code) else None,
+                    recommendation if recommendation in ("review_recommended", "ready", "safe_to_export", "unknown")
+                    else None,
+                )
+                results[key] = result if key not in results or results[key] == result else (None, None)
+            if value and relevant[key].get("document_type") == "bank_statement" and not relevant[key].get("statement_period"):
                 # Conflicting matches must not silently choose a document.
                 found[key] = value if key not in found or found[key] == value else None
+    for key, (bank_code, recommendation) in results.items():
+        relevant[key].update(result_bank_code=bank_code, result_recommendation=recommendation)
     for key, value in found.items():
         relevant[key]["statement_period"] = value
 
