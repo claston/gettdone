@@ -1,5 +1,6 @@
 import csv
 import io
+from datetime import date
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -76,6 +77,14 @@ ATTENTION_EXPORT_COLUMNS = (
     ("inicio_periodo_documento", "statement_period_start"),
     ("fim_periodo_documento", "statement_period_end"),
     ("origem_periodo_documento", "statement_period_basis"),
+    ("codigo_bancario", "bank_code"),
+    ("origem_codigo_bancario", "bank_code_source"),
+    ("parser_concluido", "parser_completed"),
+    ("ocr_tentado", "ocr_attempted"),
+    ("motor_ocr", "ocr_engine"),
+    ("subcodigo_erro", "error_subcode"),
+    ("recomendacao_revisao", "review_recommendation"),
+    ("sinais_ausentes", "missing_signals"),
 )
 
 
@@ -185,6 +194,7 @@ def get_admin_dashboard(
 
 @router.get("/admin/dashboard/attention.csv")
 def download_admin_dashboard_attention(
+    local_date: date | None = Query(default=None, alias="date", lt=date.max, description="Dia em America/Sao_Paulo (AAAA-MM-DD)"),
     identity_type: str = Query(default="all", pattern="^(all|registered|anonymous)$"),
     x_admin_token: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
@@ -199,8 +209,10 @@ def download_admin_dashboard_attention(
     )
     rows = AdminDashboardService(access_control_service).get_attention_export_rows(
         days=7,
+        local_date=local_date,
         identity_type=identity_type,
     )
+    period = local_date.isoformat() if local_date else "ultimos-7-dias"
     output = io.StringIO(newline="")
     writer = csv.writer(output, delimiter=";", lineterminator="\n")
     writer.writerow(column_name for column_name, _key in ATTENTION_EXPORT_COLUMNS)
@@ -215,7 +227,7 @@ def download_admin_dashboard_attention(
         media_type="text/csv",
         headers={
             "Cache-Control": "no-store",
-            "Content-Disposition": 'attachment; filename="conversoes-atencao-ultimos-7-dias.csv"',
+            "Content-Disposition": f'attachment; filename="conversoes-atencao-{period}.csv"',
         },
     )
 
@@ -257,9 +269,9 @@ def list_active_users_for_admin(
 def _attention_csv_value(key: str, value: object) -> str:
     if key == "identity_type":
         text = "cadastrada" if value == "registered" else "anônima"
-    elif key == "ocr_used":
+    elif key in {"ocr_used", "ocr_attempted", "parser_completed"} and value is not None:
         text = "sim" if value else "não"
-    elif key in {"quality_reason_codes", "warning_types"}:
+    elif key in {"quality_reason_codes", "warning_types", "missing_signals"}:
         text = " | ".join(str(item) for item in value) if isinstance(value, list) else ""
     elif key == "layout_confidence" and value is not None:
         text = f"{float(value) * 100:.1f}%"

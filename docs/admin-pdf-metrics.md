@@ -19,12 +19,59 @@ mesmo conteúdo foi enviado por uma conta e por um visitante anônimo.
 - A tabela por documento mostra referência protegida, primeiro/último horário
   de falha e revisão, contagens de tentativas e período identificado. Exibe até
   200 documentos, com total e limite explícitos; os contadores abrangem todo o
-  recorte. O CSV de atenção mantém todas as tentativas dos últimos sete dias.
+  recorte. Por padrão, o CSV de atenção cobre os últimos sete dias.
 - Sem hash válido, a tentativa permanece nas contagens de tentativas e em
   `Sem hash`, mas não é apresentada como documento único comprovado. Nomes de
   arquivo, identificadores de usuários anônimos e caminhos S3 não são expostos.
 - PDFs visualmente iguais com bytes diferentes têm hashes diferentes. O número
   mede arquivos idênticos, não equivalência visual ou contábil.
+
+## CSV administrativo de atenção
+
+`GET /admin/dashboard/attention.csv` exige sessão administrativa. Sem data,
+o intervalo vai da meia-noite local de seis dias atrás até o instante da consulta.
+`identity_type=all|registered|anonymous` continua disponível com ou sem data.
+O filtro usa a data de conversão em `America/Sao_Paulo`, independentemente do
+período do documento. Para `?date=2026-12-15`, o SQL inclui registros a partir
+de `2026-12-15T03:00:00Z` e exclui os de `2026-12-16T03:00:00Z` em diante.
+
+O arquivo mantém UTF-8 com BOM, separador `;`, ordem decrescente e as 34
+colunas originais até `origem_periodo_documento`. Leia pelo cabeçalho e trate
+códigos bancários como texto para conservar zeros à esquerda.
+
+| Coluna acrescentada | Interpretação |
+| --- | --- |
+| `codigo_bancario` | Três dígitos persistidos, sem dedução pelo nome do banco. |
+| `origem_codigo_bancario` | Prioridade de leitura em ordem decrescente de `diagnostico`, `resultado` e `layout`. A última origem identifica apenas o perfil do layout. |
+| `parser_concluido` | `sim` ou `não` quando houve registro explícito. A seleção isolada do parser deixa a conclusão em branco. |
+| `ocr_tentado` | Com `usa_ocr`, distingue tentativa com uso (`sim/sim`), tentativa sem uso (`sim/não`) e ausência de tentativa registrada (`não/não`). |
+| `motor_ocr` | Motor registrado. Pode refletir a configuração mesmo sem execução. |
+| `subcodigo_erro` | Detalhe técnico independente de `codigo_erro`. |
+| `recomendacao_revisao` | Código registrado no resultado ou `review_recommended` para o alerta explícito `manual_review_recommended`. |
+| `sinais_ausentes` | Códigos técnicos conhecidos separados por ` \| `. |
+
+Uma célula nova vazia indica informação indisponível ou excluída por segurança.
+O valor explícito `unknown` indica desconhecimento. Os campos de OCR do histórico
+têm valor padrão falso. Não é possível distinguir esse padrão de uma negativa
+explícita em registros antigos. O resultado só complementa o histórico enquanto
+estiver válido e corresponder ao identificador e ao titular. Textos de erros,
+trechos de documentos e justificativas livres ficam fora da exportação.
+
+Exemplo sintético com recortes das colunas originais e, depois, as oito novas.
+
+```csv
+identificador;banco_modelo;usa_ocr;codigo_erro;etapa_erro
+evt_sicredi;Sicredi;sim;insufficient_text;parse
+```
+
+```csv
+identificador;banco_modelo;usa_ocr;codigo_erro;etapa_erro;codigo_bancario;origem_codigo_bancario;parser_concluido;ocr_tentado;motor_ocr;subcodigo_erro;recomendacao_revisao;sinais_ausentes
+evt_sicredi;Sicredi;sim;insufficient_text;parse;748;layout;não;sim;aws_textract;financial_validation_failed;;amount_pattern
+```
+
+Permanecem para investigação separada a avaliação `clean` em relatório de vendas
+com divergência e recomendação de revisão (R3) e a identificação bancária indevida
+com baixa confiança de layout (R4). Sucessos `clean` continuam fora do CSV.
 
 ## Mês e período do documento
 

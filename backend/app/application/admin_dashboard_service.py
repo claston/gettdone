@@ -12,7 +12,7 @@ from app.application.admin_course_metrics import attach_course_interest, course_
 from app.application.admin_pdf_metrics import build_pdf_document_metrics
 from app.application.admin_statement_periods import attach_existing_statement_periods, build_statement_period_summary
 from app.application.conversion_feedback import feedback_summary
-from app.application.conversion_quality import assess_conversion_quality
+from app.application.conversion_quality import assess_conversion_quality, sanitize_failure_diagnostics
 from app.application.statement_period_history import normalize_statement_period
 
 if TYPE_CHECKING:
@@ -148,6 +148,7 @@ class AdminDashboardService:
         self,
         *,
         days: int = 7,
+        local_date: date | None = None,
         identity_type: str = "all",
     ) -> list[dict[str, object]]:
         normalized_days = max(1, min(int(days), 90))
@@ -157,29 +158,35 @@ class AdminDashboardService:
 
         now_utc = _as_aware_utc(self._service.now_provider())
         now_local = now_utc.astimezone(DASHBOARD_TIMEZONE)
-        start_date = now_local.date() - timedelta(days=normalized_days - 1)
+        start_date = local_date or now_local.date() - timedelta(days=normalized_days - 1)
         start_local = datetime.combine(start_date, time.min, tzinfo=DASHBOARD_TIMEZONE)
         start_utc = start_local.astimezone(timezone.utc)
+
+        end_utc = now_utc
+        if local_date:
+            end_utc = (start_local + timedelta(days=1)).astimezone(timezone.utc)
 
         with self._service._lock:
             with self._service._connect() as conn:
                 events = self._load_period_events(
                     conn,
                     start_at=start_utc.isoformat(),
-                    end_at=now_utc.isoformat(),
+                    end_at=end_utc.isoformat(),
+                    exclusive_end=local_date is not None,
                     identity_type=normalized_identity_type,
                 )
 
-                attach_existing_statement_periods(self._service, conn, events, end_at=now_utc.isoformat())
+                events = [
+                    event for event in events if not _is_non_conversion_event(event)
+                    and not (_is_success_status(str(event["status"])) and event["quality_status"] == "clean")
+                ]
+                attach_existing_statement_periods(
+                    self._service, conn, events, end_at=now_utc.isoformat(), include_diagnostics=True,
+                )
 
         export_rows: list[dict[str, object]] = []
         for event in events:
-            if _is_non_conversion_event(event):
-                continue
             is_success = _is_success_status(str(event["status"]))
-            is_clean = is_success and str(event["quality_status"]) == "clean"
-            if is_clean:
-                continue
             attention = _attention_item(event, is_success=is_success)
             created_at = _parse_datetime(str(event["created_at"]))
             export_rows.append(
@@ -193,7 +200,8 @@ class AdminDashboardService:
                     "conversion_type": str(event["conversion_type"]),
                     "status": attention["status"],
                     "pages_count": int(event["pages_count"]),
-                    "ocr_used": bool(event["ocr_used"]),
+                    "ocr_used": event["ocr_used"],
+                    **_attention_diagnostics(event),
                     "pdf_representation": event.get("pdf_representation"),
                     "pdf_creation_method": event.get("pdf_creation_method"),
                     "pdf_representation_confidence": event.get(
@@ -363,12 +371,14 @@ class AdminDashboardService:
         start_at: str,
         end_at: str,
         identity_type: str,
+        exclusive_end: bool = False,
     ) -> list[dict[str, object]]:
+        end_operator = "<" if exclusive_end else "<="
         events: list[dict[str, object]] = []
         if identity_type in {"all", "registered"}:
             rows = self._service._fetchall(
                 conn,
-                """
+                f"""
                 SELECT
                     analysis_id AS processing_id,
                     user_id AS identity_id,
@@ -383,6 +393,8 @@ class AdminDashboardService:
                     transactions_count,
                     pages_count,
                     ocr_used,
+                    ocr_attempted,
+                    ocr_engine,
                     pdf_representation,
                     pdf_creation_method,
                     pdf_representation_confidence,
@@ -410,7 +422,7 @@ class AdminDashboardService:
                     document_classification_version,
                     document_processing_decision
                 FROM user_conversions
-                WHERE created_at >= ? AND created_at <= ?
+                WHERE created_at >= ? AND created_at {end_operator} ?
                 """,
                 (start_at, end_at),
             )
@@ -419,7 +431,7 @@ class AdminDashboardService:
         if identity_type in {"all", "anonymous"}:
             rows = self._service._fetchall(
                 conn,
-                """
+                f"""
                 SELECT
                     id AS processing_id,
                     anonymous_fingerprint AS identity_id,
@@ -434,6 +446,8 @@ class AdminDashboardService:
                     transactions_count,
                     pages_count,
                     ocr_used,
+                    ocr_attempted,
+                    ocr_engine,
                     pdf_representation,
                     pdf_creation_method,
                     pdf_representation_confidence,
@@ -461,7 +475,7 @@ class AdminDashboardService:
                     document_classification_version,
                     document_processing_decision
                 FROM anonymous_conversion_events
-                WHERE created_at >= ? AND created_at <= ?
+                WHERE created_at >= ? AND created_at {end_operator} ?
                 """,
                 (start_at, end_at),
             )
@@ -617,6 +631,10 @@ class AdminDashboardService:
 
 def _row_to_event(row, *, identity_type: str) -> dict[str, object]:
     identity_id = str(row["identity_id"] or "")
+    try:
+        diagnostics = sanitize_failure_diagnostics(json.loads(row["failure_diagnostics_json"] or "{}"))
+    except (TypeError, ValueError):
+        diagnostics = {}
     assessment = assess_conversion_quality(
         status=str(row["status"] or ""),
         conversion_type=str(row["conversion_type"] or ""),
@@ -647,7 +665,10 @@ def _row_to_event(row, *, identity_type: str) -> dict[str, object]:
         "status": str(row["status"] or ""),
         "transactions_count": _as_non_negative_int(row["transactions_count"]),
         "pages_count": _as_non_negative_int(row["pages_count"]),
-        "ocr_used": _as_bool(row["ocr_used"]),
+        "ocr_used": _as_bool(row["ocr_used"]) if row["ocr_used"] is not None else None,
+        "ocr_attempted": _as_bool(row["ocr_attempted"]) if row["ocr_attempted"] is not None else None,
+        "ocr_engine": row["ocr_engine"],
+        "failure_diagnostics": diagnostics,
         "pdf_representation": str(row["pdf_representation"] or "").strip().lower() or None,
         "pdf_creation_method": str(row["pdf_creation_method"] or "").strip().lower() or None,
         "pdf_representation_confidence": _as_optional_float(
@@ -683,11 +704,7 @@ def _row_to_event(row, *, identity_type: str) -> dict[str, object]:
     if _is_document_rejection(event):
         event["document_processing_decision"] = "rejected"
         if event["document_type"] in {None, "unknown", "unclassified"}:
-            try:
-                diagnostics = json.loads(row["failure_diagnostics_json"] or "{}")
-            except (TypeError, ValueError):
-                diagnostics = {}
-            kind = diagnostics.get("unsupported_document_type") if isinstance(diagnostics, dict) else None
+            kind = diagnostics.get("unsupported_document_type")
             if isinstance(kind, str) and kind in _REFUSED_DOCUMENT_LABELS:
                 event["document_type"] = kind
     return event
@@ -1357,6 +1374,47 @@ def _is_document_rejection(event: dict[str, object]) -> bool:
 def _document_rejection_reason(event: dict[str, object]) -> str:
     label = _REFUSED_DOCUMENT_LABELS.get(str(event.get("document_type") or ""))
     return "Tipo de documento não suportado" + (f": {label}." if label else ".")
+
+
+_ATTENTION_SUBCODES = frozenset({
+    "pro_ocr_configuration", "pro_ocr_upload", "pro_ocr_analysis", "financial_validation_failed",
+    "ocr_financial_ambiguity", "upload_size_limit_exceeded", "ocr_pages_limit_exceeded", "pdf_page_limit_exceeded",
+    "unsupported_document_type", "cross_page_transaction_split", "password_protected_pdf", "corrupted_pdf",
+    "unsupported_table_layout", "no_transaction_row_pattern", "ocr_file_size_limit", "ocr_busy", "ocr_timeout",
+    "ocr_dependency_missing", "insufficient_text", "processing_failed", "pro_monthly_pages_quota_exceeded",
+    "unknown",
+}) | NON_CONVERSION_ERROR_CODES
+_OCR_ENGINES = frozenset({"aws_textract", "textract", "tesseract", "paddle", "paddleocr", "unknown"})
+_MISSING_SIGNALS = frozenset({
+    "native_text_extraction", "transaction_row_pattern", "supported_table_layout", "sufficient_text",
+    "ocr_completion", "amount_pattern", "date_pattern",
+})
+
+
+def _attention_diagnostics(event: dict[str, object]) -> dict[str, object]:
+    diagnostics = event["failure_diagnostics"]
+    bank, source = diagnostics.get("bank_code"), "diagnostico"
+    if not bank:
+        bank, source = event.get("result_bank_code"), "resultado"
+    if not bank:
+        bank, source = diagnostics.get("layout_bank_code"), "layout"
+    signals = diagnostics.get("missing_signals")
+    engine = event.get("ocr_engine")
+    subcode = str(event.get("error_subcode") or "")
+    recommendation = event.get("result_recommendation")
+    if "manual_review_recommended" in event["warning_types"]:
+        recommendation = "review_recommended"
+    return {
+        "bank_code": bank,
+        "bank_code_source": source if bank else None,
+        "parser_completed": diagnostics.get("parser_completed"),
+        "ocr_attempted": event["ocr_attempted"],
+        "ocr_engine": engine if engine in _OCR_ENGINES else None,
+        "error_subcode": subcode if subcode in _ATTENTION_SUBCODES else None,
+        "review_recommendation": recommendation,
+        "missing_signals": [code for code in signals if isinstance(code, str) and code in _MISSING_SIGNALS]
+        if isinstance(signals, list) else [],
+    }
 
 
 def _attention_item(event: dict[str, object], *, is_success: bool) -> dict[str, object]:
