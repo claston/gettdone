@@ -8,6 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from app.application.ai_recovery.config import AIRecoveryConfig
+from app.application.ai_recovery.request_publishing import validate_ai_recovery_request_artifacts
+from app.application.ai_recovery.schemas import AIRecoveryRequestManifest
 from app.application.ai_recovery.shadow_dispatch import AIRecoveryShadowDispatcher
 from app.application.conversion.uploaded_document import UploadedDocument
 from app.application.models import AnalysisData, TransactionRow
@@ -338,6 +340,77 @@ def test_shadow_dispatch_stores_successful_generic_conversion() -> None:
     assert reference.issue_codes == ["generic_layout"]
 
 
+@pytest.mark.parametrize("case", ["generic_layout", "manual_review_recommended", "balance_consistency_failed",
+                                  "no_transaction_row_pattern", "ocr_no_usable_transactions"])
+def test_classification_survives_eligible_dispatch_without_extra_evidence(case):
+    calls = []
+    publisher = _Publisher(calls)
+    dispatcher = AIRecoveryShadowDispatcher(config=_config("active"), bucket="test-bucket",
+        request_publisher=publisher, queue_publisher=None, parser_release="test")
+    document = UploadedDocument(filename="synthetic.pdf", raw_bytes=b"pdf", file_type="pdf")
+    evidence = ["private_identifier", "Texto privado"]
+    if case in {"no_transaction_row_pattern", "ocr_no_usable_transactions"}:
+        decision = "failed"
+        dispatcher.dispatch_failure(
+            document=document, analysis_id="an_failure", page_count=1,
+            error_stage="ocr" if case.startswith("ocr") else "parse", error_subcode=case,
+            exception_class="InvalidFileContentError", document_processing_decision=decision,
+            document_classification=SimpleNamespace(document_type="bank_statement", confidence=.96,
+                classifier_version="2026-10-27.1", evidence=evidence),
+        )
+    else:
+        decision = "accepted"
+        analysis = replace(_analysis(), document_type="bank_statement", document_type_confidence=.96,
+                           document_classification_version="2026-10-27.1", document_type_evidence=evidence)
+        if case != "balance_consistency_failed":
+            analysis.quality_issues = []
+            analysis.pdf_processing_metrics = {"page_count": 1, "selected_parser": "grouped",
+                "canonical_warning_types_list": [] if case == "generic_layout" else [case]}
+        if case == "generic_layout":
+            analysis.layout_inference_name = "generic_statement_ptbr"
+            analysis.layout_inference_confidence = .25
+        dispatcher.dispatch(document=document, analysis=analysis, page_texts=("synthetic",), source_layout_lines=None)
+    assert calls == ["s3"]
+    artifacts = publisher.artifacts
+    validate_ai_recovery_request_artifacts(artifacts, bucket="test-bucket", prefix="ai-recovery/requests/v1")
+    manifest = AIRecoveryRequestManifest.model_validate_json(artifacts.manifest.model_dump_json())
+    ref = manifest.deterministic_artifact
+    assert ref.issue_codes == [case]
+    assert (ref.document_type, ref.document_type_confidence, ref.document_classification_version,
+            ref.document_processing_decision) == ("bank_statement", .96, "2026-10-27.1", decision)
+    assert ref.document_classification_evidence is None
+    payload = json.loads(artifacts.deterministic_artifact)
+    assert payload["document_classification"] == {
+        "document_type": "bank_statement", "confidence": .96, "classifier_version": "2026-10-27.1",
+        "processing_decision": decision,
+    }
+    if decision == "accepted":
+        assert (payload["opening_balance"], payload["closing_balance"]) == ("1000.00", "1125.50")
+        assert [(row["date"], row["amount"], row["running_balance"]) for row in payload["transactions"]] == [
+            ("2026-09-01", "125.50", "1125.50")]
+
+
+@pytest.mark.parametrize("doc_type, expected", [
+    ("unknown", {"document_type": "unknown", "processing_decision": "failed"}),
+    ("private_identifier", None),
+])
+def test_partial_classification_never_invents_confidence_version_or_evidence(doc_type, expected):
+    publisher = _Publisher([])
+    dispatcher = AIRecoveryShadowDispatcher(config=_config("active"), bucket="test-bucket",
+        request_publisher=publisher, queue_publisher=None, parser_release="test")
+    dispatcher.dispatch_failure(
+        document=UploadedDocument(filename="synthetic.pdf", raw_bytes=b"pdf", file_type="pdf"),
+        analysis_id="an_partial", page_count=1, error_stage="parse", error_subcode="insufficient_text",
+        exception_class="InvalidFileContentError", document_processing_decision="failed",
+        document_classification=SimpleNamespace(document_type=doc_type, confidence=None,
+            classifier_version="texto privado", evidence=["private_identifier"]),
+    )
+    ref = publisher.artifacts.manifest.deterministic_artifact
+    assert ref.document_type_confidence is ref.document_classification_version is ref.document_classification_evidence is None
+    assert ref.document_type == (expected or {}).get("document_type")
+    assert json.loads(publisher.artifacts.deterministic_artifact).get("document_classification") == expected
+
+
 def test_shadow_dispatch_stores_allowlisted_conversion_failure() -> None:
     from app.application.document_extraction_models import ExtractedLine, ExtractedPage, RawDocumentExtraction
     calls: list[str] = []
@@ -374,6 +447,10 @@ def test_shadow_dispatch_stores_allowlisted_conversion_failure() -> None:
     assert reference.layout_profile == "unknown"
     assert reference.issue_codes == ["no_transaction_row_pattern"]
     deterministic = json.loads(publisher.artifacts.deterministic_artifact)
+    assert "document_classification" not in deterministic
+    assert reference.document_type is None and reference.document_processing_decision is None
+    legacy = publisher.artifacts.manifest.model_dump(mode="json", exclude_none=True)
+    assert AIRecoveryRequestManifest.model_validate_json(json.dumps(legacy)).deterministic_artifact == reference
     assert deterministic["transactions"] == []
     assert deterministic["parser_metrics"] == {"textract_attempted": 1, "textract_used": 1, "ocr_validation_failed": 1}
     evidence = json.loads(publisher.artifacts.source_evidence)

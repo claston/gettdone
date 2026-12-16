@@ -61,7 +61,7 @@ def parse_final_ocr(extraction):
     except PdfFinancialValidationError as exc:
         setattr(exc, "_parse_observability", {**getattr(exc, "_parse_observability", {}),
                 "layout_inference_name": kind, "layout_inference_confidence": .99,
-                "selected_parser": "layout_specific_controlled_ocr"})
+                "selected_parser": "layout_specific_controlled_ocr", "parser_completed": 0})
         raise
 
 

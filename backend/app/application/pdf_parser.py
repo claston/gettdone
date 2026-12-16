@@ -237,8 +237,10 @@ def _original_visual_provenance(result, original, visual):
                 "Confira essas páginas e envie o extrato original ou uma cópia mais legível.")
             if source is not None:
                 setattr(error, "_ocr_source_extraction", source)
+            # Preserve the returned layout separately from capture and routing hints.
+            setattr(error, "_completed_layout", result.layout)
             raise _attach_parse_observability(error, **{**result.parse_metrics,
-                "unextracted_pages": ",".join(map(str, missing)), "ocr_validation_failed": 1})
+                "parser_completed": 1, "unextracted_pages": ",".join(map(str, missing)), "ocr_validation_failed": 1})
     metrics = {**result.parse_metrics, "native_text_layer_ignored":1}
     canonical = result.canonical_transactions
     if not metrics.get("financial_controls_validated"):

@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,11 +18,14 @@ from app.application.conversion.document_preflight_service import DocumentPrefli
 from app.application.conversion.statement_parser import ParsedBankStatement, ParsedTransaction
 from app.application.conversion.uploaded_document import UploadedDocument, UploadedDocumentStage
 from app.application.conversion_pipeline import ConversionPipelineResult, OperationalPipelineSummary
+from app.application.conversion_quality import sanitize_failure_diagnostics
 from app.application.document_extraction_models import ExtractedLine
 from app.application.document_type_classifier import FISCAL_INVOICE, DocumentTypeClassification
 from app.application.errors import (
     InvalidFileContentError,
     MaxPagesPerFileExceededError,
+    PdfFinancialValidationError,
+    QuotaExceededError,
     UnsupportedDocumentContentError,
 )
 from app.application.models import AnalysisData, NormalizedTransaction, TransactionRow
@@ -599,6 +603,9 @@ def test_failed_conversion_persists_document_type_classification() -> None:
         )
 
     recorded = access_control_service.recorded_user_conversions[-1]
+    assert recorded["selected_parser"] == "grouped"
+    assert recorded["failure_diagnostics"]["parser_completed"] is True
+    assert recorded["status"] == "Falha"
     assert recorded["document_type"] == "fiscal_invoice"
     assert recorded["document_type_confidence"] == 0.93
     assert recorded["document_classification_version"] == "2026-10-10.1"
@@ -883,6 +890,193 @@ def test_parser_failure_without_observability_is_forwarded_to_canonical_capture(
     recorded = access_control_service.recorded_user_conversions[-1]
     assert recorded["canonical_capture_status"] == "stored"
     assert recorded["canonical_capture_reason"] is None
+
+
+def _record_failure(monkeypatch, metadata, *, product="free", anonymous=False, pages=1,
+                    detail="Unsupported table layout", error=None):
+    access = FakeAnonymousAccessControlService() if anonymous else FakeAccessControlService()
+    access.identity.batch_conversion_enabled = product == "pro"
+    document = UploadedDocument(filename="synthetic.pdf", raw_bytes=b"%PDF synthetic", file_type="pdf")
+    job = ConversionJob.create(
+        document=ConversionDocumentReference.from_document(document, storage_key="synthetic"),
+        identity=access.identity, product=product, ocr_mode="pro" if product == "pro" else "standard",
+        scanned_likely=False, estimated_pages_count=pages,
+    )
+    failure = error or InvalidFileContentError(detail)
+    if metadata is not None:
+        failure._parse_observability = metadata
+    capture = RecordingCanonicalLayoutCapture()
+    recovery = RecordingAIRecoveryDispatcher()
+    attempts = []
+
+    def extract(**kwargs):
+        attempts.append(kwargs)
+        raise failure
+
+    monkeypatch.setattr("app.application.conversion.document_conversion_pipeline.classify_document_type",
+                        lambda **kwargs: DocumentTypeClassification("bank_statement", .96))
+    pipeline = DocumentConversionPipeline(
+        report_service=FakeReportService(), access_control_service=access,
+        processing_pipeline=FakeProcessingPipeline(), analysis_repository=FakeAnalysisRepository(),
+        document_extractor=SimpleNamespace(extract=extract), canonical_layout_capture_service=capture,
+        ai_recovery_dispatcher=recovery, pdf_representation_classifier=lambda _: SimpleNamespace(
+            representation="raster_images", creation_method="scanner", confidence=.97, classifier_version="pdf_v1"),
+    )
+    with pytest.raises((InvalidFileContentError, MaxPagesPerFileExceededError)):
+        pipeline.run_job(job=job, document=document, hooks=ConversionExecutionHooks())
+    assert len(attempts) == 1 and len(recovery.failure_calls) == 1
+    assert ("pdf_parser" in attempts[0]) == (product == "pro")
+    records = access.recorded_anonymous_conversions if anonymous else access.recorded_user_conversions
+    return records[-1], capture.calls, recovery.failure_calls[0]
+
+
+@pytest.mark.parametrize("product, anonymous", [("free", True), ("free", False), ("pro", False)])
+def test_failed_parser_history_keeps_selected_layout_and_ocr(monkeypatch, product, anonymous):
+    layout = "bradesco_empresas_negocios_extrato_lancamentos_v1"
+    metadata = dict(layout_inference_name=layout, layout_inference_confidence=.99, selected_parser="tabular",
+                    parser_selection_reason="header_match", textract_attempted=1, textract_used=1,
+                    extraction_provider="aws_textract", page_count=2, candidate_layout="weaker_guess",
+                    account_number="private", raw_text="private")
+    row, captures, recovery = _record_failure(monkeypatch, metadata, product=product, anonymous=anonymous)
+    assert len(captures) == 1 and recovery["parse_observability"] == metadata
+    assert row["layout_inference_name"] == layout and row["layout_inference_confidence"] == .99
+    assert row["selected_parser"] == "tabular" and row["parser_selection_reason"] == "header_match"
+    assert row["pdf_page_count"] == 2
+    assert row["ocr_attempted"] and row["ocr_used"] and row["ocr_engine"] == "aws_textract"
+    assert row["ocr_pages_processed"] == 0
+    assert row["pdf_representation"] == "raster_images"
+    assert (row["status"], row["error_stage"], row["error_subcode"]) == ("Falha", "parse", "unsupported_table_layout")
+    assert row["document_processing_decision"] == "failed"
+    diagnostics = sanitize_failure_diagnostics(row["failure_diagnostics"])
+    assert "parser_completed" not in diagnostics
+    assert diagnostics["layout_family"] == "bradesco_empresas_negocios_extrato_lancamentos"
+    assert diagnostics["layout_bank_code"] == "237" and "bank_code" not in diagnostics
+    assert "private" not in str(row)
+
+
+def test_controlled_ocr_parser_ran_and_failed_before_returning(monkeypatch):
+    from app.application.pdf_parser import _parse_textract_text_pages
+    from tests.test_final_recovery_ocr import sicredi
+
+    source = sicredi()
+    lines = [replace(line, text="49.901,00") if line.text == "49.900,00" else line for line in source.pages[0].lines]
+    with pytest.raises(PdfFinancialValidationError) as failed:
+        _parse_textract_text_pages(replace(source, pages=[replace(source.pages[0], lines=lines)]))
+    row, _, _ = _record_failure(monkeypatch, None, error=failed.value)
+    assert row["layout_inference_name"] == "sicredi_signed_balance_columns_ocr_v1"
+    assert row["layout_inference_confidence"] == .99
+    assert row["selected_parser"] == "layout_specific_controlled_ocr"
+    assert row["failure_diagnostics"]["parser_completed"] is False
+    assert row["error_subcode"] == "financial_validation_failed"
+    assert row["ocr_used"] and row["ocr_attempted"]
+
+
+def test_post_parse_coverage_failure_does_not_change_capture_hints(monkeypatch):
+    from app.application.errors import OcrFinancialAmbiguityError
+    from app.application.pdf_parser import _original_visual_provenance
+    from tests.test_mixed_batch_failure_feedback import uncovered_result
+
+    parsed = uncovered_result()
+    parsed = replace(parsed, parse_metrics={**parsed.parse_metrics, "selected_parser": "grouped"})
+    with pytest.raises(OcrFinancialAmbiguityError) as failed:
+        _original_visual_provenance(parsed, b"original", b"visual")
+    row, captures, _ = _record_failure(monkeypatch, None, error=failed.value)
+    assert captures[0]["layout_name"] is None
+    assert row["layout_inference_name"] == parsed.layout.layout_name
+    assert row["layout_inference_confidence"] == parsed.layout.confidence
+    assert row["failure_diagnostics"]["parser_completed"] is True
+    assert row["error_subcode"] == "ocr_financial_ambiguity"
+
+
+def test_failure_before_classification_keeps_unknowns_and_original_error(monkeypatch):
+    access = FakeAccessControlService()
+    capture = RecordingCanonicalLayoutCapture()
+    recovery = RecordingAIRecoveryDispatcher()
+
+    def quota_failure(*args, **kwargs):
+        raise QuotaExceededError()
+
+    def unavailable(**kwargs):
+        raise ValueError("classification unavailable")
+
+    monkeypatch.setattr(access, "ensure_quota_available", quota_failure)
+    monkeypatch.setattr("app.application.conversion.document_conversion_pipeline.classify_document_type", unavailable)
+    pipeline = DocumentConversionPipeline(
+        report_service=FakeReportService(), access_control_service=access,
+        canonical_layout_capture_service=capture, ai_recovery_dispatcher=recovery,
+    )
+    with pytest.raises(QuotaExceededError):
+        pipeline.run(document=UploadedDocument(filename="early.pdf", file_type="pdf", raw_bytes=b"synthetic"),
+                     user_token="user-token", anonymous_fingerprint=None, authorization=None,
+                     access_cookie_token=None, estimated_pages_count=1, scanned_likely=False)
+    row = access.recorded_user_conversions[-1]
+    assert row["error_code"] == "quota_exceeded"
+    assert row["document_type"] is row["selected_parser"] is row["layout_inference_name"] is None
+    assert not row["ocr_attempted"] and not row["ocr_used"] and row["ocr_engine"] is None
+    assert not capture.calls and recovery.failure_calls[0]["document_classification"] is None
+
+
+def test_layout_inference_alone_does_not_confirm_the_bank_or_parser(monkeypatch):
+    row, _, _ = _record_failure(monkeypatch, dict(
+        layout_inference_name="nubank_statement_ptbr", layout_inference_confidence=.7, candidate_parser="grouped",
+    ))
+    assert row["layout_inference_name"] == "nubank_statement_ptbr"
+    assert row["failure_diagnostics"]["layout_family"] == "nubank_conta_digital"
+    assert row["selected_parser"] is None and row["model"] == "Nao identificado"
+    assert "bank_code" not in row["failure_diagnostics"]
+    assert "parser_completed" not in row["failure_diagnostics"]
+
+
+def test_explicit_bank_takes_precedence_over_profile_and_unknown_confidence_stays_null(monkeypatch):
+    row, _, _ = _record_failure(monkeypatch, dict(
+        layout_inference_name="nubank_statement_ptbr", bank_name="Bradesco", selected_parser="grouped",
+    ))
+    diagnostics = sanitize_failure_diagnostics(row["failure_diagnostics"])
+    assert diagnostics["bank_code"] == "237" and "layout_bank_code" not in diagnostics
+    assert row["layout_inference_confidence"] is None
+    assert not sanitize_failure_diagnostics({
+        "bank_code": "private", "layout_bank_code": "12345678900", "parser_completed": "private",
+    })
+
+
+def test_missing_layout_registry_does_not_mask_failure_or_discard_parser(monkeypatch):
+    def unavailable(layout):
+        raise OSError("registry unavailable")
+
+    monkeypatch.setattr("app.application.conversion.document_conversion_pipeline.layout_family_and_statement_type",
+                        unavailable)
+    row, _, _ = _record_failure(monkeypatch, dict(
+        layout_inference_name="nubank_statement_ptbr", layout_inference_confidence=float("nan"),
+        selected_parser="grouped", extracted_char_count=0,
+    ))
+    assert row["error_subcode"] == "unsupported_table_layout"
+    assert row["layout_inference_confidence"] is None and row["selected_parser"] == "grouped"
+    assert row["extracted_char_count"] == 0 and "layout_family" not in row["failure_diagnostics"]
+
+
+def test_pro_ocr_attempt_is_not_a_completed_read_or_parser_selection(monkeypatch):
+    row, _, _ = _record_failure(monkeypatch, dict(
+        error_subcode="pro_ocr_analysis", textract_attempted=1, textract_used=0, extraction_provider="aws_textract",
+        candidate_layout="nubank_statement_ptbr", parser_candidates=["tabular"], parser_selection_reason="untrusted text",
+    ), product="pro")
+    assert row["ocr_attempted"] and not row["ocr_used"] and row["ocr_engine"] == "aws_textract"
+    assert row["error_stage"] == "ocr" and row["error_subcode"] == "pro_ocr_analysis"
+    assert row["layout_inference_name"] is row["layout_inference_confidence"] is None
+    assert row["selected_parser"] is row["parser_selection_reason"] is None
+    assert row["model"] == "Nao identificado"
+
+
+def test_page_limit_translation_keeps_history_without_enabling_capture(monkeypatch):
+    row, captures, recovery = _record_failure(monkeypatch, dict(
+        layout_inference_name="generic_statement_ptbr", layout_inference_confidence=0.0,
+        selected_parser="grouped", parser_selection_reason="private customer text",
+    ), pages=11, detail="insufficient text")
+    assert not captures and recovery["parse_observability"] == {}
+    assert row["error_subcode"] == "ocr_pages_limit_exceeded"
+    assert row["layout_inference_name"] == "generic_statement_ptbr"
+    assert row["layout_inference_confidence"] == 0.0
+    assert row["selected_parser"] == "grouped" and row["parser_selection_reason"] is None
+    assert row["model"] == "Nao identificado"
 
 
 def test_allowlisted_parser_failure_is_forwarded_to_ai_recovery(caplog) -> None:

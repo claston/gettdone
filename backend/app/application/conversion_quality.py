@@ -122,8 +122,15 @@ def sanitize_failure_diagnostics(value: object) -> dict[str, object]:
         "ocr_fallback_attempted",
         "ocr_max_pages",
         "unsupported_document_type",
+        "layout_family",
     }
-    return {key: value[key] for key in allowed if key in value and _is_safe_diagnostic_value(value[key])}
+    result = {key: value[key] for key in allowed if key in value and _is_safe_diagnostic_value(value[key])}
+    for key in ("bank_code", "layout_bank_code"):
+        if isinstance(value.get(key), str) and re.fullmatch(r"[0-9]{3}", value[key]):
+            result[key] = value[key]
+    if isinstance(value.get("parser_completed"), bool):
+        result["parser_completed"] = value["parser_completed"]
+    return result
 
 
 def _is_safe_diagnostic_value(value: object) -> bool:

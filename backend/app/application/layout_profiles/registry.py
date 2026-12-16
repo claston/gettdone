@@ -9,6 +9,12 @@ from app.application.normalization.text import normalize_upper_text
 
 _PROFILE_DIR = Path(__file__).with_name("profiles")
 _TEMPLATE_FILENAME = "template_prompt_meta_modelo.yaml"
+_LEGACY_LAYOUT_METADATA = {
+    "nubank_statement_ptbr": ("nubank_conta_digital", "conta_digital_extrato"),
+    "bradesco_statement_ptbr": ("bradesco_conta_corrente", "conta_corrente_extrato"),
+    "itau_statement_ptbr": ("itau_conta_corrente", "conta_corrente_extrato"),
+    "santander_statement_ptbr": ("santander_conta_corrente", "conta_corrente_extrato"),
+}
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,13 @@ def get_layout_profile(profile_name: str | None) -> DeclarativeLayoutProfile | N
         if profile.profile_name == profile_name:
             return profile
     return None
+
+
+def layout_family_and_statement_type(layout_name: str) -> tuple[str, str]:
+    profile = get_layout_profile(layout_name)
+    if profile is not None:
+        return profile.layout_family or profile.profile_name, profile.statement_type
+    return _LEGACY_LAYOUT_METADATA.get(layout_name, ("", ""))
 
 
 def score_layout_profile(

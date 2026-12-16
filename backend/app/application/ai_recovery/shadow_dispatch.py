@@ -19,20 +19,14 @@ from app.application.ai_recovery.queue import AIRecoveryQueueMessage, AIRecovery
 from app.application.ai_recovery.request_publishing import build_ai_recovery_request_artifacts
 from app.application.ai_recovery.schemas import AIRecoveryVersionSet
 from app.application.conversion.uploaded_document import UploadedDocument
-from app.application.layout_profiles.registry import get_layout_profile
+from app.application.document_classification_history import DOCUMENT_PROCESSING_DECISIONS, DOCUMENT_TYPES
+from app.application.layout_profiles.registry import layout_family_and_statement_type
 
 PROMPT_VERSION = "nova_transaction_diagnosis_v1"
 OUTPUT_SCHEMA_VERSION = "nova_diagnostic_v1"
 DEFAULT_REQUEST_TTL_SECONDS = 86_400
 _CLASSIFICATION_EVIDENCE_PATTERN = re.compile(r"[a-z0-9][a-z0-9_.:+-]{0,79}")
 _CLASSIFICATION_IDENTIFIER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:+-]{0,79}")
-
-_LEGACY_LAYOUT_METADATA = {
-    "nubank_statement_ptbr": ("nubank_conta_digital", "conta_digital_extrato"),
-    "bradesco_statement_ptbr": ("bradesco_conta_corrente", "conta_corrente_extrato"),
-    "itau_statement_ptbr": ("itau_conta_corrente", "conta_corrente_extrato"),
-    "santander_statement_ptbr": ("santander_conta_corrente", "conta_corrente_extrato"),
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +129,12 @@ class AIRecoveryShadowDispatcher:
             statement_type=statement_type,
             layout_confidence=_confidence(getattr(analysis, "layout_inference_confidence", None)),
             issue_codes=issue_codes,
+            classification_metadata=_document_classification_metadata(
+                document_type=getattr(analysis, "document_type", None),
+                confidence=getattr(analysis, "document_type_confidence", None),
+                classifier_version=getattr(analysis, "document_classification_version", None),
+                processing_decision="accepted",
+            ),
         )
 
     def dispatch_failure(
@@ -170,14 +170,7 @@ class AIRecoveryShadowDispatcher:
         layout_family, statement_type = _layout_metadata(layout_name)
         selected_parser = str(observability.get("selected_parser") or "").strip()
         normalized_subcode = str(error_subcode or "content_extraction_failure").strip().lower()
-        classification_metadata = (
-            _document_classification_metadata(
-                document_classification,
-                processing_decision=document_processing_decision,
-            )
-            if normalized_subcode == "unsupported_document_type"
-            else None
-        )
+        rejected = normalized_subcode == "unsupported_document_type"
         deterministic_artifact = {
             "schema_version": "deterministic_statement_v1",
             "analysis_id": analysis_id,
@@ -195,8 +188,6 @@ class AIRecoveryShadowDispatcher:
                 "exception_class": str(exception_class or "Exception"),
             },
         }
-        if classification_metadata is not None:
-            deterministic_artifact["document_classification"] = classification_metadata
         pdf_representation_metadata = _pdf_representation_metadata(
             pdf_representation_classification
         )
@@ -216,14 +207,14 @@ class AIRecoveryShadowDispatcher:
             statement_type=statement_type or "unknown",
             layout_confidence=_confidence(observability.get("layout_inference_confidence")),
             issue_codes=(normalized_subcode,),
-            document_type=(classification_metadata or {}).get("document_type"),
-            document_type_confidence=(classification_metadata or {}).get("confidence"),
-            document_classification_version=(classification_metadata or {}).get("classifier_version"),
-            document_processing_decision=(classification_metadata or {}).get("processing_decision"),
-            document_classification_evidence=tuple(
-                (classification_metadata or {}).get("evidence") or []
+            classification_metadata=_document_classification_metadata(
+                document_type=getattr(document_classification, "document_type", None),
+                confidence=getattr(document_classification, "confidence", None),
+                classifier_version=getattr(document_classification, "classifier_version", None),
+                processing_decision=document_processing_decision or ("rejected" if rejected else "failed"),
+                evidence=getattr(document_classification, "evidence", []) if rejected else None,
             ),
-            enqueue=normalized_subcode != "unsupported_document_type",
+            enqueue=not rejected,
         )
 
     def _publish(
@@ -239,11 +230,7 @@ class AIRecoveryShadowDispatcher:
         statement_type: str,
         layout_confidence: float,
         issue_codes: tuple[str, ...],
-        document_type: object = None,
-        document_type_confidence: object = None,
-        document_classification_version: object = None,
-        document_processing_decision: object = None,
-        document_classification_evidence: tuple[str, ...] = (),
+        classification_metadata: dict[str, object] | None = None,
         enqueue: bool = True,
     ) -> AIRecoveryDispatchResult:
         created_at = self.clock()
@@ -253,6 +240,9 @@ class AIRecoveryShadowDispatcher:
             output_schema_version=OUTPUT_SCHEMA_VERSION,
             comparator_version=COMPARATOR_VERSION,
         )
+        classification = classification_metadata or {}
+        if classification:
+            deterministic_artifact["document_classification"] = classification
         artifacts = build_ai_recovery_request_artifacts(
             bucket=self.bucket,
             analysis_id=analysis_id,
@@ -269,21 +259,11 @@ class AIRecoveryShadowDispatcher:
             ai=versions,
             created_at=created_at,
             expires_at=created_at + timedelta(seconds=self.request_ttl_seconds),
-            document_type=str(document_type or "").strip() or None,
-            document_type_confidence=(
-                _confidence(document_type_confidence)
-                if document_type_confidence is not None
-                else None
-            ),
-            document_classification_version=(
-                str(document_classification_version or "").strip() or None
-            ),
-            document_processing_decision=(
-                str(document_processing_decision or "").strip() or None
-            ),
-            document_classification_evidence=(
-                document_classification_evidence or None
-            ),
+            document_type=classification.get("document_type"),
+            document_type_confidence=classification.get("confidence"),
+            document_classification_version=classification.get("classifier_version"),
+            document_processing_decision=classification.get("processing_decision"),
+            document_classification_evidence=tuple(classification.get("evidence") or ()) or None,
             prefix=self.request_prefix,
         )
         publication = self.request_publisher.publish(artifacts)
@@ -319,34 +299,34 @@ class AIRecoveryShadowDispatcher:
 
 
 def _document_classification_metadata(
-    classification,
     *,
+    document_type: str | None,
+    confidence: float | None,
+    classifier_version: str | None,
     processing_decision: str | None,
-) -> dict[str, object]:
-    document_type = str(getattr(classification, "document_type", None) or "").strip().lower()
-    if not _CLASSIFICATION_IDENTIFIER_PATTERN.fullmatch(document_type):
-        document_type = "unknown"
-    classifier_version = str(getattr(classification, "classifier_version", None) or "").strip()
-    if not _CLASSIFICATION_IDENTIFIER_PATTERN.fullmatch(classifier_version):
-        classifier_version = "unknown"
-    normalized_decision = str(processing_decision or "").strip().lower()
-    if normalized_decision not in {"rejected", "failed", "accepted", "processing"}:
-        normalized_decision = "rejected"
-    evidence = tuple(
-        dict.fromkeys(
+    evidence: list[str] | None = None,
+) -> dict[str, object] | None:
+    document_type = str(document_type or "").strip().lower()
+    if document_type not in DOCUMENT_TYPES:
+        return None
+    metadata: dict[str, object] = {"document_type": document_type}
+    if isinstance(confidence, (int, float)) and not isinstance(confidence, bool) and 0 <= confidence <= 1:
+        metadata["confidence"] = float(confidence)
+    version = str(classifier_version or "").strip()
+    if _CLASSIFICATION_IDENTIFIER_PATTERN.fullmatch(version):
+        metadata["classifier_version"] = version
+    decision = str(processing_decision or "").strip().lower()
+    if decision in DOCUMENT_PROCESSING_DECISIONS:
+        metadata["processing_decision"] = decision
+    # Only the existing manual rejection flow carries evidence identifiers.
+    if evidence is not None:
+        metadata["evidence"] = list(dict.fromkeys(
             value
-            for raw_value in (getattr(classification, "evidence", None) or [])
+            for raw_value in evidence
             if (value := str(raw_value or "").strip().lower())
             and _CLASSIFICATION_EVIDENCE_PATTERN.fullmatch(value)
-        )
-    )[:20]
-    return {
-        "document_type": document_type,
-        "confidence": _confidence(getattr(classification, "confidence", None)),
-        "evidence": list(evidence),
-        "classifier_version": classifier_version,
-        "processing_decision": normalized_decision,
-    }
+        ))[:20]
+    return metadata
 
 
 def _pdf_representation_metadata(classification) -> dict[str, object] | None:
@@ -390,10 +370,7 @@ def _pdf_representation_metadata(classification) -> dict[str, object] | None:
 def _layout_metadata(layout_name: str) -> tuple[str, str]:
     if _is_generic_layout(layout_name):
         return "generic_statement", "generic_statement"
-    profile = get_layout_profile(layout_name)
-    if profile is not None:
-        return profile.layout_family or profile.profile_name, profile.statement_type
-    return _LEGACY_LAYOUT_METADATA.get(layout_name, ("", ""))
+    return layout_family_and_statement_type(layout_name)
 
 
 def _is_generic_layout(layout_name: str) -> bool:

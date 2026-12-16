@@ -10,7 +10,8 @@ from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
-from app.application.bank_identity import resolve_conversion_model_label
+from app.application.bank_catalog import resolve_bank_code_from_name
+from app.application.bank_identity import resolve_bank_name, resolve_conversion_model_label
 from app.application.conversion.canonical_layout_capture import (
     CanonicalLayoutCaptureResult,
     CanonicalLayoutCaptureService,
@@ -26,6 +27,7 @@ from app.application.conversion.conversion_pipeline_result import (
 from app.application.conversion.document_extractor import (
     DocumentExtractor,
     LegacyParsingServiceDocumentExtractor,
+    resolve_legacy_parsed_document,
 )
 from app.application.conversion.document_preflight_service import DocumentPreflightService
 from app.application.conversion.persisted_conversion_result import PersistedConversionResult
@@ -40,7 +42,7 @@ from app.application.conversion.statement_parser import (
 from app.application.conversion.uploaded_document import UploadedDocument
 from app.application.conversion_pipeline import ConversionPipeline
 from app.application.document_routing_policy import enforce_initial_document_routing
-from app.application.document_type_classifier import classify_document_type
+from app.application.document_type_classifier import DocumentTypeClassification, classify_document_type
 from app.application.errors import (
     CrossPageTransactionSplitError,
     FileTooLargeError,
@@ -53,6 +55,8 @@ from app.application.errors import (
     UnsupportedDocumentContentError,
     UnsupportedFileTypeError,
 )
+from app.application.layout_profiles.registry import layout_family_and_statement_type
+from app.application.parsers.service import ParsedDocument
 from app.application.pdf_representation_classifier import classify_pdf_representation
 from app.application.report_service import ReportService
 from app.application.repositories import AnalysisRepository
@@ -76,6 +80,8 @@ class DocumentConversionRuntime:
     attempt_processing_id: str | None = None
     attempt_anonymous_event_id: str | None = None
     pdf_representation_classification: object | None = None
+    document_type_classification: DocumentTypeClassification | None = None
+    parsed_document: ParsedDocument | None = None
 
     @classmethod
     def from_job(cls, job: ConversionJob) -> "DocumentConversionRuntime":
@@ -253,6 +259,7 @@ class DocumentConversionPipeline:
                 filename=request.document.filename,
                 raw_bytes=request.document.raw_bytes,
             )
+            runtime.document_type_classification = initial_document_type
             enforce_initial_document_routing(
                 initial_document_type, filename=request.document.filename, raw_bytes=request.document.raw_bytes,
             )
@@ -294,9 +301,11 @@ class DocumentConversionPipeline:
                     max_ocr_pages=ocr_max_pages,
                     **parser_options,
                 )
+                runtime.parsed_document = resolve_legacy_parsed_document(extracted_document)
                 parsed_statement = self.statement_parser.parse(extracted_document=extracted_document)
                 parse_ms = round((monotonic() - parse_started_at) * 1000, 3)
                 parsed_document = resolve_legacy_parsed_statement(parsed_statement)
+                runtime.parsed_document = parsed_document
                 page_texts = parsed_document.source_page_texts
                 source_layout_lines = parsed_document.source_layout_lines
                 source_extraction = parsed_document.source_extraction
@@ -306,6 +315,9 @@ class DocumentConversionPipeline:
                     analysis_id=resolved_analysis_id,
                     parse_ms=parse_ms,
                 )
+                classification = getattr(legacy_pipeline_result, "document_type_classification", None)
+                if classification is not None and classification.document_type != "unknown":
+                    runtime.document_type_classification = classification
                 persisted_result = persist_conversion_result(
                     storage=self.analysis_repository,
                     pipeline_result=legacy_pipeline_result,
@@ -339,6 +351,7 @@ class DocumentConversionPipeline:
             self._finalize_failure(request=request, runtime=runtime, exc=exc)
             raise
         except InvalidFileContentError as exc:
+            original_error = exc
             detail = str(exc).lower()
             if (
                 request.document.file_type == "pdf"
@@ -361,7 +374,7 @@ class DocumentConversionPipeline:
                             scanned_likely=request.preflight_result.scanned_likely
                         ),
                     )
-            self._finalize_failure(request=request, runtime=runtime, exc=exc)
+            self._finalize_failure(request=request, runtime=runtime, exc=exc, original_error=original_error)
             raise exc
         except Exception as exc:
             self._finalize_failure(request=request, runtime=runtime, exc=exc)
@@ -756,6 +769,7 @@ class DocumentConversionPipeline:
         request: MaterializedConversionJob,
         runtime: DocumentConversionRuntime,
         exc: Exception,
+        original_error: Exception | None = None,
     ) -> None:
         identity = runtime.identity
         error_stage, error_subcode, exception_class = _resolve_error_observability(exc)
@@ -772,12 +786,14 @@ class DocumentConversionPipeline:
             if isinstance(exc, MaxPagesPerFileExceededError):
                 failure_diagnostics["ocr_max_pages"] = exc.max_pages_per_file
         duration_ms = runtime.duration_ms()
-        ocr_attempted = runtime.ocr_pages_processed > 0 or bool(ocr_context)
         parse_observability = dict(getattr(exc, "_parse_observability", {}) or {})
-        document_classification = getattr(exc, "_document_type_classification", None)
+        document_classification = getattr(original_error or exc, "_document_type_classification", None)
+        source_extraction = getattr(exc, "_ocr_source_extraction", None)
+        has_failure_evidence = source_extraction is not None or bool(parse_observability.get("layout_inference_name"))
+        if document_classification is None and (runtime.parsed_document is not None or not has_failure_evidence):
+            document_classification = runtime.document_type_classification
         if document_classification is None or document_classification.document_type == "unknown":
             try:
-                source_extraction = getattr(exc, "_ocr_source_extraction", None)
                 ocr_text = "\n".join(
                     line.text for page in getattr(source_extraction, "pages", ()) for line in page.lines
                 )
@@ -793,6 +809,10 @@ class DocumentConversionPipeline:
                     "document_type_failure_classification_failed error_class=%s",
                     type(classification_exc).__name__,
                 )
+        if document_classification is None or document_classification.document_type == "unknown":
+            prior = runtime.document_type_classification
+            if prior is not None and prior.document_type != "unknown":
+                document_classification = prior
         canonical_capture_result = CanonicalLayoutCaptureResult(
             "not_attempted",
             "pre_parser_failure",
@@ -829,10 +849,16 @@ class DocumentConversionPipeline:
             error_subcode=error_subcode,
             exception_class=exception_class,
             parse_observability=parse_observability,
-            source_extraction=getattr(exc, "_ocr_source_extraction", None),
+            source_extraction=source_extraction,
             document_classification=document_classification,
             document_processing_decision=document_processing_decision,
             pdf_representation_classification=runtime.pdf_representation_classification,
+        )
+        # History can use a completed parse or the error replaced by an OCR page limit.
+        # Neither may turn a previously ineligible failure into a document capture.
+        history_metrics = _failure_history_metrics(
+            runtime=runtime, error=original_error or exc, diagnostics=failure_diagnostics,
+            estimated_pages=request.preflight_result.estimated_pages_count, ocr_context=ocr_context,
         )
         failed_event_id: str | None = None
         logger.info(
@@ -856,21 +882,13 @@ class DocumentConversionPipeline:
                 transactions_count=None,
                 pages_count=request.preflight_result.estimated_pages_count,
                 scanned_likely=request.preflight_result.scanned_likely,
-                ocr_used=runtime.ocr_pages_processed > 0,
                 ocr_pages_processed=runtime.ocr_pages_processed,
                 duration_ms=duration_ms,
                 error_code=error_code,
                 error_stage=error_stage,
                 error_subcode=error_subcode,
                 exception_class=exception_class,
-                layout_inference_name=None,
-                layout_inference_confidence=None,
-                selected_parser=None,
-                parser_selection_reason=None,
-                pdf_page_count=request.preflight_result.estimated_pages_count,
-                extracted_char_count=None,
-                ocr_attempted=ocr_attempted,
-                ocr_engine=runtime.ocr_engine,
+                **history_metrics,
                 file_sha256=runtime.file_digest,
                 statement_period=statement_period,
                 canonical_warning_transactions_count=0,
@@ -899,21 +917,13 @@ class DocumentConversionPipeline:
                 transactions_count=0,
                 pages_count=request.preflight_result.estimated_pages_count,
                 scanned_likely=request.preflight_result.scanned_likely,
-                ocr_used=runtime.ocr_pages_processed > 0,
                 ocr_pages_processed=runtime.ocr_pages_processed,
                 duration_ms=duration_ms,
                 error_code=error_code,
                 error_stage=error_stage,
                 error_subcode=error_subcode,
                 exception_class=exception_class,
-                layout_inference_name=None,
-                layout_inference_confidence=None,
-                selected_parser=None,
-                parser_selection_reason=None,
-                pdf_page_count=request.preflight_result.estimated_pages_count,
-                extracted_char_count=None,
-                ocr_attempted=ocr_attempted,
-                ocr_engine=runtime.ocr_engine,
+                **history_metrics,
                 file_sha256=runtime.file_digest,
                 statement_period=statement_period,
                 canonical_warning_transactions_count=0,
@@ -1308,6 +1318,90 @@ def _resolve_effective_ocr_observability(
         provider = str(parse_meta.get("extraction_provider") or "").strip()
         return effective_ocr_used, True, provider or "aws_textract"
     return effective_ocr_used, local_ocr_used, default_ocr_engine
+
+
+def _diagnostic_identifier(value: object) -> str | None:
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]{0,127}", value.strip()):
+        return value.strip()
+    return None
+
+
+def _record_failure_layout_details(
+    diagnostics: dict, *, layout: str | None, parser: str | None, bank_code: object, bank_name: object,
+) -> None:
+    if not bank_code and isinstance(bank_name, str):
+        bank_code = resolve_bank_code_from_name(bank_name)
+    if isinstance(bank_code, str) and re.fullmatch(r"[0-9]{3}", bank_code):
+        diagnostics["bank_code"] = bank_code
+    if not layout:
+        return
+    try:
+        family, _ = layout_family_and_statement_type(layout)
+        if family:
+            diagnostics["layout_family"] = family
+        if not bank_code and not bank_name and parser:
+            # A profile identifies its bank, not necessarily the document issuer.
+            layout_bank = resolve_bank_code_from_name(resolve_bank_name(layout_inference_name=layout))
+            if layout_bank:
+                diagnostics["layout_bank_code"] = layout_bank
+    except (OSError, ValueError) as exc:
+        logger.warning("failure_layout_metadata_unavailable error_class=%s", type(exc).__name__)
+
+
+def _failure_history_metrics(
+    *, runtime: DocumentConversionRuntime, error: Exception, diagnostics: dict,
+    estimated_pages: int | None, ocr_context: str,
+) -> dict[str, object]:
+    # A returned parse takes precedence over later exception hints. Keep the
+    # layout/confidence and parser/reason pairs together, never use candidates.
+    parsed = runtime.parsed_document
+    observed = getattr(error, "_parse_observability", None) or {}
+    completed = (parsed.parse_metrics or {}) if parsed else {}
+    metrics = {**observed, **completed}
+    completed_layout = getattr(error, "_completed_layout", None)
+    if parsed and parsed.layout_inference_name:
+        layout, confidence = parsed.layout_inference_name, parsed.layout_inference_confidence
+    elif completed_layout:
+        layout, confidence = completed_layout.layout_name, completed_layout.confidence
+    else:
+        layout, confidence = observed.get("layout_inference_name"), observed.get("layout_inference_confidence")
+    layout = _diagnostic_identifier(layout)
+    if not layout or not isinstance(confidence, (float, int)) or isinstance(confidence, bool) or not 0 <= confidence <= 1:
+        confidence = None
+    selection = completed if completed.get("selected_parser") else observed
+    parser = _diagnostic_identifier(selection.get("selected_parser"))
+    # Absence means selection alone. Only a returned result or a reader's
+    # explicit failure boundary can attest that the selected parser ran.
+    if parser and completed.get("selected_parser"):
+        diagnostics["parser_completed"] = True
+    elif parser and selection.get("parser_completed") in (0, 1):
+        diagnostics["parser_completed"] = bool(selection["parser_completed"])
+    _record_failure_layout_details(
+        diagnostics, layout=layout, parser=parser,
+        bank_name=(parsed.bank_name if parsed else None) or metrics.get("bank_name"),
+        bank_code=(parsed.bank_code if parsed else None) or metrics.get("bank_code"),
+    )
+
+    source = (parsed.source_extraction if parsed else None) or getattr(error, "_ocr_source_extraction", None)
+    textract_used = metrics.get("textract_used") in (1, "1") or getattr(source, "provider", None) == "aws_textract"
+    textract_attempted = textract_used or metrics.get("textract_attempted") in (1, "1")
+    progress = runtime.ocr_pages_processed > 0
+    engine = runtime.ocr_engine if progress else None
+    if textract_used or (textract_attempted and not progress):
+        engine = "aws_textract"
+    pages = metrics.get("page_count")
+    chars = metrics.get("extracted_char_count")
+    return {
+        "layout_inference_name": layout,
+        "layout_inference_confidence": confidence,
+        "selected_parser": parser,
+        "parser_selection_reason": _diagnostic_identifier(selection.get("parser_selection_reason")) if parser else None,
+        "pdf_page_count": pages if type(pages) is int and pages > 0 else estimated_pages,
+        "extracted_char_count": chars if type(chars) is int and chars >= 0 else None,
+        "ocr_used": progress or textract_used,
+        "ocr_attempted": progress or textract_attempted or bool(ocr_context),
+        "ocr_engine": engine,
+    }
 
 
 def _resolve_error_observability(exc: Exception) -> tuple[str | None, str | None, str]:
