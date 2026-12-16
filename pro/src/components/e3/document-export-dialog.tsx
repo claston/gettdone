@@ -1,6 +1,7 @@
 "use client";
 
 import { Download } from "lucide-react";
+import { useId } from "react";
 import { Modal } from "./modal";
 
 export function DocumentExportDialog({
@@ -9,6 +10,7 @@ export function DocumentExportDialog({
   disabled = false,
   error,
   notice,
+  ofxBalanceUnconfirmed,
   close,
   onDownload,
 }: {
@@ -17,13 +19,23 @@ export function DocumentExportDialog({
   disabled?: boolean;
   error?: string;
   notice?: string;
+  ofxBalanceUnconfirmed?: boolean;
   close(): void;
   onDownload(format: "ofx" | "csv" | "xlsx"): void;
 }) {
+  const noticeId = useId();
+  const warnOfx = ofxBalanceUnconfirmed && (!formats || formats.includes("ofx"));
   return (
     <Modal title="Exportar documento como" busy={busy} close={close}>
       <p>Exporte os dados da versão atual deste documento.</p>
       {notice && <p>{notice}</p>}
+      {warnOfx && (
+        <div className="w-notice" id={noticeId} role="note">
+          Não foi possível confirmar o saldo final. Alguns sistemas contábeis
+          podem não aceitar o arquivo OFX sem essa informação. Confira o extrato
+          original ou use Excel ou CSV.
+        </div>
+      )}
       <div className="e3-export-options">
         {(
           [
@@ -36,6 +48,7 @@ export function DocumentExportDialog({
           .map(([type, label]) => (
             <button
               key={type}
+              aria-describedby={type === "ofx" && warnOfx ? noticeId : undefined}
               className="button"
               disabled={busy || disabled}
               onClick={() => onDownload(type)}

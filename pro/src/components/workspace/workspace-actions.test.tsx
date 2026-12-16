@@ -243,6 +243,36 @@ it("não exporta quando uma gravação falha e conserva a correção para nova t
   ).toBe("Correção preservada");
 });
 
+it.each([1, 2])(
+  "avisa sobre o OFX do lote mesmo em outro extrato (quantidade %i)",
+  async (count) => {
+    const repository = createMockWorkspaceRepository({ latencyMs: 0 });
+    const batch = await repository.getBatch("batch-setembro-2026");
+    for (const item of batch.conversions.slice(1, count + 1)) {
+      item.ofxBalanceUnconfirmed = true;
+    }
+    vi.spyOn(repository, "getBatch").mockResolvedValue(batch);
+    const exportBatch = vi.spyOn(repository, "exportBatch");
+    render(
+      <WorkspaceScreen
+        batchId={batch.id}
+        initialConversionId={batch.conversions[0].id}
+        repository={repository}
+      />,
+    );
+    const button = await screen.findByRole("button", { name: "Exportar lote" });
+    expect(button).toHaveAccessibleDescription(
+      count === 1 ? /Um extrato/ : /2 extratos/,
+    );
+    expect(button).toHaveAccessibleDescription(
+      /saldo final.*sistemas contábeis.*OFX/,
+    );
+    expect(exportBatch).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(exportBatch).toHaveBeenCalledOnce());
+  },
+);
+
 it("mostra a falha de exportação e permite repetir sem recarregar o workspace", async () => {
   const repository = createMockWorkspaceRepository({ latencyMs: 0 });
   const exportBatch = vi

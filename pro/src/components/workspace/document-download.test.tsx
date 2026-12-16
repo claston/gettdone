@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { DocumentDownload } from "./document-download";
 import { download } from "../e3/api";
 import type { FinancialDocument } from "@/domain/workspace";
+import { mapDocumentReview } from "@/data/http-workspace-repository";
 
 vi.mock("../e3/api", () => ({ download: vi.fn() }));
 const conversion = {
@@ -83,6 +84,43 @@ it("keeps the dialog available for retry when download fails", async () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
 });
+
+it.each([
+  ["different", null, true],
+  ["equal", null, true],
+  ["matches_same_day_cash", null, true],
+  ["unknown", null, true],
+  ["different", 0, false],
+  [undefined, null, false],
+] as const)(
+  "avisa antes do OFX para controle %s e saldo %s",
+  (comparison, closing, warned) => {
+    const mapped = mapDocumentReview(
+      {
+        file_type: "pdf",
+        document_parts: comparison ? [{ terminal_comparison: comparison }] : [],
+        closing_balance: closing,
+        pdf_processing_metrics: { balance_bounds_unavailable: 1 },
+      },
+      { analysis_id: "a", batch_id: "b", job_id: "j", filename: "teste.pdf" },
+    );
+    render(<DocumentDownload conversion={mapped} disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Baixar" }));
+    const ofx = screen.getByRole("button", { name: "OFX" });
+    expect(download).not.toHaveBeenCalled();
+    if (warned) {
+      expect(ofx).toHaveAccessibleDescription(
+        /saldo final.*sistemas contábeis.*OFX.*Excel.*CSV/,
+      );
+    } else {
+      expect(screen.queryByText(/sistemas contábeis/)).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: "CSV" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Excel" })).toBeEnabled();
+    fireEvent.click(ofx);
+    expect(download).toHaveBeenCalledOnce();
+  },
+);
 
 it("prevents downloading unsaved edits", () => {
   render(<DocumentDownload conversion={conversion} disabled />);

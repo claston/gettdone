@@ -821,6 +821,13 @@ body.has-transaction-editor { overflow: hidden; }
   .transaction-editor-actions .btn { flex: 1; padding-inline: 0.6rem; }
 }
 
+#ofx-balance-notice {
+  margin: 0 0 1rem;
+  color: #6a4200;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
 .download-row {
   display: grid;
   grid-template-columns: 1.2fr 1fr;

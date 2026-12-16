@@ -1247,6 +1247,7 @@ export function Review({
       )}
       {format && (
         <DocumentExportDialog
+          ofxBalanceUnconfirmed={conversion.ofxBalanceUnconfirmed}
           busy={busy}
           close={() => setFormat(false)}
           formats={evidence?.export.available_formats}

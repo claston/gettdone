@@ -123,6 +123,11 @@
   const downloadCsvBtn = document.getElementById("download-csv-btn");
   const hasDualDownloadButtons = Boolean(downloadOfxBtn && downloadExcelBtn);
   const defaultDownloadBtn = downloadSingleBtn || downloadOfxBtn;
+  const ofxBalanceNotice = document.createElement("p");
+  ofxBalanceNotice.id = "ofx-balance-notice";
+  ofxBalanceNotice.className = "review-warning-card";
+  ofxBalanceNotice.setAttribute("role", "note");
+  ofxBalanceNotice.textContent = "Não foi possível confirmar o saldo final. Alguns sistemas contábeis podem não aceitar o arquivo OFX sem essa informação. Confira o extrato original ou use Excel ou CSV.";
   const outputFormat = hasDualDownloadButtons
     ? "ofx"
     : String(document.body.getAttribute("data-output-format") || "ofx")
@@ -130,6 +135,7 @@
       .toLowerCase() === "excel"
       ? "excel"
       : "ofx";
+  const ofxButton = downloadOfxBtn || (outputFormat === "ofx" ? downloadSingleBtn : null);
   const requireAuthAccess = String(document.body.getAttribute("data-require-auth") || "").trim().toLowerCase() === "true";
   const PUBLIC_CONVERT_PATH = "./convert.html";
   const INTERNAL_LOGIN_URL = "./login.html?next=%2Fofx-convert.html&force_auth=1";
@@ -237,7 +243,16 @@
     if (downloadCsvBtn) {
       downloadCsvBtn.disabled = isDisabled;
     }
-    const report = financialDocument(state.analysisSnapshot);
+    const analysis = state.analysisSnapshot;
+    const report = financialDocument(analysis);
+    if (ofxButton && !report && hasUnavailableBalanceBounds(analysis) && analysis.closing_balance == null &&
+        Array.isArray(analysis.document_parts) && analysis.document_parts.some((part) => part?.terminal_comparison)) {
+      downloadSection.querySelector(".download-row").before(ofxBalanceNotice);
+      ofxButton.setAttribute("aria-describedby", ofxBalanceNotice.id);
+    } else if (ofxBalanceNotice.isConnected) {
+      ofxBalanceNotice.remove();
+      ofxButton?.removeAttribute("aria-describedby");
+    }
     if (report && !report.export.available_formats.includes("ofx")) {
       if (downloadOfxBtn) downloadOfxBtn.disabled = true;
       if (defaultDownloadBtn && outputFormat === "ofx") defaultDownloadBtn.disabled = true;

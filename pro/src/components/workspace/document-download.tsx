@@ -12,7 +12,7 @@ export function DocumentDownload({
 }: {
   conversion: Pick<
     Conversion,
-    "fileName" | "downloadUrl" | "financialDocument"
+    "fileName" | "downloadUrl" | "financialDocument" | "ofxBalanceUnconfirmed"
   >;
   disabled: boolean;
 }) {
@@ -68,6 +68,7 @@ export function DocumentDownload({
       </button>
       {open && (
         <DocumentExportDialog
+          ofxBalanceUnconfirmed={conversion.ofxBalanceUnconfirmed}
           busy={pending}
           disabled={disabled}
           error={error}

@@ -559,6 +559,7 @@ export function WorkspaceScreen({
     (reviewed / Math.max(1, batch.conversions.length)) * 100,
   );
   const busy = controller.actionBusy || controller.exportState === "EXPORTING";
+  const unconfirmed = batch.conversions.filter((item) => item.ofxBalanceUnconfirmed).length;
   const canReview = !["DIRTY", "SAVING", "ERROR"].includes(
     controller.saveStatus,
   );
@@ -653,6 +654,7 @@ export function WorkspaceScreen({
           </button>
           <button
             className="secondary-button"
+            aria-describedby={unconfirmed ? "batch-ofx-notice" : undefined}
             onClick={() => void controller.exportBatch()}
             disabled={busy}
           >
@@ -677,7 +679,16 @@ export function WorkspaceScreen({
       </header>
 
       <div className="workspace-alerts">
-        {batch.conversions.length > 0 &&
+        {unconfirmed > 0 && (
+          <div id="batch-ofx-notice" role="note">
+            {unconfirmed === 1
+              ? "Um extrato do lote está sem saldo final confirmado. "
+              : `${unconfirmed} extratos do lote estão sem saldo final confirmado. `}
+            Alguns sistemas contábeis podem recusar OFX sem esse saldo.
+            Use “Baixar” no extrato para obter Excel ou CSV.
+          </div>
+        )}
+        {!unconfirmed && batch.conversions.length > 0 &&
           reviewed === batch.conversions.length && (
             <div className="workspace-complete" role="status">
               Revisão do lote concluída. Você já pode exportar os arquivos.

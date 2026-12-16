@@ -82,6 +82,8 @@ function publicFailureMessage(job: ApiJob): string | undefined {
 }
 
 export interface ApiAnalysis {
+  closing_balance?: number | null;
+  document_parts?: { terminal_comparison?: string }[];
   document_type?: string;
   document_type_history?: Conversion["documentTypeHistory"];
   review_guidance?: Conversion["reviewGuidance"];
@@ -1036,6 +1038,11 @@ function mapConversion({
     partialStatement,
     reviewWarnings,
     reviewGuidance: analysis?.review_guidance,
+    ofxBalanceUnconfirmed:
+      !analysis?.financial_document &&
+      analysis?.pdf_processing_metrics?.balance_bounds_unavailable === 1 &&
+      analysis.closing_balance == null &&
+      analysis.document_parts?.some((part) => !!part?.terminal_comparison),
     statementBalanceCheck,
     ocrBalanceMatches:
       analysis?.pdf_processing_metrics?.ocr_balance_arithmetic_matches === 1,
