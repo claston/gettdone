@@ -71,7 +71,7 @@ def parse_controlled_ocr(extraction):
         except PdfFinancialValidationError as exc:
             observability = dict(getattr(exc, "_parse_observability", {}) or {})
             observability.update(layout_inference_name=BRADESCO_MONTHLY_OCR, layout_inference_confidence=.99,
-                                 selected_parser="layout_specific_bradesco_monthly_ocr")
+                                 selected_parser="layout_specific_bradesco_monthly_ocr", parser_completed=0)
             setattr(exc, "_parse_observability", observability)
             raise
     if is_caixa_manager(extraction):
