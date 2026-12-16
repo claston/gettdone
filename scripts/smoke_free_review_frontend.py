@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
 from smoke_playwright_navigation import pick_free_port, wait_for_http_ready
+from smoke_passive_download import check_passive_download
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDANCE = "Revise os lançamentos e confira os dados com o documento original antes de baixar o arquivo."
@@ -59,6 +60,7 @@ def main():
         wait_for_http_ready(base)
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
+            check_passive_download(browser, base, ROOT)
             for width in (390, 1440):
                 for filename in ("ofx-convert.html", "converter-pdf-para-ofx.html", "converter-pdf-para-excel.html"):
                     context = browser.new_context(viewport={"width": width, "height": 900})
@@ -187,7 +189,7 @@ def main():
                          "selected_parser": "tabular"}),
                     ):
                         analysis = {"analysis_id": "an_guidance_smoke", "file_type": "pdf", "transactions_total": 1,
-                                    "total_inflows": 10, "total_outflows": 0, "net_total": 10,
+                                    "total_inflows": 10, "total_outflows": 0, "net_total": 10, "closing_balance": 10,
                                     "preview_transactions": [{"date": "2026-10-01", "description": "Crédito fictício",
                                                               "amount": 10, "warning_types": []}],
                                     "pdf_processing_metrics": {"export_recommendation": "review_recommended", **metrics}}

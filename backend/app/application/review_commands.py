@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 class ReviewCommandResult:
     publish_artifacts: bool = False
     replayed: bool = False
+    unchanged: bool = False
     metadata_changed: bool = False
     preview_rows: list[TransactionRow] = field(default_factory=list)
     report_rows: list[TransactionRow] = field(default_factory=list)
@@ -95,6 +96,11 @@ class ReviewCommandService(LegacyAnalysisState):
             self.confirm(content, operation_id)
             return ReviewCommandResult(replayed=True)
 
+        def record_receipt():
+            if operation_id:
+                receipts[operation_id] = {"hash": operation_hash, "updated_at": content.get("updated_at")}
+                content["edit_operations"] = dict(list(receipts.items())[-64:])
+
         preview_rows = self._parse_transaction_rows(content.get("preview_transactions", []))
         report_rows_raw = content.get("report_transactions") or content.get("preview_transactions", [])
         report_rows = self._parse_transaction_rows(report_rows_raw)
@@ -109,6 +115,8 @@ class ReviewCommandService(LegacyAnalysisState):
             raise AnalysisEditConflictError
 
         edited_account_blocks = set()
+        recalculate = opening_balance is not None
+        rows_changed = False
         for edit in edits:
             action = str(edit.get("action") or "update").strip().lower()
             if action not in {"update", "delete", "restore", "insert", "annotate"}:
@@ -121,6 +129,7 @@ class ReviewCommandService(LegacyAnalysisState):
                     (content.get("pdf_processing_metrics") or {}).get("page_count"))
 
             if action == "insert":
+                rows_changed = recalculate = True
                 if statement_scopes(content.get("document_parts")) and not preview_rows:
                     raise InvalidFileContentError("A inserção exige um lançamento de referência que identifique a conta de origem.")
                 amount = self._build_amount_from_credit_debit(edit.get("credit"), edit.get("debit"))
@@ -171,6 +180,7 @@ class ReviewCommandService(LegacyAnalysisState):
             row_index = stable_index if stable_index is not None else self._resolve_row_index(row_id_raw, max_index=len(preview_rows))
 
             if review_regions is not None:
+                rows_changed |= preview_rows[row_index].review_regions != list(review_regions)
                 preview_rows[row_index].review_regions = list(review_regions)
                 report_rows[row_index].review_regions = list(review_regions)
             if action == "annotate":
@@ -181,6 +191,8 @@ class ReviewCommandService(LegacyAnalysisState):
                 continue
 
             if action == "delete":
+                rows_changed |= not preview_rows[row_index].is_deleted
+                recalculate |= not preview_rows[row_index].is_deleted
                 if preview_rows[row_index].statement_account:
                     edited_account_blocks.add(preview_rows[row_index].statement_account.get("block_id"))
                 if row_index >= len(report_rows):
@@ -203,7 +215,10 @@ class ReviewCommandService(LegacyAnalysisState):
                 raise ValueError("Date and description are required.")
 
             report_target = report_rows[row_index]
-            if report_target.statement_account:
+            movement_changed = report_target.is_deleted or (date, amount) != (report_target.date, report_target.amount)
+            recalculate |= movement_changed
+            rows_changed |= movement_changed or description != report_target.description
+            if movement_changed and report_target.statement_account:
                 edited_account_blocks.add(report_target.statement_account.get("block_id"))
             report_target.date = date
             report_target.description = description
@@ -217,18 +232,17 @@ class ReviewCommandService(LegacyAnalysisState):
             preview_target.is_deleted = False
             if "document_number" in edit:
                 document_number = (edit["document_number"] or "").strip() or None
+                rows_changed |= document_number != report_target.document_number
                 preview_target.document_number = report_target.document_number = document_number
 
-        if edits and all(str(edit.get("action") or "").strip().lower() == "annotate" for edit in edits) and all(value is None for value in (
-                opening_balance, closing_balance, bank_branch, account_number, bank_code)):
+        annotations_only = rows_changed and all(str(edit.get("action") or "").strip().lower() == "annotate" for edit in edits)
+        if annotations_only and all(value is None for value in (opening_balance, closing_balance, bank_branch, account_number, bank_code)):
             # Reviewer geometry must never recalculate balances or regenerate
             # financial artifacts. Versioning/receipts still protect concurrent edits.
             content["preview_transactions"] = [asdict(item) for item in preview_rows]
             content["report_transactions"] = [asdict(item) for item in report_rows]
             content["updated_at"] = self.now_provider().isoformat()
-            if operation_id:
-                receipts[operation_id] = {"hash": operation_hash, "updated_at": content["updated_at"]}
-                content["edit_operations"] = dict(list(receipts.items())[-64:])
+            record_receipt()
             return ReviewCommandResult()
 
         requested_overrides = self._normalize_convert_overrides(
@@ -238,7 +252,31 @@ class ReviewCommandService(LegacyAnalysisState):
             account_number=account_number,
             bank_code=bank_code,
         )
+        if not rows_changed and not requested_overrides:
+            # A read through the legacy edit endpoint still observes CAS and
+            # idempotency, but must not advance the version or rebuild files.
+            record_receipt()
+            return ReviewCommandResult(unchanged=True)
+
         persisted_overrides = self._extract_convert_overrides(content)
+        if not recalculate:
+            # Destination, memo and document edits do not change the ledger.
+            # Keep sparse printed checkpoints and missing bounds as received.
+            effective = {**persisted_overrides, **requested_overrides}
+            if effective.get("closing_balance") is None:
+                effective["closing_balance"] = content.get("closing_balance")
+            if closing_balance is not None:
+                content["closing_balance"] = closing_balance
+            self._apply_convert_overrides_to_content(content, requested_overrides)
+            if rows_changed:
+                content["preview_transactions"] = [asdict(item) for item in preview_rows]
+                content["report_transactions"] = [asdict(item) for item in report_rows]
+            content["updated_at"] = self.now_provider().isoformat()
+            self._refresh_structured_result_content(content, preview_rows=preview_rows, report_rows=report_rows)
+            record_receipt()
+            return ReviewCommandResult(publish_artifacts=True, preview_rows=preview_rows, report_rows=report_rows,
+                                       effective_overrides=effective)
+
         opening_balance_seed = self._resolve_recalculation_opening_balance(
             original_rows=report_rows_raw,
             current_rows=report_rows,
@@ -311,13 +349,10 @@ class ReviewCommandService(LegacyAnalysisState):
         content["report_transactions"] = [asdict(item) for item in report_rows]
         if "ocr_balance_arithmetic_matches" in (content.get("pdf_processing_metrics") or {}):
             content["pdf_processing_metrics"]["ocr_balance_arithmetic_matches"] = 0
-        new_updated_at = self.now_provider().isoformat()
-        content["updated_at"] = new_updated_at
+        content["updated_at"] = self.now_provider().isoformat()
         self._refresh_structured_result_content(content, preview_rows=preview_rows, report_rows=report_rows)
 
-        if operation_id:
-            receipts[operation_id] = {"hash": operation_hash, "updated_at": new_updated_at}
-            content["edit_operations"] = dict(list(receipts.items())[-64:])
+        record_receipt()
         return ReviewCommandResult(publish_artifacts=True, preview_rows=preview_rows, report_rows=report_rows,
                                    effective_overrides=effective_overrides)
 

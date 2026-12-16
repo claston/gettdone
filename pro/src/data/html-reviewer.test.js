@@ -449,17 +449,17 @@ describe("revisor HTML do OFX Simples", () => {
         dom.window.document.querySelector("#closing-balance-input").value,
       ).toBe("");
       download.click();
-      const settingsCall = await vi.waitFor(() => {
-        const call = dom.window.OfxSession.request.mock.calls.find(
-          ([url, init]) =>
-            url.includes("/convert-edits/") && init?.method === "POST",
-        );
-        expect(call).toBeDefined();
-        return call;
-      });
-      const settings = JSON.parse(settingsCall[1].body);
-      expect(settings.opening_balance).toBeNull();
-      expect(settings.closing_balance).toBeNull();
+      await vi.waitFor(() =>
+        expect(dom.window.OfxSession.request).toHaveBeenCalledWith(
+          expect.stringContaining("/convert-report/an_empty"),
+          expect.objectContaining({ method: "GET" }),
+        ),
+      );
+      expect(
+        dom.window.OfxSession.request.mock.calls.some(([url]) =>
+          url.includes("/convert-edits/"),
+        ),
+      ).toBe(false);
       expect(
         dom.window.document
           .querySelector("#download-section")

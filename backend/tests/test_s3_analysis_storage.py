@@ -45,6 +45,7 @@ def test_report_download_without_overrides_does_not_republish_legacy_metadata(tm
         pytest.fail("Read-only downloads must not overwrite a concurrent canonical fence")
     monkeypatch.setattr(client, "put_object", forbidden)
     assert ReportService(storage).get_convert_report_path("an_shared123", file_format).exists()
+    storage.apply_convert_edits("an_shared123", [])
 
 
 def _analysis() -> AnalysisData:

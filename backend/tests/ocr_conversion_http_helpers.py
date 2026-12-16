@@ -54,7 +54,7 @@ def public_client(tmp_path):
 
 
 @contextmanager
-def worker_case(tmp_path, raw, *, filename="synthetic.pdf"):
+def worker_case(tmp_path, raw, *, filename="synthetic.pdf", include_batch_id=False):
     class OriginalStore:
         def load(self, reference):
             return ingest_uploaded_document(reference.filename, raw)
@@ -81,4 +81,4 @@ def worker_case(tmp_path, raw, *, filename="synthetic.pdf"):
                               receive_count=1, lease_owner="synthetic-ocr-worker")
             job = client.get(f"/api/conversion-batches/{batch_id}").json()["jobs"][0]
             assert job["status"] == "completed", job
-            yield client, job
+            yield (client, job, batch_id) if include_batch_id else (client, job)
