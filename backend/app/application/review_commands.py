@@ -235,7 +235,8 @@ class ReviewCommandService(LegacyAnalysisState):
                 rows_changed |= document_number != report_target.document_number
                 preview_target.document_number = report_target.document_number = document_number
 
-        annotations_only = rows_changed and all(str(edit.get("action") or "").strip().lower() == "annotate" for edit in edits)
+        # An explicit clear also initializes review_regions on legacy rows.
+        annotations_only = bool(edits) and all(str(edit.get("action") or "").strip().lower() == "annotate" for edit in edits)
         if annotations_only and all(value is None for value in (opening_balance, closing_balance, bank_branch, account_number, bank_code)):
             # Reviewer geometry must never recalculate balances or regenerate
             # financial artifacts. Versioning/receipts still protect concurrent edits.
