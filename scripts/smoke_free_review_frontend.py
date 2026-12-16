@@ -150,6 +150,33 @@ def main():
                             if case is compound:
                                 expect(page.locator(".review-warning-list")).to_contain_text("Páginas 2: comprovantes")
                                 expect(page.locator(".review-warning-list")).to_contain_text("recomendação de revisão manual")
+                    analysis = {
+                        **compound, "analysis_id": "an_itau_terminal", "opening_balance": None, "closing_balance": None,
+                        "layout_inference_name": "itau_empresas_extrato_completo_tabela_v1",
+                        "document_parts": [{"terminal_comparison": "different"}],
+                        "pdf_processing_metrics": {"balance_bounds_unavailable": 1, "partial_statement": 1},
+                    }
+                    analysis["review_guidance"] = build_pdf_review_guidance(analysis)
+                    page.locator("#file-input").set_input_files({
+                        "name": "terminal.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF"})
+                    page.locator("#convert-btn").click()
+                    for restored in (False, True):
+                        if restored:
+                            page.reload(wait_until="domcontentloaded")
+                        expect(page.locator(".review-warning-title")).to_have_text("Confira o saldo final")
+                        notice = page.locator("#download-section #ofx-balance-notice")
+                        expect(notice).to_be_visible()
+                        expect(notice).to_contain_text("sistemas contábeis")
+                        expect(notice).to_contain_text("Excel ou CSV")
+                        ofx = page.get_by_role("button", name="Baixar OFX", exact=True)
+                        expect(ofx).to_have_attribute("aria-describedby", "ofx-balance-notice")
+                        expect(ofx).to_be_enabled()
+                        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                        # Sample both rectangles in the same frame while the page scrolls to the result.
+                        assert ofx.evaluate("""button => {
+                            const notice = document.getElementById(button.getAttribute('aria-describedby'));
+                            return notice.getBoundingClientRect().bottom <= button.getBoundingClientRect().top;
+                        }""")
                     for category, metrics in (
                         ("validation_incomplete", {"balance_consistency_checked": 1}),
                         ("information", {"financial_controls_validated": 1, "balance_validation_status": "validated",
@@ -175,6 +202,7 @@ def main():
                                 page.reload(wait_until="domcontentloaded")
                             expect(page.locator(".review-warning-title")).to_have_text(analysis["review_guidance"]["title"])
                             expect(page.locator(".review-warning-card")).to_have_attribute("data-review-category", category)
+                            expect(page.locator("#ofx-balance-notice")).to_be_hidden()
                             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Horizontal overflow"
                     assert not errors, errors
                     context.close()

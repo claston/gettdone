@@ -33,7 +33,7 @@ def parse_itau_complete_table(raw, native_pages):
             if page.get("/Annots") or any(operator not in allowed for _, operator in stream.operations):
                 fail("Uma página do extrato Itaú contém dados sem texto legível.")
         pages.append(content)
-    from app.application.parsers.pdf.itau_complete_rows import read_itau_complete_rows
+    from app.application.parsers.pdf.itau_complete_rows import TERMINAL, read_itau_complete_rows
 
     source = read_native_table_source(raw)
     pages = ["\n".join(line.text for line in page.lines) for page in source.pages]
@@ -53,21 +53,27 @@ def parse_itau_complete_table(raw, native_pages):
         fail("O saldo anterior está no meio dos movimentos Itaú.")
     if any(a["date"] > b["date"] for a, b in zip(ordered, ordered[1:])):
         fail("A ordem de datas da tabela Itaú não pode ser confirmada.")
+    terminal = [r for r in ordered if r["control"] and r["label"] == TERMINAL]
+    if terminal and (len(terminal) != 1 or ordered[-1] is not terminal[0] or records[-1] is not terminal[0]):
+        fail("O saldo final Itaú não está no encerramento da tabela.")
     running = opening = openings[0]["value"]
     controls, transaction_days, checks = {}, set(), 0
     for record in ordered[1:]:
         date = record["date"]
         if not period_contains(date, start, end):
             financial_mismatch()
+        if record["control"] and record["label"] == TERMINAL:
+            continue
         if not record["control"]:
-            running += record["value"]
+            if not terminal:
+                running += record["value"]
             transaction_days.add(date)
         else:
             daily = controls.setdefault(date, {})
             if record["label"] in daily:
                 fail("Há saldos Itaú repetidos para a mesma data e categoria.")
             daily[record["label"]] = record["value"]
-            if record["label"] == "SALDO MOVIMENTACAO CONTA":
+            if not terminal and record["label"] == "SALDO MOVIMENTACAO CONTA":
                 checks += 1
                 if running != record["value"]:
                     financial_mismatch()
@@ -78,8 +84,15 @@ def parse_itau_complete_table(raw, native_pages):
             checks += 1
             if daily["SALDO MOVIMENTACAO CONTA"] + daily["SALDO APLIC. AUT."] != daily["SALDO TOTAL DISPONIVEL DIA"]:
                 financial_mismatch()
-    closing = controls[max(transaction_days)]["SALDO MOVIMENTACAO CONTA"]
     rows = [replace(_row(r["page"], r["line"], r["date"], " ".join(" ".join(f.split()) for f in r["fields"]).strip(),
         r["value"], None), source_line_refs=tuple(r["refs"]), source_regions=r["regions"]) for r in records if not r["control"]]
+    if terminal:
+        from app.application.parsers.pdf.itau_terminal_controls import check_terminal_table
+
+        part, comparisons = check_terminal_table(ordered, controls, start, end)
+        return VerifiedStatement(rows, "itau_empresas_extrato_completo_tabela_v1", None, None,
+            partial=not summary_seen, printed_balance_checks=checks + comparisons, candidate_rows=len(rows),
+            balance_checkpoints={}, balance_bounds_unavailable=True), pages, [part]
+    closing = controls[max(transaction_days)]["SALDO MOVIMENTACAO CONTA"]
     return VerifiedStatement(rows, "itau_empresas_extrato_completo_tabela_v1", opening, closing,
-        partial=not summary_seen, printed_balance_checks=checks, candidate_rows=len(rows), balance_checkpoints={}), pages
+        partial=not summary_seen, printed_balance_checks=checks, candidate_rows=len(rows), balance_checkpoints={}), pages, None

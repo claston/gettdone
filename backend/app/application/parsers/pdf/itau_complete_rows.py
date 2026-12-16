@@ -12,6 +12,7 @@ from app.application.source_regions import evidence_regions
 
 _KEYS = ("DATA", "LANCAMENTOS", "RAZAO SOCIAL", "CNPJ/CPF", "VALOR (R$)", "SALDO (R$)")
 _CONTROLS = {"SALDO ANTERIOR", "SALDO MOVIMENTACAO CONTA", "SALDO TOTAL DISPONIVEL DIA", "SALDO APLIC. AUT.", "SDO APLIC AUT MAIS AP"}
+TERMINAL = "SALDO EM CONTA CORRENTE"
 
 
 def _center(item):
@@ -120,7 +121,11 @@ def read_itau_complete_rows(raw, source):
                     fail("Um histórico Itaú entre páginas não pode ser associado.")
                 for field in range(1, 4):
                     fields[field] = " ".join([*(part[field] for _, _, part in pending), fields[field]]).strip()
-            control = upper(fields[1]) in _CONTROLS
+            # The same text in a movement's history does not turn Valor into Saldo.
+            terminal = upper(fields[1]) == TERMINAL and bool(fields[5])
+            if terminal and (pending or fields[2] or fields[3]):
+                fail("Não foi possível distinguir o saldo final de um lançamento Itaú.")
+            control = terminal or upper(fields[1]) in _CONTROLS
             token = fields[5] if control else fields[4]
             if not fields[1] or (fields[4] if control else fields[5]) or not re.fullmatch(rf"[+-]?\s*{NUMBER}", token):
                 fail("Uma linha Itaú está sem descrição, valor ou saldo inequívoco na coluna impressa.")
