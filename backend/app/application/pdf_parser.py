@@ -531,8 +531,15 @@ def _parse_pdf_transactions_strict(
 
         complete_table = parse_itau_complete_table(raw_bytes, native_pages)
         if complete_table is not None:
-            statement, pages = complete_table
-            return _with_parse_observability(_build_verified_statement_result(statement, pages),
+            statement, pages, parts = complete_table
+            result = _build_verified_statement_result(statement, pages)
+            if parts:
+                result = _with_parse_observability(
+                    replace(result, document_parts=parts),
+                    balance_validation_status="review_required",
+                    export_recommendation_reason="combined_cash_investment_balance_not_comparable",
+                )
+            return _with_parse_observability(result,
                 native_text_detected=1, textract_attempted=0, extraction_provider="native_pdf_layout_text")
         from app.application.parsers.pdf.explicit_inactive import read_native_inactive
 

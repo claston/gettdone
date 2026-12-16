@@ -40,6 +40,16 @@ def build_pdf_review_guidance(analysis):
             "printed_totals_differ_from_extracted_movements",
         }
     )
+    if _get(analysis, "layout_inference_name") == "itau_empresas_extrato_completo_tabela_v1":
+        for part in _get(analysis, "document_parts") or []:
+            if _get(part, "terminal_comparison") == "different":
+                return {
+                    "category": "financial_discrepancy",
+                    "title": "Confira o saldo final",
+                    "message": "O saldo final da conta difere do último total diário disponível. "
+                    "Confira no PDF as datas e se cada saldo inclui aplicações automáticas antes de exportar. "
+                    "Os saldos inicial e final da conta não foram confirmados.",
+                }
     if mismatch:
         return {
             "category": "financial_discrepancy",
