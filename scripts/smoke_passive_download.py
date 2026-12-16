@@ -1,0 +1,109 @@
+"""Exercise the Free UI against real local conversion and review HTTP handlers."""
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs, urlparse
+
+from playwright.sync_api import expect
+
+
+def check_passive_download(browser, base, root):
+    from tests.ocr_conversion_http_helpers import public_client
+
+    for case in "BA":
+        fixture = root / "backend/tests/fixtures/rel01" / f"Extrato-{case}.pdf"
+        with TemporaryDirectory() as tmp, public_client(Path(tmp)) as client:
+            page = browser.new_page(viewport={"width": 1440, "height": 980})
+            owner = {"anonymous_fingerprint": f"synthetic-browser-{case}"}
+            writes = []
+            uploads = []
+
+            def intercept(route):
+                request = route.request
+                url = urlparse(request.url)
+                path = url.path
+                if request.resource_type not in {"fetch", "xhr"}:
+                    return route.continue_() if request.url.startswith(base + "/") else route.abort()
+                headers = {"access-control-allow-origin": base, "access-control-allow-credentials": "true",
+                           "access-control-allow-headers": "content-type,x-csrf-token,x-ofx-pro-client",
+                           "access-control-allow-methods": "GET,POST,OPTIONS"}
+                if request.method == "OPTIONS":
+                    return route.fulfill(status=204, headers=headers)
+                if path.endswith("/api/conversions/upload"):
+                    response = client.post(path, data=owner, files={"file": (fixture.name, fixture.read_bytes(), "application/pdf")})
+                    uploads.append(response.json()["analysis"])
+                elif "/convert-edits/" in path:
+                    writes.append(request.post_data_json)
+                    response = client.post(path, params=owner, json=writes[-1])
+                elif "/convert-report/" in path:
+                    response = client.get(path, params={**owner, "format": parse_qs(url.query)["format"][0]})
+                else:
+                    return route.fulfill(status=401 if path.endswith(("/auth/me", "/auth/session/refresh")) else 200,
+                                         headers=headers, json={"items": [], "quota_remaining": 10, "direct_batch_enabled": False})
+                assert response.status_code == 200
+                route.fulfill(headers=headers, content_type=response.headers["content-type"], body=response.content)
+
+            page.route("**/*", intercept)
+            page.goto(base + "/ofx-convert.html", wait_until="domcontentloaded")
+            page.locator("#file-input").set_input_files(fixture)
+            page.locator("#convert-btn").click()
+            rows = page.locator("#review-rows tr")
+            expect(rows).to_have_count(6)
+            metadata = Path(tmp) / "analyses" / uploads[0]["analysis_id"] / "analysis.json"
+            initial = json.loads(metadata.read_text(encoding="utf-8"))
+            opening = page.locator("#opening-balance-input")
+            closing = page.locator("#closing-balance-input")
+            ofx = page.locator("#download-ofx-btn")
+
+            def download(fmt):
+                with page.expect_download() as event:
+                    page.locator(f"#download-{fmt}-btn").click()
+                return event.value.path().read_bytes()
+
+            for restored in (False, True):
+                if restored:
+                    page.reload(wait_until="domcontentloaded")
+                    expect(rows).to_have_count(6)
+                if case == "B":
+                    expect(opening).to_have_value("")
+                    expect(closing).to_have_value("")
+                    expect(page.locator("#review-rows .amount-balance")).to_have_count(0)
+                    expect(page.locator("#ofx-balance-notice")).to_be_visible()
+                    expect(ofx).to_have_attribute("aria-describedby", "ofx-balance-notice")
+                else:
+                    expect(closing).to_have_value("1.335,00")
+                    positions = [row["running_balance"] for row in uploads[0]["preview_transactions"]]
+                    expect(page.locator("#review-rows .amount-balance")).to_have_count(sum(v is not None for v in positions))
+                    expect(page.locator("#ofx-balance-notice")).to_be_hidden()
+                page.get_by_role("button", name="Editar linha", exact=True).first.click()
+                page.get_by_role("button", name="Cancelar edição").click()
+                if os.getenv("REL021_EVIDENCE_DIR") and not restored:
+                    cookies = page.get_by_role("button", name="Recusar opcionais")
+                    if cookies.is_visible():
+                        cookies.click()
+                    page.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
+                    page.screenshot(path=Path(os.environ["REL021_EVIDENCE_DIR"]) / f"Free-{case}.png", full_page=True)
+                content = download("ofx")
+                assert (b"<LEDGERBAL>" in content) == (case == "A")
+                assert download("ofx") == content
+                assert download("excel").startswith(b"PK")
+                assert not writes and json.loads(metadata.read_text(encoding="utf-8")) == initial
+
+            if case == "B":
+                closing.fill("0,00")
+                closing.blur()
+                page.reload(wait_until="domcontentloaded")
+                expect(closing).to_have_value("0,00")
+                expect(opening).to_have_value("")
+                assert b"<BALAMT>0.00" in download("ofx")
+                assert b"<BALAMT>0.00" in download("ofx")
+                assert len(writes) == 1 and writes[0]["closing_balance"] == 0 and "opening_balance" not in writes[0]
+            else:
+                branch = page.locator("#bank-branch-input")
+                branch.fill("3434")
+                branch.blur()
+                assert b"<BRANCHID>3434" in download("ofx")
+                assert len(writes) == 1 and "opening_balance" not in writes[0] and "closing_balance" not in writes[0]
+            page.close()
+    print("Free passive download: A/B, restoration, repeated OFX, Excel, bank-only and explicit zero passed.")

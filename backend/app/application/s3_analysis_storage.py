@@ -197,9 +197,11 @@ class S3AnalysisStorage(TempAnalysisStorage):
     @locked_analysis
     def apply_convert_edits(self, analysis_id: str, edits: list[dict[str, object]], **kwargs) -> dict[str, object]:
         self._materialize_analysis(analysis_id)
-        result = super().apply_convert_edits(analysis_id, edits, **kwargs)
-        self._upload_analysis(analysis_id)
-        return result
+        return super().apply_convert_edits(analysis_id, edits, **kwargs)
+
+    def _commit_review_metadata(self, path: Path, content: dict, *, receipt_only: bool) -> None:
+        super()._commit_review_metadata(path, content, receipt_only=receipt_only)
+        self._upload_analysis(path.parent.name, metadata_only=receipt_only)
 
     def save_reconcile_report(
         self,
@@ -239,11 +241,14 @@ class S3AnalysisStorage(TempAnalysisStorage):
             allow_unowned=allow_unowned,
         )
 
-    def _upload_analysis(self, analysis_id: str) -> None:
+    def _upload_analysis(self, analysis_id: str, *, metadata_only: bool = False) -> None:
         analysis_dir = self._resolve_analysis_dir(analysis_id)
         if not analysis_dir.exists():
             return
-        for path in sorted(analysis_dir.rglob("*"), key=lambda item: item.name == "analysis.json"):
+        paths = [analysis_dir / "analysis.json"] if metadata_only else sorted(
+            analysis_dir.rglob("*"), key=lambda item: item.name == "analysis.json"
+        )
+        for path in paths:
             if not path.is_file():
                 continue
             relative = path.relative_to(analysis_dir).as_posix()

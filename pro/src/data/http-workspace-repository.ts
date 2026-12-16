@@ -393,8 +393,9 @@ export function createHttpWorkspaceRepository(
           rows[serverOrder.indexOf(transaction.id)].source_sequence ?? null,
         sourceSubsequence:
           rows[serverOrder.indexOf(transaction.id)].source_subsequence ?? 0,
-        balance:
-          rows[serverOrder.indexOf(transaction.id)].running_balance ?? null,
+        balance: optionalBalance(
+          rows[serverOrder.indexOf(transaction.id)].running_balance,
+        ),
       }));
     } else {
       context.savedTransactions = transactions;
@@ -736,7 +737,7 @@ export function createHttpWorkspaceRepository(
         );
         return transactions.map((row) => ({
           ...row,
-          balance: savedById.get(row.id)?.balance ?? row.balance,
+          balance: (savedById.get(row.id) ?? row).balance,
         }));
       }
       const operationId = crypto.randomUUID();
@@ -1039,15 +1040,26 @@ function mapConversion({
     reviewWarnings,
     reviewGuidance: analysis?.review_guidance,
     ofxBalanceUnconfirmed:
-      !analysis?.financial_document &&
-      analysis?.pdf_processing_metrics?.balance_bounds_unavailable === 1 &&
-      analysis.closing_balance == null &&
-      analysis.document_parts?.some((part) => !!part?.terminal_comparison),
+      !!analysis &&
+      !!analysisId &&
+      !analysis.financial_document &&
+      !["accounts_payable_report", "bank_receipt", "fiscal_invoice"].includes(
+        analysis.document_type ?? "",
+      ) &&
+      optionalBalance(analysis.closing_balance) === null &&
+      !analysis.preview_transactions?.some((row) => row.statement_account),
     statementBalanceCheck,
     ocrBalanceMatches:
       analysis?.pdf_processing_metrics?.ocr_balance_arithmetic_matches === 1,
     transactions,
   };
+}
+
+function optionalBalance(value: unknown): number | null {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim()))
+    return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function mapTransaction(row: ApiTransaction, index: number): Transaction {
@@ -1080,7 +1092,7 @@ function mapTransaction(row: ApiTransaction, index: number): Transaction {
     documentNumber: row.document_number ?? null,
     credit: amount > 0 ? amount : null,
     debit: amount < 0 ? Math.abs(amount) : null,
-    balance: row.running_balance == null ? null : Number(row.running_balance),
+    balance: optionalBalance(row.running_balance),
     sourcePage: row.source_page ?? null,
     sourceLine: row.source_line ?? null,
     sourceRegions: validSourceRegions(row.source_regions),

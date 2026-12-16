@@ -14,10 +14,8 @@ NODE = shutil.which("node")
 def test_conversion_edit_render_and_download_keep_unavailable_balances_unknown():
     source = (Path(__file__).resolve().parents[2] / "frontend" / "ofx-convert.js").read_text(encoding="utf-8")
     names = ["isNoActivityStatement", "renderKpis", "applyConversionPayload", "buildDisplayedRunningBalances",
-             "buildDerivedSummaryFromRows", "syncOpeningBalanceFromPayload", "syncClosingBalanceFromPayload",
+             "buildDerivedSummaryFromRows", "syncBalancesFromPayload", "hasUnavailableBalanceBounds", "optionalBalance",
              "ensureReviewSession", "runDownloadReport"]
-    if "function hasUnavailableBalanceBounds(" in source:
-        names.append("hasUnavailableBalanceBounds")
     functions = []
     for name in names:
         match = re.search(r"(?m)^  (?:async )?function " + name + r"\(", source)
@@ -29,7 +27,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const noop = () => {};
 const state = { previewRows: [], bankCodeOverride: '341' };
-let sentSettings;
+const requests = [];
 const context = {
   state, URLSearchParams, outputFormat: 'ofx', kpis: {}, bankCodeOptions: [], apiBase: 'http://local',
   hasStatementAccounts: () => false, financialDocument: () => null, isPayablesReport: () => false,
@@ -48,8 +46,8 @@ const context = {
   normalizeDigits: value => String(value || '').replace(/\D/g, ''),
   session: { request: async (url, options) => {
     if (url.endsWith('/auth/me')) return { ok: true };
-    sentSettings = JSON.parse(options.body);
-    throw new Error('Stop after capturing the actual save-before-download request');
+    requests.push(options.method);
+    throw new Error('Stop after capturing the request');
   } },
 };
 vm.createContext(context);
@@ -68,8 +66,7 @@ const analysis = { analysis_id: 'an_test', opening_balance: null, closing_balanc
   assert.equal(JSON.stringify(context.buildDisplayedRunningBalances([{ amount: 1, running_balance: 20 }, { amount: 2 }])), '[20,null]');
   state.openingBalanceOverride = 0;
   state.closingBalanceOverride = 50;
-  context.syncOpeningBalanceFromPayload({ opening_balance: null });
-  context.syncClosingBalanceFromPayload({ closing_balance: null, net_total: 50 });
+  context.syncBalancesFromPayload({ opening_balance: null, closing_balance: null, net_total: 50 });
   assert.equal(state.openingBalanceOverride, null);
   assert.equal(state.closingBalanceOverride, null);
   context.outputFormat = 'csv';
@@ -78,9 +75,16 @@ const analysis = { analysis_id: 'an_test', opening_balance: null, closing_balanc
   state.openingBalanceOverride = 0; // A stale restored view must not send invented bounds.
   state.closingBalanceOverride = 50;
   await context.runDownloadReport('ofx');
-  assert.ok(sentSettings);
-  assert.equal(sentSettings.opening_balance, null);
-  assert.equal(sentSettings.closing_balance, null);
+  assert.deepEqual(requests, ['GET']);
+  for (const missing of [null, undefined, '', '  ']) {
+    const unknown = {...analysis, opening_balance: missing, closing_balance: missing, pdf_processing_metrics: {}};
+    context.applyConversionPayload({analysis: unknown});
+    assert.equal(state.openingBalanceOverride, null);
+    assert.equal(state.closingBalanceOverride, null);
+    assert.equal(JSON.stringify(context.buildDisplayedRunningBalances(unknown.preview_transactions)), '[null,null]');
+    assert.equal(JSON.stringify(context.buildDisplayedRunningBalances([{ amount: 1, running_balance: 20 }, { amount: 2 }])), '[20,null]');
+    assert.equal((context.kpis.innerHTML.match(/Não informado<\/p>/g) || []).length, 2);
+  }
   const known = { ...analysis, opening_balance: 0, closing_balance: 50, pdf_processing_metrics: {} };
   context.applyConversionPayload({ analysis: known });
   assert.equal(state.openingBalanceOverride, 0); // A printed zero is not a missing balance.

@@ -564,6 +564,29 @@ it("preserva regiões de origem ao salvar sem enviá-las como campos editáveis"
   expect(fetcher.mock.calls.at(-1)?.[1]?.body).not.toContain("sourceRegions");
 });
 
+it("mantém saldo desconhecido na revisão sem gravar nem recuperar um valor obsoleto", async () => {
+  const payload = structuredClone(batchPayload);
+  const analysis = payload.jobs[0].result!.analysis;
+  Object.assign(analysis, { closing_balance: null, net_total: 137.5 });
+  Object.assign(analysis.preview_transactions[0], { running_balance: null });
+  Object.assign(analysis.preview_transactions[1], { running_balance: "  " });
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(jsonResponse({}))
+    .mockResolvedValueOnce(jsonResponse(payload));
+  const repository = createHttpWorkspaceRepository({ apiUrl: "/", fetcher });
+  const [conversion] = (await repository.getBatch("batch-real")).conversions;
+  expect(conversion.ofxBalanceUnconfirmed).toBe(true);
+  expect(conversion.transactions.map((row) => row.balance)).toEqual([null, null]);
+  fetcher.mockClear();
+  const saved = await repository.saveTransactions(
+    conversion.id,
+    conversion.transactions.map((row) => ({ ...row, balance: 0 })),
+  );
+  expect(saved?.map((row) => row.balance)).toEqual([null, null]);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 const batchPayload = {
   batch_id: "batch-real",
   status: "completed",

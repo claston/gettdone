@@ -158,6 +158,7 @@
     quotaMode: "conversion",
     quotaRemaining: null,
     quotaLimit: null,
+    pendingSettings: {},
     openingBalanceOverride: null,
     openingBalanceManuallyEdited: false,
     closingBalanceOverride: null,
@@ -243,19 +244,24 @@
     if (downloadCsvBtn) {
       downloadCsvBtn.disabled = isDisabled;
     }
+    updateOfxBalanceNotice();
+    const report = financialDocument(state.analysisSnapshot);
+    if (report && !report.export.available_formats.includes("ofx")) {
+      if (downloadOfxBtn) downloadOfxBtn.disabled = true;
+      if (defaultDownloadBtn && outputFormat === "ofx") defaultDownloadBtn.disabled = true;
+    }
+  }
+
+  function updateOfxBalanceNotice() {
     const analysis = state.analysisSnapshot;
     const report = financialDocument(analysis);
-    if (ofxButton && !report && hasUnavailableBalanceBounds(analysis) && analysis.closing_balance == null &&
-        Array.isArray(analysis.document_parts) && analysis.document_parts.some((part) => part?.terminal_comparison)) {
+    if (ofxButton && analysis && !report && !isPayablesReport(analysis) && !hasStatementAccounts(analysis) &&
+        optionalBalance(state.closingBalanceOverride) === null) {
       downloadSection.querySelector(".download-row").before(ofxBalanceNotice);
       ofxButton.setAttribute("aria-describedby", ofxBalanceNotice.id);
     } else if (ofxBalanceNotice.isConnected) {
       ofxBalanceNotice.remove();
       ofxButton?.removeAttribute("aria-describedby");
-    }
-    if (report && !report.export.available_formats.includes("ofx")) {
-      if (downloadOfxBtn) downloadOfxBtn.disabled = true;
-      if (defaultDownloadBtn && outputFormat === "ofx") defaultDownloadBtn.disabled = true;
     }
   }
 
@@ -1017,8 +1023,9 @@
       quota_mode: state.quotaMode,
       quota_remaining: state.quotaRemaining,
       quota_limit: state.quotaLimit,
-      opening_balance_override: state.openingBalanceOverride,
-      closing_balance_override: state.closingBalanceOverride,
+      pending_settings: state.pendingSettings,
+      opening_balance_override: state.openingBalanceManuallyEdited ? state.openingBalanceOverride : null,
+      closing_balance_override: state.closingBalanceManuallyEdited ? state.closingBalanceOverride : null,
       bank_branch_override: state.bankBranchOverride,
       account_number_override: state.accountNumberOverride,
       bank_code_override: state.bankCodeOverride,
@@ -1146,6 +1153,7 @@
     state.lastChangedRowKind = null;
     state.quotaRemaining = null;
     state.quotaLimit = null;
+    state.pendingSettings = {};
     state.openingBalanceOverride = null;
     state.openingBalanceManuallyEdited = false;
     state.closingBalanceOverride = null;
@@ -1191,11 +1199,15 @@
     return "1";
   }
 
+  function optionalBalance(value) {
+    if (value == null || typeof value === "boolean" || String(value).trim() === "") return null;
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : null;
+  }
+
   function toMoneyInputValue(value) {
-    const numeric = Number(value || 0);
-    if (!Number.isFinite(numeric)) {
-      return "0,00";
-    }
+    const numeric = optionalBalance(value);
+    if (numeric === null) return "";
     return numeric.toLocaleString("pt-BR", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
@@ -1228,6 +1240,7 @@
     }
 
     normalized = normalized.replace(/\./g, "").replace(",", ".");
+    if (!normalized) return null;
     const parsed = Number(normalized);
     if (!Number.isFinite(parsed)) {
       return null;
@@ -1374,25 +1387,15 @@
           netTotal: Number((analysis && analysis.net_total) || 0),
         };
     const pagesConverted = resolveConvertedPages(analysis);
-    const analysisOpeningBalance = Number((analysis && analysis.opening_balance) || 0);
-    const analysisClosingBalance = Number(
-      (analysis && analysis.closing_balance != null ? analysis.closing_balance : derived.netTotal) || 0
-    );
-    const openingBalance = Number.isFinite(Number(state.openingBalanceOverride))
-      ? Number(state.openingBalanceOverride)
-      : analysisOpeningBalance;
-    const closingBalance = Number.isFinite(Number(state.closingBalanceOverride))
-      ? Number(state.closingBalanceOverride)
-      : analysisClosingBalance;
+    const openingBalance = optionalBalance(state.openingBalanceOverride);
+    const closingBalance = optionalBalance(state.closingBalanceOverride);
     const reviewWarningsMarkup = buildReviewWarningsMarkup(analysis);
 
     const inflows = formatCurrency(derived.totalInflows);
     const outflows = formatCurrency(derived.totalOutflows);
     const balancesUnavailable = hasUnavailableBalanceBounds(analysis);
-    const openingBalanceValue = balancesUnavailable || (isNoActivityStatement(analysis) && state.openingBalanceOverride == null && analysis.opening_balance == null)
-      ? "" : toMoneyInputValue(openingBalance);
-    const closingBalanceValue = balancesUnavailable || (isNoActivityStatement(analysis) && state.closingBalanceOverride == null && analysis.closing_balance == null)
-      ? "" : toMoneyInputValue(closingBalance);
+    const openingBalanceValue = balancesUnavailable || openingBalance === null ? "" : toMoneyInputValue(openingBalance);
+    const closingBalanceValue = balancesUnavailable || closingBalance === null ? "" : toMoneyInputValue(closingBalance);
     const isOfxFlow = outputFormat === "ofx";
     const isCreditCardFlow = isOfxFlow && resolveOfxAccountType(analysis) === "credit_card";
     const bankBranchValue = normalizeBankBranchDisplay(state.bankBranchOverride);
@@ -1439,7 +1442,7 @@
         ${
           isOfxFlow
             ? `<p class="kpi-value-editable"><input id="opening-balance-input" class="kpi-edit-input" type="text" inputmode="decimal" placeholder="Não informado" value="${openingBalanceValue}"${balancesUnavailable ? " disabled" : ""} /></p>`
-            : `<p class="kpi-value">${balancesUnavailable ? "Não informado" : formatCurrency(openingBalance)}</p>`
+            : `<p class="kpi-value">${balancesUnavailable || openingBalance === null ? "Não informado" : formatCurrency(openingBalance)}</p>`
         }
       </article>
       <article class="kpi">
@@ -1447,110 +1450,7 @@
         ${
           isOfxFlow
             ? `<p class="kpi-value-editable"><input id="closing-balance-input" class="kpi-edit-input" type="text" inputmode="decimal" placeholder="Não informado" value="${closingBalanceValue}"${balancesUnavailable ? " disabled" : ""} /></p>`
-            : `<p class="kpi-value">${balancesUnavailable ? "Não informado" : formatCurrency(closingBalance)}</p>`
-        }
-      </article>
-    `;
-  }
-
-  function renderKpisLegacy(analysis) {
-    if (isPayablesReport(analysis)) {
-      renderPayablesKpis(analysis);
-      return;
-    }
-    const hasPreviewRows = Array.isArray(state.previewRows) && state.previewRows.length > 0;
-    const derived = hasPreviewRows
-      ? buildDerivedSummaryFromRows(state.previewRows)
-      : {
-          transactionsTotal: Number((analysis && analysis.transactions_total) || 0),
-          totalInflows: Number((analysis && analysis.total_inflows) || 0),
-          totalOutflows: Number((analysis && analysis.total_outflows) || 0),
-          netTotal: Number((analysis && analysis.net_total) || 0),
-        };
-    const pagesConverted = resolveConvertedPages(analysis);
-    const analysisOpeningBalance = Number((analysis && analysis.opening_balance) || 0);
-    const analysisClosingBalance = Number(
-      (analysis && analysis.closing_balance != null ? analysis.closing_balance : derived.netTotal) || 0
-    );
-    const openingBalance = Number.isFinite(Number(state.openingBalanceOverride))
-      ? Number(state.openingBalanceOverride)
-      : analysisOpeningBalance;
-    const closingBalance = Number.isFinite(Number(state.closingBalanceOverride))
-      ? Number(state.closingBalanceOverride)
-      : analysisClosingBalance;
-    const reviewWarningsMarkup = buildReviewWarningsMarkup(analysis);
-    const inflows = formatCurrency(derived.totalInflows);
-    const outflows = formatCurrency(derived.totalOutflows);
-    const openingBalanceValue = toMoneyInputValue(openingBalance);
-    const closingBalanceValue = toMoneyInputValue(closingBalance);
-    const isOfxFlow = outputFormat === "ofx";
-    const isCreditCardFlow = isOfxFlow && resolveOfxAccountType(analysis) === "credit_card";
-    const bankBranchValue = normalizeBankBranchDisplay(state.bankBranchOverride);
-    const accountNumberValue = normalizeAccountDisplay(state.accountNumberOverride);
-    const bankCodeValue = String(state.bankCodeOverride || "").trim();
-    const bankOptionsMarkup = bankCodeOptions.map((item) => {
-      const selected = item.code === bankCodeValue ? " selected" : "";
-      return `<option value="${item.code}"${selected}>${item.label}</option>`;
-    }).join("");
-    const ofxMetaRow = isCreditCardFlow
-      ? `
-      <div class="ofx-meta-row">
-        <p class="kpi-hint">Fatura de cartão detectada</p>
-        <div class="ofx-meta-fields">
-          <p class="kpi-hint">OFX de cartão não precisa de banco, agência ou conta para exportação.</p>
-        </div>
-      </div>
-      `
-      : isOfxFlow
-        ? `
-        <div class="ofx-meta-row">
-          <p class="kpi-hint">Banco, Agência e Conta</p>
-          <div class="ofx-meta-fields">
-            <select id="bank-code-select" class="kpi-edit-input">${bankOptionsMarkup}</select>
-            <input id="bank-branch-input" class="kpi-edit-input" type="text" inputmode="numeric" placeholder="Agência (ex: 1234-5)" value="${bankBranchValue}" />
-            <input id="account-number-input" class="kpi-edit-input" type="text" inputmode="numeric" placeholder="Conta (ex: 123456-7)" value="${accountNumberValue}" />
-          </div>
-        </div>
-        `
-        : "";
-    const inflowsLabel = isCreditCardFlow ? "Pagamentos e creditos" : "Entradas";
-    const outflowsLabel = isCreditCardFlow ? "Despesas" : "Saidas";
-    const openingBalanceLabel = isCreditCardFlow ? "Saldo anterior da fatura" : "Saldo anterior";
-    const closingBalanceLabel = isCreditCardFlow ? "Valor final da fatura" : "Saldo final";
-
-    kpis.innerHTML = `
-      ${reviewWarningsMarkup}
-      ${ofxMetaRow}
-      <article class="kpi">
-        <p class="kpi-label">Transações</p>
-        <p class="kpi-value">${derived.transactionsTotal}</p>
-      </article>
-      <article class="kpi">
-        <p class="kpi-label">Páginas convertidas</p>
-        <p class="kpi-value">${pagesConverted}</p>
-      </article>
-      <article class="kpi">
-        <p class="kpi-label">${inflowsLabel}</p>
-        <p class="kpi-value">${inflows}</p>
-      </article>
-      <article class="kpi">
-        <p class="kpi-label">${outflowsLabel}</p>
-        <p class="kpi-value">${outflows}</p>
-      </article>
-      <article class="kpi">
-        <p class="kpi-label">${openingBalanceLabel}</p>
-        ${
-          isOfxFlow
-            ? `<p class="kpi-value-editable"><input id="opening-balance-input" class="kpi-edit-input" type="text" inputmode="decimal" value="${openingBalanceValue}" /></p>`
-            : `<p class="kpi-value">${formatCurrency(openingBalance)}</p>`
-        }
-      </article>
-      <article class="kpi">
-        <p class="kpi-label">${closingBalanceLabel}</p>
-        ${
-          isOfxFlow
-            ? `<p class="kpi-value-editable"><input id="closing-balance-input" class="kpi-edit-input" type="text" inputmode="decimal" value="${closingBalanceValue}" /></p>`
-            : `<p class="kpi-value">${formatCurrency(closingBalance)}</p>`
+            : `<p class="kpi-value">${balancesUnavailable || closingBalance === null ? "Não informado" : formatCurrency(closingBalance)}</p>`
         }
       </article>
     `;
@@ -1844,12 +1744,7 @@
   }
 
   function getRunningBalanceAmount(row) {
-    const value = row && Object.prototype.hasOwnProperty.call(row, "running_balance") ? row.running_balance : null;
-    if (value === null || value === undefined || value === "") {
-      return null;
-    }
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
+    return optionalBalance(row?.running_balance);
   }
 
   function roundMoney(value) {
@@ -1866,32 +1761,18 @@
     if (isPayablesReport(state.analysisSnapshot) || financialDocument(state.analysisSnapshot)) {
       return (rows || []).map(() => null);
     }
-    const displayed = [];
-    const opening = Number.isFinite(Number(state.openingBalanceOverride))
-      ? Number(state.openingBalanceOverride)
-      : Number(state.analysisSnapshot && state.analysisSnapshot.opening_balance);
-    let cursor = Number.isFinite(opening) ? opening : null;
-
-    for (const row of rows || []) {
-      const explicit = getRunningBalanceAmount(row);
-      if (explicit !== null) {
-        cursor = explicit;
-        displayed.push(explicit);
-        continue;
-      }
-
-      if (cursor === null) {
-        displayed.push(null);
-        continue;
-      }
-
-      const amount = Number(row && row.amount);
-      const safeAmount = Number.isFinite(amount) ? amount : 0;
-      cursor = roundMoney(cursor + safeAmount);
-      displayed.push(cursor);
+    let cursor = optionalBalance(state.openingBalanceOverride);
+    // Preserve sparse checkpoints. A printed position is not an opening
+    // balance for the remaining rows.
+    if (cursor === null || (rows || []).some((row) => getRunningBalanceAmount(row) !== null)) {
+      return (rows || []).map(getRunningBalanceAmount);
     }
-
-    return displayed;
+    return (rows || []).map((row) => {
+      if (row.is_deleted) return null;
+      const amount = optionalBalance(row.amount);
+      cursor = cursor === null || amount === null ? null : roundMoney(cursor + amount);
+      return cursor;
+    });
   }
 
   function buildDerivedSummaryFromRows(rows) {
@@ -1918,36 +1799,16 @@
     };
   }
 
-  function syncOpeningBalanceFromPayload(payload) {
-    if (hasUnavailableBalanceBounds(payload) || hasUnavailableBalanceBounds(state.analysisSnapshot)) {
-      state.openingBalanceOverride = null;
-      return;
-    }
-    if (state.openingBalanceManuallyEdited) {
-      return;
-    }
-    const openingFromPayload = payload && payload.opening_balance != null ? Number(payload.opening_balance) : NaN;
-    if (Number.isFinite(openingFromPayload)) {
-      state.openingBalanceOverride = openingFromPayload;
-    }
-  }
-
-  function syncClosingBalanceFromPayload(payload) {
-    if (hasUnavailableBalanceBounds(payload) || hasUnavailableBalanceBounds(state.analysisSnapshot)) {
-      state.closingBalanceOverride = null;
-      return;
-    }
-    if (state.closingBalanceManuallyEdited) {
-      return;
-    }
-    const closingFromPayload =
-      payload && payload.closing_balance != null
-        ? Number(payload.closing_balance)
-        : payload
-          ? Number(payload.net_total)
-          : NaN;
-    if (Number.isFinite(closingFromPayload)) {
-      state.closingBalanceOverride = closingFromPayload;
+  function syncBalancesFromPayload(payload) {
+    const unavailable = hasUnavailableBalanceBounds(payload) || hasUnavailableBalanceBounds(state.analysisSnapshot);
+    for (const side of ["opening", "closing"]) {
+      const field = side + "_balance";
+      if (!unavailable && !Object.hasOwn(payload, field)) continue;
+      const value = unavailable ? null : optionalBalance(payload[field]);
+      state.analysisSnapshot[field] = value;
+      if (unavailable || !state[side + "BalanceManuallyEdited"]) {
+        state[side + "BalanceOverride"] = value;
+      }
     }
   }
 
@@ -2015,14 +1876,7 @@
       state.analysisSnapshot.total_inflows = Number(payload.total_inflows || state.analysisSnapshot.total_inflows || 0);
       state.analysisSnapshot.total_outflows = Number(payload.total_outflows || state.analysisSnapshot.total_outflows || 0);
       state.analysisSnapshot.net_total = Number(payload.net_total || state.analysisSnapshot.net_total || 0);
-      if (payload.opening_balance != null) {
-        state.analysisSnapshot.opening_balance = Number(payload.opening_balance);
-      }
-      if (payload.closing_balance != null) {
-        state.analysisSnapshot.closing_balance = Number(payload.closing_balance);
-      }
-      syncOpeningBalanceFromPayload(payload);
-      syncClosingBalanceFromPayload(payload);
+      syncBalancesFromPayload(payload);
       state.analysisSnapshot.updated_at = payload.updated_at || state.analysisSnapshot.updated_at || null;
       renderKpis(state.analysisSnapshot);
       markChangedRow(rowId);
@@ -2055,14 +1909,7 @@
       state.analysisSnapshot.total_inflows = Number(payload.total_inflows || state.analysisSnapshot.total_inflows || 0);
       state.analysisSnapshot.total_outflows = Number(payload.total_outflows || state.analysisSnapshot.total_outflows || 0);
       state.analysisSnapshot.net_total = Number(payload.net_total || state.analysisSnapshot.net_total || 0);
-      if (payload.opening_balance != null) {
-        state.analysisSnapshot.opening_balance = Number(payload.opening_balance);
-      }
-      if (payload.closing_balance != null) {
-        state.analysisSnapshot.closing_balance = Number(payload.closing_balance);
-      }
-      syncOpeningBalanceFromPayload(payload);
-      syncClosingBalanceFromPayload(payload);
+      syncBalancesFromPayload(payload);
       state.analysisSnapshot.updated_at = payload.updated_at || state.analysisSnapshot.updated_at || null;
       renderKpis(state.analysisSnapshot);
       markChangedRow(rowId);
@@ -2225,14 +2072,7 @@
         state.analysisSnapshot.total_inflows = Number(payload.total_inflows || state.analysisSnapshot.total_inflows || 0);
         state.analysisSnapshot.total_outflows = Number(payload.total_outflows || state.analysisSnapshot.total_outflows || 0);
         state.analysisSnapshot.net_total = Number(payload.net_total || state.analysisSnapshot.net_total || 0);
-        if (payload.opening_balance != null) {
-          state.analysisSnapshot.opening_balance = Number(payload.opening_balance);
-        }
-        if (payload.closing_balance != null) {
-          state.analysisSnapshot.closing_balance = Number(payload.closing_balance);
-        }
-        syncOpeningBalanceFromPayload(payload);
-        syncClosingBalanceFromPayload(payload);
+        syncBalancesFromPayload(payload);
         state.analysisSnapshot.updated_at = payload.updated_at || state.analysisSnapshot.updated_at || null;
         renderKpis(state.analysisSnapshot);
       }
@@ -2563,14 +2403,21 @@
     if (viewState.updated_at && !state.analysisSnapshot.updated_at) {
       state.analysisSnapshot.updated_at = viewState.updated_at;
     }
-    const restoredOpeningBalance = isNoActivityStatement(analysis) && viewState.opening_balance_override == null
-      ? NaN : Number(viewState.opening_balance_override);
-    const restoredClosingBalance = isNoActivityStatement(analysis) && viewState.closing_balance_override == null
-      ? NaN : Number(viewState.closing_balance_override);
-    state.openingBalanceOverride = Number.isFinite(restoredOpeningBalance) ? restoredOpeningBalance : null;
-    state.openingBalanceManuallyEdited = Number.isFinite(restoredOpeningBalance);
-    state.closingBalanceOverride = Number.isFinite(restoredClosingBalance) ? restoredClosingBalance : null;
-    state.closingBalanceManuallyEdited = Number.isFinite(restoredClosingBalance);
+    // Old sessions persisted display defaults as overrides without user intent.
+    const pending = viewState.pending_settings;
+    state.pendingSettings = {};
+    for (const field of ["bank_branch", "account_number", "bank_code"]) {
+      if (pending?.[field] != null) state.pendingSettings[field] = pending[field];
+    }
+    const canRestore = pending && !hasUnavailableBalanceBounds(analysis);
+    for (const side of ["opening", "closing"]) {
+      const field = side + "_balance";
+      const value = canRestore ? optionalBalance(viewState[field + "_override"]) : null;
+      state[side + "BalanceManuallyEdited"] = value !== null;
+      state[side + "BalanceOverride"] = value;
+      if (value !== null && optionalBalance(pending[field]) !== null) state.pendingSettings[field] = value;
+    }
+    syncBalancesFromPayload(analysis);
     state.bankBranchOverride = normalizeBankBranchDisplay(viewState.bank_branch_override || "");
     state.accountNumberOverride = normalizeAccountDisplay(viewState.account_number_override || "");
     state.bankCodeOverride = resolveInitialBankCode(analysis, viewState.bank_code_override || "");
@@ -2844,18 +2691,12 @@
     state.processingId = payload.processing_id || analysis.analysis_id;
     state.conversionIdentityType = payload.identity_type || null;
     state.analysisSnapshot = { ...analysis };
+    state.pendingSettings = {};
     state.openingBalanceManuallyEdited = false;
-    state.openingBalanceOverride = Number(analysis.opening_balance != null ? analysis.opening_balance : 0);
-    if (isNoActivityStatement(analysis) && analysis.opening_balance == null) state.openingBalanceOverride = null;
     state.closingBalanceManuallyEdited = false;
-    state.closingBalanceOverride = Number(
-      analysis.closing_balance != null ? analysis.closing_balance : analysis.net_total || 0
-    );
-    if (isNoActivityStatement(analysis) && analysis.closing_balance == null) state.closingBalanceOverride = null;
-    if (hasUnavailableBalanceBounds(analysis)) {
-      state.openingBalanceOverride = null;
-      state.closingBalanceOverride = null;
-    }
+    state.openingBalanceOverride = null;
+    state.closingBalanceOverride = null;
+    syncBalancesFromPayload(analysis);
     state.bankBranchOverride = normalizeBankBranchDisplay(analysis.bank_branch || "");
     state.accountNumberOverride = normalizeAccountDisplay(analysis.account_number || "");
     state.bankCodeOverride = resolveInitialBankCode(analysis, "");
@@ -3440,15 +3281,9 @@
         query.set("bank_code", bankCode);
         query.set("bank_branch", branch);
         query.set("account_number", account);
-      } else if (requestedFormat === "ofx" && !isPayablesReport(state.analysisSnapshot) && !hasStatementAccounts(state.analysisSnapshot)) {
-        const openingBalance = hasUnavailableBalanceBounds(state.analysisSnapshot) || (isNoActivityStatement(state.analysisSnapshot) && state.openingBalanceOverride == null)
-          ? NaN : Number(state.openingBalanceOverride);
-        const closingBalance = hasUnavailableBalanceBounds(state.analysisSnapshot) || (isNoActivityStatement(state.analysisSnapshot) && state.closingBalanceOverride == null)
-          ? NaN : Number(state.closingBalanceOverride);
-        const isCreditCardFlow = resolveOfxAccountType(state.analysisSnapshot) === "credit_card";
-        const bankBranch = isCreditCardFlow ? "" : normalizeDigits(state.bankBranchOverride);
-        const accountNumber = isCreditCardFlow ? "" : normalizeDigits(state.accountNumberOverride);
-        const bankCode = isCreditCardFlow ? "" : normalizeDigits(state.bankCodeOverride || "").slice(0, 3);
+      } else if (requestedFormat === "ofx" && !isPayablesReport(state.analysisSnapshot) &&
+          !hasStatementAccounts(state.analysisSnapshot) && Object.keys(state.pendingSettings).length) {
+        const settings = { ...state.pendingSettings };
         const settingsQuery = buildIdentityQueryParams();
         const settingsResponse = await session.request(`${apiBase}/convert-edits/${downloadConfig.targetId}?${settingsQuery.toString()}`, {
           method: "POST",
@@ -3458,11 +3293,7 @@
           body: JSON.stringify({
             edits: [],
             expected_updated_at: state.analysisSnapshot ? state.analysisSnapshot.updated_at || null : null,
-            opening_balance: Number.isFinite(openingBalance) ? Number(openingBalance.toFixed(2)) : null,
-            closing_balance: Number.isFinite(closingBalance) ? Number(closingBalance.toFixed(2)) : null,
-            bank_branch: bankBranch || null,
-            account_number: accountNumber || null,
-            bank_code: bankCode || null,
+            ...settings,
           }),
         });
         if (!settingsResponse.ok) {
@@ -3473,10 +3304,12 @@
           return;
         }
         const settingsPayload = await settingsResponse.json().catch(() => ({}));
-        if (settingsPayload && typeof settingsPayload.updated_at === "string" && state.analysisSnapshot) {
-          state.analysisSnapshot.updated_at = settingsPayload.updated_at;
-          persistCurrentViewState();
+        if (downloadConfig.targetId !== state.processingId) return;
+        for (const [field, value] of Object.entries(settings)) {
+          if (state.pendingSettings[field] === value) delete state.pendingSettings[field];
         }
+        if (settingsPayload?.updated_at) state.analysisSnapshot.updated_at = settingsPayload.updated_at;
+        persistCurrentViewState();
       }
       const url = `${downloadConfig.endpoint}?${query.toString()}`;
       const response = await session.request(url, {
@@ -3674,6 +3507,9 @@
     if (target.id === "bank-branch-input") {
       state.bankBranchOverride = normalizeBankBranchDisplay(target.value);
       target.value = state.bankBranchOverride;
+      const digits = normalizeDigits(state.bankBranchOverride);
+      if (digits) state.pendingSettings.bank_branch = digits;
+      else delete state.pendingSettings.bank_branch;
       persistCurrentViewState();
       setStatus("Agência atualizada para o próximo download OFX.", "success");
       return;
@@ -3681,12 +3517,18 @@
     if (target.id === "account-number-input") {
       state.accountNumberOverride = normalizeAccountDisplay(target.value);
       target.value = state.accountNumberOverride;
+      const digits = normalizeDigits(state.accountNumberOverride);
+      if (digits) state.pendingSettings.account_number = digits;
+      else delete state.pendingSettings.account_number;
       persistCurrentViewState();
       setStatus("Conta atualizada para o próximo download OFX.", "success");
       return;
     }
     if (target.id === "bank-code-select") {
       state.bankCodeOverride = normalizeDigits(target.value).slice(0, 3);
+      const digits = normalizeDigits(state.bankCodeOverride);
+      if (digits) state.pendingSettings.bank_code = digits;
+      else delete state.pendingSettings.bank_code;
       persistCurrentViewState();
       setStatus(
         state.bankCodeOverride
@@ -3700,15 +3542,12 @@
       const parsed = parsePtBrMoney(target.value);
       if (parsed === null) {
         setStatus("Saldo anterior inválido. Use formato como 56.276,06", "error");
-        target.value = toMoneyInputValue(
-          Number.isFinite(Number(state.openingBalanceOverride))
-            ? Number(state.openingBalanceOverride)
-            : Number((state.analysisSnapshot && state.analysisSnapshot.opening_balance) || 0),
-        );
+        target.value = toMoneyInputValue(state.openingBalanceOverride);
         return;
       }
       state.openingBalanceOverride = parsed;
       state.openingBalanceManuallyEdited = true;
+      state.pendingSettings.opening_balance = roundMoney(parsed);
       target.value = toMoneyInputValue(parsed);
       persistCurrentViewState();
       renderRows();
@@ -3721,21 +3560,13 @@
     const parsed = parsePtBrMoney(target.value);
     if (parsed === null) {
       setStatus("Saldo final inválido. Use formato como 56.276,06", "error");
-      target.value = toMoneyInputValue(
-        Number.isFinite(Number(state.closingBalanceOverride))
-          ? Number(state.closingBalanceOverride)
-          : Number(
-              (state.analysisSnapshot &&
-                (state.analysisSnapshot.closing_balance != null
-                  ? state.analysisSnapshot.closing_balance
-                  : state.analysisSnapshot.net_total)) ||
-                0
-            ),
-      );
+      target.value = toMoneyInputValue(state.closingBalanceOverride);
       return;
     }
     state.closingBalanceOverride = parsed;
     state.closingBalanceManuallyEdited = true;
+    state.pendingSettings.closing_balance = roundMoney(parsed);
+    updateOfxBalanceNotice();
     target.value = toMoneyInputValue(parsed);
     persistCurrentViewState();
     setStatus("Saldo final atualizado para o próximo download OFX.", "success");

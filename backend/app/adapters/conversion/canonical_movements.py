@@ -400,9 +400,16 @@ class PostgresMovementRepository:
             if mark_reviewed:
                 content["updated_at"] = content["reviewed_at"] = now.isoformat()
             else:
-                service.apply(content, deepcopy(edits), **overrides,
+                command = service.apply(content, deepcopy(edits), **overrides,
                     **({'expected_updated_at': content['updated_at'], 'operation_id': operation_id}
                        if overrides.get('document_type') else {}))
+                if command.unchanged:
+                    # Acknowledge the operation on the existing version. Do not
+                    # invalidate review, movement revisions or published files.
+                    response = self._record_operation(conn, scope, operation_id, request_hash, channel, content,
+                                                      before_metadata, before_metadata)
+                    self._unexpired(conn, scope)
+                    return response
             rows = content["report_transactions"]
             financial_change = (any(patch.get("action", "update") != "annotate" for patch in edits)
                                 or any(overrides.get(key) is not None for key in ("opening_balance", "closing_balance", "document_type")))
@@ -486,19 +493,23 @@ class PostgresMovementRepository:
                 raise AnalysisEditConflictError
             snapshot = self._snapshot(conn, updated)
             self._project(conn, scope, snapshot, source)
-            response = {**service._edit_result(scope.analysis_id, snapshot, operation_id),
-                        "reviewed_at": snapshot.get("reviewed_at"),
-                        "version": updated["version"], "movement_versions": snapshot["movement_versions"],
-                        "movement_ids": snapshot["movement_ids"], "authority": "postgres_v1"}
-            conn.execute(f"""INSERT INTO {self.p}movement_operations
-                (analysis_id,operation_id,request_hash,actor_id,channel,version,response,metadata_change)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
-                (scope.analysis_id, operation_id, request_hash, scope.actor_id, channel, updated["version"],
-                 Jsonb(response), Jsonb({"before": before_metadata, "after": self._metadata(content),
-                                        **({"reason": correction_reason} if correction_reason else {})})))
+            response = self._record_operation(conn, scope, operation_id, request_hash, channel, snapshot,
+                                              before_metadata, self._metadata(content), correction_reason)
             self._hook("before_commit")
             self._unexpired(conn, scope)
         self._hook("after_commit")
+        return response
+
+    def _record_operation(self, conn, scope, operation_id, request_hash, channel, snapshot, before, after, reason=""):
+        response = {**ReviewCommandService._edit_result(scope.analysis_id, snapshot, operation_id),
+                    "reviewed_at": snapshot.get("reviewed_at"),
+                    "version": snapshot["version"], "movement_versions": snapshot["movement_versions"],
+                    "movement_ids": snapshot["movement_ids"], "authority": "postgres_v1"}
+        conn.execute(f"""INSERT INTO {self.p}movement_operations
+            (analysis_id,operation_id,request_hash,actor_id,channel,version,response,metadata_change)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (scope.analysis_id, operation_id, request_hash, scope.actor_id, channel, snapshot["version"],
+             Jsonb(response), Jsonb({"before": before, "after": after, **({"reason": reason} if reason else {})})))
         return response
 
     def artifact(self, scope, *, version=None):

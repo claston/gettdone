@@ -358,12 +358,15 @@ class TempAnalysisStorage(LegacyAnalysisState):
             operation_id=operation_id,
             **({'document_type': document_type, 'actor_id': actor_id} if document_type is not None else {}),
         )
-        if result.replayed:
+        if result.replayed or (result.unchanged and not operation_id):
             return self._edit_result(analysis_id, content, operation_id)
         if result.publish_artifacts:
             self._publish_review_artifacts(analysis_dir, content, result)
-        self._write_metadata(metadata_path, content)
+        self._commit_review_metadata(metadata_path, content, receipt_only=result.unchanged)
         return self._edit_result(analysis_id, content, operation_id)
+
+    def _commit_review_metadata(self, path: Path, content: dict, *, receipt_only: bool) -> None:
+        self._write_metadata(path, content)
 
     def _publish_review_artifacts(self, analysis_dir: Path, content: dict, result: ReviewCommandResult) -> None:
         report_rows, preview_rows = result.report_rows, result.preview_rows

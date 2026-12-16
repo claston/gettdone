@@ -307,6 +307,16 @@ def test_stale_generation_cannot_publish(database, tmp_path):
     assert repository.artifact(scope) is None
 
 
+def test_empty_save_confirms_same_version_without_republishing(database):
+    repository, scope, *_ = database
+    enroll(database)
+    before = repository.read(scope)
+    result = repository.apply(scope, [], expected_version=before["version"], operation_id="empty-save", channel="pro")
+    assert result["version"] == before["version"]
+    assert repository.read(scope) == before
+    assert repository.confirm(scope, "empty-save") == result
+
+
 def test_legacy_adapter_timestamp_and_missing_version(database):
     from app.adapters.conversion.canonical_review import CanonicalReviewAdapter
 

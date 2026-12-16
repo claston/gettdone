@@ -91,7 +91,8 @@ it.each([
   ["matches_same_day_cash", null, true],
   ["unknown", null, true],
   ["different", 0, false],
-  [undefined, null, false],
+  [undefined, null, true],
+  [undefined, 0, false],
 ] as const)(
   "avisa antes do OFX para controle %s e saldo %s",
   (comparison, closing, warned) => {
@@ -100,7 +101,7 @@ it.each([
         file_type: "pdf",
         document_parts: comparison ? [{ terminal_comparison: comparison }] : [],
         closing_balance: closing,
-        pdf_processing_metrics: { balance_bounds_unavailable: 1 },
+        pdf_processing_metrics: { balance_bounds_unavailable: comparison ? 1 : 0 },
       },
       { analysis_id: "a", batch_id: "b", job_id: "j", filename: "teste.pdf" },
     );
