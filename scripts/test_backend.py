@@ -1,4 +1,4 @@
-"""Run the complete backend suite with a bounded memory budget and retained timings."""
+"""Run the backend suite or plan a partial development check by filename."""
 import argparse
 import ctypes
 import hashlib
@@ -9,12 +9,123 @@ import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
+from collections import defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def git(*args):
+    try:
+        result = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, check=True)
+    except subprocess.CalledProcessError as exc:
+        detail = exc.stderr.decode("utf-8", errors="replace").strip() or f"exit {exc.returncode}"
+        raise ValueError(f"Cannot plan impacted tests: git {' '.join(args)} failed: {detail}") from exc
+    except OSError as exc:
+        raise ValueError(f"Cannot run Git to plan impacted tests: {exc}") from exc
+    return result.stdout.decode("utf-8", errors="surrogateescape")
+
+
+def changed_files(base):
+    # Compare each layer separately so a local edit cannot mask a committed change.
+    fork = git("merge-base", "--", base, "HEAD").strip()
+    changed = set()
+    for revisions in [(fork, "HEAD"), ("--cached", "HEAD"), ()]:
+        # Treat renames as deletion + addition to cover both module families.
+        changed.update(git("diff", "--name-only", "--no-renames", "-z", *revisions, "--").split("\0"))
+    changed.update(git("ls-files", "--others", "--exclude-standard", "-z").split("\0"))
+    changed.discard("")
+    return fork, sorted(changed)
+
+
+def global_input(path):
+    return (
+        path.as_posix() in {"scripts/test_backend.py", "scripts/test-backend.ps1"}
+        or path.name in {"conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini",
+                         "setup.py", "Pipfile", "Pipfile.lock", "poetry.lock", "uv.lock", "pdm.lock",
+                         "package.json", "package-lock.json"}
+        or path.name.startswith(("requirements", "constraints"))
+        or "requirements" in path.parts
+    )
+
+
+def select_tests(changed, explicit):
+    files = git("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "backend/tests")
+    modules = {
+        name: Path(name).stem for name in files.split("\0")
+        if name.endswith(".py") and (Path(name).name.startswith("test_") or name.endswith("_test.py"))
+        and (ROOT / name).is_file()
+    }
+    reasons = defaultdict(list)
+    unmatched, global_changes = [], []
+    for name in changed:
+        path = Path(name)
+        if global_input(path):
+            global_changes.append(name)
+        if name in modules:
+            reasons[name].append("changed test")
+            continue
+        matched = False
+        if path.suffix == ".py" and not name.startswith("backend/tests/"):
+            for module, stem in modules.items():
+                if stem in (f"test_{path.stem}", f"{path.stem}_test"):
+                    reasons[module].append(f"exact: {name}")
+                elif stem.startswith(f"test_{path.stem}_"):
+                    reasons[module].append(f"family: {name}")
+                else:
+                    continue
+                matched = True
+        if not matched:
+            unmatched.append(name)
+
+    for arg in sorted(set(explicit)):
+        filename, separator, node = arg.partition("::")
+        module = (ROOT / filename).resolve().relative_to(ROOT).as_posix()
+        if module not in modules:
+            raise ValueError(f"Expected a backend test file or node ID with --impacted: {arg}")
+        reasons[module + separator + node].append("explicit")
+    # A selected module or class already covers its explicitly requested nodes.
+    selected = {}
+    for key in sorted(reasons):
+        if "::" in key and any(key.startswith(parent + "::") for parent in selected):
+            continue
+        selected[key] = reasons[key]
+    return selected, unmatched, global_changes
+
+
+def plan_impact(base, explicit, explain):
+    started = time.perf_counter()
+    fork, changed = changed_files(base)
+    selected, unmatched, global_changes = select_tests(changed, explicit)
+    count = len({key.partition("::")[0] for key in selected})
+    elapsed = time.perf_counter() - started
+    print(f"Impact: base={base} ({fork[:12]}) changed={len(changed)} modules={count} planning={elapsed:.3f}s")
+    print("Partial selection by filename only; full suite required before delivery.")
+    if global_changes:
+        print("Global changes:", ", ".join(global_changes))
+    if unmatched:
+        print("Unmatched:", ", ".join(unmatched))
+    if explain:
+        for key, reasons in selected.items():
+            print(f"  {key} <- {', '.join(reasons)}")
+    return list(selected)
+
+
+def print_impact_result(report, exit_code):
+    try:
+        cases = ET.parse(report / "junit.xml").findall(".//testcase")
+        skipped = sum(case.find("skipped") is not None for case in cases)
+    except (ET.ParseError, OSError):
+        print(f"Impact: pytest exit={exit_code}, JUnit unavailable, skipped=unknown")
+        return
+    state = "partial pass" if len(cases) > skipped else "no tests executed"
+    if exit_code:
+        state = "unsuccessful"
+    print(f"Impact: {state}, pytest exit={exit_code}, skipped={skipped} (including xfail, see JUnit)")
 
 
 def available_memory_mb():
@@ -94,13 +205,30 @@ def cleanup_temp(path, temp_root):
 
 
 def run(argv=None, *, execute=subprocess.run):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--workers", default=os.getenv("PYTEST_WORKERS", "auto"), help="auto (default) or an explicit process count")
     parser.add_argument("--report-dir", type=Path, default=ROOT / "tmp" / "test-runs")
+    parser.add_argument("--impacted", action="store_true", help="select related tests plus any explicit test files or node IDs")
+    parser.add_argument("--base", help="Git reference for --impacted (default: origin/main)")
+    parser.add_argument("--dry-run", action="store_true", help="show impact plan without running pytest")
+    parser.add_argument("--explain", action="store_true", help="explain each inclusion in the impact plan")
     options, pytest_args = parser.parse_known_args(argv)
+    if not options.impacted and (options.base is not None or options.dry_run or options.explain):
+        parser.error("--base, --dry-run and --explain require --impacted")
     owned = ("--basetemp", "--junitxml", "--junit-xml", "-n", "--numprocesses")
     if any(arg.split("=", 1)[0] in owned or arg.startswith("-n") for arg in pytest_args):
         parser.error("Use --workers and --report-dir; the runner owns worker count, temporary storage and JUnit output")
+    if options.impacted:
+        base_ref = options.base if options.base is not None else "origin/main"
+        pytest_args = plan_impact(base_ref, pytest_args, options.explain)
+        if not pytest_args:
+            print("Impact: empty selection, pytest not run.")
+            return 5
+        if options.dry_run:
+            if not options.explain:
+                print(*pytest_args, sep="\n")
+            print("Impact: dry-run, pytest not run.")
+            return 0
     memory = available_memory_mb()
     workers = choose_workers(options.workers, cpu_count=os.cpu_count(), available_mb=memory)
     temp_root = Path(tempfile.gettempdir()).resolve()
@@ -113,8 +241,9 @@ def run(argv=None, *, execute=subprocess.run):
         command = [sys.executable, "-m", "pytest", "-q", "-n", str(workers if workers > 1 else 0),
                    "--dist=worksteal", "--durations=20", "--junitxml", str(report / "junit.xml"), "--basetemp", str(base),
                    *pytest_args]
+        selection = "impacted (partial)" if options.impacted else pytest_args or "complete suite"
         print(f"Backend tests: {workers} process(es); available memory: {memory} MiB; "
-              f"selection: {pytest_args or 'complete suite'}", flush=True)
+              f"selection: {selection}", flush=True)
         print(f"Results: {report}", flush=True)
         if options.workers != "auto" and workers > choose_workers("auto", cpu_count=os.cpu_count(), available_mb=memory):
             print("Explicit worker override exceeds the automatic memory budget.", flush=True)
@@ -131,6 +260,8 @@ def run(argv=None, *, execute=subprocess.run):
                       "exit_code": exit_code, "elapsed_seconds": round(time.perf_counter() - started, 3)}
             try:
                 (report / "run.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+                if options.impacted:
+                    print_impact_result(report, exit_code)
             finally:
                 cleanup_temp(base, temp_root)
 

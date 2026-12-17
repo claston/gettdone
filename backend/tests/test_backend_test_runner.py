@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -105,3 +106,144 @@ def test_pytest_arguments_cannot_override_runner_memory_or_cleanup_configuration
     with pytest.raises(SystemExit) as error:
         runner.run(args, execute=lambda *a, **kw: pytest.fail("must fail before starting pytest"))
     assert error.value.code == 2
+
+
+@pytest.fixture
+def checkout(tmp_path, monkeypatch):
+    # TemporaryDirectory handles read-only Git objects on Windows before runner cleanup.
+    with tempfile.TemporaryDirectory(dir=tmp_path) as directory:
+        yield init_checkout(Path(directory).resolve(), tmp_path, monkeypatch)
+
+
+def init_checkout(root, tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "ROOT", root)
+    monkeypatch.setattr(runner.tempfile, "gettempdir", lambda: str(tmp_path))
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+    git("init", "-b", "main")
+    git("config", "user.email", "runner@example.invalid")
+    git("config", "user.name", "Runner")
+    git("config", "commit.gpgsign", "false")
+    for name in ("app/pdf.py", "app/old.py", "app/gone.py", "tests/test_pdf.py", "tests/test_pdf_bank.py",
+                 "tests/test_pdfx.py", "tests/test_old.py", "tests/test_new.py", "tests/test_gone.py",
+                 "tests/test_extra.py", "tests/test_deleted.py"):
+        path = root / "backend" / name
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.touch()
+    git("add", ".")
+    git("commit", "-m", "base")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("switch", "-c", "task")
+    return root, git
+
+
+def never_execute(*args, **kwargs):
+    pytest.fail("planning must not start pytest")
+
+
+def test_dry_run_uses_fork_point_and_all_local_layers(checkout, capsys):
+    root, git = checkout
+    git("switch", "main")
+    (root / "unrelated.txt").touch()
+    git("add", ".")
+    git("commit", "-m", "upstream")
+    git("switch", "task")
+    (root / "backend/app/pdf.py").write_text("changed")
+    git("commit", "-am", "task")
+    git("mv", "backend/app/old.py", "backend/app/new.py")
+    (root / "backend/app/gone.py").unlink()
+    (root / "backend/tests/test_deleted.py").unlink()
+    (root / "backend/tests/test_extra.py").write_text("changed")
+    (root / "backend/tests/test_fresh.py").touch()
+    (root / "sem par ç.md").touch()
+    assert runner.run(["--impacted", "--dry-run", "--base", "main", "--explain"], execute=never_execute) == 0
+    output = capsys.readouterr().out
+    assert "base=main" in output and "changed=8" in output and "modules=7" in output
+    assert "planning=" in output and "dry-run" in output and "full suite required" in output
+    assert "unrelated" not in output and "test_pdfx" not in output
+    assert "test_pdf.py <- exact" in output and "test_pdf_bank.py <- family" in output
+    for stem in ("old", "new", "gone", "extra", "fresh"):
+        assert f"test_{stem}.py <-" in output
+    assert "test_deleted.py" in output and "test_deleted.py <-" not in output
+    assert "sem par ç.md" in output
+    assert not (root / "tmp").exists()
+
+
+@pytest.mark.parametrize("args", [[], ["--dry-run"]])
+def test_empty_impact_is_never_success(checkout, capsys, args):
+    assert runner.run(["--impacted", *args], execute=never_execute) == 5
+    assert "empty" in capsys.readouterr().out
+
+
+def test_invalid_base_aborts_even_with_an_explicit_test(checkout):
+    with pytest.raises(ValueError, match="missing-ref"):
+        runner.run(["--impacted", "--base", "missing-ref", "backend/tests/test_pdf.py"], execute=never_execute)
+
+
+def test_unmatched_only_is_reported_without_starting_the_full_suite(checkout, capsys):
+    root, _ = checkout
+    (root / "backend/app/indirect.py").touch()
+    assert runner.run(["--impacted"], execute=never_execute) == 5
+    assert "Unmatched: backend/app/indirect.py" in capsys.readouterr().out
+
+
+def test_explicit_only_dry_run_deduplicates_class_and_method(checkout, capsys):
+    cls = "backend/tests/test_pdf.py::TestPdf"
+    assert runner.run(["--impacted", "--dry-run", cls + "::test_page", cls], execute=never_execute) == 0
+    output = capsys.readouterr().out
+    assert output.count(cls) == 1 and "::test_page" not in output
+    assert "changed=0 modules=1" in output
+
+
+def test_all_skipped_is_not_a_partial_pass(tmp_path, capsys):
+    (tmp_path / "junit.xml").write_text("<testsuites><testsuite><testcase><skipped/></testcase></testsuite></testsuites>")
+    runner.print_impact_result(tmp_path, 0)
+    output = capsys.readouterr().out
+    assert "skipped=1" in output and "partial pass" not in output
+
+
+def test_dry_run_without_impact_never_reaches_pytest():
+    with pytest.raises(SystemExit) as error:
+        runner.run(["--dry-run"], execute=never_execute)
+    assert error.value.code == 2
+
+
+def test_global_inputs_are_reported_even_with_matches(checkout, capsys):
+    root, _ = checkout
+    names = ["pytest.ini", "backend/tests/conftest.py", "scripts/test-backend.ps1", "scripts/test_backend.py",
+             "backend/requirements-runtime.txt", "backend/pyproject.toml"]
+    (root / "scripts").mkdir()
+    for name in names:
+        (root / name).touch()
+    (root / "backend/tests/test_fresh.py").touch()
+    assert runner.run(["--impacted", "--dry-run"], execute=never_execute) == 0
+    output = capsys.readouterr().out
+    assert "full suite required" in output
+    assert all(name in output.split("Global changes:")[1].splitlines()[0] for name in names)
+
+
+@pytest.mark.parametrize("code", [0, 1, 5])
+def test_impact_combines_explicit_and_automatic_tests_once(checkout, capsys, code):
+    root, _ = checkout
+    (root / "backend/app/pdf.py").write_text("changed")
+    pdf = "backend/tests/test_pdf.py"
+    extra = "backend/tests/test_extra.py::test_example"
+
+    def execute(command, **kwargs):
+        assert command[-3:] == [extra, pdf, "backend/tests/test_pdf_bank.py"]
+        assert command.count(pdf) == command.count(extra) == 1
+        assert "--impacted" not in command
+        Path(command[command.index("--junitxml") + 1]).write_text(
+            '<testsuites><testsuite tests="2" skipped="1"><testcase/><testcase><skipped/></testcase></testsuite></testsuites>'
+        )
+        return subprocess.CompletedProcess(command, code)
+
+    assert runner.run(["--impacted", pdf, extra, extra, pdf + "::test_case"], execute=execute) == code
+    output = capsys.readouterr().out
+    assert "origin/main" in output and "modules=3" in output and "skipped=1" in output
+    assert ("partial pass" in output) == (code == 0)
+    report = json.loads(next((root / "tmp/test-runs").glob("*/run.json")).read_text())
+    assert report["exit_code"] == code
+    assert not list(root.parent.glob("gettdone-pytest-run-*"))

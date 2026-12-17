@@ -2,6 +2,37 @@
 
 Execute `scripts/test-backend.ps1` na raiz do checkout, ou `python scripts/test_backend.py` com o ambiente virtual do projeto ativado. Sem filtros, o runner solicita a suíte completa, incluindo os testes `pdf_golden` e `real_http`. Dependências opcionais continuam usando os critérios de skip dos próprios testes.
 
+## Seleção durante o desenvolvimento (HE-08.2)
+
+Com o ambiente virtual ativo, use os mesmos argumentos no Python ou no wrapper PowerShell.
+
+```sh
+python scripts/test_backend.py --impacted --dry-run
+python scripts/test_backend.py --impacted --dry-run --explain
+python scripts/test_backend.py --impacted
+python scripts/test_backend.py --impacted --base origin/main backend/tests/test_review_regions.py
+python scripts/test_backend.py
+```
+
+- Atualize a referência local antes de planejar. O runner usa o ancestral comum de `HEAD` e `origin/main` (ou `--base REF`), sem buscar dados na rede. Soma os caminhos dos commits, do índice, das edições locais e dos novos arquivos não ignorados. Uma renomeação conta pelos dois caminhos.
+- Entram os testes novos e alterados em `backend/tests`, além de arquivos ou IDs explícitos como `backend/tests/test_pdf_parser.py::test_nome`. Para `modulo.py`, procura `test_modulo.py`, `test_modulo_*.py` e `modulo_test.py`. Um módulo inteiro já inclui seus casos. Para outros filtros do pytest, use o modo convencional.
+- `--dry-run` lista a seleção sem coletar ou executar testes nem criar relatórios. `--explain` mostra cada motivo. Plano vazio retorna 5 e base inválida retorna 2. A execução mantém o código do pytest. Confira os casos ignorados no JUnit, cuja contagem de skips inclui xfail.
+- Confira `Unmatched` e acrescente casos de efeitos indiretos. Mudanças globais, como configuração, dependências, runner e `conftest.py`, aparecem em `Global changes`. **Sempre execute a suíte completa sem filtros antes da entrega**, inclusive após aprovação parcial. Valide também os fluxos afetados fora do pytest.
+
+### Retrospectiva com dados sintéticos
+
+Planos em worktrees isolados, sem caminhos explícitos. Os números comparam o primeiro commit e o último de cada PR contra a mesma base. As quatro primeiras linhas medem seleção, sem inferir aprovação dos testes.
+
+| PR | Base | Inicial → final | Módulos | Limite observado |
+| --- | --- | --- | --- | --- |
+| #706 | `e914690` | `131972c` → `e88d4c6` | 1 → 2 | O teste de colunas Unicred entrou por ter mudado. Não houve par para `native_unicred_grid.py`. |
+| #707 | `1f1f6fa` | `7fb518e` → `8c27d6f` | 36 → 37 | A família do parser inclui Unicred. Como na #706, o plano inicial não cobre a verificação de compatibilidade dos PDFs na CI. |
+| #715 | `df9122f` | `a5ef820` → `43dfb9a` | 39 → 39 | Inclui controles do Itaú. Faltam pares diretos para `itau_complete_rows.py` e `itau_complete_table.py`. Não executa o frontend. |
+| #716 | `1fc8fa2` | `39aef7e` → `ca95fd1` | 6 → 6 | `review_commands.py` não selecionou `test_review_command_service.py` nem `test_review_regions.py`. Executados à parte, os dois casos falharam em `39aef7e` e passaram em `30b4ce0`. |
+| #717 | `9df37e2` | `fd9f717` → `4ff157b` | 45 → 45 | Cinco caminhos sem par, inclusive `grouped_controls.py`. A mudança em `pdf_parser.py` incluiu as oito regressões registradas e revelou mais uma. |
+
+Na #717, o pytest registrou 499 sucessos e nove falhas na candidata. Oito ocorreram em `test_pdf_parser.py` (cinco de escolha do leitor e três de abertura) e uma em `test_pdf_parser_itau_examples.py` (aplicações e sinal negativo). Os mesmos nove IDs passaram na base e na correção, com 509 sucessos na seleção corrigida. O planejamento local levou de 0,245 a 0,399 s nos dez planos iniciais e finais.
+
 ## Paralelismo e resultados
 
 - `--workers auto` é o padrão. Reserva 512 MiB e estima 640 MiB por worker, com limite de quatro processos e da quantidade de CPUs. É uma estimativa conservadora, não um limite imposto de memória.
