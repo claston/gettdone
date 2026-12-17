@@ -45,7 +45,13 @@ def test_new_formats_preserve_every_amount_and_validate_controls(pages, amounts,
     assert [t.amount for t in result.transactions] == amounts
     assert result.parse_metrics["verified_opening_balance"] == opening
     assert result.parse_metrics["verified_closing_balance"] == closing
-    assert result.parse_metrics["financial_controls_validated"] == 1
+    if pages == [inter_page()]:
+        assert result.parse_metrics["derived_opening_balance"] == 100
+        assert result.parse_metrics["balance_validation_status"] == "opening_inferred_from_posting"
+        assert result.parse_metrics["balance_consistency_checked"] == 2
+        assert result.parse_metrics["financial_controls_validated"] == 0
+    else:
+        assert result.parse_metrics["financial_controls_validated"] == 1
     assert result.parse_metrics["balance_consistency_failed"] == 0
     assert all(t.source_page and t.source_line for t in result.canonical_transactions)
 

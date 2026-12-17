@@ -69,7 +69,8 @@ class ConversionPipeline:
         reconcile_transactions: ReconciliationFunction = default_reconcile_transactions,
         classifier: Callable[..., DocumentClassification] = classify_document,
         document_type_classifier: Callable[..., DocumentTypeClassification] = classify_document_type,
-        resolve_opening_balance: Callable[[list[TransactionRow], str | None, str | None], float | None] | None = None,
+        resolve_opening_balance: Callable[[list[TransactionRow], str | None, str | None],
+                                          float | None | tuple[float | None, bool]] | None = None,
         is_balance_metadata_row: Callable[[list[TransactionRow], int], bool] | None = None,
         resolve_closing_balance: Callable[[list[TransactionRow], float | None, str | None], float | None] | None = None,
         build_pdf_processing_metrics: Callable[..., dict[str, int | float | str] | None] | None = None,
@@ -231,11 +232,12 @@ class ConversionPipeline:
             warning_types=transaction_warning_types,
             running_balances=transaction_running_balances,
         )
-        opening_balance = self.resolve_opening_balance(
+        resolved = self.resolve_opening_balance(
             metadata_candidate_rows,
             extracted_text,
             layout_inference_name,
         )
+        opening_balance, from_posting = resolved if isinstance(resolved, tuple) else (resolved, False)
         if parse_metrics and parse_metrics.get("selected_parser") == "layout_specific_itau_monthly_native":
             # Its cover balance includes automatic investments; the native parser
             # independently validates and exposes the current-account balances.
@@ -378,6 +380,20 @@ class ConversionPipeline:
                 "printed_summary_balance_mismatch" in row.warnings for row in selected_canonical_transactions):
             statement_check = statement_balance_check(opening_balance, total_inflows, total_outflows,
                 closing_balance, len(transactions), net_yield=(parse_metrics or {}).get("printed_net_yield"))
+        # Provenance survives a later manual edit independently of the outcome
+        # of the available comparisons, including a mismatch or partial coverage.
+        opening_source = None
+        if opening_balance is not None and extension == "pdf" and parse_metrics:
+            opening_source = parse_metrics.get("opening_inferred_from")
+            if (not opening_source and from_posting and "printed_opening_balance" not in parse_metrics
+                    and "native_cash_opening_balance" not in parse_metrics
+                    and "verified_opening_balance" not in parse_metrics):
+                opening_source = "posting"
+            if opening_source and (parse_metrics.get("export_recommendation") == "safe_to_export"
+                                   or parse_metrics.get("financial_controls_validated")):
+                parse_metrics = dict(parse_metrics, financial_controls_validated=0, export_recommendation="review_recommended",
+                                     balance_validation_status=f"opening_inferred_from_{opening_source}",
+                                     export_recommendation_reason=f"opening_inferred_from_{opening_source}")
         total_volume = round(sum(abs(item.amount) for item in transactions), 2)
         inflow_count = sum(1 for item in transactions if item.amount > 0)
         outflow_count = sum(1 for item in transactions if item.amount < 0)
@@ -433,6 +449,7 @@ class ConversionPipeline:
             opening_balance=opening_balance,
             closing_balance=closing_balance,
             statement_balance_check=statement_check,
+            original_opening_inferred_from=opening_source,
             bank_name=bank_name,
             bank_branch=bank_branch,
             account_number=account_number,

@@ -72,7 +72,7 @@ def _english(pages, kind):
     closing = header("Current Balance", signed=True)
     rows.sort(key=lambda r: r.transaction.date)
     opening = closing - credits + debits
-    return VerifiedStatement(rows, kind, opening, closing, opening_inferred=True, candidate_rows=int(expected[1]))
+    return VerifiedStatement(rows, kind, opening, closing, opening_inferred_from="closing", candidate_rows=int(expected[1]))
 
 
 def _short_date(raw, start, end):

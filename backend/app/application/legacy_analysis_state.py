@@ -228,6 +228,7 @@ class LegacyAnalysisState:
             opening_balance=float(content["opening_balance"]) if content.get("opening_balance") is not None else None,
             closing_balance=float(content["closing_balance"]) if content.get("closing_balance") is not None else None,
             statement_balance_check=parse_balance_check(content.get("statement_balance_check")),
+            original_opening_inferred_from=content.get("original_opening_inferred_from"),
             bank_name=str(content.get("bank_name") or "").strip() or None,
             bank_branch=str(content.get("bank_branch") or "").strip() or None,
             account_number=str(content.get("account_number") or "").strip() or None,

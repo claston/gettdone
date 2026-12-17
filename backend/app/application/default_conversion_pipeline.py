@@ -39,11 +39,7 @@ def build_default_conversion_pipeline(
 ) -> ConversionPipeline:
     return ConversionPipeline(
         parser=parser or ParsingService(),
-        resolve_opening_balance=lambda rows, extracted_text, layout_inference_name: _resolve_opening_balance(
-            rows,
-            extracted_text=extracted_text,
-            layout_name=layout_inference_name,
-        ),
+        resolve_opening_balance=_opening_with_origin,
         is_balance_metadata_row=_is_balance_metadata_row,
         resolve_closing_balance=lambda rows, opening_balance, layout_inference_name: _resolve_closing_balance(
             rows,
@@ -80,6 +76,23 @@ def _resolve_opening_balance(
     extracted_text: str | None = None,
     layout_name: str | None = None,
 ) -> float | None:
+    return _opening_with_origin(rows, extracted_text, layout_name)[0]
+
+
+def _opening_with_origin(rows, extracted_text, layout_name) -> tuple[float | None, bool]:
+    observed = _read_opening_balance(rows, extracted_text, layout_name)
+    if observed is not None or layout_name == BRADESCO_CARD_WEB_LAYOUT:
+        return observed, False
+    if layout_name == BRADESCO_EMPRESAS_LAYOUT:
+        opening = resolve_bradesco_period_opening(rows)
+    elif resolve_descending_running_balance(rows, layout_name=layout_name):
+        return None, False
+    else:
+        opening = opening_from_posting(rows)
+    return opening, opening is not None
+
+
+def _read_opening_balance(rows, extracted_text, layout_name) -> float | None:
     if layout_name in WISE_CURRENCIES and not rows:
         return float(extract_wise_metadata(extracted_text or "").closing_balance)
     if layout_name == BRADESCO_CARD_WEB_LAYOUT:
@@ -142,12 +155,7 @@ def _resolve_opening_balance(
                 return round(float(raw_amount), 2)
             except ValueError:
                 continue
-    if layout_name == BRADESCO_EMPRESAS_LAYOUT:
-        return resolve_bradesco_period_opening(rows)
-    descending = resolve_descending_running_balance(rows, layout_name=layout_name)
-    if descending:
-        return None
-    return opening_from_posting(rows)
+    return None
 
 
 def _resolve_closing_balance(

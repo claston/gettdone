@@ -230,6 +230,7 @@ def annotate_balance_consistency(
     *,
     balance_checkpoints: dict[int, float] | None = None,
 ) -> tuple[int, int]:
+    """Count arithmetic comparisons and mismatches, never independent confirmations."""
     checked_count = 0
     failed_count = 0
     previous_balance_row: CanonicalTransaction | None = None

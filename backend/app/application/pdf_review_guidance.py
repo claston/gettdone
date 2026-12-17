@@ -3,16 +3,27 @@ import re
 from math import isfinite
 
 from app.application.conversion_quality import assess_conversion_quality
+from app.application.parsers.pdf.statement_review import BALANCE_DEPENDENCIES, INFERRED_AMOUNTS
 
 
 def _get(value, key, default=None):
     return value.get(key, default) if isinstance(value, dict) else getattr(value, key, default)
 
 
+def review_metrics(analysis):
+    """Carry the original inference through the existing review reason on reload."""
+    metrics = _get(analysis, "pdf_processing_metrics")
+    source = _get(analysis, "original_opening_inferred_from")
+    if (source in {"posting", "closing"} and isinstance(metrics, dict)
+            and metrics.get("export_recommendation_reason") in {"low_confidence_band", "medium_confidence_band"}):
+        return {**metrics, "export_recommendation_reason": f"opening_inferred_from_{source}"}
+    return metrics
+
+
 def build_pdf_review_guidance(analysis):
     if _get(analysis, "file_type") != "pdf" or _get(analysis, "financial_document") is not None:
         return None
-    metrics = _get(analysis, "pdf_processing_metrics") or {}
+    metrics = review_metrics(analysis) or {}
 
     def metric(key, default=0):
         return _get(metrics, key, default) or default
@@ -26,6 +37,10 @@ def build_pdf_review_guidance(analysis):
         if not _get(row, "is_deleted", False):
             warnings.update(_get(row, "warning_types", []) or [])
     reason = metric("export_recommendation_reason", "")
+    dependent = warnings & BALANCE_DEPENDENCIES
+    original_source = _get(analysis, "original_opening_inferred_from")
+    inferred_opening = next((code for code in (f"opening_inferred_from_{original_source}", reason, metric("balance_validation_status", ""))
+                             if code in {"opening_inferred_from_posting", "opening_inferred_from_closing"}), None)
     comparison = _get(analysis, "statement_balance_check")
     located = _located_details(analysis, rows)
     mismatch = bool(
@@ -89,7 +104,7 @@ def build_pdf_review_guidance(analysis):
         )
     ) or (metric('statement_rows_expected') > 0 and
           (metric('statement_rows_parsed') < metric('statement_rows_expected') or metric('statement_row_coverage_rate', 1) < 1))
-    contextual = contextual or metric('balance_validation_status', '') == 'review_required' or any(
+    contextual = contextual or inferred_opening or metric('balance_validation_status', '') == 'review_required' or any(
         _get(part, 'requires_review', False) for part in (_get(analysis, 'document_parts') or []))
     if (not shared and not warnings and not contextual and not located
             and metric("export_recommendation", "") != "review_recommended"):
@@ -136,8 +151,16 @@ def build_pdf_review_guidance(analysis):
         details.append('O período completo não foi confirmado no documento; confira as datas inicial e final.')
     if 'statement_blocks_not_contiguous' in warnings:
         details.append('Os blocos têm lacunas, períodos sobrepostos ou saldos sem continuidade confirmada.')
-    if reason == 'opening_inferred_from_closing' or metric('balance_validation_status', '') == 'opening_inferred_from_closing':
-        details.append('O saldo inicial foi inferido a partir do fechamento; confira o saldo impresso no documento.')
+    if inferred_opening == "opening_inferred_from_closing":
+        details.append("O saldo inicial foi inferido a partir do fechamento. Confira os lançamentos do período no PDF.")
+    elif inferred_opening:
+        details.append("O saldo inicial foi inferido a partir de um saldo posterior. Confira os lançamentos anteriores no PDF.")
+    if dependent:
+        if dependent & INFERRED_AMOUNTS:
+            details.append("Na leitura original, usamos a diferença entre os saldos para estimar o valor ou o sinal "
+                           "de um ou mais lançamentos. Confira os lançamentos indicados no PDF antes de exportar.")
+        else:
+            details.append("Na leitura original, estimamos um saldo a partir dos lançamentos. Confira o saldo no PDF.")
     if metric('opening_balance_ambiguous'):
         details.append('O saldo inicial tem mais de uma interpretação possível e precisa ser conferido.')
     if metric('balance_bounds_unavailable') or reason == 'no_printed_balance_controls':
@@ -145,12 +168,16 @@ def build_pdf_review_guidance(analysis):
     if reason == "unverified_visual_recovery":
         details.append("A leitura por OCR foi concluída, mas sua validação financeira está incompleta.")
     # Counts describe their original, limited scope. Neither one proves a global balance.
-    if "financial_validation_failed" not in warnings:
+    if not dependent and not inferred_opening and "financial_validation_failed" not in warnings:
         if metric("balance_consistency_checked"):
-            details.append(f"Na leitura original, {metric('balance_consistency_checked')} verificações entre saldos conferiram.")
+            count = metric("balance_consistency_checked")
+            details.append("Na leitura original, uma verificação entre saldos conferiu." if count == 1 else
+                           f"Na leitura original, {count} verificações entre saldos conferiram.")
         elif metric("printed_balance_checks"):
             details.append(f"Na leitura original, foram conferidos {metric('printed_balance_checks')} controles impressos.")
-    if (metric("balance_consistency_checked") or metric("printed_balance_checks")) and "financial_validation_failed" not in warnings:
+    if dependent or inferred_opening:
+        details.append("Os mesmos saldos usados no cálculo não confirmam o resultado de forma independente.")
+    elif (metric("balance_consistency_checked") or metric("printed_balance_checks")) and "financial_validation_failed" not in warnings:
         details.append("Essas verificações não certificam o saldo global nem a cobertura completa do período. Confira os limites no PDF.")
     else:
         details.append(

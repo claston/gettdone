@@ -9,6 +9,16 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 
+it.each(["amount_inferred_from_balances", "amount_sign_from_printed_balances"])(
+  "localiza a estimativa por saldo no campo financeiro (%s)",
+  (code) => {
+    expect(reviewFields([code], -100)).toEqual(["debit"]);
+    expect(reviewFields([code], 100)).toEqual(["credit"]);
+    expect(reviewWarningText([code])).toContain("diferença entre os saldos");
+    expect(reviewWarningText([code])).toContain("PDF");
+  },
+);
+
 it("Free renderiza 42 linhas sem alertas repetidos e conserva uma divergência localizada", () => {
   const source = readFileSync(
     resolve(process.cwd(), "../frontend/ofx-convert.js"),

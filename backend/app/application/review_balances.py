@@ -5,6 +5,7 @@ from json import dumps
 
 from app.application.balance_checks import parse_balance_check, statement_balance_check
 from app.application.normalization.balance import calculate_running_balances, resolve_descending_running_balance
+from app.application.pdf_review_guidance import review_metrics
 
 _REVIEW_METRICS = ("balance_validation_status", "financial_controls_validated", "export_recommendation",
                    "export_recommendation_reason", "ocr_balance_arithmetic_matches")
@@ -53,7 +54,7 @@ def batch_balance_projection(content):
     # Canonical storage projects its own snapshot in the SQL transaction.
     if content.get("authority") == "postgres_v1" or not supports_statement_review(content):
         return {}
-    metrics = content["pdf_processing_metrics"]
+    metrics = review_metrics(content)
     return {"document_parts": content.get("document_parts", []),
             "pdf_processing_metrics": {k: metrics[k] for k in _REVIEW_METRICS if k in metrics}}
 

@@ -149,6 +149,8 @@ def test_santander_available_summary_stays_in_cash_without_a_printed_zero_debit_
     result = pdf_parser._parse_scanned_pdf_with_textract_text_pages(source)
     assert [t.amount for t in result.transactions] == [5000, 200, 200, 200]
     assert result.parse_metrics["financial_controls_validated"] == 1
+    assert result.parse_metrics["verified_opening_balance"] == .76
+    assert result.parse_metrics["verified_closing_balance"] == 5600.76
     assert result.parse_metrics["selected_parser"] == "layout_specific_santander_ocr_columns"
     assert result.source_extraction == source
 

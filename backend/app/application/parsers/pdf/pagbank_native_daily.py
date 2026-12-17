@@ -70,5 +70,5 @@ def parse_pagbank_native_daily(source):
     if not rows or opening is None or not closed:
         fail("O extrato PagBank não tem controles diários suficientes.")
     rows[0] = replace(rows[0], warnings=[*rows[0].warnings, "manual_review_recommended"])
-    return VerifiedStatement(rows, "pagbank_native_daily_cash_v1", opening, running, opening_inferred=True,
+    return VerifiedStatement(rows, "pagbank_native_daily_cash_v1", opening, running, opening_inferred_from="closing",
         printed_balance_checks=checks, candidate_rows=len(rows), balance_checkpoints={})

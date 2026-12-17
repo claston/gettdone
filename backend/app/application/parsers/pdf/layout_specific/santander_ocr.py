@@ -349,5 +349,9 @@ def parse_santander_ocr(extraction):
             source_line_refs=tuple(dict.fromkeys((cell.page.page_number, cell.ref) for cell in row.witnesses)),
         )
         parsed.append(replace(result, warnings=row.warnings))
-    return parsed, {"financial_controls_validated": 1, "ocr_amounts_recovered_from_summary": len(recovered),
+    # _read_movements requires both dated positions in the cash table and
+    # compares them with the summary. Keep them instead of re-deriving an
+    # opening from the first posting when the summary uses a different label.
+    return parsed, {"financial_controls_validated": 1, "verified_opening_balance": float(controls["opening"]),
+                    "verified_closing_balance": float(controls["closing"]), "ocr_amounts_recovered_from_summary": len(recovered),
                     "ocr_off_row_marks_excluded": len(marks), "omitted_zero_debit_control_confirmed": int(omitted_zero_debit)}

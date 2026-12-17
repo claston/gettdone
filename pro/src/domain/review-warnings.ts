@@ -27,6 +27,10 @@ export function requiresDocumentReview(conversion: Conversion): boolean {
 export function reviewWarningText(warnings: readonly string[]): string {
   if (warnings.includes("balance_consistency_failed"))
     return "Saldo não confere. Confira o valor deste lançamento e os saldos de referência no PDF.";
+  if (warnings.some((code) => inferredAmounts.has(code)))
+    return "Na leitura original, estimamos o valor ou o sinal pela diferença entre os saldos. Confira o valor e se é uma entrada ou saída no PDF.";
+  if (warnings.some((code) => inferredBalances.has(code)))
+    return "Estimamos o saldo a partir dos lançamentos. Confira o saldo e o sinal no PDF.";
   if (
     warnings.includes("shared_operation_reference") &&
     warnings.every((code) =>
@@ -50,15 +54,29 @@ export const ocrFieldWarnings = new Set([
   "ocr_amount_confidence_unconfirmed",
 ]);
 
+const inferredAmounts = new Set([
+  "amount_inferred_from_balances",
+  "amount_sign_from_printed_balances",
+  "native_amount_recovered_from_balances",
+  "ocr_amount_recovered_from_balances",
+]);
+
+const inferredBalances = new Set([
+  "ocr_balance_recovered_from_context",
+  "ocr_balance_sign_validated_from_ledger",
+  "balance_indicator_from_independent_controls",
+]);
+
 export function reviewFields(
   warnings: readonly string[],
   amount: number,
 ): TransactionField[] {
   const fields = new Set<TransactionField>();
   for (const code of fieldReviewWarnings(warnings)) {
-    if (code === "balance_consistency_failed") fields.add("balance");
+    if (code === "balance_consistency_failed" || inferredBalances.has(code))
+      fields.add("balance");
     else if (code === "ocr_date_confidence_unconfirmed") fields.add("date");
-    else if (code === "ocr_amount_confidence_unconfirmed")
+    else if (code === "ocr_amount_confidence_unconfirmed" || inferredAmounts.has(code))
       fields.add(amount >= 0 ? "credit" : "debit");
     else {
       fields.add("description");

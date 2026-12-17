@@ -10,6 +10,35 @@ from app.application.parsers.pdf.statement_completeness import validate_statemen
 
 _CONTROL_WARNINGS = ContextVar("statement_control_warnings", default=None)
 
+# These transformations consumed the ledger equation. Unlike a simultaneous
+# check against an independent printed total, repeating it adds no evidence.
+INFERRED_AMOUNTS = frozenset({
+    "amount_inferred_from_balances", "amount_sign_from_printed_balances",
+    "native_amount_recovered_from_balances", "ocr_amount_recovered_from_balances",
+})
+BALANCE_DEPENDENCIES = INFERRED_AMOUNTS | {
+    "ocr_balance_recovered_from_context", "ocr_balance_sign_validated_from_ledger",
+    "balance_indicator_from_independent_controls",
+}
+
+
+def review_balance_dependencies(result):
+    canonical = result.canonical_transactions or []
+    if ("derived_opening_balance" in result.parse_metrics and canonical and not any(row.warnings for row in canonical)):
+        # Quality consumers also use warning counts. This is document-level
+        # evidence, not a suspected error on the first movement.
+        canonical = [replace(canonical[0], warnings=["manual_review_recommended"]), *canonical[1:]]
+        return replace(result, canonical_transactions=canonical,
+                       parse_metrics={**result.parse_metrics, **build_canonical_quality_metrics(canonical)})
+    if not any(BALANCE_DEPENDENCIES.intersection(row.warnings) for row in canonical):
+        return result
+    metrics = dict(result.parse_metrics)
+    metrics.update(financial_controls_validated=0, confidence_band="low", export_recommendation="review_recommended")
+    if metrics.get("balance_validation_status") not in (
+            "review_required", "opening_inferred_from_posting", "opening_inferred_from_closing"):
+        metrics.update(balance_validation_status="review_required", export_recommendation_reason="balance_dependent_inference")
+    return replace(result, parse_metrics=metrics)
+
 
 @contextmanager
 def statement_review_scope():
@@ -46,6 +75,7 @@ def document_period_unavailable():
 
 
 def apply_statement_review(result, *, validation_failed=False):
+    result = review_balance_dependencies(result)
     observed = _CONTROL_WARNINGS.get() or []
     validation_failed = (validation_failed or bool(result.parse_metrics.get("statement_validation_failed"))
                          or "financial_validation_failed" in observed)

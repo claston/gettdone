@@ -43,7 +43,7 @@ def parse_reviewed_native(raw, pages):
         ):
             return None
         source = replace(source, pages=[split_native_columns(p, [0.14, 0.23, 0.50, 0.70, 0.84]) for p in source.pages])
-        return replace(parse_stone_credit_debit(source), opening_inferred=True), source
+        return parse_stone_credit_debit(source), source
     kind = None
     if all(marker in text for marker in ("OUVIDORIA CREDISIS", "SALDO FINAL", "SALDOS EM")):
         kind = "credisis"

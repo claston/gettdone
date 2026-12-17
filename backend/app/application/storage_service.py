@@ -63,10 +63,13 @@ class TempAnalysisStorage(LegacyAnalysisState):
         )
 
         json_path = analysis_dir / "analysis.json"
+        metadata = asdict(data)
+        if data.original_opening_inferred_from is None:
+            metadata.pop("original_opening_inferred_from")
         json_path.write_text(
             json.dumps(
                 {
-                    **asdict(data),
+                    **metadata,
                     "created_at": now.isoformat(),
                     "updated_at": updated_at,
                     "expires_at": expires_at.isoformat(),

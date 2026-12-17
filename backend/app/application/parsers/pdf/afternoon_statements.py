@@ -106,7 +106,8 @@ def _inter(pages, kind):
         running = balance
     if not rows:
         fail()
-    return VerifiedStatement(rows, kind, opening, running, printed_balance_checks=len(rows))
+    return VerifiedStatement(rows, kind, opening, running, opening_inferred_from="posting",
+                             printed_balance_checks=len(rows) - 1)
 
 
 def _descending(pages, kind):

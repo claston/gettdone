@@ -113,3 +113,4 @@ class AnalysisData:
     document_parts: list[dict[str, object]] = field(default_factory=list)
     financial_document: dict | None = None
     statement_balance_check: BalanceCheck | None = None
+    original_opening_inferred_from: str | None = None

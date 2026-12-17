@@ -1566,6 +1566,8 @@ def _parse_pdf_transactions_from_page_texts_strict(
 
 
 def _build_verified_statement_result(statement, pages):
+    from app.application.parsers.pdf.statement_review import review_balance_dependencies
+
     if statement.blocks:
         from app.application.parsers.pdf.statement_blocks import combine_verified_blocks
 
@@ -1588,13 +1590,15 @@ def _build_verified_statement_result(statement, pages):
         statement.rows[0] = replace(statement.rows[0], warnings=[*statement.rows[0].warnings, "scheduled_transactions_excluded"])
     if statement.opening_ambiguity_reason:
         statement.rows[0] = replace(statement.rows[0], warnings=[*statement.rows[0].warnings, "opening_balance_ambiguous"])
+    inferred = f"opening_inferred_from_{statement.opening_inferred_from}" if statement.opening_inferred_from else None
     result = _build_pdf_parse_result(
         parsed_rows=statement.rows, layout=PdfLayoutInference(statement.layout, .99, False),
         layout_profile=None, selected_parser=("layout_specific_modern_accounts"
                                              if statement.layout == "sicredi_extrato_conta_corrente_moderno_movimentacoes_v1"
                                              else "layout_specific_verified_statement" if statement.opening is not None
                                              else "layout_specific_signed_report"),
-        parser_selection_reason=("explicit_signs_printed_closing_and_derived_opening" if statement.opening_inferred
+        parser_selection_reason=("explicit_signs_printed_closing_and_derived_opening" if statement.opening_inferred_from == "closing"
+                                 else "printed_position_and_derived_opening" if inferred
                                  else "explicit_amount_roles_and_all_printed_ledger_controls_validated"
                                  if statement.opening is not None else "explicit_signs_and_complete_dated_row_coverage"),
         inline_decision="not_applicable_layout_specific", tabular_decision="not_applicable_layout_specific",
@@ -1605,40 +1609,43 @@ def _build_verified_statement_result(statement, pages):
         tabular_candidates_count=0, tabular_transactions_count=0, columnar_candidates_count=0,
         columnar_transactions_count=0,
         balance_checkpoints=(statement.balance_checkpoints if statement.balance_checkpoints is not None
-                             else {0: float(statement.opening)} if statement.opening is not None else {}),
+                             else {0: float(statement.opening)} if statement.opening is not None and not inferred else {}),
     )
     controls = (dict(verified_opening_balance=float(statement.opening), verified_closing_balance=float(statement.closing))
                 if statement.opening is not None and statement.closing is not None else {})
-    if controls and statement.balances_are_printed and not statement.opening_inferred and not statement.opening_ambiguity_reason:
+    if controls and statement.balances_are_printed and not inferred and not statement.opening_ambiguity_reason:
         controls.update(printed_opening_balance=float(statement.opening), printed_closing_balance=float(statement.closing))
     if statement.layout in {"bb_cash_rende_facil_combined_v1", "itau_empresas_cash_combined_positions_v1"}:
         return _with_parse_observability(result, financial_controls_validated=0, balance_bounds_unavailable=1,
             balance_validation_status="combined_cash_investment_not_comparable",
             export_recommendation="review_recommended", export_recommendation_reason="combined_cash_investment_balance_not_comparable")
-    return _with_parse_observability(result, **controls,
+    result = _with_parse_observability(result, **controls,
         **(dict(confidence_band="high", export_recommendation="safe_to_export",
                 export_recommendation_reason="complete_movement_section_and_printed_controls_validated")
            if controls and statement.layout == "sicredi_extrato_conta_corrente_moderno_movimentacoes_v1"
-           and not statement.partial else {}),
-        **({"derived_opening_balance": float(statement.opening)}
-           if statement.opening_inferred and statement.opening is not None else {}),
+           and not statement.partial and not inferred else {}),
+        **({"derived_opening_balance": float(statement.opening), "opening_inferred_from": statement.opening_inferred_from,
+            "confidence_band": "low"}
+           if inferred and statement.opening is not None else {}),
         **({"balance_bounds_unavailable": 1} if statement.balance_bounds_unavailable else {}),
-        financial_controls_validated=int(bool(controls) and not statement.opening_inferred and not statement.opening_ambiguity_reason),
+        financial_controls_validated=int(bool(controls) and not inferred and not statement.opening_ambiguity_reason),
         opening_balance_ambiguous=int(bool(statement.opening_ambiguity_reason)),
         opening_balance_ambiguity_reason=statement.opening_ambiguity_reason,
-        balance_validation_status=("opening_inferred_from_closing" if statement.opening_inferred
+        balance_validation_status=(inferred if inferred
                                    else statement.opening_ambiguity_reason if statement.opening_ambiguity_reason
                                    else "validated" if controls else "not_available"),
         **(dict(export_recommendation="review_recommended", export_recommendation_reason=(
-                "opening_inferred_from_closing" if statement.opening_inferred else "partial_statement" if statement.partial
+                inferred if inferred else "partial_statement" if statement.partial
                 else "no_printed_balance_controls" if not controls else "pending_deposits_excluded"))
-           if statement.opening_inferred or statement.partial or not controls or statement.non_cash_entries else {}),
+           if inferred or statement.partial or not controls or statement.non_cash_entries else {}),
         printed_balance_checks=statement.printed_balance_checks,
         non_cash_entries_excluded=statement.non_cash_entries,
         scheduled_entries_excluded=statement.scheduled_entries_excluded,
         statement_rows_expected=statement.candidate_rows or len(statement.rows), statement_rows_parsed=len(statement.rows),
         statement_row_coverage_rate=len(statement.rows) / (statement.candidate_rows or len(statement.rows)),
         partial_statement=int(statement.partial))
+    # Apply before combining blocks, where validation gates continuity.
+    return review_balance_dependencies(result)
 
 
 def _explicit_inactive_result(page_texts):
@@ -2179,13 +2186,7 @@ def _adjust_forward_year_rollover_rows(
                 amount=row.transaction.amount,
                 type=row.transaction.type,
             )
-            adjusted_row = _ParsedTransaction(
-                transaction=rolled_transaction,
-                source_page=row.source_page,
-                source_line=row.source_line,
-                running_balance=row.running_balance,
-                external_reference_id=row.external_reference_id,
-            )
+            adjusted_row = replace(row, transaction=rolled_transaction)
             adjusted_rows.append(adjusted_row)
             previous_date = rolled_date
             continue
@@ -2315,8 +2316,15 @@ def _build_pdf_parse_result(
         parse_metrics["opening_controls_excluded"] = len(opening_controls)
         if len(opening_controls) == 1:
             control = opening_controls[0]
-            parse_metrics["printed_opening_balance"] = (control.running_balance if control.running_balance is not None
-                                                        else control.transaction.amount)
+            if "opening_inferred_from_posting" in control.warnings:
+                parse_metrics.update(derived_opening_balance=control.transaction.amount, opening_inferred_from="posting",
+                                     financial_controls_validated=0, confidence_band="low",
+                                     balance_validation_status="opening_inferred_from_posting",
+                                     export_recommendation="review_recommended",
+                                     export_recommendation_reason="opening_inferred_from_posting")
+            else:
+                parse_metrics["printed_opening_balance"] = (control.running_balance if control.running_balance is not None
+                                                            else control.transaction.amount)
     return PdfParseResult(
         transactions=transactions,
         canonical_transactions=canonical_transactions,
@@ -2361,6 +2369,7 @@ def _reconcile_descending_implicit_signs_from_running_balance(
         reconciled_rows[index] = _replace_parsed_transaction_amount(
             parsed_row=current,
             amount=signed_amount,
+            warning="amount_sign_from_printed_balances",
         )
 
     return reconciled_rows
@@ -3158,6 +3167,7 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
 
     if saw_opening_balance_label and columnar_running_balances and transactions:
         first_transaction = transactions[0]
+        inferred = True
         inferred_opening_balance = round(columnar_running_balances[0] - first_transaction.transaction.amount, 2)
         if len(columnar_running_balances) >= 2:
             first_balance = columnar_running_balances[0]
@@ -3166,6 +3176,7 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
             first_amount = round(first_transaction.transaction.amount, 2)
             if abs(delta - first_amount) <= 0.02:
                 inferred_opening_balance = round(first_balance, 2)
+                inferred = False
         opening_transaction = _build_parsed_transaction(
             date=first_transaction.transaction.date,
             description=opening_balance_label,
@@ -3173,6 +3184,8 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
             source_page=first_transaction.source_page,
             source_line=first_transaction.source_line,
         )
+        if inferred:
+            opening_transaction = replace(opening_transaction, warnings=["opening_inferred_from_posting"])
         transactions = [opening_transaction, *transactions]
 
     return transactions, candidates
@@ -4035,50 +4048,51 @@ def _reconcile_tabular_amount_from_running_balance(
     if current_error <= 0.02:
         return parsed_row
 
-    swallowed_description_prefix = (
+    split_amount = (
         split_spaced_grouped_amount_prefix(parsed_row.raw_amount_token, expected_amount=delta)
         if parsed_row.raw_amount_token is not None
         else None
     )
-    if swallowed_description_prefix is not None:
+    if split_amount is not None:
+        prefix, printed_amount = split_amount
         return _replace_parsed_transaction_amount(
             parsed_row=parsed_row,
-            amount=delta,
-            description=f"{parsed_row.transaction.description} {swallowed_description_prefix}",
+            amount=printed_amount,
+            warning="amount_inferred_from_balances",
+            description=f"{parsed_row.transaction.description} {prefix}",
         )
 
+    if parsed_row.has_explicit_amount_sign:
+        return parsed_row
     amount_matches_balance_delta = abs(abs(current_amount) - abs(delta)) <= 0.02
-    if not parsed_row.has_explicit_amount_sign and amount_matches_balance_delta:
-        return _replace_parsed_transaction_amount(parsed_row=parsed_row, amount=delta)
+    if amount_matches_balance_delta:
+        # Only the sign is missing. A tolerance must never supply printed cents.
+        return _replace_parsed_transaction_amount(
+            parsed_row=parsed_row, amount=abs(current_amount) if delta > 0 else -abs(current_amount),
+            warning="amount_sign_from_printed_balances")
 
     amount_looks_like_balance = abs(abs(current_amount) - abs(parsed_row.running_balance)) <= 0.05
     if not amount_looks_like_balance:
         return parsed_row
 
-    return _replace_parsed_transaction_amount(parsed_row=parsed_row, amount=delta)
+    return _replace_parsed_transaction_amount(parsed_row=parsed_row, amount=delta, warning="amount_inferred_from_balances")
 
 
 def _replace_parsed_transaction_amount(
     *,
     parsed_row: _ParsedTransaction,
     amount: float,
+    warning: str,
     description: str | None = None,
 ) -> _ParsedTransaction:
-    normalized_transaction = NormalizedTransaction(
-        date=parsed_row.transaction.date,
+    normalized_transaction = replace(
+        parsed_row.transaction,
         description=description or parsed_row.transaction.description,
         amount=amount,
         type="inflow" if amount >= 0 else "outflow",
     )
-    return _ParsedTransaction(
-        transaction=normalized_transaction,
-        source_page=parsed_row.source_page,
-        source_line=parsed_row.source_line,
-        running_balance=parsed_row.running_balance,
-        external_reference_id=parsed_row.external_reference_id,
-        has_explicit_amount_sign=parsed_row.has_explicit_amount_sign,
-        raw_amount_token=parsed_row.raw_amount_token,
-    )
+    return replace(parsed_row, transaction=normalized_transaction,
+                   warnings=list(dict.fromkeys([*parsed_row.warnings, warning])))
 
 
 def _maybe_reconcile_single_token_balance_noise(
@@ -4099,19 +4113,9 @@ def _maybe_reconcile_single_token_balance_noise(
     if abs(inferred_running_balance - previous_running_balance) > 200:
         return parsed_row
 
-    normalized_transaction = NormalizedTransaction(
-        date=parsed_row.transaction.date,
-        description=parsed_row.transaction.description,
-        amount=delta,
-        type="inflow" if delta >= 0 else "outflow",
-    )
-    return _ParsedTransaction(
-        transaction=normalized_transaction,
-        source_page=parsed_row.source_page,
-        source_line=parsed_row.source_line,
-        running_balance=inferred_running_balance,
-        external_reference_id=parsed_row.external_reference_id,
-        has_explicit_amount_sign=parsed_row.has_explicit_amount_sign,
+    return _replace_parsed_transaction_amount(
+        parsed_row=replace(parsed_row, running_balance=inferred_running_balance),
+        amount=delta, warning="amount_inferred_from_balances",
     )
 
 
@@ -4411,14 +4415,7 @@ def _flush_grouped_description_continuation(
         amount=last_transaction.transaction.amount,
         type=last_transaction.transaction.type,
     )
-    transactions[last_transaction_index] = _ParsedTransaction(
-        transaction=updated_transaction,
-        source_page=last_transaction.source_page,
-        source_line=last_transaction.source_line,
-        running_balance=last_transaction.running_balance,
-        external_reference_id=last_transaction.external_reference_id,
-        has_explicit_amount_sign=last_transaction.has_explicit_amount_sign,
-    )
+    transactions[last_transaction_index] = replace(last_transaction, transaction=updated_transaction)
     return []
 
 
@@ -4597,20 +4594,11 @@ def _attach_running_balance_and_reconcile_sign(
         elif negative_error <= 0.05 and negative_error + 0.005 < positive_error:
             signed_amount = -amount_abs
 
-    normalized_transaction = NormalizedTransaction(
-        date=transaction.transaction.date,
-        description=transaction.transaction.description,
-        amount=signed_amount,
-        type="inflow" if signed_amount >= 0 else "outflow",
-    )
-    return _ParsedTransaction(
-        transaction=normalized_transaction,
-        source_page=transaction.source_page,
-        source_line=transaction.source_line,
-        running_balance=running_balance,
-        external_reference_id=transaction.external_reference_id,
-        has_explicit_amount_sign=transaction.has_explicit_amount_sign,
-    )
+    positioned = replace(transaction, running_balance=running_balance)
+    if signed_amount == transaction.transaction.amount:
+        return positioned
+    return _replace_parsed_transaction_amount(
+        parsed_row=positioned, amount=signed_amount, warning="amount_sign_from_printed_balances")
 
 
 def _normalize_text(value: str) -> str:

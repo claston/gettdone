@@ -334,4 +334,4 @@ def _caixa(extraction):
             rows.append(_provenance(row, page, [dates[0], anchor, *description_cells, *values]))
     if not rows or checks < len(rows):
         fail()
-    return VerifiedStatement(rows, "caixa_ocr_columns_validated_v1", opening, running)
+    return VerifiedStatement(rows, "caixa_ocr_columns_validated_v1", opening, running, opening_inferred_from="posting")
