@@ -12,6 +12,7 @@ from app.application.parsers.pdf.layout_specific.contract import (
 )
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction, normalize_text
 from app.application.parsers.pdf.models import _ParsedTransaction, _PdfLine
+from app.application.parsers.pdf.page_footers import page_footer_indexes
 
 ASAAS_MOVEMENTS_LAYOUT = "asaas_extrato_conta_digital_movimentacoes_v1"
 
@@ -56,7 +57,10 @@ def _parse_movement_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:
     description_parts: list[str] = []
     pending_amount: tuple[float, bool] | None = None
 
-    for line in lines:
+    footers = page_footer_indexes(lines)
+    for index, line in enumerate(lines):
+        if index in footers:
+            continue
         normalized = normalize_text(line.text)
         if normalized == "MOVIMENTACOES":
             saw_movements_header = True

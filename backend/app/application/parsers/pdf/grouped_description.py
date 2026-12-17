@@ -11,10 +11,36 @@ from app.application.parsers.pdf.models import _ParsedTransaction, _PdfLine
 _COLUMN = re.compile(r"\S(?:.*?\S)?(?= {3,}|$)")
 _CNPJ_BASE = re.compile(r"\b\d{2}\.\d{3}\.\d{3}$")
 _CNPJ_BRANCH = re.compile(r"\b\d{2}\.\d{3}\.\d{3}/\d{4}-$")
+_HEADINGS = {
+    "DATA HISTORICO VALOR (R$) SALDO (R$)",
+    "DATA DESCRICAO DOCUMENTO CREDITO (R$) DEBITO (R$) SALDO (R$)",
+}
+
+
+def repeated_column_indexes(lines: list[_PdfLine]) -> set[int]:
+    """Only a repeated, complete column sequence establishes a table heading."""
+    repeated = set()
+    seen = set()
+    for i, line in enumerate(lines):
+        if not line.text.lstrip().upper().startswith("DATA"):
+            continue
+        heading = ""
+        for j in range(i, len(lines)):
+            if lines[j].page_number != line.page_number:
+                break
+            heading = (heading + " " + normalize_upper_text(lines[j].text)).strip()
+            if heading in _HEADINGS:
+                if heading in seen:
+                    repeated.update(range(i, j + 1))
+                seen.add(heading)
+                break
+            if not any(candidate.startswith(heading + " ") for candidate in _HEADINGS):
+                break
+    return repeated
 
 
 def extend_grouped_description(
-    row: _ParsedTransaction, lines: list[_PdfLine], index: int
+    row: _ParsedTransaction, lines: list[_PdfLine], index: int, structural: set[int]
 ) -> tuple[_ParsedTransaction, int]:
     anchor = lines[index]
     columns = list(_COLUMN.finditer(anchor.text))
@@ -28,7 +54,7 @@ def extend_grouped_description(
     for next_index in range(index + 1, len(lines)):
         line = lines[next_index]
         # The layout reader can insert one blank line between adjacent baselines.
-        if line.page_number != anchor.page_number or line.line_number - lines[last].line_number > 2:
+        if next_index in structural or line.page_number != anchor.page_number or line.line_number - lines[last].line_number > 2:
             break
         cells = list(_COLUMN.finditer(line.text))
         if len(cells) != 1 or cells[0].start() != details.start() or cells[0].end() >= amount.start():

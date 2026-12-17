@@ -86,7 +86,11 @@ from app.application.parsers.pdf.grouped_controls import (
     include_control_evidence,
     with_grouped_controls,
 )
-from app.application.parsers.pdf.grouped_description import apply_positioned_descriptions, extend_grouped_description
+from app.application.parsers.pdf.grouped_description import (
+    apply_positioned_descriptions,
+    extend_grouped_description,
+    repeated_column_indexes,
+)
 from app.application.parsers.pdf.late_statement_variants import (
     UNICRED_CARD,
     identify_late_statement,
@@ -128,6 +132,7 @@ from app.application.parsers.pdf.native_itau_monthly import parse_native_itau_mo
 from app.application.parsers.pdf.native_unicred_grid import UNICRED_NATIVE_COLUMNS_LAYOUT, parse_native_unicred_grid
 from app.application.parsers.pdf.ocr_numeric_separator_recovery import parse_with_ocr_separator_recovery
 from app.application.parsers.pdf.ocr_statement_controls import parse_controlled_ocr
+from app.application.parsers.pdf.page_footers import page_footer_indexes
 from app.application.parsers.pdf.verified_statements import identify_verified_statement, parse_verified_statement
 from app.application.pdf_document_segmentation import segment_pdf_pages
 from app.application.pdf_layout_inference import PdfLayoutInference, infer_pdf_layout
@@ -2484,19 +2489,29 @@ def _parse_grouped_statement_lines(
     last_attached_running_balance_line: tuple[int, int, int] | None = None
     contact_footer_page: int | None = None
     description_end_index = -1
+    footers = page_footer_indexes(lines)
+    headers = repeated_column_indexes(lines)
+    footer_pages = {lines[i].page_number for i in footers}
+    header_pages = {lines[i].page_number for i in headers}
+    structural = footers | headers
 
     for index, line in enumerate(lines):
         if index <= description_end_index:
             continue
         if current_page_number is None:
-            description_parts = _flush_grouped_description_continuation(
-                transactions=transactions,
-                last_transaction_index=last_transaction_index,
-                description_parts=description_parts,
-                current_date=current_date,
-            )
             current_page_number = line.page_number
         elif line.page_number != current_page_number:
+            # A known table boundary closes the preceding page's own details.
+            # Never carry the buffered text into a new transaction.
+            if (current_page_number in footer_pages or line.page_number in header_pages) and (
+                transactions and transactions[-1].source_page == current_page_number
+            ):
+                _flush_grouped_description_continuation(
+                    transactions=transactions,
+                    last_transaction_index=last_transaction_index,
+                    description_parts=description_parts,
+                    current_date=current_date,
+                )
             # Do not carry grouped parsing context across pages; page headers can contain
             # amount-like tokens such as "Total Disponível" that must not attach to prior rows.
             preserve_current_date = _should_preserve_grouped_date_across_page(
@@ -2532,6 +2547,8 @@ def _parse_grouped_statement_lines(
                 )
             )
 
+        if index in structural:
+            continue
         normalized_line = _normalize_text(line.text)
         if line.page_number == contact_footer_page:
             continue
@@ -2757,7 +2774,7 @@ def _parse_grouped_statement_lines(
                 )
             if has_native_layout_spacing:
                 inherited_date_transaction, description_end_index = extend_grouped_description(
-                    inherited_date_transaction, lines, index,
+                    inherited_date_transaction, lines, index, structural,
                 )
             transactions.append(inherited_date_transaction)
             last_transaction_index = len(transactions) - 1

@@ -12,6 +12,7 @@ from app.application.parsers.pdf.layout_specific.contract import (
 )
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction, normalize_text
 from app.application.parsers.pdf.models import _ParsedTransaction, _PdfLine
+from app.application.parsers.pdf.page_footers import page_footer_indexes
 
 BLING_CASH_REPORT_LAYOUT = "bling_relatorio_caixa_bancos_v1"
 
@@ -71,7 +72,10 @@ def _parse_cash_report_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:
     current_source: _PdfLine | None = None
     description_parts: list[str] = []
 
-    for line in lines:
+    footers = page_footer_indexes(lines)
+    for index, line in enumerate(lines):
+        if index in footers:
+            continue
         normalized = normalize_text(line.text)
         if normalized == "SAIDA":
             inside_table = True

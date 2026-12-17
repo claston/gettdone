@@ -18,15 +18,19 @@ from tests.test_pdf_parser_unicred_columns import build_unicred_columns_pdf
 
 pytestmark = pytest.mark.real_http
 FIXTURES = Path(__file__).parent / "fixtures" / "rel01"
-# Independent controls from the simulated account. B's footer/identity are deferred.
+# Independent controls from the simulated account.
 MOVEMENTS = [("03", 35050), ("04", -12030), ("06", -990), ("06", -990), ("19", 20000), ("27", -7540)]
 DESCRIPTIONS = ("PIX RECEBIDO ALFA", "PAGAMENTO ENERGIA", "TARIFA BANCARIA", "TARIFA BANCARIA",
                 "CREDITO SERVICOS BETA", "PIX ENVIADO GAMA")
 PRINTED_A = (100000, 133500, "2026-11-30")
+# HMAC of the six manually transcribed postings, including tariff occurrences 1 and 2.
+FITIDS = ["OFXS-6F85BE669F32711A", "OFXS-687CE831F7EFA311", "OFXS-BA01FE2B30A55535",
+          "OFXS-515DEF4395C54F12", "OFXS-11E7CB4DFD93943C", "OFXS-2784FC7554D4918D"]
 
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
+    monkeypatch.setenv("OFX_FITID_SECRET", "rel-02-6-1-synthetic")
     monkeypatch.setenv("TEXTRACT_ENABLED", "false")
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
 
@@ -41,7 +45,7 @@ def read_export(client, identifier, owner, fmt):
     if fmt == "ofx":
         def fields(tag):
             return re.findall(fr"<{tag}>([^<\r\n]+)", response.text)
-        return {tag: fields(tag) for tag in ("DTPOSTED", "TRNAMT", "FITID", "MEMO", "BALAMT", "DTASOF", "BANKID", "ACCTID")}
+        return {tag: fields(tag) for tag in ("DTPOSTED", "TRNAMT", "FITID", "NAME", "MEMO", "BALAMT", "DTASOF", "BANKID", "ACCTID")}
     if fmt == "csv":
         return list(csv.DictReader(StringIO(response.content.decode("utf-8-sig"))))
     book = load_workbook(BytesIO(response.content), data_only=True)
@@ -58,7 +62,7 @@ def verify_passive(client, analysis, owner, directory, case, batch_context=None)
         assert [(r["date"], cents(r["amount"])) for r in rows] == [("2026-11-" + day, value) for day, value in MOVEMENTS]
         assert (analysis["bank_branch"], analysis["account_number"]) == ("0001", "00001234-5")
         for row, expected in zip(rows, DESCRIPTIONS, strict=True):
-            assert row["source_page"] == 1 and row["description"].startswith(expected)
+            assert row["source_page"] == 1 and row["description"] == expected
         assert [cents(analysis[k]) for k in ("total_inflows", "total_outflows", "net_total")] == [55050, -21550, 33500]
         if case == "A":
             assert cents(analysis["opening_balance"]) == PRINTED_A[0]
@@ -80,6 +84,11 @@ def verify_passive(client, analysis, owner, directory, case, batch_context=None)
     assert [v[:8] for v in ofx["DTPOSTED"]] == [row["date"].replace("-", "") for row in rows]
     assert [cents(r["amount"]) for r in exports["csv"]] == amounts
     xlsx = exports["xlsx"]
+    if case in ("A", "B"):
+        assert ofx["NAME"] == ofx["MEMO"] == list(DESCRIPTIONS)
+        assert ofx["FITID"] == FITIDS
+        assert [r["description"] for r in exports["csv"]] == list(DESCRIPTIONS)
+        assert [r[1] for r in xlsx["Conversao"][1:]] == list(DESCRIPTIONS)
     assert [cents(r[2] or 0) - cents(r[3] or 0) for r in xlsx["Conversao"][1:]] == amounts
     assert [cents(r[4]) for r in xlsx["Conversao"][1:]] == [cents(r["running_balance"]) for r in rows]
     assert [cents(r[1]) for r in xlsx["Resumo"][1:3]] == [cents(analysis[k]) for k in ("opening_balance", "closing_balance")]
