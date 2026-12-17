@@ -91,6 +91,7 @@ Free and PRO use the same conversion, financial validation, and review-warning r
 4. In the Codex Windows environment, run every `pytest` command outside the filesystem sandbox on the first attempt (`sandbox_permissions: require_escalated`); do not first run the same command sandboxed. Pytest temporary-directory creation and enumeration can fail with `WinError 5` inside the sandbox, including when `--basetemp` points into the workspace.
 5. For full-suite runs, use an explicit task-specific `--basetemp` under the user's local temporary directory (for example, `C:\Users\<user>\AppData\Local\Temp\gettdone-pytest-<task>`) and remove that exact temporary directory after validation.
 6. Prefer `scripts/test-backend.ps1` (Windows) or the project virtual environment's Python with `scripts/test_backend.py` for full backend runs. The runner selects workers from available memory, owns and cleans its unique local temporary directory, records JUnit/timing results, and rejects overlapping runner executions in the same checkout. Keep the default full selection; use `--workers` only for an intentional override. The Windows sandbox rule above also applies to the runner.
+7. During development, preview `--impacted --dry-run --explain` on the same runner, then run `--impacted` with any additional test paths. Review unmatched files, global changes and skips. Filename matching misses indirect effects. An empty plan never passes and a partial pass never replaces the full run without filters. See [test runtime](docs/test-runtime.md).
 
 Minimum API validation for V1:
 
