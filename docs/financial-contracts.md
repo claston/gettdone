@@ -28,6 +28,8 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **OFX nativo** — A [REL-02.6.3](rel-02-6-3-evidencias.md) consolida substituições e exclusões pela identidade bancária dentro do arquivo antes da normalização. Referências ambíguas ou sem original impedem a conversão. Veja os [testes do leitor](../backend/tests/test_ofx_corrections.py) e a [revisão e reimportação em HTTP](../backend/tests/test_ofx_corrections_http.py) para CF-07, CF-08 e CF-11.
 
+**Contas e moedas** — A [REL-02.6.4](rel-02-6-4-evidencias.md) vincula lançamentos e controles ao extrato de origem antes da conciliação. O FITID recebido é evidência por conta. A exportação segue usando o sintético. Veja os [testes de isolamento](../backend/tests/test_ofx_accounts.py) para CF-01, CF-05, CF-07, CF-08, CF-10 e CF-11. A moeda original de uma compra já convertida pelo emissor não altera a de contabilização. Totais em várias moedas exigem uma evolução independente.
+
 **Hoje** — [`combine_statement_results`](../backend/app/application/parsers/pdf/statement_blocks.py) reúne blocos. A projeção de CF-04 distingue sequência física de ordem contábil.
 
 **Testes** — Em [múltiplos períodos](../backend/tests/test_multi_period_statements.py), compare `test_legitimate_repeated_transactions_are_preserved_and_duplicates_can_still_be_reviewed` e `test_a_later_invalid_block_is_not_silently_dropped`. [Agrupado](../backend/tests/test_grouped_balance_controls.py) cobre `test_descending_accounting_order_preserves_physical_rows` e `test_discontinuous_blocks_retain_separate_page_references`.
