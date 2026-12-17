@@ -20,7 +20,7 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **Testes** — [Unicred](../backend/tests/test_pdf_parser_unicred_columns.py) cobre `test_native_unicred_pipeline_preserves_bank_and_financial_totals`, `test_native_unicred_excludes_dated_future_entries_after_statement_footer` e `test_native_unicred_rejects_negative_value_in_credit_column`.
 
-**Limite** — Risco de contaminação do histórico por rodapé. No caso B de CF-11, a asserção verifica só o prefixo.
+**Histórico** — A [REL-02.6.1](rel-02-6-1-evidencias.md) separa rodapés comprovados no agrupado, Asaas e Bling e cabeçalhos de colunas repetidos no agrupado. Os [testes de integridade](../backend/tests/test_pdf_description_integrity.py) preservam complementos, referências e lançamentos com texto ambíguo. Em CF-11, os casos A e B exigem igualdade integral de históricos e FITIDs. Uma fração avulsa não comprova paginação.
 
 ## CF-02 Ordem e repetições
 
