@@ -101,6 +101,32 @@ def verify_passive(client, analysis, owner, directory, case, batch_context=None)
         for fmt, original in exports.items():
             assert read_export(client, identifier, owner, fmt) == original
     if case not in ("A", "B"):
+        if case == "Sicoob":
+            from app.application.review_commands import ReviewCommandService
+
+            snapshot = json.loads(metadata.read_text(encoding="utf-8"))
+            prepared = ReviewCommandService().prepare_export(snapshot, closing_balance=0)
+            assert [r.running_balance for r in prepared.report_rows] == [r["running_balance"] for r in rows]
+            assert prepared.effective_overrides["closing_balance"] == 0
+        first = rows[0]
+        side = "credit" if first["amount"] > 0 else "debit"
+        edit = {"row_id": first["transaction_id"], "date": first["date"],
+                "description": "HISTÓRICO REVISTO", side: abs(first["amount"])}
+        for delta in (0, 1, 0):
+            patch = {**edit, side: abs(first["amount"]) + delta}
+            response = client.post(f"/convert-edits/{identifier}", params=owner, json={"edits": [patch]})
+            assert response.status_code == 200
+            current = response.json()
+            assert read_export(client, identifier, owner, "ofx")["BALAMT"] == ofx["BALAMT"]
+            if not delta:
+                assert [r["running_balance"] for r in current["preview_transactions"]] == [
+                    r["running_balance"] for r in rows]
+            elif case == "Sicoob":
+                assert cents(current["statement_balance_check"]["difference"]) == -100
+                assert not json.loads(metadata.read_text(encoding="utf-8"))["pdf_processing_metrics"]["financial_controls_validated"]
+            elif case == "Itau":
+                assert current["statement_balance_check"] is current["closing_balance"] is None
+        assert json.loads(metadata.read_text(encoding="utf-8"))["pdf_processing_metrics"] == before["pdf_processing_metrics"]
         return
     # Destination and memo edits are legitimate writes, but have no balance effect.
     endpoint = f"/api/pro/convert-edits/{identifier}" if batch_context else f"/convert-edits/{identifier}"

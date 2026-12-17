@@ -15,6 +15,7 @@ from uuid import uuid4
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError, InvalidFileContentError
 from app.application.legacy_analysis_state import LegacyAnalysisState, _is_confirmed_empty_statement
 from app.application.models import TransactionRow
+from app.application.review_balances import review_statement_balances, supports_statement_review
 from app.application.source_regions import validate_review_regions
 from app.application.statement_account_export import assert_account_overrides, refresh_edited_account_rows, statement_scopes
 
@@ -259,97 +260,50 @@ class ReviewCommandService(LegacyAnalysisState):
             record_receipt()
             return ReviewCommandResult(unchanged=True)
 
-        persisted_overrides = self._extract_convert_overrides(content)
-        if not recalculate:
-            # Destination, memo and document edits do not change the ledger.
-            # Keep sparse printed checkpoints and missing bounds as received.
-            effective = {**persisted_overrides, **requested_overrides}
-            if effective.get("closing_balance") is None:
-                effective["closing_balance"] = content.get("closing_balance")
-            if closing_balance is not None:
-                content["closing_balance"] = closing_balance
-            self._apply_convert_overrides_to_content(content, requested_overrides)
-            if rows_changed:
-                content["preview_transactions"] = [asdict(item) for item in preview_rows]
-                content["report_transactions"] = [asdict(item) for item in report_rows]
-            content["updated_at"] = self.now_provider().isoformat()
-            self._refresh_structured_result_content(content, preview_rows=preview_rows, report_rows=report_rows)
-            record_receipt()
-            return ReviewCommandResult(publish_artifacts=True, preview_rows=preview_rows, report_rows=report_rows,
-                                       effective_overrides=effective)
-
-        opening_balance_seed = self._resolve_recalculation_opening_balance(
-            original_rows=report_rows_raw,
-            current_rows=report_rows,
-            content=content,
-            requested_opening_balance=requested_overrides.get("opening_balance"),
-            persisted_opening_balance=persisted_overrides.get("opening_balance"),
-        )
-        if any(row.statement_account for row in report_rows):
-            opening_balance_seed = None
-            if edited_account_blocks:
-                refresh_edited_account_rows(preview_rows, report_rows, edited_account_blocks)
-                content.setdefault("pdf_processing_metrics", {}).update(
-                    financial_controls_validated=0, export_recommendation="review_recommended",
-                    export_recommendation_reason="statement_account_edited", balance_validation_status="review_required")
-        if opening_balance_seed is not None or not (content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable"):
-            self._recalculate_running_balances(
-                preview_rows=preview_rows,
-                report_rows=report_rows,
-                opening_balance=opening_balance_seed,
-            )
-
+        effective_overrides = {**self._extract_convert_overrides(content), **requested_overrides}
         active_rows = self._active_rows(report_rows)
-        total_inflows = round(sum(item.amount for item in active_rows if item.amount > 0), 2)
-        total_outflows = round(sum(item.amount for item in active_rows if item.amount < 0), 2)
-        net_total = round(total_inflows + total_outflows, 2)
-        effective_overrides = {
-            "opening_balance": (
-                requested_overrides.get("opening_balance")
-                if requested_overrides.get("opening_balance") is not None
-                else persisted_overrides.get("opening_balance")
-            ),
-            "closing_balance": (
-                requested_overrides.get("closing_balance")
-                if requested_overrides.get("closing_balance") is not None
-                else persisted_overrides.get("closing_balance")
-            ),
-            "bank_branch": (
-                requested_overrides.get("bank_branch")
-                if requested_overrides.get("bank_branch") is not None
-                else persisted_overrides.get("bank_branch")
-            ),
-            "account_number": (
-                requested_overrides.get("account_number")
-                if requested_overrides.get("account_number") is not None
-                else persisted_overrides.get("account_number")
-            ),
-            "bank_code": (
-                requested_overrides.get("bank_code")
-                if requested_overrides.get("bank_code") is not None
-                else persisted_overrides.get("bank_code")
-            ),
-        }
-        if requested_overrides:
-            self._apply_convert_overrides_to_content(content, requested_overrides)
+        if recalculate:
+            content["transactions_total"] = len(active_rows)
+            content["total_inflows"] = round(sum(item.amount for item in active_rows if item.amount > 0), 2)
+            content["total_outflows"] = round(sum(item.amount for item in active_rows if item.amount < 0), 2)
+            content["net_total"] = round(content["total_inflows"] + content["total_outflows"], 2)
 
-        content["transactions_total"] = len(active_rows)
-        content["total_inflows"] = total_inflows
-        content["total_outflows"] = total_outflows
-        content["net_total"] = net_total
-        opening_balance_value, closing_balance_value = self._resolve_balance_bounds(
-            active_rows,
-            opening_balance_hint=effective_overrides.get("opening_balance"),
-        )
-        if (content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable"):
-            opening_balance_value = self._coerce_balance_value(effective_overrides.get("opening_balance"))
-            closing_balance_value = self._coerce_balance_value(effective_overrides.get("closing_balance"))
-        content["opening_balance"] = opening_balance_value
-        content["closing_balance"] = closing_balance_value
-        content["preview_transactions"] = [asdict(item) for item in preview_rows]
-        content["report_transactions"] = [asdict(item) for item in report_rows]
-        if "ocr_balance_arithmetic_matches" in (content.get("pdf_processing_metrics") or {}):
-            content["pdf_processing_metrics"]["ocr_balance_arithmetic_matches"] = 0
+        projected = (recalculate or closing_balance is not None) and review_statement_balances(
+            content, self._parse_transaction_rows(report_rows_raw), preview_rows, report_rows, effective_overrides)
+        if recalculate and not projected:
+            opening_balance_seed = self._resolve_recalculation_opening_balance(
+                original_rows=report_rows_raw, current_rows=report_rows, content=content,
+                requested_opening_balance=opening_balance,
+                persisted_opening_balance=effective_overrides.get("opening_balance"),
+            )
+            if any(row.statement_account for row in report_rows):
+                opening_balance_seed = None
+                if edited_account_blocks:
+                    refresh_edited_account_rows(preview_rows, report_rows, edited_account_blocks)
+                    content.setdefault("pdf_processing_metrics", {}).update(
+                        financial_controls_validated=0, export_recommendation="review_recommended",
+                        export_recommendation_reason="statement_account_edited", balance_validation_status="review_required")
+            metrics = content.get("pdf_processing_metrics") or {}
+            if opening_balance_seed is not None or not metrics.get("balance_bounds_unavailable"):
+                self._recalculate_running_balances(
+                    preview_rows=preview_rows, report_rows=report_rows, opening_balance=opening_balance_seed)
+            opening, closing = self._resolve_balance_bounds(
+                active_rows, opening_balance_hint=effective_overrides.get("opening_balance"))
+            if metrics.get("balance_bounds_unavailable"):
+                opening = self._coerce_balance_value(effective_overrides.get("opening_balance"))
+                closing = self._coerce_balance_value(effective_overrides.get("closing_balance"))
+            content["opening_balance"], content["closing_balance"] = opening, closing
+            if "ocr_balance_arithmetic_matches" in metrics:
+                metrics["ocr_balance_arithmetic_matches"] = 0
+        elif not projected and closing_balance is not None:
+            content["closing_balance"] = closing_balance
+
+        if projected or (not recalculate and effective_overrides["closing_balance"] is None):
+            effective_overrides["closing_balance"] = content.get("closing_balance")
+        self._apply_convert_overrides_to_content(content, requested_overrides)
+        if recalculate or rows_changed:
+            content["preview_transactions"] = [asdict(item) for item in preview_rows]
+            content["report_transactions"] = [asdict(item) for item in report_rows]
         content["updated_at"] = self.now_provider().isoformat()
         self._refresh_structured_result_content(content, preview_rows=preview_rows, report_rows=report_rows)
 
@@ -383,40 +337,25 @@ class ReviewCommandService(LegacyAnalysisState):
             account_number=account_number,
             bank_code=bank_code,
         )
-        effective_overrides = {
-            "opening_balance": persisted_overrides.get("opening_balance"),
-            "closing_balance": (
-                requested_overrides.get("closing_balance")
-                if requested_overrides.get("closing_balance") is not None
-                else persisted_overrides.get("closing_balance")
-            ),
-            "bank_branch": (
-                requested_overrides.get("bank_branch")
-                if requested_overrides.get("bank_branch") is not None
-                else persisted_overrides.get("bank_branch")
-            ),
-            "account_number": (
-                requested_overrides.get("account_number")
-                if requested_overrides.get("account_number") is not None
-                else persisted_overrides.get("account_number")
-            ),
-            "bank_code": (
-                requested_overrides.get("bank_code")
-                if requested_overrides.get("bank_code") is not None
-                else persisted_overrides.get("bank_code")
-            ),
-        }
+        effective_overrides = {**persisted_overrides, **requested_overrides}
         metrics = content.get("pdf_processing_metrics") or {}
-        if metrics.get("financial_controls_validated") and not metrics.get("balance_bounds_unavailable"):
-            # Changing the destination account must preserve confirmed statement
-            # boundaries. Explicit user overrides still take precedence.
+        supported = supports_statement_review(content)
+        # Only explicit inputs are edits. Export fallbacks below are evidence
+        # from the statement and must not trigger an opening-balance override.
+        if closing_balance is not None and supported:
+            review_statement_balances(content, report_rows, report_rows, report_rows, effective_overrides)
+        # A reader's failed financial validation still forbids promoting its
+        # unconfirmed bounds when regenerating OFX with destination settings.
+        eligible = supported and not any(
+            "financial_validation_failed" in row.warning_types for row in report_rows
+        )
+        if (eligible or metrics.get("financial_controls_validated")) and not metrics.get("balance_bounds_unavailable"):
             for key in ("opening_balance", "closing_balance"):
                 if effective_overrides.get(key) is None:
                     effective_overrides[key] = content.get(key)
         if requested_overrides:
             self._apply_convert_overrides_to_content(content, requested_overrides)
             self._refresh_structured_result_content(content, preview_rows=report_rows, report_rows=report_rows)
-
 
         return ReviewCommandResult(publish_artifacts=True, report_rows=report_rows,
                                    effective_overrides=effective_overrides, metadata_changed=bool(requested_overrides))

@@ -453,8 +453,16 @@ def apply_convert_edits(
             if (payload.job_id and batch_service and result.get("authority") != "postgres_v1"
                     and result.get("updated_at") != batch_updated_at):
                 try:
-                    batch_service.repository.update_analysis(
-                        payload.job_id, analysis=ConvertEditsResponse(**result).model_dump(exclude_unset=True))
+                    projection = ConvertEditsResponse(**result).model_dump(exclude_unset=True)
+                    # Keep the existing analysis fields in the job in step with the
+                    # committed revision, without expanding the public edit response.
+                    if "document_parts" in result:
+                        projection["document_parts"] = result["document_parts"]
+                        previous = record.result.payload["analysis"].get("pdf_processing_metrics") or {}
+                        projection["pdf_processing_metrics"] = {
+                            key: result["pdf_processing_metrics"].get(key, value) for key, value in previous.items()
+                        }
+                    batch_service.repository.update_analysis(payload.job_id, analysis=projection)
                 except Exception:
                     # Artifacts are already committed. Never report a failed save after success,
                     # which would make a retry conflict with the newly persisted version.

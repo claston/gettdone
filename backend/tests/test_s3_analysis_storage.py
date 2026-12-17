@@ -105,6 +105,34 @@ def test_s3_edit_receipt_is_committed_last_and_survives_a_new_api_process(tmp_pa
     assert saved["transactions_total"] == 2
 
 
+def test_statement_evidence_and_difference_survive_s3_reload_and_reversion(tmp_path, monkeypatch):
+    from tests.test_grouped_balance_controls import ORIGINAL, analyze
+
+    monkeypatch.setenv("TEXTRACT_ENABLED", "false")
+    monkeypatch.setenv("PDF_OCR_ENABLED", "false")
+    client = FakeS3Client()
+    data = analyze(ORIGINAL)
+    identifier = data.analysis_id
+    first = data.preview_transactions[0]
+    patch = {"row_id": first.transaction_id, "date": first.date, "description": first.description, "credit": 351.50}
+
+    def restart(folder):
+        return S3AnalysisStorage(root_dir=tmp_path / folder, bucket="synthetic", s3_client=client)
+
+    restart("worker").save_analysis(data)
+    saved = restart("edit").apply_convert_edits(identifier, [patch], operation_id="plus-one")
+    assert saved["statement_balance_check"]["difference"] == -1
+    assert saved["document_parts"][0]["balance_controls"] == data.document_parts[0]["balance_controls"]
+    reopened = restart("read")
+    assert reopened.get_convert_edit_operation(identifier, "plus-one") == saved
+    assert reopened.apply_convert_edits(identifier, [patch], operation_id="plus-one") == saved
+    assert "<BALAMT>1335.00" in reopened.get_convert_report_path(identifier, "ofx").read_text(encoding="utf8")
+    restored = restart("restore").apply_convert_edits(identifier, [{**patch, "credit": 350.50}])
+    assert restored["statement_balance_check"] is None
+    assert restored["document_parts"] == data.document_parts
+    assert restored["preview_transactions"][-1]["running_balance"] == 1335
+
+
 def test_failed_artifact_generation_does_not_commit_edit_or_receipt(tmp_path: Path, monkeypatch) -> None:
     storage = S3AnalysisStorage(root_dir=tmp_path, bucket="private", s3_client=FakeS3Client())
     storage.save_analysis(_analysis())

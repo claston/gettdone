@@ -145,31 +145,36 @@ export function useWorkspaceController(
     (id: string, transactions: Transaction[]) => {
       const current = batchRef.current;
       if (!current) return;
+      const saved = repository
+        .getCachedBatch?.(batchId)
+        ?.conversions.find((row) => row.id === id);
       const next: Batch = {
         ...current,
         conversions: current.conversions.map((item) =>
           item.id === id
             ? {
                 ...item,
-                downloadUrl: item.canonical
-                  ? (repository
-                      .getCachedBatch?.(batchId)
-                      ?.conversions.find((row) => row.id === id)?.downloadUrl ??
-                    item.downloadUrl)
-                  : item.downloadUrl,
+                downloadUrl: saved?.downloadUrl ?? item.downloadUrl,
+                statementBalanceCheck: saved
+                  ? saved.statementBalanceCheck
+                  : item.statementBalanceCheck,
+                reviewGuidance: saved
+                  ? saved.reviewGuidance
+                  : item.reviewGuidance,
                 transactions,
                 transactionCount: transactions.filter((row) => !row.isDeleted)
                   .length,
                 editedCount: countEdited(transactions),
                 suspectedCount: countSuspected(transactions),
                 reviewStatus: "IN_REVIEW",
-                status:
-                  item.status === "REVIEWED" || item.status === "EXPORTED"
+                status: saved?.statementBalanceCheck
+                  ? "NEEDS_REVIEW"
+                  : item.status === "REVIEWED" || item.status === "EXPORTED"
                     ? countSuspected(transactions) ||
                       requiresDocumentReview(item)
                       ? "NEEDS_REVIEW"
                       : "READY"
-                    : item.status,
+                    : (saved?.status ?? item.status),
               }
             : item,
         ),

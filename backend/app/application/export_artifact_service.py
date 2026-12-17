@@ -15,14 +15,21 @@ from app.application.spreadsheet_safety import force_text_cells, safe_csv_value
 from app.application.statement_account_export import statement_scopes
 
 
-def statement_export_options(parts, metrics):
+def statement_export_options(parts, metrics, *, review=None):
     from app.application.statement_period_history import statement_period_from_parts
 
+    options = {}
+    if review and review.get("_review_balance_source"):
+        options["reviewed_balances"] = {
+            "opening": review.get("convert_opening_balance"),
+            "closing": review.get("convert_closing_balance"),
+            "calculated": (review.get("statement_balance_check") or {}).get("expected_balance"),
+        }
     for part in parts or []:
         if "opening_origin" in part and part.get("balance_controls"):
-            return {"grouped_statement": part}
+            return {**options, "grouped_statement": part}
     period = statement_period_from_parts(parts) if (metrics or {}).get('statement_no_activity') else None
-    return {'statement_period': period} if period else {}
+    return {'statement_period': period} if period else options
 
 
 class ExportArtifactService:
@@ -74,6 +81,7 @@ class ExportArtifactService:
         allow_layout_bank_fallback: bool = True,
         statement_period: dict[str, str] | None = None,
         grouped_statement: dict | None = None,
+        reviewed_balances: dict | None = None,
     ) -> None:
         if financial_document is not None:
             write_financial_artifacts(output_dir, financial_document, bank_code=bank_code,
@@ -146,7 +154,7 @@ class ExportArtifactService:
             opening_balance_hint=opening_balance,
             closing_balance_hint=closing_balance,
         )
-        if balance_bounds_unavailable or grouped_statement:
+        if balance_bounds_unavailable or grouped_statement or reviewed_balances:
             opening_balance_value = self._coerce_balance_value(opening_balance)
             closing_balance_value = self._coerce_balance_value(closing_balance)
         summary_sheet = workbook.create_sheet(title="Resumo")
@@ -160,11 +168,24 @@ class ExportArtifactService:
             original = {c["kind"]: float(c["amount"]) for c in grouped_statement["balance_controls"]
                         if c["nature"] == "ledger"}
             inferred = grouped_statement["opening_origin"] == "inferred"
-            summary_sheet.append(["Saldo anterior inferido" if inferred else "Saldo anterior", opening_balance_value])
+            if reviewed_balances and reviewed_balances["opening"] is not None:
+                summary_sheet.append(["Saldo anterior revisado", opening_balance_value])
+                if "opening" in original:
+                    summary_sheet.append(["Saldo anterior informado no PDF", original["opening"]])
+            else:
+                summary_sheet.append(["Saldo anterior inferido" if inferred else "Saldo anterior", opening_balance_value])
             summary_sheet.append(["Saldo final informado no PDF", original.get("closing")])
             summary_sheet.append(["Saldo final calculado na conversão", grouped_statement.get("calculated_closing_balance")])
-            if closing_balance_value is not None and closing_balance_value != original.get("closing"):
+            if closing_balance_value is not None and (
+                    closing_balance_value != original.get("closing") or reviewed_balances and reviewed_balances["closing"] is not None):
                 summary_sheet.append(["Saldo final revisado", closing_balance_value])
+        elif reviewed_balances:
+            manual_open = reviewed_balances["opening"] is not None
+            manual_close = reviewed_balances["closing"] is not None
+            summary_sheet.append(["Saldo anterior revisado" if manual_open else "Saldo anterior", opening_balance_value])
+            summary_sheet.append(["Saldo final revisado" if manual_close else "Saldo final", closing_balance_value])
+            if reviewed_balances["calculated"] is not None:
+                summary_sheet.append(["Saldo final calculado na conversão", reviewed_balances["calculated"]])
         else:
             summary_sheet.append(["Saldo anterior", opening_balance_value])
             summary_sheet.append(["Saldo final", closing_balance_value])
