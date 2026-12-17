@@ -2608,17 +2608,15 @@ def _parse_grouped_statement_lines(
             description_parts = []
             continue
         control = detached_control(lines, index, normalized_line, current_date)
-        if control:
-            if controls is not None:
-                controls.append(control)
-            # Consume label and value as one observation, before the generic
-            # ignore/attach rules. Never reconcile a posting sign against it.
+        if control and controls is not None:
+            controls.append(control)
+        # Preserve legacy opening candidates for parser selection and adjacent
+        # sign resolution. The public movement filter removes them afterwards.
+        # A terminal or non-ledger position must never attach to a posting.
+        if control and (control["kind"] == "closing" or control["nature"] != "ledger"):
             description_end_index = index + 1
             current_date = current_section_hint = None
             description_parts = []
-            if control["kind"] == "opening" and control["nature"] == "ledger" and not transactions:
-                last_known_running_balance = float(control["amount"])
-                opening_balance_inserted = True
             continue
         if normalized_line.startswith("SALDO ANTERIOR") or normalized_line.startswith("SALDO INICIAL"):
             pending_opening_balance_label = "SALDO ANTERIOR" if "ANTERIOR" in normalized_line else "SALDO INICIAL"

@@ -38,14 +38,16 @@ def detached_control(lines, index, label, current_date):
 def grouped_checkpoints(controls, text, rows):
     """Feed the original opening to the existing individual-position validator."""
     # A bare balance on an investment report or invoice is not a cash control.
-    if not re.search(r"\bCONTA CORRENTE\b|\bEXTRATO (?:DE CONTA|BANCARIO)\b", normalize_upper_text(text)):
+    if not re.search(r"\bCONTA CORRENTE\b|\bEXTRATO (?:DE CONTA|BANCARIO)\b|\bAGENCIA\b.{0,40}\bCONTA\b",
+                     normalize_upper_text(text)):
         for control in controls:
             if control["nature"] == "ledger":
                 control["nature"] = "unknown"
     openings = [c for c in controls if c["kind"] == "opening" and c["nature"] == "ledger"]
     dates = [row.transaction.date for row in rows]
+    # Undated openings remain observations but cannot anchor a dated interval.
     if (len(openings) == 1 and dates and dates == sorted(dates)
-            and (not openings[0]["date"] or openings[0]["date"] <= dates[0])):
+            and openings[0]["date"] and openings[0]["date"] <= dates[0]):
         return {0: float(openings[0]["amount"])}
     return {}
 

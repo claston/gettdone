@@ -161,12 +161,16 @@ def test_late_position_in_grouped_pdf(printed):
         assert "fechamento" not in build_pdf_review_guidance(a)["message"]
 
 
-def test_conflicting_individual_position_is_not_overwritten_by_a_matching_summary():
+@pytest.mark.parametrize("before,position,index,amount", [
+    ("04/11/2026", "1.340,50", 0, 134050),
+    ("19/11/2026", "1.200,40", 3, 120040),
+])
+def test_conflicting_individual_position_is_not_overwritten_by_a_matching_summary(before, position, index, amount):
     lines = PdfReader(BytesIO(ORIGINAL)).pages[0].extract_text().splitlines()
-    lines.insert(lines.index("19/11/2026"), "1.200,40")
+    lines.insert(lines.index(before), position)
     a = analyze(generate_native_text_pdf((lines,)))
-    assert cents(a.preview_transactions[3].running_balance) == 120040
-    assert cents(a.preview_transactions[3].balance_check.difference) == -1000
+    assert cents(a.preview_transactions[index].running_balance) == amount
+    assert cents(a.preview_transactions[index].balance_check.difference) == -1000
     assert a.statement_balance_check is None
     assert build_pdf_review_guidance(a)["category"] == "financial_discrepancy"
 

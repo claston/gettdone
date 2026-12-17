@@ -370,7 +370,7 @@ class ConversionPipeline:
                 and not is_payables_report and not any(account_scopes) and not parse_metrics.get("statement_blocks_count")
                 and not parse_metrics.get("balance_bounds_unavailable")):
             parts = [p for p in document_parts if p.get("included_in_statement")]
-            if len(parts) == 1 and parts[0].get("balance_controls"):
+            if len(parts) == 1 and any(c.get("nature") == "ledger" for c in parts[0].get("balance_controls", [])):
                 parse_metrics = dict(parse_metrics)
                 opening_balance, closing_balance, statement_check = project_grouped_balances(
                     parts[0], parse_metrics, preview_rows, report_rows, total_inflows, total_outflows)
