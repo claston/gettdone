@@ -7,7 +7,7 @@ from app.application.bank_identity import resolve_bank_name
 from app.application.bank_resolver import DEFAULT_BANK_CODE
 from app.application.conversion_pipeline import ConversionPipeline
 from app.application.models import TransactionRow
-from app.application.normalization.balance import resolve_descending_running_balance
+from app.application.normalization.balance import opening_from_posting, resolve_descending_running_balance
 from app.application.normalization.statement_balance_columns import opening_balance_from_columns
 from app.application.parsers.pdf.layout_specific.bradesco_card_web import BRADESCO_CARD_WEB_LAYOUT
 from app.application.parsers.pdf.layout_specific.bradesco_daily_order import (
@@ -147,11 +147,7 @@ def _resolve_opening_balance(
     descending = resolve_descending_running_balance(rows, layout_name=layout_name)
     if descending:
         return None
-    for row in rows:
-        if row.running_balance is None:
-            continue
-        return round(float(row.running_balance) - float(row.amount), 2)
-    return None
+    return opening_from_posting(rows)
 
 
 def _resolve_closing_balance(

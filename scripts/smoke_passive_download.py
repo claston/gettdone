@@ -72,9 +72,12 @@ def check_passive_download(browser, base, root):
                     expect(page.locator("#ofx-balance-notice")).to_be_visible()
                     expect(ofx).to_have_attribute("aria-describedby", "ofx-balance-notice")
                 else:
+                    expect(opening).to_have_value("1.000,00")
                     expect(closing).to_have_value("1.335,00")
-                    positions = [row["running_balance"] for row in uploads[0]["preview_transactions"]]
-                    expect(page.locator("#review-rows .amount-balance")).to_have_count(sum(v is not None for v in positions))
+                    positions = page.locator("#review-rows .amount-balance")
+                    expect(positions).to_have_count(6)
+                    assert [s.split()[-1] for s in positions.all_text_contents()] == [
+                        "1.350,50", "1.230,20", "1.220,30", "1.210,40", "1.410,40", "1.335,00"]
                     expect(page.locator("#ofx-balance-notice")).to_be_hidden()
                 page.get_by_role("button", name="Editar linha", exact=True).first.click()
                 page.get_by_role("button", name="Cancelar edição").click()

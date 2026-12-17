@@ -8,15 +8,19 @@ from openpyxl.utils import get_column_letter
 from app.application.bank_resolver import resolve_bank_code
 from app.application.financial_document_export import write_financial_artifacts, write_financial_workbook
 from app.application.models import AnalysisData, NormalizedTransaction, TransactionRow
+from app.application.normalization.balance import opening_from_posting
 from app.application.ofx_writer import build_ofx_statement
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
 from app.application.spreadsheet_safety import force_text_cells, safe_csv_value
 from app.application.statement_account_export import statement_scopes
 
 
-def inactive_statement_export_options(parts, metrics):
+def statement_export_options(parts, metrics):
     from app.application.statement_period_history import statement_period_from_parts
 
+    for part in parts or []:
+        if "opening_origin" in part and part.get("balance_controls"):
+            return {"grouped_statement": part}
     period = statement_period_from_parts(parts) if (metrics or {}).get('statement_no_activity') else None
     return {'statement_period': period} if period else {}
 
@@ -69,6 +73,7 @@ class ExportArtifactService:
         statement_accounts: list[dict[str, object]] | None = None,
         allow_layout_bank_fallback: bool = True,
         statement_period: dict[str, str] | None = None,
+        grouped_statement: dict | None = None,
     ) -> None:
         if financial_document is not None:
             write_financial_artifacts(output_dir, financial_document, bank_code=bank_code,
@@ -141,7 +146,7 @@ class ExportArtifactService:
             opening_balance_hint=opening_balance,
             closing_balance_hint=closing_balance,
         )
-        if balance_bounds_unavailable:
+        if balance_bounds_unavailable or grouped_statement:
             opening_balance_value = self._coerce_balance_value(opening_balance)
             closing_balance_value = self._coerce_balance_value(closing_balance)
         summary_sheet = workbook.create_sheet(title="Resumo")
@@ -151,6 +156,15 @@ class ExportArtifactService:
             summary_sheet.append(["Datas", "Pagos: pagamento. Pendentes e parciais: vencimento."])
             summary_sheet.append(["Valores", "Total de cada conta, incluindo pendentes e parciais identificados no histórico."])
             summary_sheet.append(["Saldo bancário", "Não informado pelo documento"])
+        elif grouped_statement:
+            original = {c["kind"]: float(c["amount"]) for c in grouped_statement["balance_controls"]
+                        if c["nature"] == "ledger"}
+            inferred = grouped_statement["opening_origin"] == "inferred"
+            summary_sheet.append(["Saldo anterior inferido" if inferred else "Saldo anterior", opening_balance_value])
+            summary_sheet.append(["Saldo final informado no PDF", original.get("closing")])
+            summary_sheet.append(["Saldo final calculado na conversão", grouped_statement.get("calculated_closing_balance")])
+            if closing_balance_value is not None and closing_balance_value != original.get("closing"):
+                summary_sheet.append(["Saldo final revisado", closing_balance_value])
         else:
             summary_sheet.append(["Saldo anterior", opening_balance_value])
             summary_sheet.append(["Saldo final", closing_balance_value])
@@ -219,11 +233,7 @@ class ExportArtifactService:
                     opening_balance = round(float(item.amount), 2)
                     break
             if opening_balance is None:
-                for item in rows:
-                    if item.running_balance is None:
-                        continue
-                    opening_balance = round(float(item.running_balance) - float(item.amount), 2)
-                    break
+                opening_balance = opening_from_posting(rows)
 
         manual_closing_balance = self._coerce_balance_value(closing_balance_hint)
         if manual_closing_balance is not None:

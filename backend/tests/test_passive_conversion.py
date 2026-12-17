@@ -18,7 +18,7 @@ from tests.test_pdf_parser_unicred_columns import build_unicred_columns_pdf
 
 pytestmark = pytest.mark.real_http
 FIXTURES = Path(__file__).parent / "fixtures" / "rel01"
-# Independent controls from the simulated account. A's opening, DTASOF and B's
+# Independent controls from the simulated account. DTASOF and B's
 # footer/identity are deferred. Never promote the current defects to goldens.
 MOVEMENTS = [("03", 35050), ("04", -12030), ("06", -990), ("06", -990), ("19", 20000), ("27", -7540)]
 DESCRIPTIONS = ("PIX RECEBIDO ALFA", "PAGAMENTO ENERGIA", "TARIFA BANCARIA", "TARIFA BANCARIA",
@@ -62,6 +62,10 @@ def verify_passive(client, analysis, owner, directory, case, batch_context=None)
             assert row["source_page"] == 1 and row["description"].startswith(expected)
         assert [cents(analysis[k]) for k in ("total_inflows", "total_outflows", "net_total")] == [55050, -21550, 33500]
         if case == "A":
+            assert cents(analysis["opening_balance"]) == PRINTED_A[0]
+            assert [cents(r["running_balance"]) for r in rows] == [135050, 123020, 122030, 121040, 141040, 133500]
+            controls = analysis["document_parts"][0]["balance_controls"]
+            assert [c["date"] for c in controls] == ["2026-11-01", PRINTED_A[2]]
             assert PRINTED_A[0] + sum(amounts) == PRINTED_A[1] == cents(analysis["closing_balance"])
         else:
             assert analysis["opening_balance"] is analysis["closing_balance"] is None

@@ -222,6 +222,10 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
             "period": {"start_date": block.period[0], "end_date": block.period[1], "basis": "document_metadata"} if block.period else None,
             "opening_balance": float(_bounds(result)[0]) if _bounds(result) else None,
             "closing_balance": float(_bounds(result)[1]) if _bounds(result) else None})
+        controls = [control for part in shifted.document_parts or [] for control in part.get("balance_controls", [])
+                    if control.get("origin") == "printed"]
+        if controls:
+            parts[-1]["balance_controls"] = controls
         for annex in result.document_parts or []:
             if not annex.get("included_in_statement"):
                 parts.append({**annex, "id": f"statement-{index}-{annex['id']}",

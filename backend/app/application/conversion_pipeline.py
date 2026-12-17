@@ -22,6 +22,7 @@ from app.application.document_type_classifier import (
 from app.application.financial_event_projection import event_amount, event_date
 from app.application.models import AnalysisData, BeforeAfterRow, NormalizedTransaction, TransactionRow
 from app.application.normalization.transaction_normalizer import normalize_transactions as default_normalize_transactions
+from app.application.parsers.pdf.grouped_controls import project_grouped_balances
 from app.application.parsers.service import ParsedDocument, ParsingService
 from app.application.pdf_parser import parse_pdf_transactions
 from app.application.pdf_representation_classifier import classify_pdf_representation
@@ -363,6 +364,20 @@ class ConversionPipeline:
         if is_payables_report:
             opening_balance = closing_balance = None
             bank_name = bank_branch = account_number = inferred_bank_code = None
+        document_parts = deepcopy(parsed_document.document_parts or [])
+        statement_check = None
+        if (parse_metrics and parse_metrics.get("selected_parser") == "grouped" and preview_rows
+                and not is_payables_report and not any(account_scopes) and not parse_metrics.get("statement_blocks_count")
+                and not parse_metrics.get("balance_bounds_unavailable")):
+            parts = [p for p in document_parts if p.get("included_in_statement")]
+            if len(parts) == 1 and parts[0].get("balance_controls"):
+                parse_metrics = dict(parse_metrics)
+                opening_balance, closing_balance, statement_check = project_grouped_balances(
+                    parts[0], parse_metrics, preview_rows, report_rows, total_inflows, total_outflows)
+        if "printed_net_yield" in (parse_metrics or {}) or any(
+                "printed_summary_balance_mismatch" in row.warnings for row in selected_canonical_transactions):
+            statement_check = statement_balance_check(opening_balance, total_inflows, total_outflows,
+                closing_balance, len(transactions), net_yield=(parse_metrics or {}).get("printed_net_yield"))
         total_volume = round(sum(abs(item.amount) for item in transactions), 2)
         inflow_count = sum(1 for item in transactions if item.amount > 0)
         outflow_count = sum(1 for item in transactions if item.amount < 0)
@@ -417,15 +432,12 @@ class ConversionPipeline:
             ofx_account_type=ofx_account_type,
             opening_balance=opening_balance,
             closing_balance=closing_balance,
-            statement_balance_check=(statement_balance_check(opening_balance, total_inflows, total_outflows,
-                closing_balance, len(transactions), net_yield=(parse_metrics or {}).get("printed_net_yield"))
-                if ("printed_net_yield" in (parse_metrics or {}) or any("printed_summary_balance_mismatch" in row.warnings
-                for row in selected_canonical_transactions)) else None),
+            statement_balance_check=statement_check,
             bank_name=bank_name,
             bank_branch=bank_branch,
             account_number=account_number,
             bank_code=inferred_bank_code,
-            document_parts=list(parsed_document.document_parts or []),
+            document_parts=document_parts,
         )
 
         return ProcessingResult(
