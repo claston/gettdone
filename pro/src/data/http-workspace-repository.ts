@@ -34,6 +34,17 @@ interface ApiTransaction {
   edited_fields?: string[];
   document_number?: string | null;
   statement_account?: {
+    ofx_native?: boolean;
+    ofx_kind?: string;
+    account_type?: string;
+    block_id?: string;
+    bank_code?: string;
+    fid?: string;
+    currency?: string;
+    period_start?: string;
+    edited?: boolean;
+    ledger_asof?: string;
+    available_balance?: unknown;
     bank_branch?: unknown;
     account_number?: unknown;
   } | null;
@@ -1128,6 +1139,21 @@ function mapStatementAccount(
   row: ApiTransaction,
 ): Transaction["statementAccount"] {
   const scope = row.statement_account;
+  if (scope?.ofx_native) {
+    return {
+      bankBranch: String(scope.bank_branch || ""),
+      accountNumber: String(scope.account_number || ""),
+      bankCode: scope.bank_code || scope.fid,
+      currency: scope.currency,
+      card: scope.ofx_kind === "CCACCTFROM",
+      accountType: scope.account_type,
+      blockId: scope.block_id,
+      periodStart: scope.period_start?.split("-").reverse().join("/"),
+      editedBalance: Boolean(
+        scope.edited && (scope.ledger_asof || scope.available_balance),
+      ),
+    };
+  }
   return scope &&
     typeof scope.bank_branch === "string" &&
     typeof scope.account_number === "string"

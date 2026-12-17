@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
 from app.application.ofx_identity import build_fit_id_sequence
 
@@ -16,7 +17,17 @@ def build_ofx_statement(
     currency: str | None = None,
     fit_ids: list[str] | None = None,
     statement_period: dict[str, str] | None = None,
+    native_scope: dict | None = None,
 ) -> str:
+    # This primitive writes one response. A caller with several source
+    # blocks must use the document exporter, including for empty blocks.
+    if native_scope is None and any((row.statement_account or {}).get("ofx_native") for row in transactions):
+        scopes = [row.statement_account or {} for row in transactions]
+        if len({(s.get("account_id"), s.get("block_id")) for s in scopes}) != 1:
+            raise InvalidFileContentError("Use a exportação por extrato para manter as contas e os períodos separados.")
+        native_scope = dict(scopes[0], edited=True)  # A bare list cannot attest to completeness.
+        currency = native_scope["currency"]
+        account_type = "credit_card" if native_scope["ofx_kind"] == "CCACCTFROM" else "bank"
     normalized_account_type = str(account_type or "").strip().lower()
     is_credit_card_statement = normalized_account_type in {"credit_card", "credit-card", "card", "cc"}
     if is_credit_card_statement:
@@ -58,9 +69,11 @@ def build_ofx_statement(
         "NEWFILEUID:NONE",
         "",
         "<OFX>",
+        *_institution_lines(native_scope),
         *message_open_lines,
-        *([f"        <CURDEF>{currency}"] if currency in {"BRL", "USD"} else []),
+        *([f"        <CURDEF>{_escape_ofx_text(currency)}"] if currency and (native_scope or currency in {"BRL", "USD"}) else []),
         *(
+            _native_account_lines(native_scope) if native_scope else
             [
                 "        <CCACCTFROM>",
                 f"          <ACCTID>{normalized_account}",
@@ -79,6 +92,10 @@ def build_ofx_statement(
         "        <BANKTRANLIST>",
     ]
 
+    if native_scope and not native_scope.get("edited"):
+        for tag in ("DTSTART", "DTEND"):
+            if value := native_scope.get(tag.lower()):
+                lines.append(f"          <{tag}>{_escape_ofx_text(value)}")
     if not transactions and statement_period:
         start, end = (datetime.fromisoformat(statement_period[key]) for key in ('start_date', 'end_date'))
         if start > end:
@@ -88,16 +105,21 @@ def build_ofx_statement(
     fit_ids = build_fit_id_sequence(transactions) if fit_ids is None else fit_ids
     for transaction, fit_id in zip(transactions, fit_ids, strict=True):
         reference_lines, memo = _document_reference(transaction)
+        source = (transaction.statement_account or {}).get("ofx_source") or {}
+        posted = source.get("dtposted", "")
+        if posted[:8] != transaction.date.replace("-", ""):
+            posted = _format_ofx_date(transaction.date)
         lines.extend(
             [
                 "          <STMTTRN>",
                 f"            <TRNTYPE>{_transaction_type_tag(transaction.type)}",
-                f"            <DTPOSTED>{_format_ofx_date(transaction.date)}",
+                f"            <DTPOSTED>{_escape_ofx_text(posted)}",
                 f"            <TRNAMT>{transaction.amount:.2f}",
                 f"            <FITID>{fit_id}",
                 *reference_lines,
                 f"            <NAME>{_escape_ofx_text(transaction.description)}",
                 f"            <MEMO>{_escape_ofx_text(memo)}",
+                *_original_currency_lines(source),
                 "          </STMTTRN>",
             ]
         )
@@ -105,6 +127,7 @@ def build_ofx_statement(
     lines.extend(
         [
             "        </BANKTRANLIST>",
+            *_native_balance_lines(native_scope),
             *message_close_lines,
             "</OFX>",
         ]
@@ -121,6 +144,47 @@ def build_ofx_statement(
         for offset, item in enumerate(ledger_lines):
             lines.insert(insert_index + offset, item)
     return "\n".join(lines) + "\n"
+
+
+def _institution_lines(scope):
+    if not scope or not (scope.get("fid") or scope.get("org")):
+        return []
+    fields = [f"        <{k}>{_escape_ofx_text(scope[k.lower()])}" for k in ("ORG", "FID") if scope.get(k.lower())]
+    return ["  <SIGNONMSGSRSV1>", "    <SONRS>", "      <FI>", *fields,
+            "      </FI>", "    </SONRS>", "  </SIGNONMSGSRSV1>"]
+
+
+def _native_account_lines(scope):
+    kind = scope["ofx_kind"]
+    if not kind:
+        return []
+    tags = (("BANKID", "bank_code"), ("BRANCHID", "bank_branch"), ("ACCTID", "account_number"),
+            ("ACCTTYPE", "account_type"), ("ACCTKEY", "account_key"))
+    return [f"        <{kind}>",
+            *(f"          <{tag}>{_escape_ofx_text(scope[key])}" for tag, key in tags if scope.get(key)),
+            f"        </{kind}>"]
+
+
+def _native_balance_lines(scope):
+    if not scope or scope.get("edited"):
+        return []
+    available = scope.get("available_balance") or {}
+    lines = []
+    for tag, amount, asof in (("LEDGERBAL", scope["closing_balance"], scope["ledger_asof"]),
+                              ("AVAILBAL", available.get("amount"), available.get("asof"))):
+        if amount is not None and asof:
+            lines.extend([f"        <{tag}>", f"          <BALAMT>{amount:.2f}",
+                          f"          <DTASOF>{_escape_ofx_text(asof)}", f"        </{tag}>"])
+    return lines
+
+
+def _original_currency_lines(source):
+    if not source or not source.get("original_currency"):
+        return []
+    lines = ["            <ORIGCURRENCY>"]
+    if source.get("currate"):
+        lines.append(f"              <CURRATE>{_escape_ofx_text(source['currate'])}")
+    return [*lines, f"              <CURSYM>{_escape_ofx_text(source['original_currency'])}", "            </ORIGCURRENCY>"]
 
 
 def _document_reference(transaction: NormalizedTransaction) -> tuple[list[str], str]:

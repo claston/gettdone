@@ -330,6 +330,12 @@ export function TransactionGrid({
     });
   };
   const hasPageRows = conversion.transactions.some(belongsToPage);
+  const multipleStatements =
+    new Set(
+      conversion.transactions
+        .map((row) => row.statementAccount?.blockId)
+        .filter(Boolean),
+    ).size > 1;
   const groups = groupByPage
     ? Array.from(new Set(visible.map((row) => row.sourcePage ?? null)))
         .sort((a, b) => (a ?? Infinity) - (b ?? Infinity))
@@ -417,7 +423,12 @@ export function TransactionGrid({
         </label>
         <button
           className="secondary-button small"
-          disabled={addDisabled}
+          disabled={addDisabled || multipleStatements}
+          title={
+            multipleStatements
+              ? "Para adicionar um lançamento, use um OFX com um único extrato."
+              : undefined
+          }
           onClick={() => setAdding(true)}
         >
           <Plus size={14} /> Adicionar
@@ -665,8 +676,9 @@ export function TransactionGrid({
                         />
                         {transaction.statementAccount && (
                           <small>
-                            Agência {transaction.statementAccount.bankBranch} ·
-                            Conta {transaction.statementAccount.accountNumber}
+                            {accountLabel(transaction.statementAccount)}
+                            {transaction.statementAccount.editedBalance &&
+                              " · Os saldos originais ficaram fora do OFX editado."}
                           </small>
                         )}
                         <TransactionReviewNote
@@ -792,4 +804,19 @@ export function TransactionGrid({
       )}
     </section>
   );
+}
+
+function accountLabel(scope: NonNullable<Transaction["statementAccount"]>) {
+  return [
+    scope.bankCode && `Banco ${scope.bankCode}`,
+    scope.bankBranch && `Agência ${scope.bankBranch}`,
+    scope.accountNumber &&
+      `${scope.card ? "Cartão" : "Conta"} ${scope.accountNumber}`,
+    scope.accountType === "SAVINGS" && "Poupança",
+    scope.accountType === "CHECKING" && "Conta corrente",
+    scope.currency,
+    scope.periodStart,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

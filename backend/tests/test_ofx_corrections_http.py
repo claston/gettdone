@@ -22,6 +22,7 @@ from app.workers.conversion_lambda import ConversionLambdaProcessor
 from tests.http_runtime import LoopbackClient
 from tests.ocr_conversion_http_helpers import public_client
 from tests.test_conversion_workspace_http_real_api import _run_pro_upload_http_server
+from tests.test_ofx_accounts import SAMPLE, verify_accounts
 from tests.test_ofx_corrections import DELETE, ORIGINAL, OWNER, REPLACE, cents, document, entry, statement
 from tests.test_passive_conversion import read_export
 
@@ -88,8 +89,10 @@ def test_replacement_cannot_silently_become_opening_balance(tmp_path):
         assert result.status_code == 400 and "correção bancária" in result.json()["detail"]
 
 
-def test_pro_corrections_completed_and_rejected_in_same_batch(tmp_path):
-    files = {"valid.ofx": VALID, "missing.ofx": MISSING, "empty.ofx": document(statement(ORIGINAL, DELETE))}
+@pytest.mark.parametrize("accounts_raw", [SAMPLE, SAMPLE.replace(b"BRL", b"USD"), SAMPLE.replace(b"BRL", b"EUR", 1)],
+                         ids=["brl", "usd", "mixed"])
+def test_pro_corrections_completed_and_rejected_in_same_batch(tmp_path, accounts_raw):
+    files = {"accounts.ofx": accounts_raw, "valid.ofx": VALID, "missing.ofx": MISSING, "empty.ofx": document(statement(ORIGINAL, DELETE))}
 
     class OriginalStore:
         def load(self, reference):
@@ -121,10 +124,17 @@ def test_pro_corrections_completed_and_rejected_in_same_batch(tmp_path):
             assert client.post(f"{path}/{batch}/submit", json={}).status_code == 202
             for job_id in publisher.calls:
                 processor.process(job_id=job_id, expected_batch_id=batch, trace_id="ofx", receive_count=1, lease_owner="ofx")
-            valid, missing, empty = client.get(f"{path}/{batch}").json()["jobs"]
+            accounts, valid, missing, empty = client.get(f"{path}/{batch}").json()["jobs"]
             assert missing["status"] == "failed" and "correção bancária" in missing["error_message"]
             assert not missing["analysis_id"] and not missing["result"]
             assert empty["status"] == "completed" and empty["result"]["analysis"]["transactions_total"] == 0
             assert read_export(client, empty["analysis_id"], {}, "ofx")["TRNAMT"] == []
+            if b"EUR" in accounts_raw:
+                assert accounts["status"] == "failed" and "por moeda" in accounts["error_message"]
+                assert not accounts["analysis_id"] and not accounts["result"]
+            else:
+                assert accounts["status"] == "completed", accounts
+                verify_accounts(client, accounts["result"]["analysis"], {}, currency="USD" if b"USD" in accounts_raw else "BRL",
+                                context={"batch_id": batch, "job_id": accounts["job_id"]})
             assert valid["status"] == "completed"
             verify_review(client, valid["result"]["analysis"], {}, context={"batch_id": batch, "job_id": valid["job_id"]})

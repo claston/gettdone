@@ -18,7 +18,17 @@ export interface PdfDocument {
 
 export interface Transaction {
   documentNumber?: string | null;
-  statementAccount?: { bankBranch: string; accountNumber: string };
+  statementAccount?: {
+    bankBranch: string;
+    accountNumber: string;
+    bankCode?: string;
+    currency?: string;
+    card?: boolean;
+    accountType?: string;
+    blockId?: string;
+    periodStart?: string;
+    editedBalance?: boolean;
+  };
   balanceCheck?: BalanceCheck;
   warningTypes?: readonly string[];
   id: string;

@@ -509,7 +509,12 @@
   }
 
   function formatCurrency(value) {
-    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value || 0));
+    const scope = state.analysisSnapshot?.document_parts?.[0]?.statement_account;
+    const currency = scope?.ofx_native && /^[A-Z]{3}$/.test(scope.currency) ? scope.currency : "BRL";
+    return new Intl.NumberFormat("pt-BR", {
+      style: "currency", currency, currencyDisplay: currency === "BRL" ? "symbol" : "code",
+      minimumFractionDigits: 2, maximumFractionDigits: 2,
+    }).format(Number(value || 0));
   }
 
   function formatDate(value) {
@@ -1290,6 +1295,7 @@
   }
 
   function isOpeningBalanceRow(row) {
+    if (row?.statement_account?.ofx_native) return false;
     const normalized = normalizeTextToken(row && row.description);
     return normalized === "saldo anterior" || normalized === "saldo inicial";
   }
@@ -1346,21 +1352,45 @@
       analysis.document_parts.some((part) => part.statement_account));
   }
 
+  function accountLabel(scope) {
+    return [
+      scope.ofx_native && (scope.bank_code || scope.fid) && `Banco ${scope.bank_code || scope.fid}`,
+      scope.bank_branch && `Agência ${scope.bank_branch}`,
+      scope.account_number && `${scope.ofx_kind === "CCACCTFROM" ? "Cartão" : "Conta"} ${scope.account_number}`,
+      scope.ofx_native && scope.account_type === "SAVINGS" && "Poupança",
+      scope.ofx_native && scope.account_type === "CHECKING" && "Conta corrente",
+      scope.ofx_native && scope.currency,
+      scope.ofx_native && scope.period_start && scope.period_start.split("-").reverse().join("/"),
+    ].filter(Boolean).join(" · ") || "Conta não informada";
+  }
+
   function renderAccountKpis(analysis) {
     const rows = state.previewRows.length ? state.previewRows : analysis.preview_transactions || [];
     const derived = buildDerivedSummaryFromRows(rows);
-    const balances = analysis.document_parts.filter((part) => part.statement_account).map((part) => {
+    const accounts = analysis.document_parts.filter((part) => part.statement_account);
+    const balances = accounts.map((part) => {
       const scope = part.statement_account;
+      if (scope.ofx_native) {
+        const edited = rows.some((row) => row.statement_account?.block_id === scope.block_id && row.statement_account.edited);
+        const observations = [
+          ["Saldo contábil", scope.closing_balance, scope.ledger_asof],
+          ["Saldo disponível", scope.available_balance?.amount, scope.available_balance?.asof],
+        ].filter(([, amount]) => amount != null).map(([label, amount, date]) =>
+          `<p>${label} em ${escapeAttr(date.slice(0, 8).replace(/(....)(..)(..)/, "$3/$2/$1"))} · ${formatCurrency(amount)}</p>`
+        ).join("");
+        return `<article class="kpi"><p class="kpi-label">${escapeAttr(accountLabel(scope))}</p>
+          ${observations}${edited && observations ? "<p>Os saldos são do extrato original e ficaram fora do OFX editado.</p>" : ""}</article>`;
+      }
       const opening = part.opening_balance == null ? "Não informado" : formatCurrency(part.opening_balance);
       const closing = part.closing_balance == null ? "Não informado" : formatCurrency(part.closing_balance);
-      return `<article class="kpi"><p class="kpi-label">Agência ${escapeAttr(scope.bank_branch)} · Conta ${escapeAttr(scope.account_number)}</p>
+      return `<article class="kpi"><p class="kpi-label">${escapeAttr(accountLabel(scope))}</p>
         <p>Saldo anterior impresso: ${escapeAttr(opening)}</p><p>Saldo final impresso: ${escapeAttr(closing)}</p></article>`;
     }).join("");
     kpis.innerHTML = `${buildReviewWarningsMarkup(analysis)}
-      <p class="kpi-hint">As contas estão separadas nos lançamentos e nos arquivos para download.</p>
+      ${accounts.length > 1 ? '<p class="kpi-hint">Os extratos estão separados nos lançamentos e nos arquivos para download.</p>' : ""}
       <article class="kpi"><p class="kpi-label">Transações</p><p class="kpi-value">${derived.transactionsTotal}</p></article>
-      <article class="kpi"><p class="kpi-label">Entradas (todas as contas)</p><p class="kpi-value">${formatCurrency(derived.totalInflows)}</p></article>
-      <article class="kpi"><p class="kpi-label">Saídas (todas as contas)</p><p class="kpi-value">${formatCurrency(derived.totalOutflows)}</p></article>
+      <article class="kpi"><p class="kpi-label">Entradas${accounts.length > 1 ? " (todas as contas)" : ""}</p><p class="kpi-value">${formatCurrency(derived.totalInflows)}</p></article>
+      <article class="kpi"><p class="kpi-label">Saídas${accounts.length > 1 ? " (todas as contas)" : ""}</p><p class="kpi-value">${formatCurrency(derived.totalOutflows)}</p></article>
       ${balances}`;
   }
 
@@ -1944,6 +1974,11 @@
       setStatus("Salve ou cancele a edição atual antes de criar nova linha.", "error");
       return;
     }
+    const parts = state.analysisSnapshot?.document_parts || [];
+    if (parts.length > 1 && parts[0].statement_account?.ofx_native) {
+      setStatus("Para adicionar um lançamento, use um OFX com um único extrato. Assim a conta e o período ficam identificados.", "error");
+      return;
+    }
     const draftId = `row_draft_${Date.now()}`;
     state.previewRows.unshift({
       rowId: draftId,
@@ -2236,7 +2271,7 @@
         const descriptionTitleAttr = descriptionText ? ` title="${escapeAttr(descriptionText)}"` : "";
         const accountScope = row.statement_account;
         const accountMarkup = accountScope
-          ? `<br><small>Agência ${escapeAttr(accountScope.bank_branch)} · Conta ${escapeAttr(accountScope.account_number)}</small>`
+          ? `<br><small>${escapeAttr(accountLabel(accountScope))}</small>`
           : "";
         const warningBadge = hasWarning
           ? `<span class="row-warning-badge" title="${escapeAttr(warningTypes.map(mapWarningTypeExplanation).join(" | "))}">${escapeAttr(mapWarningTypeLabel(warningTypes[0]))}</span>`
@@ -2293,6 +2328,7 @@
   }
 
   function mapWarningTypeLabel(value) {
+    if (value === "statement_account_edited") return "Extrato editado";
     if (value === "date_year_from_statement_period") return "Ano conferido no período";
     if (value === "native_amount_recovered_from_balances") return "Centavos estimados";
     if (value === "amount_inferred_from_balances") return "Valor estimado";
@@ -2343,6 +2379,7 @@
   }
 
   function mapWarningTypeExplanation(value) {
+    if (value === "statement_account_edited") return "Confira os lançamentos alterados com o extrato de origem antes de exportar.";
     if (value === "amount_sign_from_explicit_payment_label") return "A indicação de débito não foi lida. O lançamento foi tratado como saída pelo histórico de pagamento e pela conferência do saldo impresso. Confira a indicação no PDF antes de exportar.";
     if (value === "ocr_date_confidence_unconfirmed") return "A leitura da data teve confiança abaixo do limite. Confira a data deste lançamento no PDF.";
     if (value === "ocr_amount_confidence_unconfirmed") return "A leitura do valor teve confiança abaixo do limite. Confira o valor deste lançamento no PDF.";

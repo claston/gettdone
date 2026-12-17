@@ -12,7 +12,7 @@ from app.application.canonical_movements import CanonicalRollout, MovementScope
 from app.application.conversion.contracts.jobs import ConversionJobResultReference
 from app.application.conversion.document_conversion_pipeline import DocumentConversionRuntime
 from app.application.errors import AnalysisAccessDeniedError, AnalysisEditConflictError
-from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
+from app.application.statement_account_export import statement_currency
 
 logger = logging.getLogger(__name__)
 PAID_PLANS = PAID_PLAN_CODES
@@ -177,7 +177,7 @@ class CanonicalCompletion:
             try:
                 with conn.transaction(force_rollback=True):
                     projected = repo.ingest(scope, content,
-                        currency=WISE_CURRENCIES.get(content.get("layout_inference_name"), "BRL"),
+                        currency=statement_currency(content),
                         product="pro", new_analysis=True,
                         rollout=CanonicalRollout(True, frozenset({scope.organization_id})), connection=conn)
                     differences.extend(key for key in ("preview_transactions", "report_transactions", "opening_balance",
@@ -221,7 +221,7 @@ class CanonicalCompletion:
                 (repeated["source_expires_at"].isoformat(), scope.organization_id, scope.job_id,
                  repeated["source_expires_at"].isoformat()))
             return
-        repo.ingest(scope, content, currency=WISE_CURRENCIES.get(content.get("layout_inference_name"), "BRL"),
+        repo.ingest(scope, content, currency=statement_currency(content),
                     product="pro", new_analysis=True,
                     rollout=CanonicalRollout(True, frozenset({scope.organization_id})), connection=conn,
                     resolve_accounts=bool(cohort["ui_enabled"]))

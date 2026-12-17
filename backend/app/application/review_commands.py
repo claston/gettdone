@@ -15,9 +15,17 @@ from uuid import uuid4
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError, InvalidFileContentError
 from app.application.legacy_analysis_state import LegacyAnalysisState, _is_confirmed_empty_statement
 from app.application.models import TransactionRow
-from app.application.review_balances import review_statement_balances, supports_statement_review
+from app.application.reconciliation import reconcile_transactions
+from app.application.review_balances import movement_signature, review_statement_balances, supports_statement_review
 from app.application.source_regions import validate_review_regions
-from app.application.statement_account_export import assert_account_overrides, refresh_edited_account_rows, statement_scopes
+from app.application.statement_account_export import (
+    account_groups,
+    assert_account_overrides,
+    block_scope,
+    reconcile_account_rows,
+    refresh_edited_account_rows,
+    statement_scopes,
+)
 
 if TYPE_CHECKING:
     from app.application.conversion.contracts.batches import ConversionBatchRepository
@@ -105,6 +113,7 @@ class ReviewCommandService(LegacyAnalysisState):
         preview_rows = self._parse_transaction_rows(content.get("preview_transactions", []))
         report_rows_raw = content.get("report_transactions") or content.get("preview_transactions", [])
         report_rows = self._parse_transaction_rows(report_rows_raw)
+        native = content.get("file_type") == "ofx" and statement_scopes(content.get("document_parts"))
         current_updated_at = str(content.get("updated_at") or "").strip()
         assert_account_overrides(report_rows, opening_balance=opening_balance, closing_balance=closing_balance,
                                  bank_branch=bank_branch, account_number=account_number, bank_code=bank_code,
@@ -155,9 +164,11 @@ class ReviewCommandService(LegacyAnalysisState):
                 if identified_rows and anchor_id and (anchor is None or anchor.is_deleted):
                     raise ValueError("Escolha um lançamento ativo como referência para a inclusão.")
                 if any(row.statement_account for row in preview_rows):
+                    if not anchor_id and native and len(native) == 1:
+                        anchor = preview_rows[0]
                     if anchor is None or not anchor.statement_account:
                         raise InvalidFileContentError("Escolha um lançamento da conta de origem para inserir a nova linha.")
-                    new_row.statement_account = dict(anchor.statement_account)
+                    new_row.statement_account = block_scope(anchor.statement_account)
                     edited_account_blocks.add(anchor.statement_account.get("block_id"))
                 # Historical positional documents keep their existing identity
                 # contract. Account-aware documents retain the strict anchor
@@ -270,7 +281,9 @@ class ReviewCommandService(LegacyAnalysisState):
 
         projected = (recalculate or closing_balance is not None) and review_statement_balances(
             content, self._parse_transaction_rows(report_rows_raw), preview_rows, report_rows, effective_overrides)
-        if recalculate and not projected:
+        if rows_changed and native:
+            _review_ofx_blocks(content, native, self._parse_transaction_rows(report_rows_raw), preview_rows, report_rows)
+        elif recalculate and not projected:
             opening_balance_seed = self._resolve_recalculation_opening_balance(
                 original_rows=report_rows_raw, current_rows=report_rows, content=content,
                 requested_opening_balance=opening_balance,
@@ -359,3 +372,37 @@ class ReviewCommandService(LegacyAnalysisState):
 
         return ReviewCommandResult(publish_artifacts=True, report_rows=report_rows,
                                    effective_overrides=effective_overrides, metadata_changed=bool(requested_overrides))
+
+
+def _review_ofx_blocks(content, scopes, original, preview, report):
+    # Independent block signatures detect restoration even after delete/insert.
+    # Matching totals alone cannot establish that the original postings returned.
+    active = [row for row in report if not row.is_deleted]
+    result = reconcile_account_rows(active, [row.statement_account for row in active], reconcile_transactions)
+    content.update(matched_groups=result.matched_groups, reversed_entries=result.reversed_entries,
+                   potential_duplicates=result.potential_duplicates)
+    statuses = iter(result.statuses)
+    for left, right in zip(preview, report, strict=True):
+        left.reconciliation_status = right.reconciliation_status = "unmatched" if right.is_deleted else next(statuses)
+    before = account_groups(original, scopes)
+    after = account_groups(report, scopes)
+    previews = account_groups(preview, scopes)
+    for part in content["document_parts"]:
+        scope = part["statement_account"]
+        key = scope["block_id"]
+        if "original_movements" not in part:
+            part["original_movements"] = movement_signature(before[key][1])
+        signature = part["original_movements"]
+        changed = signature != movement_signature(after[key][1])
+        for row in after[key][1] + previews[key][1]:
+            row.statement_account = dict(row.statement_account)
+            row.warning_types = [w for w in row.warning_types if w != "statement_account_edited"]
+            if changed:
+                row.warning_types.append("statement_account_edited")
+                row.statement_account["edited"] = True
+            else:
+                row.statement_account.pop("edited", None)
+        if changed:
+            scope["edited"] = True
+        else:
+            scope.pop("edited", None)

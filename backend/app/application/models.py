@@ -41,6 +41,8 @@ class NormalizedTransaction:
     type: str
     document_number: str | None = None
     document_reference_type: str | None = None
+    # Provenance is independent of the normalized financial value.
+    statement_account: dict[str, object] | None = field(default=None, compare=False)
 
 
 @dataclass

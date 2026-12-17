@@ -11,7 +11,7 @@ _REVIEW_METRICS = ("balance_validation_status", "financial_controls_validated", 
                    "export_recommendation_reason", "ocr_balance_arithmetic_matches")
 
 
-def _signature(rows):
+def movement_signature(rows):
     # No memo or annotations. Stable identities distinguish legitimate repetitions.
     return sha256(dumps([(r.transaction_id, r.date, r.amount) for r in rows if not r.is_deleted]).encode()).hexdigest()
 
@@ -26,7 +26,7 @@ def _source(content, rows, part):
         if control.get("nature") == "ledger" and part.get(kind + "_origin") == "printed":
             bounds[kind] = float(control["amount"])
     return {
-        "signature": _signature(rows),
+        "signature": movement_signature(rows),
         "descending": (rows[0].date > rows[-1].date or
                        resolve_descending_running_balance(rows, layout_name=content.get("layout_inference_name"))),
         **bounds,
@@ -51,6 +51,8 @@ def supports_statement_review(content):
 
 
 def batch_balance_projection(content):
+    if content.get("file_type") == "ofx" and content.get("document_parts"):
+        return {"document_parts": content["document_parts"]}
     # Canonical storage projects its own snapshot in the SQL transaction.
     if content.get("authority") == "postgres_v1" or not supports_statement_review(content):
         return {}
@@ -94,7 +96,7 @@ def review_statement_balances(content, original, preview, report, overrides):
     content["opening_balance"] = opening
     content["closing_balance"] = manual_close if manual_close is not None else source["closing"]
     _restore_evidence(content, source, part, preview, report)
-    unchanged = source["signature"] == _signature(report)
+    unchanged = source["signature"] == movement_signature(report)
     if unchanged and manual_open is None and manual_close is None:
         content.pop("_review_balance_source")
         return True

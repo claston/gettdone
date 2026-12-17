@@ -1,6 +1,7 @@
 """Preserve account scopes through reconciliation, editing and all export formats."""
 
 import csv
+import re
 from collections import OrderedDict
 from decimal import Decimal
 from io import StringIO
@@ -32,15 +33,35 @@ def reconcile_account_rows(transactions, scopes, reconcile):
     return ReconciliationResult(statuses, matched, reversed_count, duplicates)
 
 
+def statement_currency(content):
+    from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
+
+    if content.get("file_type") == "ofx":
+        scopes = statement_scopes(content.get("document_parts"))
+        if scopes and scopes[0].get("currency"):
+            return scopes[0]["currency"]
+    return WISE_CURRENCIES.get(content.get("layout_inference_name"), "BRL")
+
+
 def statement_scopes(parts):
     return [dict(part["statement_account"]) for part in parts or [] if isinstance(part.get("statement_account"), dict)]
+
+
+def block_scope(scope):
+    # Only the account and its observations are common to a statement.
+    # The posting's bank references never transfer to a new manual row.
+    return {k: v for k, v in scope.items() if k != "ofx_source"}
 
 
 def account_groups(rows, scopes=None):
     groups = OrderedDict((scope["block_id"], (dict(scope), [])) for scope in scopes or [])
     for row in rows:
         scope = row.statement_account
-        if not scope or any(not scope.get(key) for key in ("account_id", "block_id", "bank_code", "bank_branch", "account_number")):
+        if scope and scope.get("ofx_native"):
+            scope = block_scope(scope)
+            if scopes and (scope.get("block_id") not in groups or groups[scope["block_id"]][0] != scope):
+                raise InvalidFileContentError("A conta do lançamento não corresponde ao extrato de origem.")
+        elif not scope or any(not scope.get(key) for key in ("account_id", "block_id", "bank_code", "bank_branch", "account_number")):
             raise InvalidFileContentError("Um lançamento está sem sua conta de origem; a exportação foi interrompida.")
         key = scope["block_id"]
         if key in groups and not groups[key][1]:
@@ -60,6 +81,10 @@ def assert_account_overrides(rows, *, opening_balance=None, closing_balance=None
     if scopes and (opening_balance is not None or closing_balance is not None or str(bank_branch or "").strip()
                    or str(account_number or "").strip()
                    or str(bank_code or "").strip() and any(str(s["bank_code"]) != str(bank_code).strip() for s in scopes)):
+        if scopes[0].get("ofx_native"):
+            raise InvalidFileContentError(
+                "O ajuste substituiria os dados do extrato de origem. Baixe o OFX sem alterar a conta ou o saldo."
+            )
         raise InvalidFileContentError("Este PDF contém várias contas. Um saldo ou uma conta únicos não podem substituir suas origens.")
 
 
@@ -95,18 +120,27 @@ def refresh_edited_account_rows(preview_rows, report_rows, block_ids):
 
 def _account_columns(row):
     scope = row.statement_account
-    return [scope["bank_code"], scope["bank_branch"], scope["account_number"], scope["block_id"], row.source_page]
+    values = [scope["bank_code"], scope["bank_branch"], scope["account_number"], scope["block_id"], row.source_page]
+    if scope.get("ofx_native"):
+        source = scope.get("ofx_source") or {}
+        values.extend([scope["currency"], scope["ofx_kind"], scope["account_type"], scope["account_key"],
+                       scope.get("fid"), source.get("fitid"), source.get("original_currency"), source.get("currate")])
+    return values
 
 
 def write_account_workbook(path, rows, *, format_sheet, format_date, report=False, scopes=None):
     groups = account_groups(rows, scopes)
+    native = any(scope.get("ofx_native") for scope, _ in groups.values())
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "Transacoes" if report else "Conversao"
     has_document = any(row.document_number is not None for row in rows if not row.is_deleted)
     sheet.append((["date", "description", "amount", "category", "reconciliation_status"] if report
                   else ["Data", "Histórico", "Crédito", "Débito", "Saldo"])
-                 + ["Banco", "Agência", "Conta", "Bloco", "Página de origem"] + (["Documento"] if has_document else []))
+                 + ["Banco", "Agência", "Conta", "Bloco", "Página de origem"]
+                 + (["Moeda", "Origem", "Tipo de conta", "Chave da conta", "Instituição", "FITID de origem",
+                     "Moeda original", "Taxa informada"] if native else [])
+                 + (["Documento"] if has_document else []))
     for row in rows:
         if row.is_deleted:
             continue
@@ -115,15 +149,22 @@ def write_account_workbook(path, rows, *, format_sheet, format_date, report=Fals
                         abs(row.amount) if row.amount < 0 else None, row.running_balance])
         sheet.append(fields + _account_columns(row))
         if has_document:
-            cell = sheet.cell(sheet.max_row, 11, row.document_number)
+            cell = sheet.cell(sheet.max_row, sheet.max_column, row.document_number)
             cell.data_type = "s"
             cell.number_format = "@"
     summary = workbook.create_sheet("Resumo")
-    summary.append(["Banco", "Agência", "Conta", "Bloco", "Início", "Fim", "Saldo anterior", "Saldo final impresso", "Conferência"])
+    summary.append(["Banco", "Agência", "Conta", "Bloco", "Início", "Fim", "Saldo anterior",
+                    "Saldo contábil de origem" if native else "Saldo final impresso", "Conferência"]
+                   + (["Moeda", "Data do saldo contábil", "Saldo disponível de origem", "Data do saldo disponível"] if native else []))
     for scope, block_rows in groups.values():
+        available = scope.get("available_balance") or {}
+        status = "Conciliado por conta" if account_ledger_balance(scope, block_rows) is not None else "Revisão necessária"
+        if native:
+            status = "Lançamentos alterados. Confira os saldos de origem." if scope.get("edited") else "Sem conferência independente"
         summary.append([scope["bank_code"], scope["bank_branch"], scope["account_number"], scope["block_id"],
                         scope["period_start"], scope["period_end"], scope.get("opening_balance"), scope.get("closing_balance"),
-                        "Conciliado por conta" if account_ledger_balance(scope, block_rows) is not None else "Revisão necessária"])
+                        status] + ([scope["currency"], scope["ledger_asof"], available.get("amount"),
+                                    available.get("asof")] if native else []))
     for current in workbook:
         format_sheet(current)
     workbook.save(path)
@@ -134,37 +175,53 @@ def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scop
 
     groups = account_groups(rows, scopes)
     account_transactions = OrderedDict()
-    for scope, block_rows in groups.values():
-        account_transactions.setdefault(scope["account_id"], []).extend(
-            NormalizedTransaction(r.date, r.description, r.amount, "inflow" if r.amount >= 0 else "outflow",
-                                  document_number=r.document_number, document_reference_type=r.document_reference_type)
-            for r in block_rows if not r.is_deleted)
-    fit_ids = {key: iter(build_fit_id_sequence(transactions)) for key, transactions in account_transactions.items()}
-    responses, prefix = [], None
+    blocks = []
     for scope, block_rows in groups.values():
         transactions = [NormalizedTransaction(r.date, r.description, r.amount, "inflow" if r.amount >= 0 else "outflow",
-                                              document_number=r.document_number, document_reference_type=r.document_reference_type)
+                                              document_number=r.document_number, document_reference_type=r.document_reference_type,
+                                              statement_account=r.statement_account)
                         for r in block_rows if not r.is_deleted]
+        blocks.append((scope, block_rows, transactions))
+        account_transactions.setdefault(scope["account_id"], []).extend(transactions)
+    fit_ids = {key: iter(build_fit_id_sequence(transactions)) for key, transactions in account_transactions.items()}
+    responses, prefix = [], None
+    for scope, block_rows, transactions in blocks:
         balance = account_ledger_balance(scope, block_rows)
         # Santander's native and OCR block readers require a dated SALDO EM
         # row matching this boundary. Other scopes cannot imply that contract.
         closing_date = scope.get("closing_date")
         if closing_date is None and layout_name == SANTANDER_OCR_LAYOUT and balance is not None:
             closing_date = scope["period_end"]
+        native = scope.get("ofx_native")
+        card = scope.get("ofx_kind") == "CCACCTFROM"
+        export_scope = scope if native else None
+        # Historical local single-account exports join a numeric check digit.
+        # Never normalize opaque IDs or coalesce two native statement blocks.
+        if (native and len(groups) == 1 and not card and not scope.get("account_type")
+                and not scope.get("account_key") and not scope.get("currency")
+                and re.fullmatch(r"\d+-\d", scope.get("account_number") or "")):
+            export_scope = dict(scope, account_number=scope["account_number"].replace("-", ""))
         statement = build_ofx_statement(transactions, bank_id=scope["bank_code"], bank_branch=scope["bank_branch"],
                                         account_number=scope["account_number"], closing_balance=balance, closing_date=closing_date,
+                                        currency=scope.get("currency"), account_type="credit_card" if card else "bank",
+                                        native_scope=export_scope,
                                         fit_ids=[next(fit_ids[scope["account_id"]]) for _ in transactions])
-        before, _, body = statement.partition("  <BANKMSGSRSV1>\n")
-        response, _, _ = body.partition("  </BANKMSGSRSV1>")
+        message = "CREDITCARDMSGSRSV1" if card else "BANKMSGSRSV1"
+        before, _, body = statement.partition(f"  <{message}>\n")
+        response, _, _ = body.partition(f"  </{message}>")
         prefix = before if prefix is None else prefix
-        responses.append(response)
-    (output_dir / "converted.ofx").write_text(prefix + "  <BANKMSGSRSV1>\n" + "".join(responses)
-                                               + "  </BANKMSGSRSV1>\n</OFX>\n", encoding="utf-8")
+        if not responses or responses[-1][0] != message:
+            responses.append((message, []))
+        responses[-1][1].append(response)
+    messages = "".join(f"  <{name}>\n{''.join(parts)}  </{name}>\n" for name, parts in responses)
+    (output_dir / "converted.ofx").write_text(prefix + messages + "</OFX>\n", encoding="utf-8")
     buffer = StringIO()
     writer = csv.writer(buffer)
     has_document = any(row.document_number is not None for row in rows if not row.is_deleted)
     writer.writerow(["date", "description", "amount", "category", "reconciliation_status",
                      "bank_code", "bank_branch", "account_number", "statement_block", "source_page"]
+                    + (["currency", "account_origin", "account_type", "account_key", "institution_id", "source_fitid",
+                        "original_currency", "currency_rate"] if blocks[0][0].get("ofx_native") else [])
                     + (["document_number"] if has_document else []))
     for row in rows:
         if not row.is_deleted:
