@@ -86,7 +86,7 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 ## CF-10 LEDGERBAL
 
-**Hoje** — Um saldo retornado por [`ConversionPipeline.run_parsed_document`](../backend/app/application/conversion_pipeline.py) não basta para publicação. Ao trocar a conta em [`get_convert_report`](../backend/app/routers/report.py), [`ReviewCommandService.prepare_export`](../backend/app/application/review_commands.py) não herda saldos se `balance_bounds_unavailable` estiver ativo. Caso contrário, aceita controles validados ou extrato elegível sem `financial_validation_failed` nas linhas. Ajustes explícitos têm precedência. [`build_ofx_statement`](../backend/app/application/ofx_writer.py) publica o fechamento recebido se presente, inclusive zero.
+**Hoje** — Um saldo retornado por [`ConversionPipeline.run_parsed_document`](../backend/app/application/conversion_pipeline.py) não basta para publicação. Ao trocar a conta em [`get_convert_report`](../backend/app/routers/report.py), [`ReviewCommandService.prepare_export`](../backend/app/application/review_commands.py) não herda saldos se `balance_bounds_unavailable` estiver ativo. Caso contrário, aceita controles validados ou extrato elegível sem `financial_validation_failed` nas linhas. Ajustes explícitos têm precedência. [`build_ofx_statement`](../backend/app/application/ofx_writer.py) publica o fechamento recebido, inclusive zero, quando há uma data de referência conforme CF-11.
 
 **Teste que revelou a regressão da REL-02.3** — [`test_printed_image_upload_and_reports_over_real_http`](../backend/tests/test_image_statement_print_wrapper.py), OCR simulado e troca de conta. Com abertura correta, publica 130,00. Com `mismatched_opening=True`, exige `financial_controls_validated=0`, revisão, dois movimentos e nenhum `LEDGERBAL`, apesar dos 130,00 na análise.
 
@@ -100,9 +100,9 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **Testes** — [`test_download_and_empty_review_preserve_financial_state`](../backend/tests/test_passive_conversion.py) compara downloads repetidos nos dois produtos, inclusive tarifas idênticas e ausência de saldo. [Itaú](../backend/tests/test_itau_terminal_controls.py) exige o mesmo aviso e OFX sem saldo em `test_free_terminal_delivery` e `test_pro_terminal_delivery`.
 
-**Limites** — [`_resolve_ledger_asof`](../backend/app/application/ofx_writer.py) usa a maior data de movimento no fluxo comum, que pode divergir da data do saldo. O histórico participa da geração do `FITID` em [`build_stable_fit_id`](../backend/app/application/ofx_identity.py). [`test_ledger_asof_uses_latest_transaction_date_regardless_of_input_order`, `test_build_ofx_statement_generates_stable_fitids` e `test_build_ofx_statement_contains_required_tags_and_roundtrips`](../backend/tests/test_ofx_writer.py) cobrem data, repetição e releitura interna, sem certificar conformidade estrutural externa.
+**Data do saldo** — A [REL-02.5](rel-02-5-dtasof.md) vincula `DTASOF` ao fechamento efetivamente publicado. [`_closing_date`](../backend/app/application/export_artifact_service.py) verifica origem, escopo e valor. Sem data comprovada, inclusive para fechamento manual, [`_resolve_ledger_asof`](../backend/app/application/ofx_writer.py) usa a maior data dos movimentos ativos exportados apenas por compatibilidade. Sem ambas as datas, omite o agregado. Confira os [cenários de referência](../backend/tests/test_ledger_reference_date.py).
 
-**Pendente** — Política de `DTASOF` quando as datas divergem e de `FITID` após edição.
+**Pendente** — Política de `FITID` após edição. O histórico participa da geração em [`build_stable_fit_id`](../backend/app/application/ofx_identity.py). Os [testes do escritor](../backend/tests/test_ofx_writer.py) cobrem repetição e releitura interna, sem certificar conformidade estrutural externa.
 
 ## CF-12 Incorporação
 
