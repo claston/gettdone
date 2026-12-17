@@ -289,6 +289,7 @@ def _btg_investment(pages, kind):
             if match[4] or money(match[3]) != running or closing is not None:
                 fail()
             closing = running
+            closing_date = date
             checks += 1
         else:
             if running is None or match[4] is None or closing is not None:
@@ -304,7 +305,7 @@ def _btg_investment(pages, kind):
     outgoing = -sum((Decimal(str(r.transaction.amount)) for r in rows if r.transaction.amount < 0), Decimal(0))
     if not rows or closing is None or totals != {"CREDITOS": incoming, "DEBITOS": outgoing}:
         fail()
-    return VerifiedStatement(rows, kind, opening, closing, printed_balance_checks=checks + 2)
+    return VerifiedStatement(rows, kind, opening, closing, printed_balance_checks=checks + 2, closing_date=closing_date)
 
 
 def _alelo(pages, kind):

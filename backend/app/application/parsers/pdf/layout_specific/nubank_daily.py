@@ -253,6 +253,7 @@ def _parse(extraction):
             or -sum((Decimal(str(row.transaction.amount)) for row in rows if row.transaction.amount < 0), Decimal(0)) != outflows):
         mismatch()
     metrics = dict(printed_opening_balance=float(opening), printed_closing_balance=float(closing),
+                   ledger_date=period[1], ledger_amount=str(closing),
                    printed_net_yield=float(net_yield), printed_balance_checks=printed_balances + 1,
                    statement_period_start=period[0], statement_period_end=period[1],
                    financial_controls_validated=1, balance_validation_status="validated")

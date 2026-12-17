@@ -116,17 +116,17 @@ def test_http_empty_statement_completes_in_worker_and_exports(tmp_path: Path, ap
             assert overridden.status_code == 200, overridden.text
             assert "<BANKID>033" in overridden.text
             assert "<ACCTID>123456" in overridden.text
-            if statement_kind == "explicit":
-                assert "<BALAMT>150.00" in ofx.text
-            else:
+            # Neither fixture prints a dated closing. Account settings cannot supply it.
+            assert "<LEDGERBAL>" not in ofx.text and "<LEDGERBAL>" not in overridden.text
+            if statement_kind == "santander":
                 assert "<BANKID>033" in ofx.text
-                assert "<BALAMT>" not in ofx.text
             export = owner.get(f"{api_prefix}/conversion-batches/{batch_id}/export")
             assert export.status_code == 200, export.text
             assert export.headers["x-conversion-count"] == "1"
             with ZipFile(BytesIO(export.content)) as archive:
                 assert len(archive.namelist()) == 1
                 assert b"<STMTTRN>" not in archive.read(archive.namelist()[0])
+                assert b"<LEDGERBAL>" not in archive.read(archive.namelist()[0])
             missing = owner.get("/convert-report/an_nonexistent?format=ofx")
             assert missing.status_code == 404
 

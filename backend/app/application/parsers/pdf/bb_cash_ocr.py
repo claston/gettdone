@@ -12,7 +12,7 @@ from app.application.parsers.pdf.followup_ocr import _headers, _source
 from app.application.parsers.pdf.page_financial_fragments import preceding_page_amounts
 from app.application.parsers.pdf.row_geometry import local_row_slopes, nearest_row, row_slope
 from app.application.parsers.pdf.statement_review import financial_mismatch
-from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money
+from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money, optional_control_day
 
 LAYOUT = "banco_do_brasil_autoatendimento_cd_ocr_v1"
 _PREFIX = r"(?:[+\-−]\s*)?"
@@ -203,6 +203,7 @@ def is_bb_cash_ocr(text):
 
 
 def parse_bb_cash_ocr(extraction):
+    closing_date = None
     columns = _columns(extraction.pages[0])
     if not columns:
         fail()
@@ -438,6 +439,7 @@ def parse_bb_cash_ocr(extraction):
                 if amounts or len(balances) != 1:
                     fail()
                 closing = value(balances[0])
+                closing_date = optional_control_day(anchor.text)
                 if running != closing:
                     financial_mismatch("Os valores do Banco do Brasil não fecham com o saldo impresso. Confira o documento original.")
                 checks += 1
@@ -514,4 +516,5 @@ def parse_bb_cash_ocr(extraction):
             or any(a.transaction.date > b.transaction.date for a, b in zip(rows, rows[1:]))):
         fail()
     return VerifiedStatement(rows, LAYOUT, opening, closing, printed_balance_checks=checks, non_cash_entries=non_cash,
-                             partial=partial, balance_bounds_unavailable=partial, balances_are_printed=True)
+                             partial=partial, balance_bounds_unavailable=partial, balances_are_printed=True,
+                             closing_date=closing_date)

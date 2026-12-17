@@ -9,6 +9,7 @@ def build_ofx_statement(
     *,
     account_type: str | None = None,
     closing_balance: float | None = None,
+    closing_date: str | None = None,
     bank_branch: str | None = None,
     account_number: str | None = None,
     bank_id: str | None = None,
@@ -78,7 +79,6 @@ def build_ofx_statement(
         "        <BANKTRANLIST>",
     ]
 
-    period_end = None
     if not transactions and statement_period:
         start, end = (datetime.fromisoformat(statement_period[key]) for key in ('start_date', 'end_date'))
         if start > end:
@@ -109,11 +109,12 @@ def build_ofx_statement(
             "</OFX>",
         ]
     )
-    if closing_balance is not None:
+    asof = _resolve_ledger_asof(transactions, closing_date) if closing_balance is not None else None
+    if asof:
         ledger_lines = [
             "        <LEDGERBAL>",
             f"          <BALAMT>{float(closing_balance):.2f}",
-            f"          <DTASOF>{period_end or _resolve_ledger_asof(transactions)}",
+            f"          <DTASOF>{asof}",
             "        </LEDGERBAL>",
         ]
         insert_index = lines.index("        </BANKTRANLIST>") + 1
@@ -158,10 +159,15 @@ def _escape_ofx_text(raw_text: str) -> str:
     )
 
 
-def _resolve_ledger_asof(transactions: list[NormalizedTransaction]) -> str:
+def _resolve_ledger_asof(transactions: list[NormalizedTransaction], closing_date: str | None) -> str | None:
+    # OFX 1.0.2 OFXBANK.DTD pairs BALAMT with DTASOF. Neither the
+    # statement window nor file generation establishes the balance date.
+    if closing_date:
+        return _format_ofx_date(closing_date)
     if transactions:
+        # Compatibility reference only. Never store this as a printed date.
         return _format_ofx_date(max(transaction.date for transaction in transactions))
-    return datetime.now().strftime("%Y%m%d000000[-3:BRT]")
+    return None
 
 
 def _normalize_numeric_identifier(value: str | None, *, fallback: str) -> str:

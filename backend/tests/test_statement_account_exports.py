@@ -34,6 +34,7 @@ def assert_ofx_accounts(content, *, first_balance=True):
         assert ("<LEDGERBAL>" in block) == (i != 0 or first_balance)
         if i != 0 or first_balance:
             assert f"<BALAMT>{balance:.2f}" in block
+            assert "<DTASOF>20260930" in block
 
 
 @pytest.mark.real_http

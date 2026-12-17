@@ -18,8 +18,7 @@ from tests.test_pdf_parser_unicred_columns import build_unicred_columns_pdf
 
 pytestmark = pytest.mark.real_http
 FIXTURES = Path(__file__).parent / "fixtures" / "rel01"
-# Independent controls from the simulated account. DTASOF and B's
-# footer/identity are deferred. Never promote the current defects to goldens.
+# Independent controls from the simulated account. B's footer/identity are deferred.
 MOVEMENTS = [("03", 35050), ("04", -12030), ("06", -990), ("06", -990), ("19", 20000), ("27", -7540)]
 DESCRIPTIONS = ("PIX RECEBIDO ALFA", "PAGAMENTO ENERGIA", "TARIFA BANCARIA", "TARIFA BANCARIA",
                 "CREDITO SERVICOS BETA", "PIX ENVIADO GAMA")
@@ -90,6 +89,8 @@ def verify_passive(client, analysis, owner, directory, case, batch_context=None)
         assert [cents(x) for x in ofx["BALAMT"]] == [cents(analysis["closing_balance"])]
     if case == "BTG":
         assert ofx["BALAMT"] == ["0.00"]
+    if case == "A":
+        assert ofx["DTASOF"] == ["20261130000000[-3:BRT]"]
     for body in ({"edits": []}, {"edits": [], "expected_updated_at": before["updated_at"], "operation_id": "read-only"}):
         response = client.post(f"/convert-edits/{identifier}", params=owner, json=body)
         assert response.status_code == 200, response.text
@@ -140,6 +141,7 @@ def verify_passive(client, analysis, owner, directory, case, batch_context=None)
         exported = read_export(client, identifier, owner, "ofx")
         assert exported["BANKID"] == ["341"]
         assert exported["BALAMT"] == ofx["BALAMT"]
+        assert exported["DTASOF"] == ofx["DTASOF"]
     assert exported["MEMO"][0] == "ALFA EDITADO"
     if batch_context:
         batch_url = f"/api/pro/conversion-batches/{batch_context['batch_id']}"
@@ -153,6 +155,16 @@ def verify_passive(client, analysis, owner, directory, case, batch_context=None)
     changed = client.post(endpoint, params=owner, json={"edits": [{**edit, "credit": 351.50}]})
     assert changed.status_code == 200 and cents(changed.json()["net_total"]) == 33600
     assert cents(read_export(client, identifier, owner, "ofx")["TRNAMT"][0]) == 35150
+    if case == "A":
+        for value in (351.50, 350.50):
+            if value == 350.50:
+                restored = client.post(endpoint, params=owner, json={"edits": [edit]})
+                assert restored.status_code == 200
+            current = read_export(client, identifier, owner, "ofx")
+            assert current["BALAMT"] == ["1335.00"]
+            assert current["DTASOF"] == ["20261130000000[-3:BRT]"]
+            assert current["DTPOSTED"] == ofx["DTPOSTED"]
+            assert cents(current["TRNAMT"][0]) == cents(value)
     if case == "B":
         assert changed.json()["closing_balance"] is None
         zero = client.post(endpoint, params=owner, json={"edits": [], "closing_balance": 0})

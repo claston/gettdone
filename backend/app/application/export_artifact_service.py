@@ -1,4 +1,6 @@
 import csv
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from io import StringIO
 from pathlib import Path
 
@@ -15,11 +17,41 @@ from app.application.spreadsheet_safety import force_text_cells, safe_csv_value
 from app.application.statement_account_export import statement_scopes
 
 
-def statement_export_options(parts, metrics, *, review=None):
+def _closing_date(content, closing_balance):
+    """Use only the dated observation behind the actual exported amount."""
+    if (closing_balance is None or content.get("convert_closing_balance") is not None
+            or (content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable")):
+        return None
+    reference = content.get("original_closing_reference")
+    # Grouped statements already persist the full observation, including
+    # in older snapshots. Never choose by amount across scopes or controls.
+    included = [p for p in content.get("document_parts") or [] if p.get("included_in_statement")]
+    if len(included) == 1 and "closing_origin" in included[0]:
+        part = included[0]
+        controls = [c for c in part.get("balance_controls", [])
+                    if c.get("kind") == "closing" and c.get("nature") == "ledger"]
+        if part["closing_origin"] != "printed" or len(controls) != 1 or controls[0].get("origin") != "printed":
+            return None
+        reference = controls[0]
+    if not reference:
+        return None
+    try:
+        day = date.fromisoformat(reference["date"])
+        if day.isoformat() == reference["date"] and Decimal(str(reference["amount"])) == Decimal(str(closing_balance)):
+            return day.isoformat()
+    except (InvalidOperation, KeyError, TypeError, ValueError):
+        # A missing or malformed legacy observation cannot supply a date.
+        return None
+    return None
+
+
+def statement_export_options(review, closing_balance):
     from app.application.statement_period_history import statement_period_from_parts
 
-    options = {}
-    if review and review.get("_review_balance_source"):
+    parts = review.get("document_parts")
+    metrics = review.get("pdf_processing_metrics")
+    options = {"closing_date": _closing_date(review, closing_balance)}
+    if review.get("_review_balance_source"):
         options["reviewed_balances"] = {
             "opening": review.get("convert_opening_balance"),
             "closing": review.get("convert_closing_balance"),
@@ -29,7 +61,7 @@ def statement_export_options(parts, metrics, *, review=None):
         if "opening_origin" in part and part.get("balance_controls"):
             return {**options, "grouped_statement": part}
     period = statement_period_from_parts(parts) if (metrics or {}).get('statement_no_activity') else None
-    return {'statement_period': period} if period else options
+    return {**options, "statement_period": period} if period else options
 
 
 class ExportArtifactService:
@@ -72,6 +104,7 @@ class ExportArtifactService:
         layout_inference_name: str | None = None,
         opening_balance: float | None = None,
         closing_balance: float | None = None,
+        closing_date: str | None = None,
         bank_branch: str | None = None,
         account_number: str | None = None,
         bank_code: str | None = None,
@@ -91,7 +124,7 @@ class ExportArtifactService:
         if statement_accounts or any(row.statement_account for row in report_rows):
             from app.application.statement_account_export import write_account_artifacts
 
-            write_account_artifacts(output_dir, report_rows, format_sheet=self._format_sheet,
+            write_account_artifacts(output_dir, report_rows, format_sheet=self._format_sheet, layout_name=layout_inference_name,
                                     format_date=self._format_convert_date, scopes=statement_accounts)
             return
         ofx_rows = [item for item in active_rows if not self._is_opening_balance_row(item)]
@@ -116,6 +149,7 @@ class ExportArtifactService:
                 normalized_transactions,
                 account_type=ofx_account_type,
                 closing_balance=closing_balance,
+                closing_date=closing_date,
                 bank_branch=bank_branch,
                 account_number=account_number,
                 bank_id=resolved_bank_code,

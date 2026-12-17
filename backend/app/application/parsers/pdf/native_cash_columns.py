@@ -165,7 +165,8 @@ def parse_santander_inactive_cash(pages):
         matches = re.findall(rf"SALDO DE CONTA CORRENTE EM {date}\s+([+-]?{NUMBER}-?)", text)
         if len(matches) != 1 or _value(matches[0]) != balance:
             return None
-    return VerifiedStatement([], SANTANDER_OCR_LAYOUT, balance, balance, printed_balance_checks=4)
+    return VerifiedStatement([], SANTANDER_OCR_LAYOUT, balance, balance, printed_balance_checks=4,
+                             closing_date=end.isoformat())
 
 
 def _source_lines(tp, text):
@@ -452,4 +453,5 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     if (running != printed_closing or printed_totals is not None and totals != printed_totals
             or santander and controls["closing"] is not None and running != controls["closing"]):
         financial_mismatch(_MESSAGE)
-    return VerifiedStatement(rows, kind, opening, running, printed_balance_checks=checks, candidate_rows=len(rows)), tuple(source_pages)
+    return VerifiedStatement(rows, kind, opening, running, printed_balance_checks=checks, candidate_rows=len(rows),
+                             closing_date=end.isoformat() if santander and running == printed_closing else None), tuple(source_pages)

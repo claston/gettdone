@@ -249,7 +249,8 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
     if contiguous:
         contiguous = all(date.fromisoformat(right.period[0]) == date.fromisoformat(left.period[1]) + timedelta(days=1)
             and balances[i][1] == balances[i+1][0] for i, (left, right) in enumerate(zip(blocks, blocks[1:])))
-    for key in ("verified_opening_balance", "verified_closing_balance", "printed_opening_balance", "printed_closing_balance",
+    for key in ("ledger_date", "ledger_amount",
+                "verified_opening_balance", "verified_closing_balance", "printed_opening_balance", "printed_closing_balance",
                 "derived_opening_balance", "opening_inferred_from", "native_cash_opening_balance", "native_cash_closing_balance"):
         metrics.pop(key, None)
     metrics.update(statement_blocks_count=len(blocks), page_count=len(pages),
@@ -261,6 +262,9 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
         balance_bounds_unavailable=int(not contiguous))
     if contiguous:
         metrics.update(verified_opening_balance=float(balances[0][0]), verified_closing_balance=float(balances[-1][1]))
+        last = results[-1].parse_metrics
+        if last.get("ledger_date") and "ledger_amount" in last:
+            metrics.update(ledger_date=last["ledger_date"], ledger_amount=last["ledger_amount"])
         if any(result.parse_metrics.get("export_recommendation") == "review_recommended" for result in results):
             metrics.update(export_recommendation="review_recommended", export_recommendation_reason=next(
                 result.parse_metrics.get("export_recommendation_reason", "statement_block_review")

@@ -29,8 +29,7 @@ def test_new_ledger_states_preserve_balances_and_empty_exports_over_http(tmp_pat
         ofx = client.get(f"/convert-report/{identifier}", params={**owner, "format": "ofx"})
         assert ofx.status_code == 200, ofx.text
         assert ofx.text.count("<STMTTRN>") == count
-        if bounds[1] is None:
-            assert "<LEDGERBAL>" not in ofx.text
-        else:
-            assert f"<BALAMT>{bounds[1]:.2f}" in ofx.text
+        # The XP query window does not date the balance. The other two
+        # statements have no closing. All original bounds remain above.
+        assert "<LEDGERBAL>" not in ofx.text
         assert client.get("/report/an_nonexistent_oct27_today", params=owner).status_code == 404

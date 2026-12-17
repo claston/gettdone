@@ -23,6 +23,7 @@ def parse_bb_signed_ocr(extraction):
         return None
     years = set(re.findall(r"\b\d{2}/\d{2}/(20\d{2})\b", joined))
     opening = running = closing = current = None
+    closing_date = None
     checks = 0
     rows = []
     base = columns
@@ -93,6 +94,8 @@ def parse_bb_signed_ocr(extraction):
                     source_line_refs=(*rows[-1].source_line_refs, (page.page_number, value.line_index)))
                 if compact in {"SALDO", "SALDOATUAL"}:
                     closing = amount
+                    if date_text == anchor.text.strip() and date_text != "00/00/0000":
+                        closing_date = current
                     break
                 continue
             if not label or rows and current < rows[-1].transaction.date:
@@ -118,4 +121,4 @@ def parse_bb_signed_ocr(extraction):
             *rows[0].warnings, "manual_review_recommended", "balance_bounds_unavailable",
         ])))
     return VerifiedStatement(rows, LAYOUT, opening, closing, printed_balance_checks=checks,
-                             balance_bounds_unavailable=bounds_unavailable)
+                             balance_bounds_unavailable=bounds_unavailable, closing_date=closing_date)

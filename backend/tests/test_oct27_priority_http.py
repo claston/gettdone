@@ -51,7 +51,8 @@ def test_priority_documents_keep_movements_and_balance_scope_in_all_exports(tmp_
         ofx = client.get(f"/convert-report/{identifier}", params={**owner, "format": "ofx"})
         assert ofx.status_code == 200
         assert ofx.text.count("<STMTTRN>") == len(amounts)
-        if bounds[1] is None:
+        # The empty Mercado Pago summary dates the query and issue only.
+        if bounds[1] is None or factory is mercado_empty:
             assert "<LEDGERBAL>" not in ofx.text
         else:
             assert f"<BALAMT>{bounds[1]:.2f}" in ofx.text

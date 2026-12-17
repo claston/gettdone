@@ -94,6 +94,7 @@ def _nubank(lines, text):
         return None
     balance = float(money(match[1]))
     return NUBANK, {'verified_opening_balance': balance, 'verified_closing_balance': balance,
+        'ledger_date': end, 'ledger_amount': str(balance),
         'statement_period_start': start, 'statement_period_end': end, 'financial_controls_validated': 1,
         'printed_balance_checks': 6, 'document_coverage_validated': 1,
         'balance_validation_status': 'explicit_no_activity_period_balance'}
@@ -140,6 +141,7 @@ def _bb(lines, text):
     if opening != closing:
         return None
     return BB, {'verified_opening_balance': float(opening), 'verified_closing_balance': float(closing),
+                'ledger_date': day(body[4]), 'ledger_amount': str(closing),
                 'statement_period_start': start.isoformat(), 'statement_period_end': end.isoformat(),
                 'financial_controls_validated': 1, 'printed_balance_checks': 2, 'document_coverage_validated': 1,
                 'balance_validation_status': 'explicit_no_activity_period_balance'}
