@@ -26,6 +26,8 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **Produto** — Preserve repetições legítimas e páginas de cada bloco. Lacunas exigem revisão, sem afirmar continuidade.
 
+**OFX nativo** — A [REL-02.6.3](rel-02-6-3-evidencias.md) consolida substituições e exclusões pela identidade bancária dentro do arquivo antes da normalização. Referências ambíguas ou sem original impedem a conversão. Veja os [testes do leitor](../backend/tests/test_ofx_corrections.py) e a [revisão e reimportação em HTTP](../backend/tests/test_ofx_corrections_http.py) para CF-07, CF-08 e CF-11.
+
 **Hoje** — [`combine_statement_results`](../backend/app/application/parsers/pdf/statement_blocks.py) reúne blocos. A projeção de CF-04 distingue sequência física de ordem contábil.
 
 **Testes** — Em [múltiplos períodos](../backend/tests/test_multi_period_statements.py), compare `test_legitimate_repeated_transactions_are_preserved_and_duplicates_can_still_be_reviewed` e `test_a_later_invalid_block_is_not_silently_dropped`. [Agrupado](../backend/tests/test_grouped_balance_controls.py) cobre `test_descending_accounting_order_preserves_physical_rows` e `test_discontinuous_blocks_retain_separate_page_references`.
