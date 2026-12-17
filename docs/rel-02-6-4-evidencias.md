@@ -2,8 +2,8 @@
 
 ## Reprodução e critérios independentes
 
-A base é `baddab2637e1`, após a PR #724. A implementação está em `5c239d8` e
-`d04071c`. A árvore de aplicação é `9f7ca54a868b85f0a6eda509be9dd83a484145ec`.
+A base é `baddab2637e1`, após a PR #724. A primeira versão da PR #725
+(`269fad6`) foi ajustada na mesma branch após a decisão sobre a REL-02.3.
 Os dados desta investigação são sintéticos. Os testes usam HTTP em loopback,
 armazenamento temporário e o processador local de lotes. Não há consultas a
 produção, documentos de clientes ou fontes de câmbio.
@@ -69,12 +69,99 @@ controles na edição são decisões conservadoras do conversor.
    Ao reimportar, a evidência é o identificador recebido nesse novo arquivo.
    Não se tenta recuperar o FITID da primeira instituição a partir do sintético.
 6. A [revisão](../backend/app/application/review_commands.py) compara, por bloco,
-   a sequência de IDs, datas e valores ativos com a assinatura original. Uma
-   edição financeira retém os saldos originais para consulta e suprime os
-   controles e a janela no OFX daquele bloco. Restauração exata recupera as
-   observações. Alterar apenas o histórico preserva saldos. A igualdade dos
-   totais não basta. Mantém-se a invalidação preventiva das sugestões no
-   armazenamento canônico do PRO. Nenhum saldo global é inferido ou validado.
+   a sequência de IDs, datas e valores ativos com a assinatura original.
+   A exportação preserva as observações elegíveis, inclusive após edição.
+   Mantém-se a invalidação preventiva das sugestões no armazenamento
+   canônico do PRO. Nenhum saldo global é inferido ou validado.
+
+## Revisão de uma ou várias contas
+
+Na versão inicial da PR #725 (`269fad6`), qualquer mudança nos IDs, nas datas
+ou nos valores ativos suprimia todos os controles do bloco. Oito testes
+falharam antes do ajuste, incluindo os ciclos HTTP Free e PRO. A política
+aprovada para a mesma PR aplica o princípio da [REL-02.3](../backend/tests/test_review_balances.py)
+aos documentos de conta única e multiconta. Uma edição por si só não retira a
+elegibilidade de uma observação bancária.
+
+Na REL-02.3, quando há uma abertura independente de 1.000,00 e um fechamento
+impresso de 1.335,00, a edição que leva o cálculo a 1.336,00 produz uma
+diferença de −1,00 (informado menos calculado). O fechamento publicado continua
+em 1.335,00, com sua referência original. Uma posição calculada isoladamente
+ou um controle rejeitado na leitura continuam inelegíveis.
+
+No OFX nativo, o leitor não dispõe de abertura independente para essa equação.
+A [política de revisão compartilhada](../backend/app/application/review_balances.py)
+compara IDs, datas e valores das linhas ativas e conserva a referência da
+primeira versão. Para o OFX, calcula em cada bloco a **variação líquida**,
+igual ao líquido revisado menos o original, com valores decimais. Essa medida
+quantifica a edição. Não comprova erro no fechamento bancário. Não se deduz
+abertura, saldo corrente ou novo saldo disponível. Saldos manuais globais
+continuam bloqueados no OFX com origem identificada.
+
+### Matriz sintética dos controles
+
+Na conta 12345, o conjunto completo inclui `LEDGERBAL` 90,10 com
+`DTASOF` 20261130235959[-3:BRT], `AVAILBAL` 0,00 com `DTASOF` 20261129,
+`DTSTART` 20261101 e `DTEND` 20261201. O líquido inicial é −9,90.
+Na prova com dois lançamentos, o crédito de 10,00 eleva o líquido original a
+0,10 e ambos os saldos observados são zero. A conta de controle 67890 usa
+os mesmos instantes, com saldo contábil de 190,10.
+
+| Ação | OFX em `269fad6` | OFX após ajuste | Variação e revisão após ajuste |
+| --- | --- | --- | --- |
+| Alterar apenas o histórico | Completo | Completo | Sem variação ou novo alerta |
+| Alterar débito de 9,90 para 12,00 | Sem controles | Completo | −2,10, conferir lançamentos |
+| Alterar também o crédito de 10,00 para 12,10 | Sem controles | Completo, ambos os zeros | 0,00, edição sem divergência líquida |
+| Mudar a data para 30/11 | Sem controles | Completo | 0,00, dentro do período |
+| Mudar a data para 01/12 à meia-noite BRT | Sem controles | Somente `DTEND` omitido | 0,00, conferir data final |
+| Mudar a data para 31/10 | Sem controles | Somente `DTSTART` omitido | 0,00, conferir data inicial |
+| Excluir a tarifa original | Sem controles | Completo, bloco vazio | +9,90, conferir lançamentos |
+| Restaurar a sequência original | Completo | Completo | Variação removida, OFX original recuperado |
+| Editar sem saldo contábil de origem | Sem controles | Disponível datado e período | Nenhum fechamento criado |
+| Disponível sem data obrigatória | Conversão recusada | Conversão recusada | Evidência insuficiente |
+| Editar a conta 12345, observar 67890 | Completo em 67890 | Completo em 67890 | Segunda resposta idêntica byte a byte |
+
+O comparativo de valor e saldo foi repetido com e sem a segunda conta.
+A edição de uma conta não pode compensar uma divergência em outra. Em
+períodos diferentes da mesma conta, o alerta e os controles são locais ao
+bloco. A numeração de ocorrências para FITIDs sintéticos continua por conta.
+Mudanças em repetições idênticas podem alterar o número de ocorrência de
+um lançamento posterior da mesma conta.
+
+### Revisão e formatos
+
+- A recomendação de revisão acompanha o resultado estruturado. A análise
+  mantém, por bloco, o líquido original, o revisado, a variação e os limites
+  comprometidos em `statement_account.ofx_review`. A restauração integral
+  remove essa projeção. Alterar apenas o texto após uma edição financeira
+  mantém a comparação anterior. Uma igualdade líquida não equivale à restauração.
+- Free e PRO mostram a diferença e identificam a conta antes do download,
+  inclusive após excluir a última linha do bloco. No PRO, o ZIP verifica os
+  avisos depois de salvar as edições pendentes. A decisão de prosseguir
+  não altera os controles. O seletor do Free continua restrito a PDF.
+- OFX mantém os lançamentos revisados e as observações originais. Os dois
+  XLSX mostram no Resumo os saldos datados, o período original e a comparação
+  dos líquidos. CSV conserva as linhas ativas com origem e moeda, sem uma
+  linha fictícia para sinalizar um bloco vazio.
+
+### Interoperabilidade para a REL-03
+
+A [especificação OFX Banking 2.3, seções 3.2.7 e 3.2.8](https://financialdataexchange.org/wp-content/uploads/2025/12/OFX-Banking-Specification-v2.3.pdf#page=89)
+estabelece início inclusivo e fim exclusivo para a busca. Uma data bancária
+original pode anteceder o início da busca. Só se confrontam datas inseridas
+ou alteradas com os limites presentes. Comparam-se os instantes com o fuso
+declarado e o instante que o escritor produz para a nova data. Meia-noite
+BRT de 01/12 é anterior a meia-noite de 01/12 no fuso −05 e coincide com
+meia-noite BRT. A prova de fuso falhou antes de ajustar a comparação.
+
+O escritor mantém o dialeto SGML 1.02. Importadores estritos podem recusar
+um intervalo com apenas um limite, um bloco sem movimentos ou a falta de
+saldo contábil elegível. Um importador também pode tentar reconciliar um
+saldo de origem com o líquido editado. A saída OFX não transporta o aviso
+da interface nem o histórico de revisão, e a reimportação isolada não
+recupera a comparação. Avaliar na REL-03 a validação estrutural por versão,
+o comportamento dos importadores nesses casos e a representação de datas
+sem hora informada. Não se fabricam limites, saldos ou ajustes de compensação.
 
 ## Moedas, formatos e limites
 
@@ -131,25 +218,30 @@ controles na edição são decisões conservadoras do conversor.
   download OFX retornaram 200 para BRL, USD e EUR. Moedas mistas e conta
   ambígua retornaram 400 em sessão independente. Relatório inexistente
   retornou 404. A rota desativada `POST /analyze` manteve o 405 esperado.
-
+  Após editar uma tarifa para 12,00, as duas configurações de contas
+  apresentaram variação de −2,10 e os saldos e datas originais.
+- Chromium local com respostas sintéticas restauradas no Free em BRL, USD e
+  EUR, nas larguras de 390 e 1.440 px. Os 18 cancelamentos antes de baixar
+  OFX, CSV e Excel impediram a requisição. Cada aviso identificou somente
+  a conta afetada. O [diálogo do PRO](../pro/src/components/workspace/document-download.test.tsx)
+  e o [lote após salvamento](../pro/src/components/workspace/workspace-actions.test.tsx)
+  foram exercitados com Vitest.
 
 ## Validação local
 
 | Execução | Resultado |
 | --- | --- |
-| `scripts/test_backend.py --impacted --dry-run --explain` e seleção ampliada | 24 módulos, 246 aprovados, 34 pulados, 3 avisos |
-| Primeira execução sem filtros de `scripts/test_backend.py` | 6.164 aprovados, 247 pulados e 2 falhas esperadas, 3 avisos |
+| `scripts/test_backend.py --impacted --dry-run --explain` e seleção ampliada | 28 módulos, 309 aprovados, 34 pulados, 3 avisos |
+| Execução sem filtros de `scripts/test_backend.py` | Resultados finais registrados na [PR #725](https://github.com/claston/gettdone/pull/725) |
 | `scripts/check_pdf_compatibility.py` contra `baddab2` | 90 casos, zero erros ou diferenças de geometria. Sem medição de desempenho local |
 | `scripts/check_review_compatibility.py` contra `baddab2` | 170 casos, zero erros |
-| PRO com Node 22, `npm run test:run -- --maxWorkers=1` | 73 arquivos e 513 testes aprovados |
+| PRO com Node 22, `npm run test:run -- --maxWorkers=1` | 73 arquivos e 515 testes aprovados |
 | PRO, `npm run typecheck` e `npm run lint` | Sem erros. Três avisos em `public/privacy-consent.js` |
 | Ruff, texto e navegação do Free, sintaxe JS, UTF-8 e diferenças Git | Sem erros |
 
 O seletor automático não abrangeu todos os consumidores. A seleção manual
 incluiu documentos, revisões, conciliação, HTTP, restauração, exportação,
-contas, persistência canônica e apresentação. A primeira suíte completa
-começou antes dos últimos reforços. O resultado da repetição sem filtros e
-os links de CI ficam na PR. O Prettier global (`npm run format:check`)
+contas, persistência canônica e apresentação. O resultado sem filtros e os links de CI ficam na PR. O Prettier global (`npm run format:check`)
 sinalizou 193 arquivos, incluindo formatação anterior em um teste da grade.
 Não foi aplicada uma reformatação geral.
 

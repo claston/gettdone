@@ -27,7 +27,12 @@ export interface Transaction {
     accountType?: string;
     blockId?: string;
     periodStart?: string;
-    editedBalance?: boolean;
+    ofxReview?: {
+      netChange?: number | null;
+      outsideStart?: boolean;
+      outsideEnd?: boolean;
+      hasBalances?: boolean;
+    };
   };
   balanceCheck?: BalanceCheck;
   warningTypes?: readonly string[];

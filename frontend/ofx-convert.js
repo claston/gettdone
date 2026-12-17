@@ -1364,6 +1364,23 @@
     ].filter(Boolean).join(" · ") || "Conta não informada";
   }
 
+  function ofxReviewNotice(scope) {
+    const review = scope.ofx_review;
+    if (!review) return "";
+    const warnings = [];
+    if (review.net_change) {
+      const direction = review.net_change > 0 ? "aumentou" : "diminuiu";
+      warnings.push(`O líquido dos lançamentos ${direction} ${formatCurrency(Math.abs(review.net_change))} em relação ao original.`);
+    }
+    if (review.outside_start || review.outside_end) {
+      warnings.push("Há uma data fora do período original. O OFX ficará sem o limite de período afetado.");
+    }
+    if (!warnings.length) warnings.push("Os lançamentos foram alterados.");
+    if (scope.ledger_asof || scope.available_balance) warnings.push("Os saldos são do extrato original.");
+    warnings.push("Confira os lançamentos antes de exportar.");
+    return warnings.join(" ");
+  }
+
   function renderAccountKpis(analysis) {
     const rows = state.previewRows.length ? state.previewRows : analysis.preview_transactions || [];
     const derived = buildDerivedSummaryFromRows(rows);
@@ -1371,7 +1388,8 @@
     const balances = accounts.map((part) => {
       const scope = part.statement_account;
       if (scope.ofx_native) {
-        const edited = rows.some((row) => row.statement_account?.block_id === scope.block_id && row.statement_account.edited);
+        const current = rows.find((row) => row.statement_account?.block_id === scope.block_id)?.statement_account || scope;
+        const notice = ofxReviewNotice(current);
         const observations = [
           ["Saldo contábil", scope.closing_balance, scope.ledger_asof],
           ["Saldo disponível", scope.available_balance?.amount, scope.available_balance?.asof],
@@ -1379,7 +1397,7 @@
           `<p>${label} em ${escapeAttr(date.slice(0, 8).replace(/(....)(..)(..)/, "$3/$2/$1"))} · ${formatCurrency(amount)}</p>`
         ).join("");
         return `<article class="kpi"><p class="kpi-label">${escapeAttr(accountLabel(scope))}</p>
-          ${observations}${edited && observations ? "<p>Os saldos são do extrato original e ficaram fora do OFX editado.</p>" : ""}</article>`;
+          ${observations}${notice ? `<p role="alert">${escapeAttr(notice)}</p>` : ""}</article>`;
       }
       const opening = part.opening_balance == null ? "Não informado" : formatCurrency(part.opening_balance);
       const closing = part.closing_balance == null ? "Não informado" : formatCurrency(part.closing_balance);
@@ -1854,7 +1872,7 @@
     }
     setPreviewRows(payload.preview_transactions);
     for (const field of ["preview_transactions", "transactions_total", "total_inflows", "total_outflows",
-      "net_total", "updated_at", "statement_balance_check"]) {
+      "net_total", "updated_at", "statement_balance_check", "document_parts"]) {
       if (Object.hasOwn(payload, field)) analysis[field] = payload[field];
     }
     syncBalancesFromPayload(payload);
@@ -2251,7 +2269,8 @@
         const rowDeleted = Boolean(row.is_deleted);
         const rowChanged = isRowChanged(row);
         const warningTypes = fieldReviewWarnings(Array.isArray(row.warning_types)
-          ? row.warning_types.filter((value) => String(value || "").trim().toLowerCase() !== "layout_fallback")
+          ? row.warning_types.filter((value) => String(value || "").trim().toLowerCase() !== "layout_fallback" &&
+              !(row.statement_account?.ofx_review && value === "statement_account_edited"))
           : []);
         const hasWarning = warningTypes.length > 0;
         const creditAmount = getCreditAmount(row);
@@ -3306,6 +3325,15 @@
       setStatus("Converta um arquivo antes de baixar.", "error");
       return;
     }
+    const notices = new Map();
+    for (const row of state.previewRows) {
+      const scope = row.statement_account;
+      const review = scope?.ofx_review;
+      if (review?.net_change || review?.outside_start || review?.outside_end) {
+        notices.set(scope.block_id, `${accountLabel(scope)} — ${ofxReviewNotice(scope)}`);
+      }
+    }
+    if (notices.size && !window.confirm([...notices.values(), "Deseja baixar o arquivo mesmo assim?"].join("\n"))) return;
     try {
       await ensureReviewSession();
       if (downloadConfig.targetId !== (state.processingId || state.analysisId)) return;

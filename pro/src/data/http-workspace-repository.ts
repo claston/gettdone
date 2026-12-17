@@ -42,7 +42,11 @@ interface ApiTransaction {
     fid?: string;
     currency?: string;
     period_start?: string;
-    edited?: boolean;
+    ofx_review?: {
+      net_change?: number | null;
+      outside_start?: boolean;
+      outside_end?: boolean;
+    };
     ledger_asof?: string;
     available_balance?: unknown;
     bank_branch?: unknown;
@@ -411,9 +415,10 @@ export function createHttpWorkspaceRepository(
         balanceCheck: mapBalanceCheck(
           rows[serverOrder.indexOf(transaction.id)].balance_check,
         ),
-        warningTypes:
-          rows[serverOrder.indexOf(transaction.id)].warning_types ??
+        warningTypes: transactionWarnings(
+          rows[serverOrder.indexOf(transaction.id)],
           transaction.warningTypes,
+        ),
       }));
     } else {
       context.savedTransactions = transactions;
@@ -434,7 +439,12 @@ export function createHttpWorkspaceRepository(
           item.reviewGuidance?.category === "financial_discrepancy"
             ? undefined
             : item.reviewGuidance;
-        const reviewed = { ...item, statementBalanceCheck, reviewGuidance };
+        const reviewed = {
+          ...item,
+          statementBalanceCheck,
+          reviewGuidance,
+          transactions: context.savedTransactions!,
+        };
         return {
           ...reviewed,
           downloadUrl:
@@ -444,7 +454,6 @@ export function createHttpWorkspaceRepository(
                   `&expected_version=${context.version}`,
                 )
               : item.downloadUrl,
-          transactions: context.savedTransactions!,
           transactionCount: context.savedTransactions!.filter(
             (row) => !row.isDeleted,
           ).length,
@@ -1023,6 +1032,7 @@ function mapConversion({
         analysis.review_guidance.category !== "information",
       ) ||
       Boolean(statementBalanceCheck) ||
+      transactions.some((row) => row.statementAccount?.ofxReview) ||
       reviewWarnings.some((code) => documentReviewWarnings.has(code)),
   );
   return {
@@ -1091,10 +1101,21 @@ function optionalBalance(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function transactionWarnings(
+  row: ApiTransaction,
+  fallback: readonly string[] = [],
+) {
+  const codes = row.warning_types ?? fallback;
+  // The native notice applies to the statement, including deleted rows.
+  return row.statement_account?.ofx_review
+    ? codes.filter((code) => code !== "statement_account_edited")
+    : codes;
+}
+
 function mapTransaction(row: ApiTransaction, index: number): Transaction {
   const amount = Number(row.amount ?? 0);
   const fieldStates = originalFieldStates();
-  const warningTypes = row.warning_types ?? [];
+  const warningTypes = transactionWarnings(row);
   for (const field of reviewFields(warningTypes, amount))
     fieldStates[field] = "SUSPECTED";
   for (const field of row.edited_fields ?? []) {
@@ -1149,9 +1170,12 @@ function mapStatementAccount(
       accountType: scope.account_type,
       blockId: scope.block_id,
       periodStart: scope.period_start?.split("-").reverse().join("/"),
-      editedBalance: Boolean(
-        scope.edited && (scope.ledger_asof || scope.available_balance),
-      ),
+      ofxReview: scope.ofx_review && {
+        netChange: scope.ofx_review.net_change,
+        outsideStart: scope.ofx_review.outside_start,
+        outsideEnd: scope.ofx_review.outside_end,
+        hasBalances: Boolean(scope.ledger_asof || scope.available_balance),
+      },
     };
   }
   return scope &&

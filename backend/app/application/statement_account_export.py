@@ -155,16 +155,25 @@ def write_account_workbook(path, rows, *, format_sheet, format_date, report=Fals
     summary = workbook.create_sheet("Resumo")
     summary.append(["Banco", "Agência", "Conta", "Bloco", "Início", "Fim", "Saldo anterior",
                     "Saldo contábil de origem" if native else "Saldo final impresso", "Conferência"]
-                   + (["Moeda", "Data do saldo contábil", "Saldo disponível de origem", "Data do saldo disponível"] if native else []))
+                   + (["Moeda", "Data do saldo contábil", "Saldo disponível de origem", "Data do saldo disponível",
+                       "Líquido original", "Líquido revisado", "Variação líquida"] if native else []))
     for scope, block_rows in groups.values():
         available = scope.get("available_balance") or {}
         status = "Conciliado por conta" if account_ledger_balance(scope, block_rows) is not None else "Revisão necessária"
+        review = scope.get("ofx_review") or {}
         if native:
-            status = "Lançamentos alterados. Confira os saldos de origem." if scope.get("edited") else "Sem conferência independente"
+            status = "Sem conferência independente"
+            if review.get("net_change"):
+                status = "O líquido revisado diverge do original. Confira os lançamentos."
+            elif scope.get("edited"):
+                status = "Lançamentos alterados. Confira o extrato original."
+            if review.get("outside_start") or review.get("outside_end"):
+                status += " Há data fora do período original."
         summary.append([scope["bank_code"], scope["bank_branch"], scope["account_number"], scope["block_id"],
                         scope["period_start"], scope["period_end"], scope.get("opening_balance"), scope.get("closing_balance"),
                         status] + ([scope["currency"], scope["ledger_asof"], available.get("amount"),
-                                    available.get("asof")] if native else []))
+                                    available.get("asof"), review.get("original_net"), review.get("reviewed_net"),
+                                    review.get("net_change")] if native else []))
     for current in workbook:
         format_sheet(current)
     workbook.save(path)

@@ -25,6 +25,8 @@ import type {
 import { TransactionDialog } from "./transaction-dialog";
 import { BalanceReviewNotice, TransactionReviewNote } from "./balance-review";
 import {
+  accountLabel,
+  ofxReviewNotices,
   fieldReviewWarnings,
   reviewWarningText,
 } from "@/domain/review-warnings";
@@ -383,6 +385,11 @@ export function TransactionGrid({
   return (
     <section className="transactions-panel">
       <BalanceReviewNotice conversion={conversion} />
+      {ofxReviewNotices(conversion.transactions).map(({ id, text }) => (
+        <div key={id} className="page-sync-notice" role="alert">
+          {text}
+        </div>
+      ))}
       {conversion.partialStatement && (
         <div className="page-sync-notice" role="status">
           Extrato parcial: o arquivo pode ter páginas ausentes ou um limite de
@@ -677,8 +684,6 @@ export function TransactionGrid({
                         {transaction.statementAccount && (
                           <small>
                             {accountLabel(transaction.statementAccount)}
-                            {transaction.statementAccount.editedBalance &&
-                              " · Os saldos originais ficaram fora do OFX editado."}
                           </small>
                         )}
                         <TransactionReviewNote
@@ -804,19 +809,4 @@ export function TransactionGrid({
       )}
     </section>
   );
-}
-
-function accountLabel(scope: NonNullable<Transaction["statementAccount"]>) {
-  return [
-    scope.bankCode && `Banco ${scope.bankCode}`,
-    scope.bankBranch && `Agência ${scope.bankBranch}`,
-    scope.accountNumber &&
-      `${scope.card ? "Cartão" : "Conta"} ${scope.accountNumber}`,
-    scope.accountType === "SAVINGS" && "Poupança",
-    scope.accountType === "CHECKING" && "Conta corrente",
-    scope.currency,
-    scope.periodStart,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }

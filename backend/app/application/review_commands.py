@@ -16,7 +16,7 @@ from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundEr
 from app.application.legacy_analysis_state import LegacyAnalysisState, _is_confirmed_empty_statement
 from app.application.models import TransactionRow
 from app.application.reconciliation import reconcile_transactions
-from app.application.review_balances import movement_signature, review_statement_balances, supports_statement_review
+from app.application.review_balances import review_ofx_block, review_statement_balances, supports_statement_review
 from app.application.source_regions import validate_review_regions
 from app.application.statement_account_export import (
     account_groups,
@@ -390,19 +390,16 @@ def _review_ofx_blocks(content, scopes, original, preview, report):
     for part in content["document_parts"]:
         scope = part["statement_account"]
         key = scope["block_id"]
-        if "original_movements" not in part:
-            part["original_movements"] = movement_signature(before[key][1])
-        signature = part["original_movements"]
-        changed = signature != movement_signature(after[key][1])
+        review = review_ofx_block(part, before[key][1], after[key][1])
+        scope.pop("edited", None)
+        scope.pop("ofx_review", None)
+        if review:
+            scope.update(edited=True, ofx_review=review)
         for row in after[key][1] + previews[key][1]:
-            row.statement_account = dict(row.statement_account)
+            source = row.statement_account.get("ofx_source")
+            row.statement_account = dict(scope)
+            if source is not None:
+                row.statement_account["ofx_source"] = source
             row.warning_types = [w for w in row.warning_types if w != "statement_account_edited"]
-            if changed:
+            if review:
                 row.warning_types.append("statement_account_edited")
-                row.statement_account["edited"] = True
-            else:
-                row.statement_account.pop("edited", None)
-        if changed:
-            scope["edited"] = True
-        else:
-            scope.pop("edited", None)

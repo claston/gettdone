@@ -1,10 +1,13 @@
-"""Reproject a single statement from its saved evidence, never from the previous edit."""
+"""Reproject statements from their saved evidence, never from the previous edit."""
 from dataclasses import asdict, replace
+from decimal import Decimal
 from hashlib import sha256
 from json import dumps
 
 from app.application.balance_checks import parse_balance_check, statement_balance_check
 from app.application.normalization.balance import calculate_running_balances, resolve_descending_running_balance
+from app.application.ofx_writer import format_ofx_date
+from app.application.parsers.ofx_statements import ofx_instant
 from app.application.pdf_review_guidance import review_metrics
 
 _REVIEW_METRICS = ("balance_validation_status", "financial_controls_validated", "export_recommendation",
@@ -14,6 +17,46 @@ _REVIEW_METRICS = ("balance_validation_status", "financial_controls_validated", 
 def movement_signature(rows):
     # No memo or annotations. Stable identities distinguish legitimate repetitions.
     return sha256(dumps([(r.transaction_id, r.date, r.amount) for r in rows if not r.is_deleted]).encode()).hexdigest()
+
+
+def review_ofx_block(part, before, after):
+    """Compare like-for-like postings. A dated OFX balance supplies no opening."""
+    scope = part["statement_account"]
+    baseline = part.get("original_movements") or movement_signature(before)
+    if baseline == movement_signature(after):
+        part.pop("original_movements", None)
+        return None
+
+    def net(rows):
+        return sum((Decimal(str(r.amount)) for r in rows if not r.is_deleted), Decimal(0))
+
+    # Always compare with the first version, even across edits and reloads.
+    # An older, already edited snapshot may have only a signature.
+    previous = scope.get("ofx_review") or {}
+    original = previous.get("original_net") if scope.get("edited") else net(before)
+    reviewed = net(after)
+    part["original_movements"] = baseline
+    review = {
+        "original_net": float(original) if original is not None else None,
+        "reviewed_net": float(reviewed),
+        "net_change": float(reviewed - Decimal(str(original))) if original is not None else None,
+    }
+    # OFX 3.2.7. A server can return older postings. Only a newly assigned
+    # date can invalidate an existing bound. Edited dates export at midnight.
+    start, end = ofx_instant(scope.get("dtstart")), ofx_instant(scope.get("dtend"))
+    for row in after:
+        if row.is_deleted:
+            continue
+        day = row.date.replace("-", "")
+        posted = row.statement_account.get("ofx_source", {}).get("dtposted", "")
+        if posted[:8] == day:
+            continue
+        posting = ofx_instant(format_ofx_date(row.date))
+        if start and posting < start:
+            review["outside_start"] = True
+        if end and posting >= end:
+            review["outside_end"] = True
+    return review
 
 
 def _source(content, rows, part):

@@ -21,11 +21,12 @@ def build_ofx_statement(
 ) -> str:
     # This primitive writes one response. A caller with several source
     # blocks must use the document exporter, including for empty blocks.
+    complete_statement = native_scope is not None
     if native_scope is None and any((row.statement_account or {}).get("ofx_native") for row in transactions):
         scopes = [row.statement_account or {} for row in transactions]
         if len({(s.get("account_id"), s.get("block_id")) for s in scopes}) != 1:
             raise InvalidFileContentError("Use a exportação por extrato para manter as contas e os períodos separados.")
-        native_scope = dict(scopes[0], edited=True)  # A bare list cannot attest to completeness.
+        native_scope = scopes[0]  # A bare list cannot attest to completeness.
         account_type = "credit_card" if native_scope["ofx_kind"] == "CCACCTFROM" else "bank"
     if native_scope:
         from app.application.parsers.ofx_statements import CURRENCY_ERROR
@@ -102,11 +103,14 @@ def build_ofx_statement(
         "        <BANKTRANLIST>",
     ]
 
-    if native_scope and not native_scope.get("edited"):
+    if complete_statement:
+        review = native_scope.get("ofx_review") or {}
         for tag in ("DTSTART", "DTEND"):
+            if review.get("outside_" + tag[2:].lower()):
+                continue
             if value := native_scope.get(tag.lower()):
                 lines.append(f"          <{tag}>{_escape_ofx_text(value)}")
-    if not transactions and statement_period:
+    if not native_scope and not transactions and statement_period:
         start, end = (datetime.fromisoformat(statement_period[key]) for key in ('start_date', 'end_date'))
         if start > end:
             raise ValueError('Invalid statement period')
@@ -118,7 +122,7 @@ def build_ofx_statement(
         source = (transaction.statement_account or {}).get("ofx_source") or {}
         posted = source.get("dtposted", "")
         if posted[:8] != transaction.date.replace("-", ""):
-            posted = _format_ofx_date(transaction.date)
+            posted = format_ofx_date(transaction.date)
         lines.extend(
             [
                 "          <STMTTRN>",
@@ -137,12 +141,12 @@ def build_ofx_statement(
     lines.extend(
         [
             "        </BANKTRANLIST>",
-            *_native_balance_lines(native_scope),
+            *_native_balance_lines(native_scope if complete_statement else None),
             *message_close_lines,
             "</OFX>",
         ]
     )
-    asof = _resolve_ledger_asof(transactions, closing_date) if closing_balance is not None else None
+    asof = _resolve_ledger_asof(transactions, closing_date) if closing_balance is not None and not native_scope else None
     if asof:
         ledger_lines = [
             "        <LEDGERBAL>",
@@ -176,7 +180,7 @@ def _native_account_lines(scope):
 
 
 def _native_balance_lines(scope):
-    if not scope or scope.get("edited"):
+    if not scope:
         return []
     available = scope.get("available_balance") or {}
     lines = []
@@ -211,7 +215,7 @@ def _document_reference(transaction: NormalizedTransaction) -> tuple[list[str], 
     return [], f"{transaction.description} | Documento: {document}"
 
 
-def _format_ofx_date(raw_date: str) -> str:
+def format_ofx_date(raw_date: str) -> str:
     parsed_date = datetime.strptime(raw_date[:10], "%Y-%m-%d")
     return parsed_date.strftime("%Y%m%d000000[-3:BRT]")
 
@@ -237,10 +241,10 @@ def _resolve_ledger_asof(transactions: list[NormalizedTransaction], closing_date
     # OFX 1.0.2 OFXBANK.DTD pairs BALAMT with DTASOF. Neither the
     # statement window nor file generation establishes the balance date.
     if closing_date:
-        return _format_ofx_date(closing_date)
+        return format_ofx_date(closing_date)
     if transactions:
         # Compatibility reference only. Never store this as a printed date.
-        return _format_ofx_date(max(transaction.date for transaction in transactions))
+        return format_ofx_date(max(transaction.date for transaction in transactions))
     return None
 
 

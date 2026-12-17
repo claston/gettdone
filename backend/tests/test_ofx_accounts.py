@@ -1,4 +1,5 @@
 """Synthetic signed cents and independent reads of the exported SGML."""
+import json
 import re
 from io import BytesIO
 
@@ -89,14 +90,29 @@ def verify_accounts(client, analysis, owner, context=None, currency="BRL"):
         assert saved.status_code == 200, saved.text
         assert saved.json()["preview_transactions"][0]["statement_account"]["ofx_source"]["fitid"] == "A"
         ofx = download()
-        assert matrix(ofx) == [(["12345"], amounts, expected[0][2] if action == "restore" else []), expected[1]]
+        assert matrix(ofx) == [(["12345"], amounts, expected[0][2]), expected[1]]
+        for name in ("DTASOF", "DTSTART", "DTEND"):
+            assert fields(ofx, name) == fields(original, name)
+        first, second = (r["statement_account"] for r in saved.json()["preview_transactions"])
+        assert "ofx_review" not in second
+        if action == "restore":
+            assert "ofx_review" not in first
+        else:
+            assert first["ofx_review"]["net_change"] == (-2.10 if action == "update" else 9.90)
         assert ofx.split("<STMTRS>")[2] == original.split("<STMTRS>")[2]
         csv = read_export(client, identifier, owner, "csv")
         assert [(row["account_number"], cents(row["amount"]), row["currency"]) for row in csv] == [
             *(("12345", a, currency) for a in amounts), ("67890", -990, currency)]
         xlsx = read_export(client, identifier, owner, "xlsx")
         report = client.get("/report/" + identifier, params=owner)
-        for sheet in (xlsx["Conversao"], list(load_workbook(BytesIO(report.content))["Transacoes"].values)):
+        workbook = load_workbook(BytesIO(report.content))
+        for summary in (xlsx["Resumo"], list(workbook["Resumo"].values)):
+            assert [r[7] for r in summary[1:]] == [90.10, 190.10]
+            assert [r[11] for r in summary[1:]] == [0, 0]
+            assert summary[1][summary[0].index("Variação líquida")] == {"update": -2.1, "delete": 9.9, "restore": None}[action]
+            assert ("diverge" in summary[1][8]) == (action != "restore")
+            assert summary[2][8] == "Sem conferência independente"
+        for sheet in (xlsx["Conversao"], list(workbook["Transacoes"].values)):
             assert [r[7] for r in sheet[1:]] == ["12345"] * len(amounts) + ["67890"]
             assert all(r[sheet[0].index("Moeda")] == currency for r in sheet[1:])
     assert download() == original
@@ -237,8 +253,11 @@ def test_multiple_periods_repetitions_empty_blocks_and_anchored_insert(tmp_path)
         storage.apply_convert_edits(data.analysis_id, [patch])
     saved = storage.apply_convert_edits(data.analysis_id, [{**patch, "anchor_transaction_id": b.transaction_id}])
     assert "ofx_source" not in saved["preview_transactions"][0]["statement_account"]
+    assert saved["preview_transactions"][0]["statement_account"]["ofx_review"]["net_change"] == 10
+    assert "ofx_review" not in saved["preview_transactions"][1]["statement_account"]
+    assert fields(path.read_text(encoding="utf-8"), "DTSTART") == fields(exported, "DTSTART")
     assert matrix(path.read_text(encoding="utf-8")) == [
-        (["12345"], [-990], ["80.20", "0.00"]), (["2"], [], ["0.00", "0.00"]), (["12345"], [1000, -990], [])]
+        (["12345"], [-990], ["80.20", "0.00"]), (["2"], [], ["0.00", "0.00"]), (["12345"], [1000, -990], ["90.10", "0.00"])]
 
 
 def test_edit_cannot_leave_a_stale_transfer_or_change_another_pair(tmp_path):
@@ -342,3 +361,80 @@ def test_reimport_converter_generated_consolidated_statement(tmp_path, monkeypat
         assert fields(raw.decode(), "DTASOF") == ["20260930000000[-3:BRT]"] * 2
         data = analyze(raw)
         assert data.potential_duplicates == 0
+
+
+@pytest.mark.parametrize("multiple", [False, True], ids=["single", "multiple"])
+def test_native_review_keeps_dated_observations_independent_from_net(tmp_path, multiple):
+    first = block("12345", ORIGINAL, entry("C", "10.00"), balance="0")
+    data = analyze(document(first, SECOND) if multiple else document(first))
+    storage = TempAnalysisStorage(tmp_path)
+    storage.save_analysis(data)
+    path = storage.get_convert_report_path(data.analysis_id, "ofx")
+    initial = path.read_text(encoding="utf-8")
+    debit, credit = data.preview_transactions[:2]
+
+    def save(amount=9.9, incoming=10, date="2026-11-01", memo="TARIFA", missing=()):
+        edits = [{"row_id": debit.transaction_id, "date": date, "description": memo, "debit": amount},
+                 {"row_id": credit.transaction_id, "date": credit.date, "description": credit.description, "credit": incoming}]
+        result = storage.apply_convert_edits(data.analysis_id, edits)
+        exported = path.read_text(encoding="utf-8")
+        first_block = exported.split("<STMTRS>")[1]
+        assert fields(first_block, "BALAMT") == ["0.00", "0.00"]
+        assert fields(first_block, "DTASOF") == ["20261130235959[-3:BRT]", "20261129"]
+        for tag in ("DTSTART", "DTEND"):
+            assert fields(first_block, tag) == ([] if tag in missing else fields(initial.split("<STMTRS>")[1], tag))
+        if multiple:
+            assert exported.split("<STMTRS>")[2] == initial.split("<STMTRS>")[2]
+        scope = result["preview_transactions"][0]["statement_account"]
+        assert scope["opening_balance"] is None and scope["controls_validated"] is False
+        assert scope["closing_balance"] == 0 and scope["period_end"] == "2026-12-01"
+        stored = json.loads((tmp_path / data.analysis_id / "analysis.json").read_text(encoding="utf-8"))
+        assert stored["structured_result"]["export"]["recommended_review"] == bool(scope.get("ofx_review"))
+        assert stored["document_parts"][0]["statement_account"].get("ofx_review") == scope.get("ofx_review")
+        return scope.get("ofx_review")
+
+    assert save(memo="TARIFA REVISTA") is None
+    change = save(12)
+    assert (change["original_net"], change["reviewed_net"], change["net_change"]) == (0.1, -2, -2.1)
+    assert save(12, memo="NOVO HISTÓRICO") == change
+    assert save(12, 12.10)["net_change"] == 0
+    assert save(date="2026-11-30")["net_change"] == 0
+    assert save(date="2026-12-01", missing=("DTEND",))["outside_end"]
+    assert save(date="2026-10-31", missing=("DTSTART",))["outside_start"]
+    assert save() is None
+    assert path.read_text(encoding="utf-8") == initial
+
+
+def test_native_review_never_promotes_missing_or_rejected_controls(tmp_path):
+    rejected = FIRST.replace("<DTASOF>20261129", "")
+    with pytest.raises(InvalidFileContentError):
+        analyze(document(rejected))
+    raw = document(re.sub(r"<LEDGERBAL>.*?</LEDGERBAL>", "", FIRST))
+    data = analyze(raw)
+    storage = TempAnalysisStorage(tmp_path)
+    storage.save_analysis(data)
+    row = data.preview_transactions[0]
+    storage.apply_convert_edits(data.analysis_id, [{"row_id": row.transaction_id, "date": row.date,
+                                                     "description": row.description, "debit": 12}])
+    text = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="utf-8")
+    assert "<LEDGERBAL>" not in text
+    assert fields(text, "BALAMT") == ["0.00"] and fields(text, "DTASOF") == ["20261129"]
+
+
+@pytest.mark.parametrize(("end", "retained"), [
+    ("20261201000000[-5:EST]", True),
+    ("20261201000000[-3:BRT]", False),
+    ("20261201030000.001[0:GMT]", True),
+])
+def test_edited_date_compares_instants_at_exclusive_end(tmp_path, end, retained):
+    data = analyze(document(FIRST.replace("DTEND>20261201", "DTEND>" + end)))
+    storage = TempAnalysisStorage(tmp_path)
+    storage.save_analysis(data)
+    row = data.preview_transactions[0]
+    storage.apply_convert_edits(data.analysis_id, [{"row_id": row.transaction_id, "date": "2026-12-01",
+                                                     "description": row.description, "debit": 9.90}])
+    text = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="utf-8")
+    assert fields(text, "DTPOSTED") == ["20261201000000[-3:BRT]"]
+    assert fields(text, "DTEND") == ([end] if retained else [])
+    assert fields(text, "DTSTART") == ["20261101"]
+    assert fields(text, "DTASOF") == ["20261130235959[-3:BRT]", "20261129"]

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Download } from "lucide-react";
+import { ofxReviewNotices } from "@/domain/review-warnings";
 import type { Conversion } from "@/domain/workspace";
 import { download } from "../e3/api";
 import { DocumentExportDialog } from "../e3/document-export-dialog";
@@ -13,7 +14,8 @@ export function DocumentDownload({
   conversion: Pick<
     Conversion,
     "fileName" | "downloadUrl" | "financialDocument" | "ofxBalanceUnconfirmed"
-  >;
+  > &
+    Partial<Pick<Conversion, "transactions">>;
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -78,7 +80,9 @@ export function DocumentDownload({
           notice={
             needsAccount
               ? "Para baixar em OFX, use “Exportar OFX” no relatório e informe a conta de destino."
-              : undefined
+              : ofxReviewNotices(conversion.transactions ?? [])
+                  .map((notice) => notice.text)
+                  .join(" ")
           }
           close={() => setOpen(false)}
           onDownload={(format) => void exportDocument(format)}

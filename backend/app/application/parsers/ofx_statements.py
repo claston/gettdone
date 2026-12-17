@@ -2,7 +2,7 @@
 import hashlib
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from app.application.errors import InvalidFileContentError
@@ -62,21 +62,28 @@ def transaction_currency(block, default):
     return evidence
 
 
-def _date(value):
+def ofx_instant(value):
+    """OFX 3.2.8. Keep the local day for display and compare aware timestamps."""
     if value is None:
         return None
-    if not re.fullmatch(r"\d{8}(?:\d{6}(?:\.\d+)?)?(?:\[[^<>\r\n\]]+\])?", value):
+    match = re.fullmatch(
+        r"(\d{8})(?:(\d{6})(?:\.(\d+))?)?(?:\[([+-]?\d{1,2}(?:\.\d+)?)(?::[^<>\r\n\]]+)?\])?", value,
+    )
+    if not match:
         raise InvalidFileContentError(SCOPE_ERROR)
+    day, time, fraction, offset = match.groups()
     try:
-        return datetime.strptime(value[:8], "%Y%m%d").date().isoformat()
-    except ValueError as exc:
+        instant = datetime.strptime(day + (time or "000000"), "%Y%m%d%H%M%S")
+        zone = timezone(timedelta(hours=float(offset or 0)))
+        return instant.replace(tzinfo=zone, microsecond=int((fraction or "")[:6].ljust(6, "0")))
+    except (ValueError, OverflowError) as exc:
         raise InvalidFileContentError(SCOPE_ERROR) from exc
 
 
 def _balance(block):
     raw = field_value(block, "BALAMT", required=True)
     asof = field_value(block, "DTASOF", required=True)
-    _date(asof)
+    ofx_instant(asof)
     if not re.fullmatch(r"[+-]?\d{1,16}(?:[.,]\d+)?", raw):
         raise InvalidFileContentError(SCOPE_ERROR)
     amount = Decimal(raw.replace(",", "."))
@@ -102,12 +109,13 @@ def _scope(index, fields, institution, strict):
     # JSON preserves field boundaries even for opaque IDs containing punctuation.
     digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     ledger = fields.get("LEDGERBAL") or {}
-    start, end = _date(fields.get("start")), _date(fields.get("end"))
+    start, end = ofx_instant(fields.get("start")), ofx_instant(fields.get("end"))
     if start and end and start > end:
         raise InvalidFileContentError(SCOPE_ERROR)
     return {
         **identity, "ofx_native": True, "account_id": "account_" + digest, "block_id": f"statement-account-{index + 1}",
-        "period_start": start, "period_end": end, "dtstart": fields.get("start"), "dtend": fields.get("end"),
+        "period_start": start.date().isoformat() if start else None, "period_end": end.date().isoformat() if end else None,
+        "dtstart": fields.get("start"), "dtend": fields.get("end"),
         "opening_balance": None, "closing_balance": ledger.get("amount"), "ledger_asof": ledger.get("asof"),
         "available_balance": fields.get("AVAILBAL"), "controls_validated": False,
     }

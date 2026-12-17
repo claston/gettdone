@@ -149,3 +149,32 @@ it("keeps OFX requiring a destination account in the report's account flow", () 
   ).not.toBeInTheDocument();
   expect(screen.getByText(/informe a conta de destino/)).toBeVisible();
 });
+
+it("exibe a diferença uma vez por extrato antes do download, inclusive após exclusão", () => {
+  const source = {
+    ofx_native: true,
+    block_id: "A",
+    account_number: "0001",
+    currency: "EUR",
+    ledger_asof: "20261130",
+    ofx_review: { net_change: 9.9, outside_end: true },
+  };
+  const mapped = mapDocumentReview(
+    {
+      file_type: "ofx",
+      preview_transactions: [
+        { is_deleted: true, statement_account: source },
+        { is_deleted: true, statement_account: source },
+      ],
+    },
+    { analysis_id: "a", batch_id: "b", job_id: "j", filename: "teste.ofx" },
+  );
+  expect(mapped.status).toBe("NEEDS_REVIEW");
+  render(<DocumentDownload conversion={mapped} disabled={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "Baixar" }));
+  expect(screen.getByText(/Conta 0001.*aumentou.*EUR.*9,90/)).toHaveTextContent(
+    /fora do período.*Confira/,
+  );
+  expect(download).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "OFX" })).toBeEnabled();
+});
