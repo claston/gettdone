@@ -6,6 +6,7 @@ from dataclasses import asdict
 
 from app.application.balance_checks import parse_balance_check
 from app.application.models import AnalysisData, BeforeAfterRow, TransactionRow
+from app.application.normalization.balance import calculate_running_balances, opening_from_posting
 from app.application.source_regions import parse_source_regions
 from app.application.structured_conversion import build_structured_conversion_result_from_analysis_data
 
@@ -301,11 +302,7 @@ class LegacyAnalysisState:
                     opening_balance = round(float(item.amount), 2)
                     break
             if opening_balance is None:
-                for item in rows:
-                    if item.running_balance is None:
-                        continue
-                    opening_balance = round(float(item.running_balance) - float(item.amount), 2)
-                    break
+                opening_balance = opening_from_posting(rows)
 
         manual_closing_balance = self._coerce_balance_value(closing_balance_hint)
         if manual_closing_balance is not None:
@@ -375,27 +372,7 @@ class LegacyAnalysisState:
         if not has_balance_context:
             return
 
-        cursor = round(float(opening_balance), 2) if opening_balance is not None else None
-        for preview_row, report_row in zip(preview_rows, report_rows, strict=False):
-            if preview_row.is_deleted or report_row.is_deleted:
-                preview_row.running_balance = None
-                report_row.running_balance = None
-                continue
-
-            if self._is_opening_balance_row(report_row):
-                cursor = round(float(report_row.amount), 2)
-                preview_row.running_balance = cursor
-                report_row.running_balance = cursor
-                continue
-
-            if cursor is None:
-                preview_row.running_balance = None
-                report_row.running_balance = None
-                continue
-
-            cursor = round(cursor + float(report_row.amount), 2)
-            preview_row.running_balance = cursor
-            report_row.running_balance = cursor
+        calculate_running_balances(preview_rows, report_rows, opening_balance, is_opening=self._is_opening_balance_row)
 
 
     def _coerce_balance_value(self, value: float | str | None) -> float | None:

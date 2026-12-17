@@ -80,6 +80,12 @@ from app.application.parsers.pdf.caixa_manager_ocr import is_caixa_manager
 from app.application.parsers.pdf.empty_statement import has_complete_santander_inactive_summary, has_explicit_no_activity
 from app.application.parsers.pdf.generic_title_reports import MESSAGE as TITLE_REPORT_VALIDATION_MESSAGE
 from app.application.parsers.pdf.generic_title_reports import parse_native_title_report, parse_ocr_title_report
+from app.application.parsers.pdf.grouped_controls import (
+    detached_control,
+    grouped_checkpoints,
+    include_control_evidence,
+    with_grouped_controls,
+)
 from app.application.parsers.pdf.grouped_description import apply_positioned_descriptions, extend_grouped_description
 from app.application.parsers.pdf.late_statement_variants import (
     UNICRED_CARD,
@@ -1064,7 +1070,7 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
             source_page_texts=_textract_page_texts(extraction),
             source_layout_lines=tuple(tuple(page.lines) for page in extraction.pages),
             source_extraction=extraction,
-            document_parts=segmentation.parts or text_mode_result.document_parts,
+            document_parts=include_control_evidence(segmentation.parts, text_mode_result),
             financial_document=text_mode_result.financial_document,
         )
     try:
@@ -1219,7 +1225,7 @@ def _parse_scanned_pdf_with_textract_text_pages_strict(extraction) -> PdfParseRe
             page for page in extraction.pages if segmentation.page_texts[page.page_number - 1]
         ])
     result = parse_with_ocr_separator_recovery(statement_extraction, _parse_textract_text_pages)
-    parts = segmentation.parts or result.document_parts
+    parts = include_control_evidence(segmentation.parts, result)
     if result.parse_metrics.get("statement_blocks_count"):
         parts = (result.document_parts or []) + [part for part in segmentation.parts or [] if not part.get("included_in_statement")]
     return replace(result, source_page_texts=segmentation.source_page_texts,
@@ -1555,7 +1561,8 @@ def _parse_pdf_transactions_from_page_texts_strict(
     selected_pages = list(segmentation.page_texts)
     enforce_document_routing(classify_document_type("extracted.pdf", b"", extracted_text="\n".join(selected_pages)))
     result = _parse_statement_page_texts(selected_pages, preserve_layout_spacing=preserve_layout_spacing, context=context)
-    return replace(result, source_page_texts=segmentation.source_page_texts, document_parts=segmentation.parts or None)
+    return replace(result, source_page_texts=segmentation.source_page_texts,
+                   document_parts=include_control_evidence(segmentation.parts, result))
 
 
 def _build_verified_statement_result(statement, pages):
@@ -1778,7 +1785,9 @@ def _parse_statement_page_texts(
         return replace(result, parse_metrics={**result.parse_metrics, **specialized_selection.metrics})
     from app.application.parsers.pdf.statement_control_rows import movement_candidates
 
-    grouped_rows = movement_candidates((_parse_grouped_statement_lines(lines, layout_profile=layout_profile), 0))[0]
+    grouped_controls = []
+    grouped_rows = movement_candidates((_parse_grouped_statement_lines(
+        lines, layout_profile=layout_profile, controls=grouped_controls), 0))[0]
     selection = select_parsed_rows(
         lines=lines,
         grouped_rows=grouped_rows,
@@ -1810,6 +1819,8 @@ def _parse_statement_page_texts(
         if selected_parser == "tabular"
         else {}
     )
+    if selected_parser == "grouped" and grouped_controls:
+        balance_checkpoints = grouped_checkpoints(grouped_controls, joined_text, parsed_rows)
     inline_candidates = selection.inline_candidates
     inline_transactions_count = selection.inline_transactions_count
     tabular_candidates_count = selection.tabular_candidates
@@ -1826,7 +1837,7 @@ def _parse_statement_page_texts(
     tabular_decision = selection.tabular_decision
     columnar_decision = selection.columnar_decision
     multiline_decision = selection.multiline_decision
-    return _build_pdf_parse_result(
+    result = _build_pdf_parse_result(
         parsed_rows=parsed_rows,
         layout=layout,
         layout_profile=layout_profile,
@@ -1855,6 +1866,7 @@ def _parse_statement_page_texts(
         multiline_conflict_count=multiline_conflict_count,
         balance_checkpoints=balance_checkpoints,
     )
+    return with_grouped_controls(result, grouped_controls)
 
 
 _CAIXA_REPEATED_DOT_MONEY_PATTERN = re.compile(
@@ -2441,6 +2453,7 @@ def _parse_grouped_statement_lines(
     *,
     layout_profile: DeclarativeLayoutProfile | None = None,
     has_native_layout_spacing: bool = False,
+    controls: list[dict] | None = None,
 ) -> list[_ParsedTransaction]:
     transactions: list[_ParsedTransaction] = []
     current_date: str | None = None
@@ -2592,6 +2605,17 @@ def _parse_grouped_statement_lines(
             )
             current_date = None
             current_section_hint = None
+            description_parts = []
+            continue
+        control = detached_control(lines, index, normalized_line, current_date)
+        if control and controls is not None:
+            controls.append(control)
+        # Preserve legacy opening candidates for parser selection and adjacent
+        # sign resolution. The public movement filter removes them afterwards.
+        # A terminal or non-ledger position must never attach to a posting.
+        if control and (control["kind"] == "closing" or control["nature"] != "ledger"):
+            description_end_index = index + 1
+            current_date = current_section_hint = None
             description_parts = []
             continue
         if normalized_line.startswith("SALDO ANTERIOR") or normalized_line.startswith("SALDO INICIAL"):

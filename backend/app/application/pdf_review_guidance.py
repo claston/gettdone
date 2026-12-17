@@ -57,6 +57,22 @@ def build_pdf_review_guidance(analysis):
             "message": "Os lançamentos e os saldos ou totais de referência não conferem. "
             "Confira a comparação no PDF antes de alterar valores ou concluir a revisão." + _suffix(located),
         }
+    grouped = next((part for part in _get(analysis, "document_parts") or []
+                    if _get(part, "calculated_closing_balance") is not None), None)
+    if (grouped and not warnings and not metric("partial_statement") and not metric("document_period_unavailable")
+            and not any(_get(p, "requires_review") and p is not grouped for p in _get(analysis, "document_parts"))):
+        if reason == "opening_inferred_from_posting":
+            message = "Calculamos o saldo inicial a partir do saldo de um lançamento e dos movimentos anteriores."
+        elif reason == "opening_inferred_from_closing":
+            message = "Calculamos o saldo inicial a partir do saldo final e dos lançamentos do período."
+        elif _get(grouped, "closing_origin") != "printed":
+            message = "Calculamos os saldos a partir do saldo inicial. O saldo final da conta não foi confirmado."
+        elif not _get(grouped, "printed_position_sequences"):
+            message = "Os saldos inicial e final constam no PDF. Os saldos de cada lançamento foram calculados."
+        else:
+            message = "Usamos os saldos do PDF e calculamos as posições que faltavam."
+        return {"category": "validation_incomplete", "title": "Confira os saldos",
+                "message": message + " Confira no PDF se todos os lançamentos do período foram incluídos."}
     shared = "shared_operation_reference" in warnings
     contextual = any(
         metric(key)
@@ -186,7 +202,7 @@ def _located_details(analysis, rows):
             if code in fields:
                 details.append(location + fields[code])
     for index, part in enumerate(_get(analysis, 'document_parts', []) or [], 1):
-        if not _get(part, 'requires_review', False):
+        if not _get(part, 'requires_review', False) or (comparison and _get(part, 'balance_controls')):
             continue
         pages = [str(page) for page in (_get(part, 'pages', []) or []) if _positive_int(page)]
         if pages:

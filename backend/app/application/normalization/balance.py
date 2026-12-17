@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Protocol, Sequence
 
 from app.application.balance_checks import make_balance_check
@@ -27,6 +28,32 @@ _STONE_RUNNING_BALANCE_LAYOUT = "stone_extrato_conta_corrente_a4_v1"
 class _BalanceRow(Protocol):
     amount: float
     running_balance: float | None
+
+
+def opening_from_posting(rows: Sequence[_BalanceRow]) -> float | None:
+    """A post-movement position covers the entire accounting prefix."""
+    prefix = Decimal(0)
+    for row in rows:
+        prefix += Decimal(str(row.amount))
+        if row.running_balance is not None:
+            return float(Decimal(str(row.running_balance)) - prefix)
+    return None
+
+
+def calculate_running_balances(preview_rows, report_rows, opening_balance, *, is_opening=None, fill_only=False):
+    """Project a series in accounting order without changing the physical row order."""
+    cursor = round(float(opening_balance), 2) if opening_balance is not None else None
+    for preview, report in zip(preview_rows, report_rows, strict=False):
+        if preview.is_deleted or report.is_deleted:
+            preview.running_balance = report.running_balance = None
+            continue
+        if is_opening and is_opening(report):
+            cursor = round(float(report.amount), 2)
+        elif cursor is not None:
+            cursor = round(cursor + float(report.amount), 2)
+        if not fill_only or report.running_balance is None:
+            preview.running_balance = report.running_balance = cursor
+    return cursor
 
 
 def resolve_descending_running_balance(
