@@ -6,7 +6,7 @@ from app.application.conversion.uploaded_document import UploadedDocument
 from app.application.document_extraction_models import ExtractedLine, RawDocumentExtraction
 from app.application.models import CanonicalTransaction, NormalizedTransaction
 from app.application.parsers.csv import parse_csv_transactions
-from app.application.parsers.ofx import parse_ofx_account_metadata, parse_ofx_transactions
+from app.application.parsers.ofx import parse_ofx_account_metadata, parse_ofx_rows
 from app.application.parsers.xlsx import parse_xlsx_transactions
 from app.application.pdf_parser import parse_pdf_transactions
 
@@ -61,10 +61,12 @@ class ParsingService:
             )
         if document.file_type == "ofx":
             account = parse_ofx_account_metadata(document.raw_bytes)
+            transactions, sources = parse_ofx_rows(document.raw_bytes)
             return self._with_transaction_metadata(
                 ParsedDocument(
                     file_type=document.file_type,
-                    transactions=parse_ofx_transactions(document.raw_bytes),
+                    transactions=transactions,
+                    canonical_transactions=sources,
                     bank_name=account.bank_name,
                     bank_code=account.bank_code,
                     bank_branch=account.bank_branch,

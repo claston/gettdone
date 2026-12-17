@@ -19,9 +19,11 @@ from app.application.document_type_classifier import (
     DocumentTypeClassification,
     classify_document_type,
 )
+from app.application.errors import InvalidFileContentError
 from app.application.financial_event_projection import event_amount, event_date
 from app.application.models import AnalysisData, BeforeAfterRow, NormalizedTransaction, TransactionRow
 from app.application.normalization.transaction_normalizer import normalize_transactions as default_normalize_transactions
+from app.application.parsers.ofx_corrections import CORRECTION_ERROR
 from app.application.parsers.pdf.grouped_controls import project_grouped_balances
 from app.application.parsers.service import ParsedDocument, ParsingService
 from app.application.pdf_parser import parse_pdf_transactions
@@ -257,6 +259,11 @@ class ConversionPipeline:
             for idx, _row in enumerate(metadata_candidate_rows)
             if is_payables_report or not self.is_balance_metadata_row(metadata_candidate_rows, idx)
         ]
+        if extension == "ofx" and canonical_transactions:
+            # A balance-like memo must never silently consume a replacement.
+            excluded = set(range(len(canonical_transactions))).difference(kept_indices)
+            if any(canonical_transactions[i].source_parser == "ofx_replace" for i in excluded):
+                raise InvalidFileContentError(CORRECTION_ERROR)
 
         parsed_transactions = [parsed_transactions[idx] for idx in kept_indices]
         transactions = [normalized_transactions[idx] for idx in kept_indices]
