@@ -202,6 +202,8 @@ def test_no_exchange_or_mixed_total(different):
            else document(FIRST, block("12345", ORIGINAL, currency="USD")))
     rows = parse_ofx_transactions(raw)
     assert [row.statement_account["ofx_source"]["currency"] for row in rows] == ["BRL", "USD"]
+    with pytest.raises(InvalidFileContentError):
+        build_ofx_statement(rows)
     with pytest.raises(InvalidFileContentError, match="por moeda"):
         analyze(raw)
     with pytest.raises(InvalidFileContentError, match="por moeda"):
@@ -322,3 +324,21 @@ def test_single_response_writer_may_not_flatten_native_accounts():
     assert fields(statement_text, "DTPOSTED") == ["20261101135705[-5:EST]"]
     assert fields(statement_text, "ACCTID") == ["A-1"]
     assert "<LEDGERBAL>" not in statement_text
+
+
+def test_reimport_converter_generated_consolidated_statement(tmp_path, monkeypatch):
+    from tests.fixtures.positioned_cash_statements import positioned_pdf
+    from tests.test_statement_account_blocks import consolidated_pages
+
+    monkeypatch.setenv("PDF_MULTI_ACCOUNT_ENABLED", "true")
+    data = build_default_conversion_pipeline().run(filename="synthetic.pdf", raw_bytes=positioned_pdf(consolidated_pages()),
+                                                    analysis_id="an_consolidated").analysis_data
+    storage = TempAnalysisStorage(tmp_path)
+    for _ in range(3):
+        storage.save_analysis(data)
+        raw = storage.get_convert_report_path(data.analysis_id, "ofx").read_bytes()
+        assert matrix(raw.decode()) == [(["123456"], [5000, -2000], ["130.00"]), (["987654"], [5000, -2000], ["230.00"])]
+        assert fields(raw.decode(), "BRANCHID") == ["0017", "0039"]
+        assert fields(raw.decode(), "DTASOF") == ["20260930000000[-3:BRT]"] * 2
+        data = analyze(raw)
+        assert data.potential_duplicates == 0

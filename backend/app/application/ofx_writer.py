@@ -26,8 +26,18 @@ def build_ofx_statement(
         if len({(s.get("account_id"), s.get("block_id")) for s in scopes}) != 1:
             raise InvalidFileContentError("Use a exportação por extrato para manter as contas e os períodos separados.")
         native_scope = dict(scopes[0], edited=True)  # A bare list cannot attest to completeness.
-        currency = native_scope["currency"]
         account_type = "credit_card" if native_scope["ofx_kind"] == "CCACCTFROM" else "bank"
+    if native_scope:
+        from app.application.parsers.ofx_statements import CURRENCY_ERROR
+
+        currency = native_scope["currency"]
+        for row in transactions:
+            scope = row.statement_account or {}
+            source = scope.get("ofx_source") or {}
+            if source.get("currency", currency) != currency or scope.get("currency") != currency:
+                raise InvalidFileContentError(CURRENCY_ERROR)
+            if any(scope.get(key) != native_scope.get(key) for key in ("block_id", "account_id")):
+                raise InvalidFileContentError("A conta do lançamento não corresponde ao extrato de origem.")
     normalized_account_type = str(account_type or "").strip().lower()
     is_credit_card_statement = normalized_account_type in {"credit_card", "credit-card", "card", "cc"}
     if is_credit_card_statement:
