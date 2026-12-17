@@ -92,6 +92,28 @@ def test_bling_counter_does_not_prefix_the_next_payee():
         (1, 26000, "Venda"), (2, -50000, "Pagamento de conta. - Transferência Pix Página Editora Ltda")]
 
 
+@pytest.mark.parametrize("pages, expected", [
+    ([
+        ["ASAAS", "CNPJ Agência Conta", "Período 01 de Junho de 2026 a 30 de Junho de 2026",
+         "Extrato gerado em 15/09/2026 às 13:10:59", "Saldo inicial do período", "R$ 3.832,51",
+         "Saldo final do período", "R$ 3.828,51", "Data", "Movimentações", "Valor",
+         "16/06/2026", "Taxa para Pix", "R$ -2,00", "17/06/2026", "R$ -2,00", "Folha 1/1"],
+    ], [("Taxa para Pix", -200), ("Folha 1/1", -200)]),
+    ([
+        ["Bling - Relatório de Caixa e Bancos", "Bling Conta - Todas categorias - Período de 01/01/2026 até 31/01/2026.",
+         "Data", "Cliente/Fornecedor", "Histórico", "Categoria", "Entrada", "Saída",
+         "29/01/2026", "Venda", "260,00", "Folha 1/2"],
+        ["Bling - Relatório de Caixa e Bancos", "03/01/2026", "500,00", "Totais"],
+    ], [("Venda", 26000), ("Folha 1/2", 50000)]),
+])
+def test_possible_counter_as_sole_detail_cannot_erase_a_posting(pages, expected):
+    result = _parse_pdf_transactions_from_page_texts(["\n".join(page) for page in pages])
+    rows = result.canonical_transactions
+    assert [(r.description, cents(r.amount)) for r in rows] == expected
+    assert "manual_review_recommended" in rows[-1].warnings
+    assert "manual_review_recommended" not in rows[0].warnings
+
+
 @pytest.mark.real_http
 @pytest.mark.parametrize("pro", [False, True], ids=["free", "pro"])
 def test_b_review_restore_and_exports(tmp_path, pro):

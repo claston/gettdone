@@ -12,7 +12,7 @@ from app.application.parsers.pdf.layout_specific.contract import (
 )
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction, normalize_text
 from app.application.parsers.pdf.models import _ParsedTransaction, _PdfLine
-from app.application.parsers.pdf.page_footers import page_footer_indexes
+from app.application.parsers.pdf.page_footers import PendingDescription, page_footer_indexes
 
 BLING_CASH_REPORT_LAYOUT = "bling_relatorio_caixa_bancos_v1"
 
@@ -67,19 +67,21 @@ class BlingLayoutParser:
 def _parse_cash_report_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:
     rows: list[_ParsedTransaction] = []
     inside_table = False
-    pending_description: list[str] = []
+    pending_description = PendingDescription()
     current_date: str | None = None
     current_source: _PdfLine | None = None
-    description_parts: list[str] = []
+    description_parts = PendingDescription()
 
     footers = page_footer_indexes(lines)
     for index, line in enumerate(lines):
         if index in footers:
+            target = pending_description if current_date is None else description_parts
+            target.remember_counter(line.text)
             continue
         normalized = normalize_text(line.text)
         if normalized == "SAIDA":
             inside_table = True
-            pending_description.clear()
+            pending_description = PendingDescription()
             continue
         if not inside_table:
             continue
@@ -100,14 +102,14 @@ def _parse_cash_report_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:
             current_date = parsed_date
             current_source = line
             description_parts = pending_description
-            pending_description = []
+            pending_description = PendingDescription()
             continue
 
         if is_amount_only_row(line.text):
-            if current_date is None or current_source is None or not description_parts:
+            if current_date is None or current_source is None or not description_parts.text:
                 continue
             unsigned_amount = abs(parse_pdf_amount(line.text))
-            description = " ".join(description_parts)
+            description = description_parts.text
             amount = _resolve_amount_sign(unsigned_amount, description=description)
             rows.append(
                 build_parsed_transaction(
@@ -119,15 +121,17 @@ def _parse_cash_report_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:
                     has_explicit_amount_sign=False,
                 )
             )
+            if not description_parts.details:
+                rows[-1].warnings.append("manual_review_recommended")
             current_date = None
             current_source = None
-            description_parts = []
+            description_parts = PendingDescription()
             continue
 
         if current_date is None:
-            pending_description.append(line.text.strip())
+            pending_description.details.append(line.text.strip())
         else:
-            description_parts.append(line.text.strip())
+            description_parts.details.append(line.text.strip())
 
     return rows
 
