@@ -53,6 +53,9 @@ def test_parse_bank_agency_statement_preserves_date_across_pages_and_skips_total
         "2026-09-23",
     ]
     assert [transaction.amount for transaction in result.transactions] == [10.0, -5.0, 20.0]
+    assert [transaction.description for transaction in result.transactions] == [
+        "PIX RECEBIDO 123456", "PAGAMENTO FORNECEDOR 654321", "PIX RECEBIDO 777777",
+    ]
     assert [transaction.running_balance for transaction in result.canonical_transactions] == [
         110.0,
         105.0,
