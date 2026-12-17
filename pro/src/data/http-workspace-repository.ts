@@ -306,6 +306,7 @@ export function createHttpWorkspaceRepository(
       }
     }
     const result = (await response.json()) as {
+      statement_balance_check?: unknown;
       version?: number;
       movement_ids?: Record<string, string>;
       movement_versions?: Record<string, number>;
@@ -396,6 +397,12 @@ export function createHttpWorkspaceRepository(
         balance: optionalBalance(
           rows[serverOrder.indexOf(transaction.id)].running_balance,
         ),
+        balanceCheck: mapBalanceCheck(
+          rows[serverOrder.indexOf(transaction.id)].balance_check,
+        ),
+        warningTypes:
+          rows[serverOrder.indexOf(transaction.id)].warning_types ??
+          transaction.warningTypes,
       }));
     } else {
       context.savedTransactions = transactions;
@@ -405,30 +412,41 @@ export function createHttpWorkspaceRepository(
     context.dirty = false;
     updateCachedConversion(
       [...contexts].find(([, value]) => value === context)?.[0] ?? "",
-      (item) => ({
-        ...item,
-        downloadUrl:
-          context.version && item.downloadUrl
-            ? item.downloadUrl.replace(
-                /&expected_version=\d+/,
-                `&expected_version=${context.version}`,
-              )
-            : item.downloadUrl,
-        transactions: context.savedTransactions!,
-        transactionCount: context.savedTransactions!.filter(
-          (row) => !row.isDeleted,
-        ).length,
-        suspectedCount: countSuspected(context.savedTransactions!),
-        editedCount: countEdited(context.savedTransactions!),
-        reviewStatus: "IN_REVIEW",
-        status:
-          item.status === "REVIEWED" || item.status === "EXPORTED"
-            ? countSuspected(context.savedTransactions!) ||
-              requiresDocumentReview(item)
+      (item) => {
+        const statementBalanceCheck =
+          "statement_balance_check" in result
+            ? mapBalanceCheck(result.statement_balance_check)
+            : item.statementBalanceCheck;
+        const reviewGuidance =
+          item.statementBalanceCheck &&
+          !statementBalanceCheck &&
+          item.reviewGuidance?.category === "financial_discrepancy"
+            ? undefined
+            : item.reviewGuidance;
+        const reviewed = { ...item, statementBalanceCheck, reviewGuidance };
+        return {
+          ...reviewed,
+          downloadUrl:
+            context.version && item.downloadUrl
+              ? item.downloadUrl.replace(
+                  /&expected_version=\d+/,
+                  `&expected_version=${context.version}`,
+                )
+              : item.downloadUrl,
+          transactions: context.savedTransactions!,
+          transactionCount: context.savedTransactions!.filter(
+            (row) => !row.isDeleted,
+          ).length,
+          suspectedCount: countSuspected(context.savedTransactions!),
+          editedCount: countEdited(context.savedTransactions!),
+          reviewStatus: "IN_REVIEW",
+          status:
+            countSuspected(context.savedTransactions!) ||
+            requiresDocumentReview(reviewed)
               ? "NEEDS_REVIEW"
-              : "READY"
-            : item.status,
-      }),
+              : "READY",
+        };
+      },
     );
   };
 

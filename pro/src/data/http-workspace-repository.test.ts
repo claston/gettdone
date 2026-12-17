@@ -636,6 +636,37 @@ const batchPayload = {
   ],
 };
 
+it("atualiza a diferença financeira ao salvar e a remove ao restaurar", async () => {
+  const check = {
+    reference_balance: 1000,
+    credits_total: 151,
+    debits_total: 12.5,
+    expected_balance: 1138.5,
+    reported_balance: 1137.5,
+    difference: -1,
+    movements_count: 2,
+    order: "ascending",
+  };
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(jsonResponse({}))
+    .mockResolvedValueOnce(jsonResponse(batchPayload))
+    .mockResolvedValueOnce(jsonResponse({ statement_balance_check: check }))
+    .mockResolvedValueOnce(jsonResponse({ statement_balance_check: null }));
+  const repository = createHttpWorkspaceRepository({ apiUrl: "/", fetcher });
+  const [first, second] = (await repository.getBatch("batch-real"))
+    .conversions[0].transactions;
+  const cached = () => repository.getCachedBatch!("batch-real")!.conversions[0];
+  await repository.saveTransactions("job-ready", [
+    { ...first, credit: 151 },
+    second,
+  ]);
+  expect(cached().statementBalanceCheck?.difference).toBe(-1);
+  expect(cached().status).toBe("NEEDS_REVIEW");
+  await repository.saveTransactions("job-ready", [first, second]);
+  expect(cached().statementBalanceCheck).toBeUndefined();
+});
+
 it("preserva a conta de origem recebida para cada lançamento", async () => {
   const payload = structuredClone(batchPayload);
   payload.jobs[0].result!.analysis.preview_transactions =

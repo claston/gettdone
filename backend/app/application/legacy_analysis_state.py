@@ -7,6 +7,7 @@ from dataclasses import asdict
 from app.application.balance_checks import parse_balance_check
 from app.application.models import AnalysisData, BeforeAfterRow, TransactionRow
 from app.application.normalization.balance import calculate_running_balances, opening_from_posting
+from app.application.review_balances import batch_balance_projection
 from app.application.source_regions import parse_source_regions
 from app.application.structured_conversion import build_structured_conversion_result_from_analysis_data
 
@@ -394,6 +395,7 @@ class LegacyAnalysisState:
         return {
             "processing_id": analysis_id,
             "operation_id": operation_id,
+            **batch_balance_projection(content),
             **{key: content.get(key) for key in (
                 "transactions_total", "total_inflows", "total_outflows", "net_total",
                 "preview_transactions", "updated_at", "opening_balance", "closing_balance",

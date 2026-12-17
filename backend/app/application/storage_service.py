@@ -388,7 +388,7 @@ class TempAnalysisStorage(LegacyAnalysisState):
             **({"financial_document": content["financial_document"]} if content.get("financial_document") is not None else {}),
             **({"statement_accounts": statement_scopes(content.get("document_parts"))}
                if statement_scopes(content.get("document_parts")) else {}),
-            **statement_export_options(content.get('document_parts'), content.get('pdf_processing_metrics')),
+            **statement_export_options(content.get('document_parts'), content.get('pdf_processing_metrics'), review=content),
         )
 
     def save_reconcile_report(
@@ -578,7 +578,7 @@ class TempAnalysisStorage(LegacyAnalysisState):
             **({"financial_document": content["financial_document"]} if content.get("financial_document") is not None else {}),
             **({"statement_accounts": statement_scopes(content.get("document_parts"))}
                if statement_scopes(content.get("document_parts")) else {}),
-            **statement_export_options(content.get('document_parts'), content.get('pdf_processing_metrics')),
+            **statement_export_options(content.get('document_parts'), content.get('pdf_processing_metrics'), review=content),
         )
 
     def _write_report_workbook(
