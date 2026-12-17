@@ -89,7 +89,10 @@ def test_conta_azul_report_validates_printed_totals_and_keeps_description_column
     assert "Receitas de Vendas" not in result.transactions[0].description
     assert result.parse_metrics["verified_opening_balance"] == 100
     assert result.parse_metrics["verified_closing_balance"] == 190
-    assert result.parse_metrics["financial_controls_validated"] == 1
+    assert result.parse_metrics["derived_opening_balance"] == 100
+    assert result.parse_metrics["printed_balance_checks"] == 4
+    assert result.parse_metrics["financial_controls_validated"] == 0
+    assert result.parse_metrics["balance_validation_status"] == "opening_inferred_from_posting"
     assert resolve_bank_name(layout_inference_name=result.layout.layout_name, extracted_text=result.extracted_text) is None
 
 

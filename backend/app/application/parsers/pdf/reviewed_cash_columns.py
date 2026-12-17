@@ -296,7 +296,7 @@ def parse_reviewed_cash(source, kind):
         f"{kind}_printed_cash_columns_v1",
         opening,
         running if closing_control_available else None,
-        opening_inferred=inferred,
+        opening_inferred_from="posting" if inferred else None,
         candidate_rows=coverage,
         printed_balance_checks=checks,
         non_cash_entries=non_cash,

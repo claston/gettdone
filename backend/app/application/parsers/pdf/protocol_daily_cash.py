@@ -93,5 +93,5 @@ def parse_protocol_daily_cash(source):
                 source_regions=[*row.source_regions, *evidence.source_regions],
                 source_line_refs=(*row.source_line_refs, *evidence.source_line_refs))
     return VerifiedStatement(rows, "protocol_daily_signed_cash_v1", opening, previous,
-        partial=validate_statement_completeness(texts), opening_inferred=True,
+        partial=validate_statement_completeness(texts), opening_inferred_from="closing",
         printed_balance_checks=checks, candidate_rows=len(rows), balances_are_printed=True)

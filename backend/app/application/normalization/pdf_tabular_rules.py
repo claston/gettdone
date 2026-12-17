@@ -95,12 +95,13 @@ def split_spaced_grouped_amount_prefix(
     raw_amount_token: str,
     *,
     expected_amount: float,
-) -> str | None:
+) -> tuple[str, float] | None:
     """Return a description prefix swallowed by an ambiguous space-grouped amount.
 
     A row such as ``M VALOR 3 349,00 D`` can mean description ``M VALOR 3``
     followed by ``349,00 D``. Only accept that interpretation when the remaining
-    amount exactly matches the independently calculated running-balance delta.
+    amount matches the running-balance delta within tolerance. Preserve the
+    printed cents and mark the choice as dependent on those balances.
     """
 
     match = re.fullmatch(
@@ -120,7 +121,7 @@ def split_spaced_grouped_amount_prefix(
     )
     if abs(recovered_amount - expected_amount) > 0.02:
         return None
-    return match.group("prefix")
+    return match.group("prefix"), recovered_amount
 
 
 def extract_document_reference(raw_description: str, *, layout_profile: DeclarativeLayoutProfile | None) -> str | None:

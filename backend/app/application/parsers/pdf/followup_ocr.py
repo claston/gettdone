@@ -112,7 +112,7 @@ def parse_stone_credit_debit(extraction):
                 financial_mismatch("Os valores Stone não fecham com os saldos impressos, inclusive nas quebras de página.")
             checks += 1
     return VerifiedStatement(rows, "stone_credit_debit_ocr_v1", opening, running,
-                             printed_balance_checks=checks, candidate_rows=candidates)
+                             printed_balance_checks=checks - 1, candidate_rows=candidates, opening_inferred_from="posting")
 
 
 def parse_bradesco_columns(extraction):

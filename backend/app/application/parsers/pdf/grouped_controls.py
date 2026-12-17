@@ -132,7 +132,8 @@ def project_grouped_balances(part, metrics, preview, report, credits, outflows):
         if opening is not None:
             part["opening_origin"] = "inferred"
             part["requires_review"] = True
-            metrics.update(balance_validation_status=reason, export_recommendation="review_recommended",
+            metrics.update(balance_validation_status=reason, opening_inferred_from=reason.removeprefix("opening_inferred_from_"),
+                           financial_controls_validated=0, export_recommendation="review_recommended",
                            export_recommendation_reason=reason)
     check = None
     if opening is not None:

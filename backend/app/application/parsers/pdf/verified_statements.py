@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from app.application.errors import PdfFinancialValidationError
 from app.application.normalization.text import normalize_upper_text
@@ -26,7 +27,7 @@ class VerifiedStatement:
     partial: bool = False
     printed_balance_checks: int = 0
     candidate_rows: int = 0
-    opening_inferred: bool = False
+    opening_inferred_from: Literal["posting", "closing"] | None = None
     non_cash_entries: int = 0
     balance_checkpoints: dict[int, float] | None = None
     scheduled_entries_excluded: int = 0
@@ -360,7 +361,7 @@ def _xp(pages, kind):
             financial_mismatch()
     if running != money(printed[1]):
         financial_mismatch()
-    return VerifiedStatement(rows, kind, opening, running)
+    return VerifiedStatement(rows, kind, opening, running, opening_inferred_from="posting")
 
 
 def _banrisul(pages, kind):

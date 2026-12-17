@@ -52,6 +52,7 @@ def build_analyze_response(
 
     return AnalyzeResponse(
         review_guidance=guidance,
+        original_opening_inferred_from=analysis_data.original_opening_inferred_from,
         statement_balance_check=analysis_data.statement_balance_check,
         analysis_id=analysis_data.analysis_id,
         file_type=extension,

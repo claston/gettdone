@@ -1630,7 +1630,9 @@ def test_parse_pdf_transactions_reconciles_implicit_santander_sign_from_descendi
     assert [transaction.amount for transaction in result.transactions] == [100.0, 82.42, 10.0]
     assert result.parse_metrics["balance_consistency_checked"] == 2
     assert result.parse_metrics["balance_consistency_failed"] == 0
-    assert result.parse_metrics["canonical_warning_count"] == 0
+    assert result.parse_metrics["canonical_warning_count"] == 1
+    assert result.canonical_transactions[1].warnings == ["amount_sign_from_printed_balances"]
+    assert result.parse_metrics["financial_controls_validated"] == 0
 
 
 def test_parse_pdf_transactions_preserves_explicit_santander_sign_despite_descending_balance() -> None:
@@ -4731,7 +4733,8 @@ def test_parse_pdf_transactions_keeps_trailing_description_number_out_of_spaced_
     assert result.transactions[1].description == "000002 M VALOR 3"
     assert result.transactions[1].amount == -349.0
     assert result.canonical_transactions[1].running_balance == -250.9
-    assert result.canonical_transactions[1].warnings == []
+    assert result.canonical_transactions[1].warnings == ["amount_inferred_from_balances"]
+    assert result.parse_metrics["financial_controls_validated"] == 0
 
 
 def test_parse_pdf_transactions_repairs_caixa_web_ocr_money_separators_and_truncated_year() -> None:

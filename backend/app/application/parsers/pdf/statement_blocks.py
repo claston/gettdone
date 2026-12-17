@@ -222,6 +222,8 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
             "period": {"start_date": block.period[0], "end_date": block.period[1], "basis": "document_metadata"} if block.period else None,
             "opening_balance": float(_bounds(result)[0]) if _bounds(result) else None,
             "closing_balance": float(_bounds(result)[1]) if _bounds(result) else None})
+        if result.parse_metrics.get("opening_inferred_from"):
+            parts[-1].update(opening_origin="inferred", opening_inferred_from=result.parse_metrics["opening_inferred_from"])
         controls = [control for part in shifted.document_parts or [] for control in part.get("balance_controls", [])
                     if control.get("origin") == "printed"]
         if controls:
@@ -248,7 +250,7 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
         contiguous = all(date.fromisoformat(right.period[0]) == date.fromisoformat(left.period[1]) + timedelta(days=1)
             and balances[i][1] == balances[i+1][0] for i, (left, right) in enumerate(zip(blocks, blocks[1:])))
     for key in ("verified_opening_balance", "verified_closing_balance", "printed_opening_balance", "printed_closing_balance",
-                "derived_opening_balance", "native_cash_opening_balance", "native_cash_closing_balance"):
+                "derived_opening_balance", "opening_inferred_from", "native_cash_opening_balance", "native_cash_closing_balance"):
         metrics.pop(key, None)
     metrics.update(statement_blocks_count=len(blocks), page_count=len(pages),
         statement_no_activity=int(not transactions and all(result.parse_metrics.get("statement_no_activity") for result in results)),

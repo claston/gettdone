@@ -323,5 +323,5 @@ def _caixa(extraction):
             fail("Um valor Caixa está sem data de movimento associada.")
     if not rows:
         fail()
-    return VerifiedStatement(rows, CAIXA, opening, running, opening_inferred=True, partial=len(scopes)>1,
+    return VerifiedStatement(rows, CAIXA, opening, running, opening_inferred_from="posting", partial=len(scopes)>1,
                              printed_balance_checks=checks, balance_checkpoints=checkpoints)

@@ -85,7 +85,7 @@ def _sumup(pages, kind):
         running += Decimal(str(row.transaction.amount))
         rows[index] = replace(row, running_balance=float(running))
     rows[0] = replace(rows[0], warnings=["manual_review_recommended"])
-    return VerifiedStatement(rows, kind, opening, closing, candidate_rows=len(rows), opening_inferred=True)
+    return VerifiedStatement(rows, kind, opening, closing, candidate_rows=len(rows), opening_inferred_from="closing")
 
 
 def _santander(pages, kind):
@@ -211,4 +211,5 @@ def _conta_azul(pages, kind):
     if (not rows or credits != totals["RECEITAS REALIZADAS"] or debits != totals["DESPESAS REALIZADAS"]
             or credits - debits != totals["TOTAIS DO PERIODO"] or footer_closing != running):
         fail()
-    return VerifiedStatement(rows, kind, opening, running, printed_balance_checks=len(rows) + 3, candidate_rows=len(rows))
+    return VerifiedStatement(rows, kind, opening, running, printed_balance_checks=len(rows) + 2,
+                             opening_inferred_from="posting", candidate_rows=len(rows))

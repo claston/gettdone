@@ -2294,14 +2294,15 @@
 
   function mapWarningTypeLabel(value) {
     if (value === "date_year_from_statement_period") return "Ano conferido no período";
-    if (value === "native_amount_recovered_from_balances") return "Centavos conferidos pelos saldos";
+    if (value === "native_amount_recovered_from_balances") return "Centavos estimados";
+    if (value === "amount_inferred_from_balances") return "Valor estimado";
     if (value === "scheduled_transactions_excluded") return "Agendamentos separados";
     if (value === "pending_deposits_excluded") return "Depósitos bloqueados";
     if (value === "ocr_duplicate_sign_normalized") return "Sinal duplicado conferido";
     if (value === "ocr_sign_stroke_overlap_confirmed") return "Caractere junto ao sinal conferido";
     if (value === "ocr_trailing_mark_confirmed") return "Marca junto ao valor conferida";
     if (value === "printed_totals_differ_from_extracted_movements") return "Totais a conferir";
-    if (value === "amount_sign_from_printed_balances") return "Sinal conferido pelos saldos";
+    if (value === "amount_sign_from_printed_balances") return "Sinal estimado";
     if (value === "amount_sign_from_explicit_payment_label") return "Débito a conferir";
     if (value === "opening_balance_ambiguous") return "Saldo inicial a conferir";
     if (value === "accounts_payable_pending") return "Pendente";
@@ -2321,7 +2322,7 @@
     if (key === "invoice_due_date_used_for_undated_fee") return "Data da anuidade";
     if (key === "partial_statement_unpaired_credit") return "Tarifa fora do trecho";
     if (key === "ocr_numeric_separator_normalized") return "Separador conferido";
-    if (key === "ocr_balance_sign_validated_from_ledger") return "Sinal do saldo conferido";
+    if (key === "ocr_balance_sign_validated_from_ledger" || key === "balance_indicator_from_independent_controls") return "Sinal do saldo estimado";
     if (key === "ocr_direction_normalized") return "Tipo conferido";
     if (key === "balance_consistency_failed") {
       return "Saldo inconsistente";
@@ -2356,7 +2357,8 @@
     if (value === "ocr_sign_stroke_overlap_confirmed") return "A leitura recuperou um caractere junto ao sinal do valor, confirmado pelo saldo impresso da linha. Confira o valor e o sinal no PDF original antes de exportar.";
     if (value === "ocr_trailing_mark_confirmed") return "A leitura encontrou uma marca após o valor. O número e o sinal foram preservados e conferidos pelo saldo da linha. Confira o lançamento no PDF original.";
     if (value === "printed_totals_differ_from_extracted_movements") return "Os totais impressos de créditos e débitos diferem da soma dos movimentos extraídos. Os lançamentos foram preservados; confira o período e os totais no documento original.";
-    if (value === "amount_sign_from_printed_balances") return "O sinal não estava legível na leitura. A direção do movimento foi confirmada pela diferença entre os saldos impressos antes e depois dele, sem alterar os dígitos do valor.";
+    if (value === "amount_inferred_from_balances") return "Na leitura original, estimamos o valor pela diferença entre os saldos. Confira o valor e o sinal no PDF antes de exportar.";
+    if (value === "amount_sign_from_printed_balances") return "Na leitura original, estimamos o sinal pela diferença entre os saldos impressos. Confira no PDF se é uma entrada ou saída.";
     if (value === "opening_balance_ambiguous") return "O extrato apresenta saldos iniciais diferentes. Confira qual saldo corresponde ao período antes de exportar.";
     if (value === "combined_cash_investment_balance_not_comparable") return "Os controles incluem conta corrente e aplicações automáticas. Eles não validam isoladamente o saldo da conta corrente; eventuais diferenças podem incluir rendimentos.";
     if (value === "printed_summary_balance_mismatch") return "O saldo inicial e os totais de entradas e saídas não fecham com o saldo final impresso. Os valores foram preservados para conferência no documento original.";
@@ -2369,7 +2371,7 @@
     if (value === "invoice_due_date_used_for_undated_fee") return "Esta anuidade não tem data impressa. Foi usada a data de vencimento da fatura. Confira ou ajuste a data antes de exportar.";
     if (value === "partial_statement_unpaired_credit") return "A tarifa associada ao primeiro crédito está fora deste trecho. O valor bruto foi preservado; a conferência dos saldos começa no próximo par completo de tarifa e crédito.";
     if (value === "ocr_numeric_separator_normalized") return "O OCR trocou ou omitiu um separador numérico. A escrita foi normalizada e conferida pelos saldos das linhas vizinhas, sem alterar os dígitos.";
-    if (value === "ocr_balance_sign_validated_from_ledger") return "O sinal do saldo não foi lido pelo OCR e foi confirmado pela sequência dos lançamentos e saldos impressos.";
+    if (value === "ocr_balance_sign_validated_from_ledger" || value === "balance_indicator_from_independent_controls") return "Estimamos o sinal do saldo a partir dos lançamentos. Confira o sinal no PDF.";
     if (value === "ocr_direction_normalized") return "O OCR trocou um caractere na coluna Entrada/Saída. O tipo foi normalizado pela coluna e conferido pelos saldos.";
     if (value === "ocr_amount_recovered_from_balances") return "O valor ilegível da tarifa foi recuperado pela conferência dos saldos e movimentos vizinhos. Confira no documento original antes de exportar.";
     if (value === "ocr_amount_recovered_from_summary") return "O valor foi recuperado pela conferência independente do resumo mensal e do saldo diário. Confira no documento original antes de exportar.";
