@@ -10,7 +10,7 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 | OCR reprovado, troca de conta ou download | [CF-06](#cf-06-divergência-e-revisão), [CF-09](#cf-09-consulta-e-saldo-manual), [CF-10](#cf-10-ledgerbal) | [CF-11](#cf-11-formatos-e-paridade) |
 | Destino financeiro da conversão | [CF-12](#cf-12-incorporação) | [CF-08](#cf-08-restauração) |
 
-**Produto** resume invariantes aprovadas no [AGENTS.md](../AGENTS.md). **Hoje** descreve a implementação em `b96df66`. **Testes** delimitam a proteção, inclusive contraexemplos. **Limite** indica lacuna e **Pendente** indica decisão de produto. A REL-02.3 (#719) estava fora dessa base. A e B são os extratos sintéticos de CF-11.
+**Produto** resume invariantes aprovadas no [AGENTS.md](../AGENTS.md). **Hoje** descreve a implementação em `f965601`. **Testes** delimitam a proteção, inclusive contraexemplos. **Limite** indica lacuna e **Pendente** indica decisão de produto. O caso B é o extrato sintético sem saldos de CF-11.
 
 ## CF-01 Movimentos e sinais
 
@@ -42,7 +42,7 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **Testes** — [Agrupado](../backend/tests/test_grouped_balance_controls.py) cobre `test_late_position_in_grouped_pdf`, `test_independent_bounds` e `test_undated_terminal_does_not_borrow_last_movement_date_or_prove_opening`.
 
-**Limite** — A inferência depende do leitor. No [PDF híbrido](../backend/tests/test_hybrid_financial_cells_http.py), `test_hybrid_free_upload_recovers_raster_row_and_exports_with_inferred_opening_warning` verifica o aviso e a ausência de validação. Compare [controles opcionais](optional-statement-controls-2026-11-10.md) e [`test_missing_opening_keeps_movements_and_checks_only_available_intervals`](../backend/tests/test_optional_statement_controls.py).
+**Limite** — A inferência depende do leitor. Compare [controles opcionais](optional-statement-controls-2026-11-10.md) e [`test_missing_opening_keeps_movements_and_checks_only_available_intervals`](../backend/tests/test_optional_statement_controls.py). Após edição, siga CF-05 e CF-07.
 
 ## CF-05 Independência
 
@@ -50,7 +50,7 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **Limite** — Na reconciliação circular da OFX-47, os saldos que reconstroem um valor não fornecem confirmação independente. [`_maybe_reconcile_single_token_balance_noise`](../backend/app/application/pdf_parser.py) pode reinterpretar um valor sem sinal explícito como saldo e derivar o movimento pela diferença.
 
-**Testes** — [Leitor tabular](../backend/tests/test_pdf_parser.py) caracteriza a heurística em `test_accumulate_tabular_row_reconciles_single_token_balance_noise_when_sign_is_implicit` e sua restrição em `test_accumulate_tabular_row_keeps_single_token_amount_when_sign_is_explicit`. Nenhum comprova independência.
+**Testes** — [Leitor tabular](../backend/tests/test_pdf_parser.py) caracteriza a heurística em `test_accumulate_tabular_row_reconciles_single_token_balance_noise_when_sign_is_implicit` e sua restrição em `test_accumulate_tabular_row_keeps_single_token_amount_when_sign_is_explicit`. Nenhum comprova independência. Na revisão do agrupado, [`_check_closing`](../backend/app/application/review_balances.py) exige origens impressas para comparar os extremos. Veja [`test_inferred_opening_does_not_become_independent_validation`](../backend/tests/test_review_balances.py).
 
 ## CF-06 Divergência e revisão
 
@@ -62,35 +62,35 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 ## CF-07 Valor e histórico
 
-**Hoje** — [`ReviewCommandService.apply`](../backend/app/application/review_commands.py) recalcula sobre linhas ativas ao mudar valor ou data e em inclusões, exclusões ou reativações. Editar apenas o histórico preserva posições e saldos, inclusive ausências. Veja os [comandos compartilhados](review-command-service-ofx68.md).
+**Hoje** — [`ReviewCommandService.apply`](../backend/app/application/review_commands.py) atualiza totais das linhas ativas. Em extratos elegíveis, [`review_statement_balances`](../backend/app/application/review_balances.py) preserva os controles originais, refaz as posições em ordem contábil quando há base e exige revisão após mudança financeira. Alterar só o histórico preserva saldos e divergências. Veja os [comandos compartilhados](review-command-service-ofx68.md).
 
-**Testes** — Em [edições](../backend/tests/test_convert_edits_api.py), consulte `test_convert_edits_recalculates_running_balances_after_edit_and_xlsx_export`, `test_convert_edits_rejects_invalid_credit_debit_pair`, `test_edit_clears_the_original_ocr_arithmetic_confirmation` e `test_convert_edits_can_correct_description_of_an_imported_zero_amount`. CF-11 verifica a edição textual em A e B.
+**Testes** — [Revisão](../backend/tests/test_review_balances.py) cobre `test_review_export_reopen_and_restore` e `test_out_of_period_date_does_not_compare_or_display_stale_calculations`. Em [edições](../backend/tests/test_convert_edits_api.py), consulte `test_convert_edits_recalculates_running_balances_after_edit_and_xlsx_export`, `test_convert_edits_rejects_invalid_credit_debit_pair` e `test_convert_edits_can_correct_description_of_an_imported_zero_amount`.
 
-**Limite** — [`LegacyAnalysisState._resolve_balance_bounds`](../backend/app/application/legacy_analysis_state.py) pode reconstruir limites a partir das linhas. Após editar valor, o resumo XLSX e a validação podem ficar desatualizados e o OFX pode perder o fechamento. Veja CF-08 e CF-10.
+**Limite** — Confira [`supports_statement_review`](../backend/app/application/review_balances.py) antes de aplicar CF-07 a CF-09. A projeção exige um extrato identificado. Multiconta, múltiplos blocos, cartão e limites indisponíveis seguem outros caminhos.
 
 ## CF-08 Restauração
 
-**Hoje** — [`revertRowToOriginal`](../frontend/ofx-convert.js) e [`saveTransactions`](../pro/src/data/http-workspace-repository.ts) enviam comandos de linha. Confira CF-07 e [`PostgresMovementRepository.apply`](../backend/app/adapters/conversion/canonical_movements.py) para identidade e versão.
+**Hoje** — [`revertRowToOriginal`](../frontend/ofx-convert.js) e [`saveTransactions`](../pro/src/data/http-workspace-repository.ts) enviam comandos de linha. Ao recuperar a sequência original de identificadores, datas e valores ativos, sem saldos manuais, [`_restore_evidence`](../backend/app/application/review_balances.py) recupera posições e estado financeiro, inclusive divergências anteriores.
 
-**Testes** — [PostgreSQL](../backend/tests/test_canonical_movements_postgres.py) cobre `test_insert_delete_restore_and_review_have_stable_ids_and_audit` e `test_stale_generation_cannot_publish`. [`test_manual_regions_survive_financial_edits_delete_restore_and_legacy_missing_field`](../backend/tests/test_review_regions.py) cobre as marcações.
+**Testes** — Compare CF-07 com [`test_revert_recovers_an_original_mismatch_not_a_clean_statement`](../backend/tests/test_review_balances.py) e [`test_statement_evidence_and_difference_survive_s3_reload_and_reversion`](../backend/tests/test_s3_analysis_storage.py). Para versão e auditoria, veja [`PostgresMovementRepository.apply`](../backend/app/adapters/conversion/canonical_movements.py) e [PostgreSQL](../backend/tests/test_canonical_movements_postgres.py) em `test_insert_delete_restore_and_review_have_stable_ids_and_audit` e `test_stale_generation_cannot_publish`.
 
-**Limite** — Restaurar linhas não assegura recuperar posições esparsas, divergência original, validação e `LEDGERBAL`. Reabrir uma versão salva é outra operação.
+**Limite** — A restauração depende das evidências salvas. Não recupera dados já descartados de conversões antigas.
 
 ## CF-09 Consulta e saldo manual
 
 **Hoje** — [`TempAnalysisStorage.get_convert_report_path`](../backend/app/application/storage_service.py) reutiliza arquivos sem ajustes. Em CF-07, salvar sem edições nem ajustes preserva a versão. [`LegacyAnalysisState._normalize_convert_overrides`](../backend/app/application/legacy_analysis_state.py) distingue saldo manual, inclusive zero, de ausência. Informá-lo não cria evidência impressa. Um GET com ajustes OFX pode gravar alterações. Confira CF-10.
 
-**Testes** — [`test_report_download_without_overrides_does_not_republish_legacy_metadata`](../backend/tests/test_s3_analysis_storage.py) proíbe escrita no S3 simulado. [`test_convert_edits_persists_ofx_export_settings_for_download_without_query`](../backend/tests/test_convert_edits_api.py) verifica o ajuste salvo. CF-11 contrasta ausência e zero explícito em B.
+**Testes** — [`test_report_download_without_overrides_does_not_republish_legacy_metadata`](../backend/tests/test_s3_analysis_storage.py) proíbe escrita no S3 simulado. Em [saldos manuais](../backend/tests/test_review_balances.py), compare `test_explicit_closing_survives_later_edits_without_inventing_opening`, `test_manual_opening_only_is_not_an_observed_closing` e `test_manual_bounds_retain_original_controls_and_independent_difference`.
 
-**Limite** — A permanência do fechamento manual no resumo após nova edição de valor carece de proteção nessa base.
+**Caso B** — O fechamento manual persiste após editar um valor. Informar só a abertura permite calcular posições, sem criar fechamento observado nem `LEDGERBAL`.
 
 ## CF-10 LEDGERBAL
 
-**Hoje** — Rastreie o fechamento até a origem. [`ConversionPipeline.run_parsed_document`](../backend/app/application/conversion_pipeline.py) pode expor um saldo na análise mesmo com controles reprovados. Quando [`get_convert_report`](../backend/app/routers/report.py) recebe outra conta para um extrato com movimentos, [`ReviewCommandService.prepare_export`](../backend/app/application/review_commands.py) só herda saldos da análise com `financial_controls_validated` ativo e limites disponíveis (`balance_bounds_unavailable` ausente ou falso). Ajustes explícitos têm precedência. [`build_ofx_statement`](../backend/app/application/ofx_writer.py) publica o fechamento recebido se presente, inclusive zero.
+**Hoje** — Um saldo retornado por [`ConversionPipeline.run_parsed_document`](../backend/app/application/conversion_pipeline.py) não basta para publicação. Ao trocar a conta em [`get_convert_report`](../backend/app/routers/report.py), [`ReviewCommandService.prepare_export`](../backend/app/application/review_commands.py) não herda saldos se `balance_bounds_unavailable` estiver ativo. Caso contrário, aceita controles validados ou extrato elegível sem `financial_validation_failed` nas linhas. Ajustes explícitos têm precedência. [`build_ofx_statement`](../backend/app/application/ofx_writer.py) publica o fechamento recebido se presente, inclusive zero.
 
-**Teste que revelou a regressão da REL-02.3** — [`test_printed_image_upload_and_reports_over_real_http`](../backend/tests/test_image_statement_print_wrapper.py), OCR simulado e troca de conta. Com abertura correta, publica 130,00. Com `mismatched_opening=True`, exige revisão, dois movimentos e nenhum `LEDGERBAL`, apesar dos 130,00 na análise.
+**Teste que revelou a regressão da REL-02.3** — [`test_printed_image_upload_and_reports_over_real_http`](../backend/tests/test_image_statement_print_wrapper.py), OCR simulado e troca de conta. Com abertura correta, publica 130,00. Com `mismatched_opening=True`, exige `financial_controls_validated=0`, revisão, dois movimentos e nenhum `LEDGERBAL`, apesar dos 130,00 na análise.
 
-**Pendente** — Política geral de exportação com divergência. No download do extrato agrupado sem ajustes, [`test_passive_exports_keep_printed_and_calculated_separate`](../backend/tests/test_grouped_balance_controls.py) preserva o impresso divergente e omite o saldo se só há cálculo. Não generalize a regra do OCR.
+**Pendente** — Política geral de exportação com divergência. No download do extrato agrupado sem ajustes, [`test_passive_exports_keep_printed_and_calculated_separate`](../backend/tests/test_grouped_balance_controls.py) preserva o impresso divergente e omite o saldo se só há cálculo. Após edição, confira [`test_only_eligible_ledger_controls_can_supply_a_closing`](../backend/tests/test_review_balances.py).
 
 ## CF-11 Formatos e paridade
 
