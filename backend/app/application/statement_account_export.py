@@ -1,7 +1,6 @@
 """Preserve account scopes through reconciliation, editing and all export formats."""
 
 import csv
-import re
 from collections import OrderedDict
 from decimal import Decimal
 from io import StringIO
@@ -130,7 +129,9 @@ def write_account_workbook(path, rows, *, format_sheet, format_date, report=Fals
     workbook.save(path)
 
 
-def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scopes=None):
+def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scopes=None, layout_name=None):
+    from app.application.parsers.pdf.layout_specific.santander_ocr import SANTANDER_OCR_LAYOUT
+
     groups = account_groups(rows, scopes)
     account_transactions = OrderedDict()
     for scope, block_rows in groups.values():
@@ -144,11 +145,15 @@ def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scop
         transactions = [NormalizedTransaction(r.date, r.description, r.amount, "inflow" if r.amount >= 0 else "outflow",
                                               document_number=r.document_number, document_reference_type=r.document_reference_type)
                         for r in block_rows if not r.is_deleted]
+        balance = account_ledger_balance(scope, block_rows)
+        # Santander's native and OCR block readers require a dated SALDO EM
+        # row matching this boundary. Other scopes cannot imply that contract.
+        closing_date = scope.get("closing_date")
+        if closing_date is None and layout_name == SANTANDER_OCR_LAYOUT and balance is not None:
+            closing_date = scope["period_end"]
         statement = build_ofx_statement(transactions, bank_id=scope["bank_code"], bank_branch=scope["bank_branch"],
-                                        account_number=scope["account_number"], closing_balance=account_ledger_balance(scope, block_rows),
+                                        account_number=scope["account_number"], closing_balance=balance, closing_date=closing_date,
                                         fit_ids=[next(fit_ids[scope["account_id"]]) for _ in transactions])
-        if "<DTASOF>" in statement:
-            statement = re.sub(r"<DTASOF>[^\n]+", "<DTASOF>" + scope["period_end"].replace("-", "") + "000000[-3:BRT]", statement)
         before, _, body = statement.partition("  <BANKMSGSRSV1>\n")
         response, _, _ = body.partition("  </BANKMSGSRSV1>")
         prefix = before if prefix is None else prefix

@@ -157,6 +157,7 @@ def _split_month(pages, kind):
 def parse_bb_split(pages, kind):
     """BB's signed ledger without PERIODO; zero-date controls inherit the movement day."""
     rows, opening, running, closing, current = [], None, None, None, None
+    closing_dates = set()
     pending = None
     checks = 0
     blocked = 0
@@ -203,6 +204,7 @@ def parse_bb_split(pages, kind):
             checks += 1
             if compact == "SALDO":
                 closing = amount
+                closing_dates.add(current if dated else None)
         else:
             source_page, source_line, transaction_date = page, line, current
             if pending:
@@ -219,4 +221,5 @@ def parse_bb_split(pages, kind):
             rows.append(row)
     if pending or not rows or closing is None:
         fail()
-    return VerifiedStatement(rows, kind, opening, closing, printed_balance_checks=checks, non_cash_entries=blocked)
+    return VerifiedStatement(rows, kind, opening, closing, printed_balance_checks=checks, non_cash_entries=blocked,
+                             closing_date=closing_dates.pop() if len(closing_dates) == 1 else None)

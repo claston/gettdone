@@ -144,4 +144,5 @@ def parse_daily_balance_groups(source):
         blocks[-1]["summary"]["FINAL"][1] if continuity else None,
         printed_balance_checks=checks, candidate_rows=len(rows), balance_checkpoints={},
         balance_bounds_unavailable=not continuity,
+        closing_date=blocks[-1]["summary"]["FINAL"][0] if continuity else None,
         opening_ambiguity_reason="statement_blocks_not_contiguous" if not continuity else "")

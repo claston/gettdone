@@ -450,6 +450,12 @@ class ConversionPipeline:
             closing_balance=closing_balance,
             statement_balance_check=statement_check,
             original_opening_inferred_from=opening_source,
+            original_closing_reference=(
+                {"date": parse_metrics["ledger_date"], "amount": parse_metrics["ledger_amount"]}
+                if closing_balance is not None and parse_metrics and parse_metrics.get("ledger_date")
+                and "ledger_amount" in parse_metrics
+                and Decimal(str(parse_metrics["ledger_amount"])) == Decimal(str(closing_balance)) else None
+            ),
             bank_name=bank_name,
             bank_branch=bank_branch,
             account_number=account_number,

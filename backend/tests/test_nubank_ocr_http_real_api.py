@@ -86,6 +86,7 @@ def test_public_nubank_ocr_upload_and_reports(mode, tmp_path, monkeypatch):
                 assert report.text.count("<STMTTRN>") == 5
                 assert "<TRNAMT>1234.74" in report.text and "<TRNAMT>1222.36" in report.text
                 assert "<BALAMT>2821.35" in report.text
+                assert "<DTPOSTED>20260914" in report.text and "<DTASOF>20260930" in report.text
         assert client.get("/report/an_nubank_missing", params=owner).status_code == 404
         assert client.post("/analyze").status_code == 405
 
@@ -144,4 +145,5 @@ def test_worker_exports_nubank_receipts_and_correct_balances(mode, tmp_path, mon
             exported = client.get(f"/convert-report/{job['analysis_id']}", params={"format": "ofx"})
             assert exported.status_code == 200, exported.text
             assert exported.text.count("<STMTTRN>") == 5
+            assert "<DTASOF>20260930" in exported.text
             assert "<TRNAMT>1234.74" in exported.text and "<TRNAMT>1222.36" in exported.text

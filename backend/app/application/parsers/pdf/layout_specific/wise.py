@@ -55,6 +55,7 @@ class WiseMetadata:
     start: date | None
     end: date | None
     closing_balance: Decimal
+    balance_date: date
 
 
 def extract_wise_metadata(text: str) -> WiseMetadata:
@@ -75,7 +76,7 @@ def extract_wise_metadata(text: str) -> WiseMetadata:
     currency, balance_date, balance, trailing_currency = next(iter(balances))
     if end is not None and balance_date != end or currency != titles[0] or trailing_currency != currency:
         _fail()
-    return WiseMetadata(currency, start, end, balance)
+    return WiseMetadata(currency, start, end, balance, balance_date)
 
 
 @dataclass(frozen=True)
@@ -178,4 +179,6 @@ class WiseLayoutParser:
                 financial_mismatch(_ERROR)
         # Accounting consumers (including edits/exports) expect oldest first.
         # Retain each physical source page/line so the reviewer can show PDF order.
-        return LayoutSpecificParseResult(list(reversed(rows)), "layout_specific_wise", "wise_description_amount_then_date_reference")
+        return LayoutSpecificParseResult(list(reversed(rows)), "layout_specific_wise", "wise_description_amount_then_date_reference",
+                                         {"ledger_date": metadata.balance_date.isoformat(),
+                                          "ledger_amount": str(metadata.closing_balance)})

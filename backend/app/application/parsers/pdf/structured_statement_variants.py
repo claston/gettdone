@@ -11,7 +11,7 @@ from app.application.parsers.pdf.document_period import (
     period_contains,
 )
 from app.application.parsers.pdf.statement_review import financial_mismatch
-from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _lines, _row, day, fail, money
+from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _lines, _row, day, fail, money, optional_control_day
 from app.application.structured_statement_detection import CONTA_AZUL, CRESOL_INACTIVE, SANTANDER_GROUPED, SUMUP_PERIOD
 
 MONTHS = dict(zip(("JANEIRO", "FEVEREIRO", "MARCO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO",
@@ -41,7 +41,8 @@ def _sumup(pages, kind):
     if len(closing) != 1:
         fail()
     start, end = optional_document_period(period)
-    if end is not None and day(closing[0][0]) != end:
+    closing_date = optional_control_day(closing[0][0])
+    if end is not None and closing_date != end:
         fail()
     rows, timestamps = [], []
     footer = False
@@ -85,7 +86,8 @@ def _sumup(pages, kind):
         running += Decimal(str(row.transaction.amount))
         rows[index] = replace(row, running_balance=float(running))
     rows[0] = replace(rows[0], warnings=["manual_review_recommended"])
-    return VerifiedStatement(rows, kind, opening, closing, candidate_rows=len(rows), opening_inferred_from="closing")
+    return VerifiedStatement(rows, kind, opening, closing, candidate_rows=len(rows), opening_inferred_from="closing",
+                             closing_date=closing_date)
 
 
 def _santander(pages, kind):

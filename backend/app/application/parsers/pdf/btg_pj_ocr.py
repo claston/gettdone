@@ -4,7 +4,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 from app.application.normalization.text import normalize_upper_text as upper
-from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _row, day, fail, money
+from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _row, day, fail, money, optional_control_day
 from app.application.source_regions import evidence_regions
 
 LAYOUT = "btg_pactual_conta_corrente_pj_v1"
@@ -16,6 +16,7 @@ def parse_btg_pj(extraction, *, native=False):
             or not re.search(r"\bBTG\b|\bBTGPACTUAL\.COM\b", text)):
         return None
     rows, balances, totals = [], {}, {"TOTAL DE ENTRADAS": set(), "TOTAL DE SAIDAS": set()}
+    closing_date = None
     for page in extraction.pages:
         lines = [line for line in page.lines if line.bbox]
         labels = {upper(line.text): line for line in lines}
@@ -52,6 +53,8 @@ def parse_btg_pj(extraction, *, native=False):
                 if movement or label in balances:
                     fail()
                 balances[label] = money(balance[0].text)
+                if label == "SALDO DE FECHAMENTO":
+                    closing_date = optional_control_day(date.text)
                 continue
             if len(movement) != 1:
                 fail()
@@ -80,4 +83,5 @@ def parse_btg_pj(extraction, *, native=False):
         rows.reverse()  # Preserve accounting order within the descending dates as well.
     if balances["SALDO DE ABERTURA"] + incoming - outgoing != balances["SALDO DE FECHAMENTO"]:
         rows[-1] = replace(rows[-1], warnings=[*rows[-1].warnings, "printed_summary_balance_mismatch"])
-    return VerifiedStatement(rows, LAYOUT, balances["SALDO DE ABERTURA"], balances["SALDO DE FECHAMENTO"])
+    return VerifiedStatement(rows, LAYOUT, balances["SALDO DE ABERTURA"], balances["SALDO DE FECHAMENTO"],
+                             closing_date=closing_date)

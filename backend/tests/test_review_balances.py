@@ -82,6 +82,7 @@ def test_review_export_reopen_and_restore(tmp_path, pro, reverse):
         first = a["preview_transactions"][-1 if reverse else 0]
         original = reopen()
         initial_ofx = export("ofx")
+        assert initial_ofx["DTASOF"] == ["20261130000000[-3:BRT]"]
         edited = change(first)
         version = save([edited], operation_id="add-one", expected_updated_at=original["updated_at"])
         assert version == save([edited], operation_id="add-one", expected_updated_at=original["updated_at"])
@@ -106,6 +107,7 @@ def test_review_export_reopen_and_restore(tmp_path, pro, reverse):
             for _ in range(2):
                 ofx = export("ofx")
                 assert ofx["BALAMT"] == ["1335.00"] and [cents(n) for n in ofx["TRNAMT"]] == amounts
+                assert ofx["DTASOF"] == initial_ofx["DTASOF"]
                 assert len(set(ofx["FITID"])) == 6
                 book = export("xlsx")
                 assert [cents(r[4]) for r in book["Conversao"][1:]] == positions
@@ -135,6 +137,7 @@ def test_explicit_closing_survives_later_edits_without_inventing_opening(tmp_pat
         assert all(row["running_balance"] is None for row in updated["preview_transactions"])
         assert updated["closing_balance"] == reopen()["convert_closing_balance"] == value
         assert export("ofx")["BALAMT"] == [f"{value:.2f}"]
+        assert export("ofx")["DTASOF"] == ["20261127000000[-3:BRT]"]
         assert export("xlsx")["Resumo"][2][1] == value
 
 
@@ -156,12 +159,26 @@ def test_manual_bounds_retain_original_controls_and_independent_difference(tmp_p
         assert saved["statement_balance_check"]["difference"] == 1000
         assert reopen()["document_parts"][0]["balance_controls"] == a["document_parts"][0]["balance_controls"]
         assert export("ofx")["BALAMT"] == ["-10.00"]
+        assert export("ofx")["DTASOF"] == ["20261127000000[-3:BRT]"]
         summary = dict(export("xlsx")["Resumo"][1:])
         assert summary["Saldo anterior informado no PDF"] == 1000
         assert summary["Saldo anterior revisado"] == 0
         assert summary["Saldo final informado no PDF"] == 1335
         assert summary["Saldo final calculado na conversão"] == 335
         assert summary["Saldo final revisado"] == -10
+
+
+@pytest.mark.parametrize("pro", [False, True], ids=["free", "pro"])
+def test_manual_same_value_uses_latest_active_day_without_changing_printed_date(tmp_path, pro):
+    with review(tmp_path, ORIGINAL, pro) as (a, save, export, reopen):
+        last = a["preview_transactions"][-1]
+        save([], closing_balance=1335)
+        assert export("ofx")["DTASOF"] == ["20261127000000[-3:BRT]"]
+        save([{"action": "delete", "row_id": last["transaction_id"]}])
+        assert export("ofx")["DTASOF"] == ["20261119000000[-3:BRT]"]
+        save([change(last, credit=None, debit=75.40, action="restore")])
+        assert export("ofx")["DTASOF"] == ["20261127000000[-3:BRT]"]
+        assert reopen()["document_parts"][0]["balance_controls"][-1]["date"] == "2026-11-30"
 
 
 @pytest.mark.parametrize("raw", [variant(closing=None), variant(replace={"SALDO FINAL": "SALDO FINAL DISPONÍVEL"})],
@@ -200,6 +217,7 @@ def test_inferred_opening_does_not_become_independent_validation(tmp_path):
         assert part["calculated_closing_balance"] == 1336
         assert saved["statement_balance_check"] is None
         assert export("ofx")["BALAMT"] == ["1335.00"]
+        assert export("ofx")["DTASOF"] == ["20261130000000[-3:BRT]"]
         assert not reopen()["pdf_processing_metrics"]["financial_controls_validated"]
 
 
@@ -232,6 +250,7 @@ def test_legacy_explicit_ofx_setting_is_not_lost_by_a_subsequent_memo_edit(tmp_p
         first = analysis["preview_transactions"][0]
         ofx = client.get("/convert-report/" + identifier, params={**owner, "format": "ofx", "closing_balance": 0})
         assert "<BALAMT>0.00" in ofx.text
+        assert "<DTASOF>20261127" in ofx.text
         saved = client.post("/convert-edits/" + identifier, params=owner,
                             json={"edits": [change(first, 350.50, description="PIX REVISTO")]})
         assert saved.json()["closing_balance"] == 0

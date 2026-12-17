@@ -200,4 +200,5 @@ class BtgSummaryLayoutParser:
             source_page=row.source[0].page_number, source_line=row.source[0].line_number, has_explicit_amount_sign=True,
             source_line_refs=tuple((part.page_number, part.line_number) for part in row.source),
         ) for row in reversed(movements)]
-        return LayoutSpecificParseResult(rows, BTG_SUMMARY_PARSER, "btg_summary_totals_and_all_running_balances_validated")
+        return LayoutSpecificParseResult(rows, BTG_SUMMARY_PARSER, "btg_summary_totals_and_all_running_balances_validated",
+                                         {"ledger_date": ledger[0].day.isoformat(), "ledger_amount": str(summary.closing)})

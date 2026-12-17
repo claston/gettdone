@@ -210,7 +210,17 @@ def test_real_pipeline_exports_match_independent_oracle_and_frozen_baseline(tmp_
     frozen = json.loads(guard.FROZEN_BASELINE.read_text(encoding="utf-8"))
     frozen["cases"] = {case["id"]: frozen["cases"][case["id"]] for case in cases}
     comparison = guard.compare_frozen_snapshots(frozen, candidate)
-    assert not comparison["errors"], json.dumps(comparison, ensure_ascii=True, indent=2)
+    # Without approvals the guard must flag exactly the former clock-dated balance.
+    empty = frozen["cases"]["free_empty_statement"]["snapshot"]["artifacts"]["converted.ofx"]
+    old_ledger = (
+        "        <LEDGERBAL>\n          <BALAMT>150.00\n"
+        "          <DTASOF><generation-date>[-3:BRT]\n        </LEDGERBAL>\n"
+    )
+    assert comparison["errors"] == ["free_empty_statement: 1 unapproved characterization differences"]
+    assert comparison["differences"] == [{
+        "case": "free_empty_statement", "path": "$.artifacts.converted.ofx", "change": "changed",
+        "before": empty, "after": empty.replace(old_ledger, ""),
+    }]
     for case in cases:
         assert not guard.source_checks(case, actual[case["id"]])
     case = next(case for case in cases if case["id"] == "free_catalog_inline_signed_values")

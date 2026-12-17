@@ -36,6 +36,7 @@ class VerifiedStatement:
     # Independently controlled scopes can share a physical page.
     blocks: list[tuple["VerifiedStatement", tuple[str, str] | None]] | None = None
     balances_are_printed: bool = False
+    closing_date: str | None = None
 
 
 def fail(message="Não foi possível conferir todos os lançamentos e saldos impressos. Envie o extrato original completo."):
@@ -51,6 +52,14 @@ def day(value, pattern="%d/%m/%Y"):
         return datetime.strptime(value, pattern).date().isoformat()
     except ValueError:
         fail("O extrato contém uma data inválida. Confira o documento original.")
+
+
+def optional_control_day(value: str) -> str | None:
+    """An illegible optional reference must not discard readable movements."""
+    try:
+        return datetime.strptime(value, "%d/%m/%Y").date().isoformat()
+    except ValueError:
+        return None
 
 
 def identify_verified_statement(text):
@@ -220,6 +229,7 @@ def _row(page, line, date, description, amount, balance=None, reference=None):
 
 def _bb(pages, kind):
     rows, opening, running, closing = [], None, None, None
+    closing_dates = set()
     blocked = 0
     pending_label = ""
     pending_label_refs = []
@@ -296,6 +306,7 @@ def _bb(pages, kind):
                 rows[-1] = replace(rows[-1], running_balance=float(amount), source_line_refs=(*rows[-1].source_line_refs, (page, line)))
             if compact == "SALDO":
                 closing = amount
+                closing_dates.add(date)
         else:
             if running is None or closing is not None or rows and date < rows[-1].transaction.date:
                 fail()
@@ -313,7 +324,8 @@ def _bb(pages, kind):
             pending_label_refs = []
     if not rows or closing is None or pending_label:
         fail()
-    return VerifiedStatement(rows, kind, opening, closing, non_cash_entries=blocked)
+    return VerifiedStatement(rows, kind, opening, closing, non_cash_entries=blocked,
+                             closing_date=closing_dates.pop() if len(closing_dates) == 1 else None)
 
 
 def _xp(pages, kind):

@@ -66,6 +66,8 @@ class TempAnalysisStorage(LegacyAnalysisState):
         metadata = asdict(data)
         if data.original_opening_inferred_from is None:
             metadata.pop("original_opening_inferred_from")
+        if data.original_closing_reference is None:
+            metadata.pop("original_closing_reference")
         json_path.write_text(
             json.dumps(
                 {
@@ -102,7 +104,7 @@ class TempAnalysisStorage(LegacyAnalysisState):
             allow_layout_bank_fallback=not (data.pdf_processing_metrics or {}).get("statement_issuer_source"),
             **({"financial_document": data.financial_document} if data.financial_document is not None else {}),
             **({"statement_accounts": statement_scopes(data.document_parts)} if statement_scopes(data.document_parts) else {}),
-            **statement_export_options(data.document_parts, data.pdf_processing_metrics),
+            **statement_export_options(metadata, data.closing_balance),
         )
         return expires_at.isoformat()
 
@@ -391,7 +393,7 @@ class TempAnalysisStorage(LegacyAnalysisState):
             **({"financial_document": content["financial_document"]} if content.get("financial_document") is not None else {}),
             **({"statement_accounts": statement_scopes(content.get("document_parts"))}
                if statement_scopes(content.get("document_parts")) else {}),
-            **statement_export_options(content.get('document_parts'), content.get('pdf_processing_metrics'), review=content),
+            **statement_export_options(content, effective_overrides.get("closing_balance")),
         )
 
     def save_reconcile_report(
@@ -581,7 +583,7 @@ class TempAnalysisStorage(LegacyAnalysisState):
             **({"financial_document": content["financial_document"]} if content.get("financial_document") is not None else {}),
             **({"statement_accounts": statement_scopes(content.get("document_parts"))}
                if statement_scopes(content.get("document_parts")) else {}),
-            **statement_export_options(content.get('document_parts'), content.get('pdf_processing_metrics'), review=content),
+            **statement_export_options(content, effective_overrides.get("closing_balance")),
         )
 
     def _write_report_workbook(

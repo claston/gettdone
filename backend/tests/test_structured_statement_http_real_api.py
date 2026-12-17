@@ -78,4 +78,5 @@ def test_cresol_worker_keeps_inactive_balance_without_creating_transactions(tmp_
         report = client.get(f"/convert-report/{job['analysis_id']}", params={"format": "ofx"})
         assert report.status_code == 200, report.text
         assert "<STMTTRN>" not in report.text
-        assert "<BALAMT>30.93" in report.text
+        # The consultation timestamp is not a dated cash closing.
+        assert "<LEDGERBAL>" not in report.text

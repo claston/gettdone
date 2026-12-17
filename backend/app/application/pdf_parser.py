@@ -1572,12 +1572,14 @@ def _build_verified_statement_result(statement, pages):
         from app.application.parsers.pdf.statement_blocks import combine_verified_blocks
 
         return combine_verified_blocks(statement, pages, _build_verified_statement_result)
+    ledger = ({"ledger_date": statement.closing_date, "ledger_amount": str(statement.closing)}
+              if statement.closing_date and statement.closing is not None else {})
     if not statement.rows:
         if statement.opening is None or statement.opening != statement.closing:
             raise PdfFinancialValidationError("Não foi possível confirmar os saldos do extrato sem movimentação.")
         result = _empty_statement_result(pages)
         return replace(result, layout=PdfLayoutInference(statement.layout, .99, False), parse_metrics={
-            **result.parse_metrics, "selected_parser": "layout_confirmed_no_activity",
+            **result.parse_metrics, **ledger, "selected_parser": "layout_confirmed_no_activity",
             "financial_controls_validated": 1, "balance_validation_status": "validated",
             "verified_opening_balance": float(statement.opening), "verified_closing_balance": float(statement.closing),
             "printed_balance_checks": statement.printed_balance_checks,
@@ -1619,7 +1621,7 @@ def _build_verified_statement_result(statement, pages):
         return _with_parse_observability(result, financial_controls_validated=0, balance_bounds_unavailable=1,
             balance_validation_status="combined_cash_investment_not_comparable",
             export_recommendation="review_recommended", export_recommendation_reason="combined_cash_investment_balance_not_comparable")
-    result = _with_parse_observability(result, **controls,
+    result = _with_parse_observability(result, **controls, **ledger,
         **(dict(confidence_band="high", export_recommendation="safe_to_export",
                 export_recommendation_reason="complete_movement_section_and_printed_controls_validated")
            if controls and statement.layout == "sicredi_extrato_conta_corrente_moderno_movimentacoes_v1"
@@ -1755,7 +1757,8 @@ def _parse_statement_page_texts(
                 raise PdfFinancialValidationError(
                     "Não foi possível confirmar a ausência de movimentações pelo OCR. Envie o PDF original baixado da Wise."
                 )
-            return _empty_statement_result(page_texts, structural=True)
+            empty = _empty_statement_result(page_texts, structural=True)
+            return replace(empty, parse_metrics={**empty.parse_metrics, **specialized_selection.metrics})
         specialized_rows = _adjust_forward_year_rollover_rows(
             specialized_selection.rows,
             line_texts=_extract_line_texts(lines),
