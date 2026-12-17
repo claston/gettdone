@@ -1761,6 +1761,10 @@
     if (isPayablesReport(state.analysisSnapshot) || financialDocument(state.analysisSnapshot)) {
       return (rows || []).map(() => null);
     }
+    // A reviewed grouped statement may have deliberately withheld the series.
+    if (state.analysisSnapshot?.document_parts?.some((part) => "opening_origin" in part)) {
+      return (rows || []).map(getRunningBalanceAmount);
+    }
     let cursor = optionalBalance(state.openingBalanceOverride);
     // Preserve sparse checkpoints. A printed position is not an opening
     // balance for the remaining rows.
@@ -1810,6 +1814,32 @@
         state[side + "BalanceOverride"] = value;
       }
     }
+  }
+
+  function applySavedReview(payload) {
+    const analysis = state.analysisSnapshot;
+    if (!Object.hasOwn(analysis, "original_review_guidance")) {
+      analysis.original_review_guidance = analysis.review_guidance || null;
+      analysis.original_statement_check = analysis.statement_balance_check || null;
+    }
+    setPreviewRows(payload.preview_transactions);
+    for (const field of ["preview_transactions", "transactions_total", "total_inflows", "total_outflows",
+      "net_total", "updated_at", "statement_balance_check"]) {
+      if (Object.hasOwn(payload, field)) analysis[field] = payload[field];
+    }
+    syncBalancesFromPayload(payload);
+    const check = analysis.statement_balance_check;
+    if (check?.difference) {
+      analysis.review_guidance = {
+        category: "financial_discrepancy",
+        title: "Confira o saldo final",
+        message: `O saldo calculado é ${formatCurrency(check.expected_balance)} e o saldo de referência é ${formatCurrency(check.reported_balance)}. A diferença é de ${formatCurrency(Math.abs(check.difference))}. Confira os lançamentos no extrato antes de exportar.`,
+      };
+    } else {
+      analysis.review_guidance = analysis.original_statement_check && analysis.original_review_guidance?.category === "financial_discrepancy"
+        ? null : analysis.original_review_guidance;
+    }
+    renderKpis(analysis);
   }
 
   function setPreviewRows(rows) {
@@ -1870,15 +1900,7 @@
     try {
       setStatus("Voltando para versão original...", null);
       const payload = await postConvertEdit(state.processingId, buildPatchFromHistoryRow(rowId, original, "restore"));
-      setPreviewRows(payload.preview_transactions || []);
-      state.analysisSnapshot.preview_transactions = state.previewRows.map(({ rowId: _rowId, ...row }) => row);
-      state.analysisSnapshot.transactions_total = Number(payload.transactions_total || state.analysisSnapshot.transactions_total || 0);
-      state.analysisSnapshot.total_inflows = Number(payload.total_inflows || state.analysisSnapshot.total_inflows || 0);
-      state.analysisSnapshot.total_outflows = Number(payload.total_outflows || state.analysisSnapshot.total_outflows || 0);
-      state.analysisSnapshot.net_total = Number(payload.net_total || state.analysisSnapshot.net_total || 0);
-      syncBalancesFromPayload(payload);
-      state.analysisSnapshot.updated_at = payload.updated_at || state.analysisSnapshot.updated_at || null;
-      renderKpis(state.analysisSnapshot);
+      applySavedReview(payload);
       markChangedRow(rowId);
       renderRows();
       persistCurrentViewState();
@@ -1903,15 +1925,7 @@
         row_id: rowId,
         action: "delete",
       });
-      setPreviewRows(payload.preview_transactions || []);
-      state.analysisSnapshot.preview_transactions = state.previewRows.map(({ rowId: _rowId, ...item }) => item);
-      state.analysisSnapshot.transactions_total = Number(payload.transactions_total || state.analysisSnapshot.transactions_total || 0);
-      state.analysisSnapshot.total_inflows = Number(payload.total_inflows || state.analysisSnapshot.total_inflows || 0);
-      state.analysisSnapshot.total_outflows = Number(payload.total_outflows || state.analysisSnapshot.total_outflows || 0);
-      state.analysisSnapshot.net_total = Number(payload.net_total || state.analysisSnapshot.net_total || 0);
-      syncBalancesFromPayload(payload);
-      state.analysisSnapshot.updated_at = payload.updated_at || state.analysisSnapshot.updated_at || null;
-      renderKpis(state.analysisSnapshot);
+      applySavedReview(payload);
       markChangedRow(rowId);
       renderRows();
       persistCurrentViewState();
@@ -2062,22 +2076,13 @@
 
       state.editingRowId = null;
       state.editDraft = null;
-      setPreviewRows(payload.preview_transactions || []);
-      if (isDraft) {
-        setOriginalRows(payload.preview_transactions || []);
-      }
-      if (state.analysisSnapshot) {
-        state.analysisSnapshot.preview_transactions = state.previewRows.map(({ rowId: _rowId, ...row }) => row);
-        state.analysisSnapshot.transactions_total = Number(payload.transactions_total || state.analysisSnapshot.transactions_total || 0);
-        state.analysisSnapshot.total_inflows = Number(payload.total_inflows || state.analysisSnapshot.total_inflows || 0);
-        state.analysisSnapshot.total_outflows = Number(payload.total_outflows || state.analysisSnapshot.total_outflows || 0);
-        state.analysisSnapshot.net_total = Number(payload.net_total || state.analysisSnapshot.net_total || 0);
-        syncBalancesFromPayload(payload);
-        state.analysisSnapshot.updated_at = payload.updated_at || state.analysisSnapshot.updated_at || null;
-        renderKpis(state.analysisSnapshot);
-      }
+      applySavedReview(payload);
       const insertedRow = isDraft ? state.previewRows[0] : null;
-      if (insertedRow) rowEditor.dataset.rowId = insertedRow.rowId;
+      if (insertedRow) {
+        // The new row gets its own restore point. Earlier edits keep theirs.
+        setOriginalRows([insertedRow, ...state.originalRows]);
+        rowEditor.dataset.rowId = insertedRow.rowId;
+      }
       markChangedRow(insertedRow ? insertedRow.rowId : rowId, isDraft ? "new" : "changed");
       renderRows();
       persistCurrentViewState();
@@ -3308,7 +3313,12 @@
         for (const [field, value] of Object.entries(settings)) {
           if (state.pendingSettings[field] === value) delete state.pendingSettings[field];
         }
-        if (settingsPayload?.updated_at) state.analysisSnapshot.updated_at = settingsPayload.updated_at;
+        if (Array.isArray(settingsPayload.preview_transactions)) {
+          applySavedReview(settingsPayload);
+          renderRows();
+        } else if (settingsPayload.updated_at) {
+          state.analysisSnapshot.updated_at = settingsPayload.updated_at;
+        }
         persistCurrentViewState();
       }
       const url = `${downloadConfig.endpoint}?${query.toString()}`;
