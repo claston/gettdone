@@ -155,7 +155,6 @@ class PdfProcessingMetrics(BaseModel):
 
 
 class AnalyzeResponse(BaseModel):
-    original_opening_inferred_from: str | None = None
     review_guidance: dict[str, str] | None = None
     statement_balance_check: BalanceCheck | None = None
     analysis_id: str

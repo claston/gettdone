@@ -10,10 +10,20 @@ def _get(value, key, default=None):
     return value.get(key, default) if isinstance(value, dict) else getattr(value, key, default)
 
 
+def review_metrics(analysis):
+    """Carry the original inference through the existing review reason on reload."""
+    metrics = _get(analysis, "pdf_processing_metrics")
+    source = _get(analysis, "original_opening_inferred_from")
+    if (source in {"posting", "closing"} and isinstance(metrics, dict)
+            and metrics.get("export_recommendation_reason") in {"low_confidence_band", "medium_confidence_band"}):
+        return {**metrics, "export_recommendation_reason": f"opening_inferred_from_{source}"}
+    return metrics
+
+
 def build_pdf_review_guidance(analysis):
     if _get(analysis, "file_type") != "pdf" or _get(analysis, "financial_document") is not None:
         return None
-    metrics = _get(analysis, "pdf_processing_metrics") or {}
+    metrics = review_metrics(analysis) or {}
 
     def metric(key, default=0):
         return _get(metrics, key, default) or default

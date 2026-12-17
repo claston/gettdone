@@ -14,7 +14,7 @@ from app.application.conversion.contracts.payloads import (
 from app.application.conversion.persisted_conversion_result import PersistedConversionResult
 from app.application.conversion.result_persistence import persist_conversion_result
 from app.application.conversion_pipeline import ConversionPipelineResult
-from app.application.pdf_review_guidance import build_pdf_review_guidance
+from app.application.pdf_review_guidance import build_pdf_review_guidance, review_metrics
 from app.application.repositories import AnalysisRepository
 
 
@@ -52,7 +52,6 @@ def build_analyze_response(
 
     return AnalyzeResponse(
         review_guidance=guidance,
-        original_opening_inferred_from=analysis_data.original_opening_inferred_from,
         statement_balance_check=analysis_data.statement_balance_check,
         analysis_id=analysis_data.analysis_id,
         file_type=extension,
@@ -133,7 +132,7 @@ def build_analyze_response(
         updated_at=analysis_data.updated_at,
         layout_inference_name=analysis_data.layout_inference_name,
         layout_inference_confidence=analysis_data.layout_inference_confidence,
-        pdf_processing_metrics=analysis_data.pdf_processing_metrics,
+        pdf_processing_metrics=review_metrics(analysis_data),
         ofx_account_type=analysis_data.ofx_account_type,
         opening_balance=analysis_data.opening_balance,
         closing_balance=analysis_data.closing_balance,

@@ -132,7 +132,8 @@ def test_clipped_digits_cannot_be_verified_by_the_same_balances():
 @pytest.mark.real_http
 def test_original_opening_source_survives_manual_override_and_reopen(tmp_path):
     with review(tmp_path, statement("+100,00 1.100,00", opening=False), True) as (initial, save, export, reopen):
-        assert initial["original_opening_inferred_from"] == "posting"
+        assert initial["pdf_processing_metrics"]["export_recommendation_reason"] == "opening_inferred_from_posting"
+        assert reopen()["original_opening_inferred_from"] == "posting"
         assert "inferido" in initial["review_guidance"]["message"]
         save([], opening_balance=0)
         state = reopen()
