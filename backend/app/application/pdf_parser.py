@@ -1597,7 +1597,8 @@ def _build_verified_statement_result(statement, pages):
                                              if statement.layout == "sicredi_extrato_conta_corrente_moderno_movimentacoes_v1"
                                              else "layout_specific_verified_statement" if statement.opening is not None
                                              else "layout_specific_signed_report"),
-        parser_selection_reason=(inferred if inferred
+        parser_selection_reason=("explicit_signs_printed_closing_and_derived_opening" if statement.opening_inferred_from == "closing"
+                                 else "printed_position_and_derived_opening" if inferred
                                  else "explicit_amount_roles_and_all_printed_ledger_controls_validated"
                                  if statement.opening is not None else "explicit_signs_and_complete_dated_row_coverage"),
         inline_decision="not_applicable_layout_specific", tabular_decision="not_applicable_layout_specific",
