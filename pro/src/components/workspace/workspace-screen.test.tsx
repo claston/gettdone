@@ -122,6 +122,7 @@ describe("WorkspaceScreen", () => {
       />,
     );
     await screen.findByRole("heading", { name: completedBatch.name });
+    expect(screen.getByRole("button", { name: "Exportar lote" })).toHaveAccessibleDescription(/duplicidades/);
     expect(
       screen.queryByRole("complementary", { name: "Navegação rápida" }),
     ).not.toBeInTheDocument();
@@ -204,6 +205,7 @@ describe("WorkspaceScreen", () => {
     expect(
       await screen.findByText("Extrato sem movimentação no período."),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/duplicidades/)).not.toBeInTheDocument();
     expect(
       screen.getByText(
         "A conversão foi concluída. Você pode baixar o OFX sem lançamentos.",

@@ -169,7 +169,11 @@ describe("revisor HTML do OFX Simples", () => {
       input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
       input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
       expect(input.value).toBe(account);
-      dom.window.document.querySelector("#download-ofx-btn").click();
+      const ofx = dom.window.document.querySelector("#download-ofx-btn");
+      const notice = dom.window.document.getElementById(ofx.getAttribute("aria-describedby"));
+      expect(notice.textContent).toContain("duplicidades");
+      expect(notice.textContent).toContain("saldo final");
+      ofx.click();
       const call = await vi.waitFor(() => {
         const found = dom.window.OfxSession.request.mock.calls.find(
           ([url, init]) =>
@@ -358,6 +362,7 @@ describe("revisor HTML do OFX Simples", () => {
         }
         const ofxButton = document.querySelector("#download-ofx-btn");
         expect(ofxButton.disabled).toBe(!receipt);
+        expect(Boolean(document.querySelector("#ofx-reimport-notice"))).toBe(receipt);
         expect(document.querySelector("#download-excel-btn").disabled).toBe(
           false,
         );
@@ -442,6 +447,7 @@ describe("revisor HTML do OFX Simples", () => {
         "#download-ofx-btn, #download-report-btn",
       );
       expect(download.disabled).toBe(false);
+      expect(dom.window.document.querySelector("#ofx-reimport-notice")).toBeNull();
       expect(
         dom.window.document.querySelector("#opening-balance-input").value,
       ).toBe("");

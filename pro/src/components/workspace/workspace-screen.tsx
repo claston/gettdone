@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { reviewReturnTo } from "@/domain/review-return";
+import { ofxReimportNotice } from "@/domain/review-warnings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOptionalProSession } from "@/components/pro-session-gate";
 import { emitWorkspaceEvent } from "@/domain/workspace-events";
@@ -560,6 +561,13 @@ export function WorkspaceScreen({
   );
   const busy = controller.actionBusy || controller.exportState === "EXPORTING";
   const unconfirmed = batch.conversions.filter((item) => item.ofxBalanceUnconfirmed).length;
+  const batchHasOfx = batch.conversions.some(
+    (item) => !item.financialDocument && item.transactionCount > 0,
+  );
+  const batchNotices = [
+    unconfirmed > 0 && "batch-ofx-notice",
+    batchHasOfx && "batch-ofx-reimport",
+  ].filter(Boolean).join(" ");
   const canReview = !["DIRTY", "SAVING", "ERROR"].includes(
     controller.saveStatus,
   );
@@ -654,7 +662,7 @@ export function WorkspaceScreen({
           </button>
           <button
             className="secondary-button"
-            aria-describedby={unconfirmed ? "batch-ofx-notice" : undefined}
+            aria-describedby={batchNotices || undefined}
             onClick={() => void controller.exportBatch()}
             disabled={busy}
           >
@@ -679,6 +687,11 @@ export function WorkspaceScreen({
       </header>
 
       <div className="workspace-alerts">
+        {batchHasOfx && (
+          <small id="batch-ofx-reimport" className="ofx-reimport-note">
+            {ofxReimportNotice}
+          </small>
+        )}
         {unconfirmed > 0 && (
           <div id="batch-ofx-notice" role="note">
             {unconfirmed === 1

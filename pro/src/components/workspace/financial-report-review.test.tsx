@@ -194,6 +194,7 @@ describe("FinancialReportReview", () => {
       });
     }
     const link = screen.getByRole("link", { name: "Baixar OFX" });
+    expect(link).toHaveAccessibleDescription(/duplicidades/);
     expect(link).toHaveAttribute(
       "href",
       "/convert-report/an_titles?format=ofx&bank_code=237&bank_branch=1234&account_number=0001234567890123456789",

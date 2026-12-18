@@ -615,6 +615,16 @@ button.save-indicator {
   display: flex;
   overflow: hidden;
 }
+.ofx-reimport-note {
+  display: block;
+  color: #50596b;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.workspace-alerts > .ofx-reimport-note {
+  background: #f6f8fa;
+  padding: 6px 16px;
+}
 .workspace-alerts {
   grid-column: 2;
   background: #fff4e5;
