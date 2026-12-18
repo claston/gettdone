@@ -673,6 +673,9 @@ it("preserva a conta de origem recebida para cada lançamento", async () => {
     payload.jobs[0].result!.analysis.preview_transactions.map((row, index) => ({
       ...row,
       statement_account: {
+        ...(index
+          ? { ofx_native: true, bank_code: "033", currency: "USD" }
+          : {}),
         bank_branch: index ? "0039" : "0017",
         account_number: index ? "98765-4" : "12345-6",
       },
@@ -689,7 +692,12 @@ it("preserva a conta de origem recebida para cada lançamento", async () => {
     batch.conversions[0].transactions.map((row) => row.statementAccount),
   ).toEqual([
     { bankBranch: "0017", accountNumber: "12345-6" },
-    { bankBranch: "0039", accountNumber: "98765-4" },
+    expect.objectContaining({
+      bankBranch: "0039",
+      accountNumber: "98765-4",
+      bankCode: "033",
+      currency: "USD",
+    }),
   ]);
 });
 

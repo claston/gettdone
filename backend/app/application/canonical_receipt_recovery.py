@@ -4,7 +4,7 @@ from datetime import datetime
 from app.application.canonical_movements import MovementScope
 from app.application.canonical_pro import CanonicalProService
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError
-from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
+from app.application.statement_account_export import statement_currency
 
 
 class CanonicalReceiptRecovery:
@@ -60,7 +60,7 @@ class CanonicalReceiptRecovery:
                 content = {key: value for key, value in candidate.items() if key not in {"authority", "canonical_completion"}}
                 content["expires_at"] = min(datetime.fromisoformat(content["expires_at"]),
                                             datetime.fromisoformat(selected["receipt_expires_at"])).isoformat()
-                currency = WISE_CURRENCIES.get(content.get("layout_inference_name"), "BRL")
+                currency = statement_currency(content)
                 with conn.transaction(force_rollback=True):
                     repo.import_legacy(scope, content, currency=currency, connection=conn)
             except (ValueError, TypeError, KeyError, AnalysisEditConflictError):

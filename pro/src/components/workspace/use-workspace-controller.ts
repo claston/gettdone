@@ -1,5 +1,8 @@
 "use client";
-import { requiresDocumentReview } from "@/domain/review-warnings";
+import {
+  ofxReviewNotices,
+  requiresDocumentReview,
+} from "@/domain/review-warnings";
 import { recoverDraft } from "@/domain/recover-draft";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -884,6 +887,20 @@ export function useWorkspaceController(
     const promise = (async () => {
       try {
         await flushSaves();
+        const notices = batchRef.current?.conversions.flatMap((item) =>
+          ofxReviewNotices(item.transactions)
+            .filter((notice) => notice.discrepancy)
+            .map((notice) => item.fileName + " — " + notice.text),
+        );
+        if (
+          notices?.length &&
+          !window.confirm(
+            notices.join("\n") + "\nDeseja exportar o lote mesmo assim?",
+          )
+        ) {
+          setExportState("IDLE");
+          return;
+        }
         const result = await repository.exportBatch(batchId);
         setExportResult(result);
         setExportState("DONE");

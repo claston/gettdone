@@ -125,6 +125,10 @@ def build_structured_conversion_result_from_analysis_data(
         else str(metrics.get("export_recommendation_reason", "") or "").strip() or None
     )
 
+    if analysis_data.file_type == "ofx" and any((row.statement_account or {}).get("ofx_review") for row in report_rows):
+        recommendation_code = "review_recommended"
+        recommendation_reason = recommendation_reason or "statement_account_edited"
+
     return StructuredConversionResult(
         conversion_id=analysis_data.analysis_id,
         analysis_id=analysis_data.analysis_id,

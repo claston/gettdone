@@ -118,6 +118,8 @@ describe("grid page anchors", () => {
               statementAccount: {
                 bankBranch: "0039",
                 accountNumber: "98765-4",
+                bankCode: "033",
+                currency: "EUR",
               },
             },
           ],
@@ -136,7 +138,7 @@ describe("grid page anchors", () => {
       screen.getByText("Agência 0017 · Conta 12345-6"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Agência 0039 · Conta 98765-4"),
+      screen.getByText("Banco 033 · Agência 0039 · Conta 98765-4 · EUR"),
     ).toBeInTheDocument();
   });
   it("não escolhe um lançamento de referência quando a origem é ambígua", () => {

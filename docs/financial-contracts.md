@@ -28,6 +28,8 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **OFX nativo** — A [REL-02.6.3](rel-02-6-3-evidencias.md) consolida substituições e exclusões pela identidade bancária dentro do arquivo antes da normalização. Referências ambíguas ou sem original impedem a conversão. Veja os [testes do leitor](../backend/tests/test_ofx_corrections.py) e a [revisão e reimportação em HTTP](../backend/tests/test_ofx_corrections_http.py) para CF-07, CF-08 e CF-11.
 
+**Contas e moedas** — A [REL-02.6.4](rel-02-6-4-evidencias.md) vincula lançamentos e controles ao extrato de origem antes da conciliação. O FITID recebido é evidência por conta. A exportação segue usando o sintético. Veja os [testes de isolamento](../backend/tests/test_ofx_accounts.py) para CF-01, CF-05, CF-07, CF-08, CF-10 e CF-11. A moeda original de uma compra já convertida pelo emissor não altera a de contabilização. Totais em várias moedas exigem uma evolução independente.
+
 **Hoje** — [`combine_statement_results`](../backend/app/application/parsers/pdf/statement_blocks.py) reúne blocos. A projeção de CF-04 distingue sequência física de ordem contábil.
 
 **Testes** — Em [múltiplos períodos](../backend/tests/test_multi_period_statements.py), compare `test_legitimate_repeated_transactions_are_preserved_and_duplicates_can_still_be_reviewed` e `test_a_later_invalid_block_is_not_silently_dropped`. [Agrupado](../backend/tests/test_grouped_balance_controls.py) cobre `test_descending_accounting_order_preserves_physical_rows` e `test_discontinuous_blocks_retain_separate_page_references`.
@@ -92,7 +94,9 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **Teste que revelou a regressão da REL-02.3** — [`test_printed_image_upload_and_reports_over_real_http`](../backend/tests/test_image_statement_print_wrapper.py), OCR simulado e troca de conta. Com abertura correta, publica 130,00. Com `mismatched_opening=True`, exige `financial_controls_validated=0`, revisão, dois movimentos e nenhum `LEDGERBAL`, apesar dos 130,00 na análise.
 
-**Pendente** — Política geral de exportação com divergência. No download do extrato agrupado sem ajustes, [`test_passive_exports_keep_printed_and_calculated_separate`](../backend/tests/test_grouped_balance_controls.py) preserva o impresso divergente e omite o saldo se só há cálculo. Após edição, confira [`test_only_eligible_ledger_controls_can_supply_a_closing`](../backend/tests/test_review_balances.py).
+**Produto** — Em uma ou várias contas, uma edição preserva cada controle originalmente elegível, sua natureza, data e proveniência, inclusive quando gera divergência. Mantenha saldos observados, calculados e manuais separados. Uma edição não promove um controle rejeitado ou ausente. Recalcule os resultados do bloco, sinalize a divergência antes de exportar e preserve os demais blocos. Confira [a REL-02.3](../backend/tests/test_review_balances.py) e [a matriz da REL-02.6.4](rel-02-6-4-evidencias.md#revisão-de-uma-ou-várias-contas).
+
+**OFX nativo** — Sem abertura independente, compare o líquido revisado com o original do bloco. Não deduza uma abertura nem afirme divergência do saldo bancário. Conserve `LEDGERBAL` e `AVAILBAL` com seus próprios `DTASOF`. Se uma data nova ultrapassar o período, avise e omita somente o limite comprometido. Veja [os testes de revisão e restauração](../backend/tests/test_ofx_accounts.py).
 
 ## CF-11 Formatos e paridade
 

@@ -316,3 +316,34 @@ it("mostra falhas ao marcar revisado e permite repetir a ação", async () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
   );
 });
+
+it("mostra a divergência salva antes de exportar o lote", async () => {
+  const repository = createMockWorkspaceRepository({ latencyMs: 0 });
+  vi.spyOn(repository, "saveTransactions").mockImplementation(async (_, rows) =>
+    rows.map((row) => ({
+      ...row,
+      statementAccount: {
+        bankBranch: "01",
+        accountNumber: "12345",
+        blockId: "A",
+        currency: "USD",
+        ofxReview: { netChange: -2.1 },
+      },
+    })),
+  );
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const download = vi.spyOn(repository, "exportBatch");
+  const { result } = renderHook(() =>
+    useWorkspaceController("batch-setembro-2026", repository),
+  );
+  await waitFor(() => expect(result.current.loadState).toBe("READY"));
+  const id = result.current.activeConversion!.transactions[0].id;
+  act(() => result.current.updateField(id, "debit", "12,00"));
+  await act(async () => result.current.exportBatch());
+  expect(confirm).toHaveBeenCalledWith(
+    expect.stringMatching(/12345.*diminuiu.*USD.*2,10/),
+  );
+  expect(download).not.toHaveBeenCalled();
+  expect(result.current.exportState).toBe("IDLE");
+  confirm.mockRestore();
+});

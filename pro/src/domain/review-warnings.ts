@@ -17,6 +17,7 @@ export function fieldReviewWarnings(warnings: readonly string[]): string[] {
 export function requiresDocumentReview(conversion: Conversion): boolean {
   return Boolean(
     conversion.partialStatement ||
+    conversion.transactions.some((row) => row.statementAccount?.ofxReview) ||
     (conversion.reviewGuidance &&
       conversion.reviewGuidance.category !== "information") ||
     conversion.statementBalanceCheck ||
@@ -86,4 +87,59 @@ export function reviewFields(
   return [...fields];
 }
 
-import type { Conversion, TransactionField } from "./workspace";
+import type { Conversion, Transaction, TransactionField } from "./workspace";
+
+export function accountLabel(
+  scope: NonNullable<Transaction["statementAccount"]>,
+) {
+  return [
+    scope.bankCode && `Banco ${scope.bankCode}`,
+    scope.bankBranch && `Agência ${scope.bankBranch}`,
+    scope.accountNumber &&
+      `${scope.card ? "Cartão" : "Conta"} ${scope.accountNumber}`,
+    scope.accountType === "SAVINGS" && "Poupança",
+    scope.accountType === "CHECKING" && "Conta corrente",
+    scope.currency,
+    scope.periodStart,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function ofxReviewNotices(rows: readonly Transaction[]) {
+  const seen = new Set<string>();
+  const notices: { id: string; text: string; discrepancy: boolean }[] = [];
+  for (const row of rows) {
+    const scope = row.statementAccount;
+    const review = scope?.ofxReview;
+    if (!scope?.blockId || !review || seen.has(scope.blockId)) continue;
+    seen.add(scope.blockId);
+    const messages = [accountLabel(scope) || "Extrato"];
+    if (review.netChange) {
+      const direction = review.netChange > 0 ? "aumentou" : "diminuiu";
+      const amount = Math.abs(review.netChange).toLocaleString("pt-BR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      const units = scope.currency ? scope.currency + " " : "";
+      messages.push(
+        `O líquido dos lançamentos ${direction} ${units}${amount} em relação ao original.`,
+      );
+    }
+    if (review.outsideStart || review.outsideEnd)
+      messages.push(
+        "Há uma data fora do período original. O OFX ficará sem o limite de período afetado.",
+      );
+    if (messages.length === 1) messages.push("Os lançamentos foram alterados.");
+    if (review.hasBalances) messages.push("Os saldos são do extrato original.");
+    messages.push("Confira os lançamentos antes de exportar.");
+    notices.push({
+      id: scope.blockId,
+      text: messages.join(" "),
+      discrepancy: Boolean(
+        review.netChange || review.outsideStart || review.outsideEnd,
+      ),
+    });
+  }
+  return notices;
+}

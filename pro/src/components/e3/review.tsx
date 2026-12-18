@@ -19,6 +19,7 @@ import type {
   DocumentClientDraft,
   OrganizationCatalog,
 } from "@/data/organization-service";
+import { ofxReviewNotices } from "@/domain/review-warnings";
 import { decimalCents, financialMoney } from "@/data/financial-center-service";
 import { request, download } from "./api";
 import { Modal } from "./modal";
@@ -1247,6 +1248,9 @@ export function Review({
       )}
       {format && (
         <DocumentExportDialog
+          notice={ofxReviewNotices(conversion.transactions)
+            .map((notice) => notice.text)
+            .join(" ")}
           ofxBalanceUnconfirmed={conversion.ofxBalanceUnconfirmed}
           busy={busy}
           close={() => setFormat(false)}

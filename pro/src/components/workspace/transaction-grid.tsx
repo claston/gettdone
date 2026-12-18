@@ -25,6 +25,8 @@ import type {
 import { TransactionDialog } from "./transaction-dialog";
 import { BalanceReviewNotice, TransactionReviewNote } from "./balance-review";
 import {
+  accountLabel,
+  ofxReviewNotices,
   fieldReviewWarnings,
   reviewWarningText,
 } from "@/domain/review-warnings";
@@ -330,6 +332,12 @@ export function TransactionGrid({
     });
   };
   const hasPageRows = conversion.transactions.some(belongsToPage);
+  const multipleStatements =
+    new Set(
+      conversion.transactions
+        .map((row) => row.statementAccount?.blockId)
+        .filter(Boolean),
+    ).size > 1;
   const groups = groupByPage
     ? Array.from(new Set(visible.map((row) => row.sourcePage ?? null)))
         .sort((a, b) => (a ?? Infinity) - (b ?? Infinity))
@@ -377,6 +385,11 @@ export function TransactionGrid({
   return (
     <section className="transactions-panel">
       <BalanceReviewNotice conversion={conversion} />
+      {ofxReviewNotices(conversion.transactions).map(({ id, text }) => (
+        <div key={id} className="page-sync-notice" role="alert">
+          {text}
+        </div>
+      ))}
       {conversion.partialStatement && (
         <div className="page-sync-notice" role="status">
           Extrato parcial: o arquivo pode ter páginas ausentes ou um limite de
@@ -417,7 +430,12 @@ export function TransactionGrid({
         </label>
         <button
           className="secondary-button small"
-          disabled={addDisabled}
+          disabled={addDisabled || multipleStatements}
+          title={
+            multipleStatements
+              ? "Para adicionar um lançamento, use um OFX com um único extrato."
+              : undefined
+          }
           onClick={() => setAdding(true)}
         >
           <Plus size={14} /> Adicionar
@@ -665,8 +683,7 @@ export function TransactionGrid({
                         />
                         {transaction.statementAccount && (
                           <small>
-                            Agência {transaction.statementAccount.bankBranch} ·
-                            Conta {transaction.statementAccount.accountNumber}
+                            {accountLabel(transaction.statementAccount)}
                           </small>
                         )}
                         <TransactionReviewNote

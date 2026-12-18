@@ -264,6 +264,10 @@ class ConversionPipeline:
             excluded = set(range(len(canonical_transactions))).difference(kept_indices)
             if any(canonical_transactions[i].source_parser == "ofx_replace" for i in excluded):
                 raise InvalidFileContentError(CORRECTION_ERROR)
+            if any(canonical_transactions[i].statement_account for i in excluded):
+                raise InvalidFileContentError(
+                    "Um lançamento do OFX tem histórico de saldo. Confira com o banco se ele representa uma movimentação."
+                )
 
         parsed_transactions = [parsed_transactions[idx] for idx in kept_indices]
         transactions = [normalized_transactions[idx] for idx in kept_indices]
@@ -365,7 +369,7 @@ class ConversionPipeline:
         bank_branch, account_number = self.extract_bank_account_metadata(extracted_text)
         bank_branch = parsed_document.bank_branch or bank_branch
         account_number = parsed_document.account_number or account_number
-        if any(account_scopes) or (parse_metrics or {}).get("statement_accounts_count", 0) > 1:
+        if (any(account_scopes) and extension != "ofx") or (parse_metrics or {}).get("statement_accounts_count", 0) > 1:
             bank_branch = account_number = None
         inferred_bank_code = parsed_document.bank_code or self.resolve_inferred_bank_code(
             extension, layout_inference_name, bank_name
@@ -423,7 +427,9 @@ class ConversionPipeline:
             extracted_text,
             layout_inference_name,
         )
-        if is_payables_report:
+        if is_payables_report or (extension == "ofx" and len({
+            part["statement_account"]["ofx_kind"] for part in document_parts if part.get("statement_account")
+        }) > 1):
             ofx_account_type = None
 
         analysis_data = AnalysisData(

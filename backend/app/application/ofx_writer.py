@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
 from app.application.ofx_identity import build_fit_id_sequence
 
@@ -16,7 +17,28 @@ def build_ofx_statement(
     currency: str | None = None,
     fit_ids: list[str] | None = None,
     statement_period: dict[str, str] | None = None,
+    native_scope: dict | None = None,
 ) -> str:
+    # This primitive writes one response. A caller with several source
+    # blocks must use the document exporter, including for empty blocks.
+    complete_statement = native_scope is not None
+    if native_scope is None and any((row.statement_account or {}).get("ofx_native") for row in transactions):
+        scopes = [row.statement_account or {} for row in transactions]
+        if len({(s.get("account_id"), s.get("block_id")) for s in scopes}) != 1:
+            raise InvalidFileContentError("Use a exportação por extrato para manter as contas e os períodos separados.")
+        native_scope = scopes[0]  # A bare list cannot attest to completeness.
+        account_type = "credit_card" if native_scope["ofx_kind"] == "CCACCTFROM" else "bank"
+    if native_scope:
+        from app.application.parsers.ofx_statements import CURRENCY_ERROR
+
+        currency = native_scope["currency"]
+        for row in transactions:
+            scope = row.statement_account or {}
+            source = scope.get("ofx_source") or {}
+            if source.get("currency", currency) != currency or scope.get("currency") != currency:
+                raise InvalidFileContentError(CURRENCY_ERROR)
+            if any(scope.get(key) != native_scope.get(key) for key in ("block_id", "account_id")):
+                raise InvalidFileContentError("A conta do lançamento não corresponde ao extrato de origem.")
     normalized_account_type = str(account_type or "").strip().lower()
     is_credit_card_statement = normalized_account_type in {"credit_card", "credit-card", "card", "cc"}
     if is_credit_card_statement:
@@ -58,9 +80,11 @@ def build_ofx_statement(
         "NEWFILEUID:NONE",
         "",
         "<OFX>",
+        *_institution_lines(native_scope),
         *message_open_lines,
-        *([f"        <CURDEF>{currency}"] if currency in {"BRL", "USD"} else []),
+        *([f"        <CURDEF>{_escape_ofx_text(currency)}"] if currency and (native_scope or currency in {"BRL", "USD"}) else []),
         *(
+            _native_account_lines(native_scope) if native_scope else
             [
                 "        <CCACCTFROM>",
                 f"          <ACCTID>{normalized_account}",
@@ -79,7 +103,14 @@ def build_ofx_statement(
         "        <BANKTRANLIST>",
     ]
 
-    if not transactions and statement_period:
+    if complete_statement:
+        review = native_scope.get("ofx_review") or {}
+        for tag in ("DTSTART", "DTEND"):
+            if review.get("outside_" + tag[2:].lower()):
+                continue
+            if value := native_scope.get(tag.lower()):
+                lines.append(f"          <{tag}>{_escape_ofx_text(value)}")
+    if not native_scope and not transactions and statement_period:
         start, end = (datetime.fromisoformat(statement_period[key]) for key in ('start_date', 'end_date'))
         if start > end:
             raise ValueError('Invalid statement period')
@@ -88,16 +119,21 @@ def build_ofx_statement(
     fit_ids = build_fit_id_sequence(transactions) if fit_ids is None else fit_ids
     for transaction, fit_id in zip(transactions, fit_ids, strict=True):
         reference_lines, memo = _document_reference(transaction)
+        source = (transaction.statement_account or {}).get("ofx_source") or {}
+        posted = source.get("dtposted", "")
+        if posted[:8] != transaction.date.replace("-", ""):
+            posted = format_ofx_date(transaction.date)
         lines.extend(
             [
                 "          <STMTTRN>",
                 f"            <TRNTYPE>{_transaction_type_tag(transaction.type)}",
-                f"            <DTPOSTED>{_format_ofx_date(transaction.date)}",
+                f"            <DTPOSTED>{_escape_ofx_text(posted)}",
                 f"            <TRNAMT>{transaction.amount:.2f}",
                 f"            <FITID>{fit_id}",
                 *reference_lines,
                 f"            <NAME>{_escape_ofx_text(transaction.description)}",
                 f"            <MEMO>{_escape_ofx_text(memo)}",
+                *_original_currency_lines(source),
                 "          </STMTTRN>",
             ]
         )
@@ -105,11 +141,12 @@ def build_ofx_statement(
     lines.extend(
         [
             "        </BANKTRANLIST>",
+            *_native_balance_lines(native_scope if complete_statement else None),
             *message_close_lines,
             "</OFX>",
         ]
     )
-    asof = _resolve_ledger_asof(transactions, closing_date) if closing_balance is not None else None
+    asof = _resolve_ledger_asof(transactions, closing_date) if closing_balance is not None and not native_scope else None
     if asof:
         ledger_lines = [
             "        <LEDGERBAL>",
@@ -121,6 +158,47 @@ def build_ofx_statement(
         for offset, item in enumerate(ledger_lines):
             lines.insert(insert_index + offset, item)
     return "\n".join(lines) + "\n"
+
+
+def _institution_lines(scope):
+    if not scope or not (scope.get("fid") or scope.get("org")):
+        return []
+    fields = [f"        <{k}>{_escape_ofx_text(scope[k.lower()])}" for k in ("ORG", "FID") if scope.get(k.lower())]
+    return ["  <SIGNONMSGSRSV1>", "    <SONRS>", "      <FI>", *fields,
+            "      </FI>", "    </SONRS>", "  </SIGNONMSGSRSV1>"]
+
+
+def _native_account_lines(scope):
+    kind = scope["ofx_kind"]
+    if not kind:
+        return []
+    tags = (("BANKID", "bank_code"), ("BRANCHID", "bank_branch"), ("ACCTID", "account_number"),
+            ("ACCTTYPE", "account_type"), ("ACCTKEY", "account_key"))
+    return [f"        <{kind}>",
+            *(f"          <{tag}>{_escape_ofx_text(scope[key])}" for tag, key in tags if scope.get(key)),
+            f"        </{kind}>"]
+
+
+def _native_balance_lines(scope):
+    if not scope:
+        return []
+    available = scope.get("available_balance") or {}
+    lines = []
+    for tag, amount, asof in (("LEDGERBAL", scope["closing_balance"], scope["ledger_asof"]),
+                              ("AVAILBAL", available.get("amount"), available.get("asof"))):
+        if amount is not None and asof:
+            lines.extend([f"        <{tag}>", f"          <BALAMT>{amount:.2f}",
+                          f"          <DTASOF>{_escape_ofx_text(asof)}", f"        </{tag}>"])
+    return lines
+
+
+def _original_currency_lines(source):
+    if not source or not source.get("original_currency"):
+        return []
+    lines = ["            <ORIGCURRENCY>"]
+    if source.get("currate"):
+        lines.append(f"              <CURRATE>{_escape_ofx_text(source['currate'])}")
+    return [*lines, f"              <CURSYM>{_escape_ofx_text(source['original_currency'])}", "            </ORIGCURRENCY>"]
 
 
 def _document_reference(transaction: NormalizedTransaction) -> tuple[list[str], str]:
@@ -137,7 +215,7 @@ def _document_reference(transaction: NormalizedTransaction) -> tuple[list[str], 
     return [], f"{transaction.description} | Documento: {document}"
 
 
-def _format_ofx_date(raw_date: str) -> str:
+def format_ofx_date(raw_date: str) -> str:
     parsed_date = datetime.strptime(raw_date[:10], "%Y-%m-%d")
     return parsed_date.strftime("%Y%m%d000000[-3:BRT]")
 
@@ -163,10 +241,10 @@ def _resolve_ledger_asof(transactions: list[NormalizedTransaction], closing_date
     # OFX 1.0.2 OFXBANK.DTD pairs BALAMT with DTASOF. Neither the
     # statement window nor file generation establishes the balance date.
     if closing_date:
-        return _format_ofx_date(closing_date)
+        return format_ofx_date(closing_date)
     if transactions:
         # Compatibility reference only. Never store this as a printed date.
-        return _format_ofx_date(max(transaction.date for transaction in transactions))
+        return format_ofx_date(max(transaction.date for transaction in transactions))
     return None
 
 
