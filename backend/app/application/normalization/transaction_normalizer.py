@@ -2,6 +2,7 @@ from datetime import datetime
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
+from app.application.normalization.money import money_float
 from app.application.normalization.text import normalize_description_text
 
 DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y%m%d")
@@ -45,7 +46,7 @@ def _normalize_date(raw: str) -> str:
 
 def _normalize_amount(amount: float, raw_type: str, description: str) -> float:
     hint = _type_hint(raw_type) or _description_type_hint(description)
-    value = float(amount)
+    value = money_float(amount)
     if hint == "inflow":
         return abs(value)
     if hint == "outflow":

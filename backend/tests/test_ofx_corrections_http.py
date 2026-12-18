@@ -1,5 +1,6 @@
 """Exercise the same synthetic corrections over Free and the PRO batch worker."""
 import hashlib
+import json
 from io import BytesIO
 
 import pytest
@@ -45,22 +46,28 @@ def verify_review(client, analysis, owner, *, context=None):
     path = f"/convert-edits/{identifier}"
     if context:
         path = "/api/pro" + path
-    for value in (12, 10):
+    for value in ("2.675", "90071992547409.93", "0.004", '"90071992547409.93"', "1.000000000000000001"):
+        edit = {"row_id": rows[1]["transaction_id"], "date": "2026-11-02", "description": "TARIFA REVISTA", "debit": "VALUE"}
+        body = json.dumps({**(context or {}), "edits": [edit]}).replace('"VALUE"', value)
+        failed = client.post(path, params=owner, content=body, headers={"Content-Type": "application/json"})
+        assert failed.status_code == 400 and "centavos" in failed.json()["detail"]
+        assert read_export(client, identifier, owner, "ofx") == original
+    for value in (10.01, 12, 10):
         edit = {"row_id": rows[1]["transaction_id"], "date": "2026-11-02", "description": "TARIFA REVISTA", "debit": value}
         saved = client.post(path, params=owner, json={**(context or {}), "edits": [edit]})
         assert saved.status_code == 200, saved.text
-        assert saved.json()["net_total"] == 45 - value
+        assert cents(saved.json()["net_total"]) == 4500 - cents(value)
         assert saved.json()["preview_transactions"][1]["source_line"] == 4
         report = client.get(f"/report/{identifier}", params=owner)
         assert report.status_code == 200
         assert [r[2] for r in list(load_workbook(BytesIO(report.content))["Transacoes"].values)[1:]] == [45, -value]
         csv = read_export(client, identifier, owner, "csv")
-        assert [cents(row["amount"]) for row in csv] == [4500, -100 * value]
+        assert [cents(row["amount"]) for row in csv] == [4500, -cents(value)]
         sheet = read_export(client, identifier, owner, "xlsx")["Conversao"]
         assert [(r[2], r[3]) for r in sheet[1:]] == [(45, None), (None, value)]
         ofx = client.get(f"/convert-report/{identifier}", params={**owner, "format": "ofx"})
         assert ofx.status_code == 200 and "CORRECT" not in ofx.text
-        assert [cents(t.amount) for t in parse_ofx_transactions(ofx.content)] == [4500, -100 * value]
+        assert [cents(t.amount) for t in parse_ofx_transactions(ofx.content)] == [4500, -cents(value)]
     assert read_export(client, identifier, owner, "ofx") == original
     return ofx.content
 
@@ -74,9 +81,17 @@ def test_free_corrections_and_reimport(tmp_path):
         failed = upload(MISSING)
         assert failed.status_code == 400 and "correção bancária" in failed.json()["detail"]
         assert not list((tmp_path / "analyses").glob("*/analysis.json"))
+        for raw, reason in [(VALID.replace(b"45.00", b"0.004"), "centavos"),
+                            (VALID.replace(b"45.00", b"45.00<TRNAMT>999"), "conflitantes")]:
+            failed = upload(raw)
+            assert failed.status_code == 400 and reason in failed.json()["detail"]
+            assert not list((tmp_path / "analyses").glob("*/analysis.json"))
         response = upload(VALID)
         assert response.status_code == 200, response.text
         exported = verify_review(client, response.json()["analysis"], OWNER)
+        identifier = response.json()["analysis"]["analysis_id"]
+        failed = client.get(f"/convert-report/{identifier}", params={**OWNER, "closing_balance": "90071992547409.93"})
+        assert failed.status_code == 400 and "centavos" in failed.json()["detail"]
         imported = upload(exported)
         assert imported.status_code == 200, imported.text
         analysis = imported.json()["analysis"]
@@ -95,6 +110,7 @@ def test_replacement_cannot_silently_become_opening_balance(tmp_path):
                          ids=["brl", "usd", "mixed"])
 def test_pro_corrections_completed_and_rejected_in_same_batch(tmp_path, accounts_raw):
     files = {"accounts.ofx": accounts_raw, "valid.ofx": VALID, "missing.ofx": MISSING, "empty.ofx": document(statement(ORIGINAL, DELETE))}
+    files.update({"milli.ofx": VALID.replace(b"45.00", b"0.004"), "conflict.ofx": VALID.replace(b"45.00", b"45.00<TRNAMT>999")})
 
     class OriginalStore:
         def load(self, reference):
@@ -126,7 +142,10 @@ def test_pro_corrections_completed_and_rejected_in_same_batch(tmp_path, accounts
             assert client.post(f"{path}/{batch}/submit", json={}).status_code == 202
             for job_id in publisher.calls:
                 processor.process(job_id=job_id, expected_batch_id=batch, trace_id="ofx", receive_count=1, lease_owner="ofx")
-            accounts, valid, missing, empty = client.get(f"{path}/{batch}").json()["jobs"]
+            accounts, valid, missing, empty, milli, conflict = client.get(f"{path}/{batch}").json()["jobs"]
+            for job, reason in [(milli, "centavos"), (conflict, "conflitantes")]:
+                assert job["status"] == "failed" and reason in job["error_message"]
+                assert not job["analysis_id"] and not job["result"]
             assert missing["status"] == "failed" and "correção bancária" in missing["error_message"]
             assert not missing["analysis_id"] and not missing["result"]
             assert empty["status"] == "completed" and empty["result"]["analysis"]["transactions_total"] == 0

@@ -15,6 +15,7 @@ from uuid import uuid4
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError, InvalidFileContentError
 from app.application.legacy_analysis_state import LegacyAnalysisState, _is_confirmed_empty_statement
 from app.application.models import TransactionRow
+from app.application.normalization.money import monetary_totals
 from app.application.reconciliation import reconcile_transactions
 from app.application.review_balances import (
     account_source,
@@ -284,9 +285,7 @@ class ReviewCommandService(LegacyAnalysisState):
         active_rows = self._active_rows(report_rows)
         if recalculate:
             content["transactions_total"] = len(active_rows)
-            content["total_inflows"] = round(sum(item.amount for item in active_rows if item.amount > 0), 2)
-            content["total_outflows"] = round(sum(item.amount for item in active_rows if item.amount < 0), 2)
-            content["net_total"] = round(content["total_inflows"] + content["total_outflows"], 2)
+            content["total_inflows"], content["total_outflows"], content["net_total"] = monetary_totals(active_rows)
 
         projected = (recalculate or closing_balance is not None) and review_statement_balances(
             content, self._parse_transaction_rows(report_rows_raw), preview_rows, report_rows, effective_overrides)

@@ -16,6 +16,10 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **Produto** — Preserve data, histórico, centavos, sinal e origem. Não invente campos ilegíveis nem importe avisos como movimentos.
 
+**Precisão monetária (REL-03.2)** — Antes de converter o texto em número, confira se o valor é finito e representa centavos exatos. `100,100` equivale a `100,10` nos formatos com vírgula decimal. Uma fração de centavo diferente de zero impede a conversão, mesmo quando o arredondamento daria zero. A [validação monetária](../backend/app/application/normalization/money.py) reutiliza [o contrato decimal](../backend/app/application/canonical_movements.py) e verifica a representação numérica, as duas casas do OFX e a célula numérica do XLSX. Entradas, saídas e líquido são somados em decimal e verificados antes da publicação.
+
+**OFX SGML e XML** — Compare as ocorrências de `TRNAMT` pelo valor assinado e de `DTPOSTED` pelo conteúdo completo dentro de cada `STMTTRN`, antes de consolidar as correções. Um conflito impede a conversão do arquivo inteiro. A verificação não agrupa lançamentos, contas ou períodos. Veja [casos de fronteira, sinais, saldos e reimportação](../backend/tests/test_ofx_precision.py) e CF-02.
+
 **Hoje** — Na Unicred, [`parse_native_unicred_grid`](../backend/app/application/parsers/pdf/native_unicred_grid.py) separa as colunas e a seção de lançamentos futuros. [`parse_pdf_transactions`](../backend/app/application/pdf_parser.py) preserva a abertura impressa mesmo sem a primeira posição.
 
 **Testes** — [Unicred](../backend/tests/test_pdf_parser_unicred_columns.py) cobre `test_native_unicred_pipeline_preserves_bank_and_financial_totals`, `test_native_unicred_excludes_dated_future_entries_after_statement_footer` e `test_native_unicred_rejects_negative_value_in_credit_column`.
@@ -67,6 +71,8 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 **Testes** — [Agrupado](../backend/tests/test_grouped_balance_controls.py) cobre igualdade e um centavo de diferença em `test_independent_bounds`, incompatibilidade em `test_control_outside_printed_period_is_preserved_without_comparison` e conflito local em `test_conflicting_individual_position_is_not_overwritten_by_a_matching_summary`. Para OCR, siga CF-10.
 
 ## CF-07 Valor e histórico
+
+**Precisão na revisão** — Free e PRO conferem os valores originais de crédito, débito e saldos manuais antes de salvar. Uma edição inexata preserva a versão anterior e seus arquivos. A restauração recupera o valor assinado sem arredondá-lo. Os [testes HTTP](../backend/tests/test_ofx_corrections_http.py) comparam a edição de um centavo e a restauração em OFX, CSV e XLSX. Em CF-10, saldos datados nulos e saldos iguais a zero continuam distintos. Em CF-11, a projeção validada precede o cálculo do FITID V2.
 
 **Hoje** — [`ReviewCommandService.apply`](../backend/app/application/review_commands.py) atualiza totais das linhas ativas. Em extratos elegíveis, [`review_statement_balances`](../backend/app/application/review_balances.py) preserva os controles originais, refaz as posições em ordem contábil quando há base e exige revisão após mudança financeira. Alterar só o histórico preserva saldos e divergências. Veja os [comandos compartilhados](review-command-service-ofx68.md).
 

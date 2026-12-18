@@ -4,10 +4,24 @@ import {
   filterTransactions,
   orderTransactionsForReview,
   nextPendingConversion,
+  parseBrazilianCurrency,
   sortConversionsForReview,
   validateTransactionField,
 } from "./workspace";
 import type { Conversion, Transaction } from "./workspace";
+
+it("preserva centavos exatos antes de salvar uma edição", () => {
+  expect(parseBrazilianCurrency("100,100")).toBe(100.1);
+  expect(parseBrazilianCurrency("1.000,01")).toBe(1000.01);
+  for (const value of [
+    "0,004",
+    "2,675",
+    "90071992547409,93",
+    "1,000000000000001",
+  ]) {
+    expect(parseBrazilianCurrency(value)).toBeNaN();
+  }
+});
 
 const conversion = (id: string, status: Conversion["status"]): Conversion => ({
   id,

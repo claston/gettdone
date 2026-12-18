@@ -1257,12 +1257,9 @@
       normalized = normalized.slice(1);
     }
 
-    normalized = normalized.replace(/\./g, "").replace(",", ".");
-    if (!normalized) return null;
-    const parsed = Number(normalized);
-    if (!Number.isFinite(parsed)) {
-      return null;
-    }
+    if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/.test(normalized)) return null;
+    const parsed = parseMoneyInput(normalized.replace(/\./g, ""));
+    if (parsed === null) return null;
     return negative ? -parsed : parsed;
   }
 
@@ -1789,15 +1786,15 @@
     }
     let normalized = raw.replace(/\s+/g, "");
     if (normalized.includes(",") && normalized.includes(".")) {
-      normalized = normalized.replace(/\./g, "").replace(",", ".");
-    } else if (normalized.includes(",")) {
-      normalized = normalized.replace(",", ".");
+      if (!/^\d{1,3}(?:\.\d{3})+,\d+$/.test(normalized)) return null;
+      normalized = normalized.replace(/\./g, "");
     }
-    const parsed = Number(normalized);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      return null;
-    }
-    return parsed;
+    const match = /^\+?(\d+)(?:[.,](\d{1,2})0*)?$/.exec(normalized);
+    if (!match) return null;
+    const units = match[1].replace(/^0+(?=\d)/, "");
+    const expected = units + "." + (match[2] || "").padEnd(2, "0");
+    const parsed = Number(expected);
+    return Number.isFinite(parsed) && parsed.toFixed(2) === expected ? parsed : null;
   }
 
   function getCreditAmount(row) {
@@ -1850,23 +1847,21 @@
     const activeRows = (rows || []).filter(
       (row) => row && row.is_deleted !== true && !isOpeningBalanceRow(row)
     );
-    const totalInflows = roundMoney(
-      activeRows.reduce((acc, row) => {
-        const amount = Number(row && row.amount);
-        return Number.isFinite(amount) && amount > 0 ? acc + amount : acc;
-      }, 0)
-    );
-    const totalOutflows = roundMoney(
-      activeRows.reduce((acc, row) => {
-        const amount = Number(row && row.amount);
-        return Number.isFinite(amount) && amount < 0 ? acc + amount : acc;
-      }, 0)
-    );
+    let inflows = 0n;
+    let outflows = 0n;
+    for (const row of activeRows) {
+      const amount = Number(row.amount);
+      if (!Number.isFinite(amount)) continue;
+      const cents = Number.isInteger(amount) ? BigInt(amount) * 100n : BigInt(amount.toFixed(2).replace(".", ""));
+      if (cents > 0n) inflows += cents;
+      else outflows += cents;
+    }
+    const fromCents = (cents) => Number(String(cents) + "e-2");
     return {
       transactionsTotal: activeRows.length,
-      totalInflows,
-      totalOutflows,
-      netTotal: roundMoney(totalInflows + totalOutflows),
+      totalInflows: fromCents(inflows),
+      totalOutflows: fromCents(outflows),
+      netTotal: fromCents(inflows + outflows),
     };
   }
 
@@ -1931,8 +1926,8 @@
       date: String(row.date || ""),
       description: String(row.description || ""),
       document_number: row.document_number || null,
-      credit: amount > 0 ? Number(amount.toFixed(2)) : null,
-      debit: amount < 0 ? Number(Math.abs(amount).toFixed(2)) : null,
+      credit: amount > 0 ? amount : null,
+      debit: amount < 0 ? Math.abs(amount) : null,
     };
   }
 
@@ -2102,6 +2097,10 @@
 
     const credit = parseMoneyInput(state.editDraft.credit);
     const debit = parseMoneyInput(state.editDraft.debit);
+    if ((credit === null && state.editDraft.credit.trim()) || (debit === null && state.editDraft.debit.trim())) {
+      setStatus("Confira o valor do crédito ou débito. Use centavos exatos, como 12,34.", "error");
+      return;
+    }
     const documentNumber = String(state.editDraft.document_number || "").trim();
 
     if ((credit === null && debit === null) || (credit !== null && debit !== null)) {
@@ -3643,7 +3642,7 @@
       }
       state.openingBalanceOverride = parsed;
       state.openingBalanceManuallyEdited = true;
-      state.pendingSettings.opening_balance = roundMoney(parsed);
+      state.pendingSettings.opening_balance = parsed;
       target.value = toMoneyInputValue(parsed);
       persistCurrentViewState();
       renderRows();
@@ -3661,7 +3660,7 @@
     }
     state.closingBalanceOverride = parsed;
     state.closingBalanceManuallyEdited = true;
-    state.pendingSettings.closing_balance = roundMoney(parsed);
+    state.pendingSettings.closing_balance = parsed;
     updateOfxNotices();
     target.value = toMoneyInputValue(parsed);
     persistCurrentViewState();
