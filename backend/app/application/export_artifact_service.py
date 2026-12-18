@@ -13,6 +13,7 @@ from app.application.models import AnalysisData, NormalizedTransaction, Transact
 from app.application.normalization.balance import opening_from_posting
 from app.application.ofx_writer import build_ofx_statement
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
+from app.application.review_balances import rejected_statement_controls
 from app.application.spreadsheet_safety import force_text_cells, safe_csv_value
 from app.application.statement_account_export import statement_scopes
 
@@ -51,6 +52,8 @@ def statement_export_options(review, closing_balance):
     parts = review.get("document_parts")
     metrics = review.get("pdf_processing_metrics")
     options = {"closing_date": _closing_date(review, closing_balance)}
+    if closing_balance is not None and review.get("convert_closing_balance") is None and rejected_statement_controls(review):
+        options["rejected_closing"] = True
     if review.get("_review_balance_source"):
         options["reviewed_balances"] = {
             "opening": review.get("convert_opening_balance"),
@@ -115,6 +118,7 @@ class ExportArtifactService:
         statement_period: dict[str, str] | None = None,
         grouped_statement: dict | None = None,
         reviewed_balances: dict | None = None,
+        rejected_closing: bool = False,
     ) -> None:
         if financial_document is not None:
             write_financial_artifacts(output_dir, financial_document, bank_code=bank_code,
@@ -148,7 +152,7 @@ class ExportArtifactService:
             build_ofx_statement(
                 normalized_transactions,
                 account_type=ofx_account_type,
-                closing_balance=closing_balance,
+                closing_balance=None if rejected_closing else closing_balance,
                 closing_date=closing_date,
                 bank_branch=bank_branch,
                 account_number=account_number,

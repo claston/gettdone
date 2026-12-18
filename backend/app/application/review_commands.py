@@ -16,10 +16,19 @@ from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundEr
 from app.application.legacy_analysis_state import LegacyAnalysisState, _is_confirmed_empty_statement
 from app.application.models import TransactionRow
 from app.application.reconciliation import reconcile_transactions
-from app.application.review_balances import review_ofx_block, review_statement_balances, supports_statement_review
+from app.application.review_balances import (
+    account_source,
+    project_account_balances,
+    rejected_statement_controls,
+    review_account_block,
+    review_account_metrics,
+    review_statement_balances,
+    supports_statement_review,
+)
 from app.application.source_regions import validate_review_regions
 from app.application.statement_account_export import (
     account_groups,
+    account_ledger_balance,
     assert_account_overrides,
     block_scope,
     reconcile_account_rows,
@@ -113,11 +122,12 @@ class ReviewCommandService(LegacyAnalysisState):
         preview_rows = self._parse_transaction_rows(content.get("preview_transactions", []))
         report_rows_raw = content.get("report_transactions") or content.get("preview_transactions", [])
         report_rows = self._parse_transaction_rows(report_rows_raw)
-        native = content.get("file_type") == "ofx" and statement_scopes(content.get("document_parts"))
+        scopes = statement_scopes(content.get("document_parts"))
+        native = content.get("file_type") == "ofx" and scopes
         current_updated_at = str(content.get("updated_at") or "").strip()
         assert_account_overrides(report_rows, opening_balance=opening_balance, closing_balance=closing_balance,
                                  bank_branch=bank_branch, account_number=account_number, bank_code=bank_code,
-                                 statement_accounts=statement_scopes(content.get("document_parts")))
+                                 statement_accounts=scopes)
 
         if (len(preview_rows) == 0 or len(report_rows) == 0) and not _is_confirmed_empty_statement(content):
             raise AnalysisNotFoundError
@@ -281,8 +291,8 @@ class ReviewCommandService(LegacyAnalysisState):
 
         projected = (recalculate or closing_balance is not None) and review_statement_balances(
             content, self._parse_transaction_rows(report_rows_raw), preview_rows, report_rows, effective_overrides)
-        if rows_changed and native:
-            _review_ofx_blocks(content, native, self._parse_transaction_rows(report_rows_raw), preview_rows, report_rows)
+        if rows_changed and (native or (scopes and edited_account_blocks)):
+            _review_account_blocks(content, scopes, self._parse_transaction_rows(report_rows_raw), preview_rows, report_rows)
         elif recalculate and not projected:
             opening_balance_seed = self._resolve_recalculation_opening_balance(
                 original_rows=report_rows_raw, current_rows=report_rows, content=content,
@@ -359,10 +369,8 @@ class ReviewCommandService(LegacyAnalysisState):
             review_statement_balances(content, report_rows, report_rows, report_rows, effective_overrides)
         # A reader's failed financial validation still forbids promoting its
         # unconfirmed bounds when regenerating OFX with destination settings.
-        eligible = supported and not any(
-            "financial_validation_failed" in row.warning_types for row in report_rows
-        )
-        if (eligible or metrics.get("financial_controls_validated")) and not metrics.get("balance_bounds_unavailable"):
+        eligible = (supported or metrics.get("financial_controls_validated")) and not rejected_statement_controls(content)
+        if eligible and not metrics.get("balance_bounds_unavailable"):
             for key in ("opening_balance", "closing_balance"):
                 if effective_overrides.get(key) is None:
                     effective_overrides[key] = content.get(key)
@@ -374,9 +382,7 @@ class ReviewCommandService(LegacyAnalysisState):
                                    effective_overrides=effective_overrides, metadata_changed=bool(requested_overrides))
 
 
-def _review_ofx_blocks(content, scopes, original, preview, report):
-    # Independent block signatures detect restoration even after delete/insert.
-    # Matching totals alone cannot establish that the original postings returned.
+def _reconcile_ofx_rows(content, preview, report):
     active = [row for row in report if not row.is_deleted]
     result = reconcile_account_rows(active, [row.statement_account for row in active], reconcile_transactions)
     content.update(matched_groups=result.matched_groups, reversed_entries=result.reversed_entries,
@@ -384,17 +390,39 @@ def _review_ofx_blocks(content, scopes, original, preview, report):
     statuses = iter(result.statuses)
     for left, right in zip(preview, report, strict=True):
         left.reconciliation_status = right.reconciliation_status = "unmatched" if right.is_deleted else next(statuses)
+
+
+def _review_account_blocks(content, scopes, original, preview, report):
+    native = content.get("file_type") == "ofx"
+    if native:
+        _reconcile_ofx_rows(content, preview, report)
+    else:
+        evidence = account_source(content)
+    review_key = "ofx_review" if native else "account_review"
     before = account_groups(original, scopes)
     after = account_groups(report, scopes)
     previews = account_groups(preview, scopes)
     for part in content["document_parts"]:
-        scope = part["statement_account"]
+        scope = part.get("statement_account")
+        if not scope:
+            continue
         key = scope["block_id"]
-        review = review_ofx_block(part, before[key][1], after[key][1])
+        original_scope, prior_rows = before[key]
+        review = review_account_block(part, prior_rows, after[key][1])
+        if not native:
+            if not review and not scope.get(review_key):
+                continue
+            # Old reviews invalidated the rows but left the part unchanged.
+            # Without saved evidence, never upgrade those rows on a subsequent edit.
+            if not original_scope.get("controls_validated"):
+                scope["controls_validated"] = False
+            project_account_balances(evidence, part, prior_rows, previews[key][1], after[key][1], review,
+                                     account_ledger_balance(original_scope, prior_rows) is not None)
         scope.pop("edited", None)
-        scope.pop("ofx_review", None)
+        scope.pop(review_key, None)
         if review:
-            scope.update(edited=True, ofx_review=review)
+            scope["edited"] = True
+            scope[review_key] = review
         for row in after[key][1] + previews[key][1]:
             source = row.statement_account.get("ofx_source")
             row.statement_account = dict(scope)
@@ -403,3 +431,5 @@ def _review_ofx_blocks(content, scopes, original, preview, report):
             row.warning_types = [w for w in row.warning_types if w != "statement_account_edited"]
             if review:
                 row.warning_types.append("statement_account_edited")
+    if not native:
+        review_account_metrics(content)

@@ -92,6 +92,8 @@ def account_ledger_balance(scope, rows):
     opening, closing = scope.get("opening_balance"), scope.get("closing_balance")
     if not scope.get("controls_validated") or opening is None or closing is None:
         return None
+    if review := scope.get("account_review"):
+        return closing if review.get("ledger_eligible") else None
     active = [r for r in rows if not r.is_deleted]
     if any(not scope["period_start"] <= r.date <= scope["period_end"] for r in active):
         return None
@@ -153,14 +155,22 @@ def write_account_workbook(path, rows, *, format_sheet, format_date, report=Fals
             cell.data_type = "s"
             cell.number_format = "@"
     summary = workbook.create_sheet("Resumo")
+    reviewed_pdf = any(scope.get("account_review") for scope, _ in groups.values())
+    extra = []
+    if native:
+        extra = ["Moeda", "Data do saldo contábil", "Saldo disponível de origem", "Data do saldo disponível",
+                 "Líquido original", "Líquido revisado", "Variação líquida"]
+    elif reviewed_pdf:
+        extra = ["Saldo final calculado", "Diferença (impresso menos calculado)", "Variação líquida"]
     summary.append(["Banco", "Agência", "Conta", "Bloco", "Início", "Fim", "Saldo anterior",
-                    "Saldo contábil de origem" if native else "Saldo final impresso", "Conferência"]
-                   + (["Moeda", "Data do saldo contábil", "Saldo disponível de origem", "Data do saldo disponível",
-                       "Líquido original", "Líquido revisado", "Variação líquida"] if native else []))
+                    "Saldo contábil de origem" if native else "Saldo final impresso", "Conferência"] + extra)
     for scope, block_rows in groups.values():
         available = scope.get("available_balance") or {}
-        status = "Conciliado por conta" if account_ledger_balance(scope, block_rows) is not None else "Revisão necessária"
-        review = scope.get("ofx_review") or {}
+        review = scope.get("ofx_review") or scope.get("account_review") or {}
+        verified = not review and account_ledger_balance(scope, block_rows) is not None
+        status = "Conciliado por conta" if verified else "Revisão necessária"
+        if not native and (review.get("outside_start") or review.get("outside_end")):
+            status = "Há data fora do período original. Confira os lançamentos."
         if native:
             status = "Sem conferência independente"
             if review.get("net_change"):
@@ -169,11 +179,15 @@ def write_account_workbook(path, rows, *, format_sheet, format_date, report=Fals
                 status = "Lançamentos alterados. Confira o extrato original."
             if review.get("outside_start") or review.get("outside_end"):
                 status += " Há data fora do período original."
+        values = []
+        if native:
+            values = [scope["currency"], scope["ledger_asof"], available.get("amount"), available.get("asof"),
+                      review.get("original_net"), review.get("reviewed_net"), review.get("net_change")]
+        elif reviewed_pdf:
+            values = [review.get("calculated_closing_balance"), review.get("difference"), review.get("net_change")]
         summary.append([scope["bank_code"], scope["bank_branch"], scope["account_number"], scope["block_id"],
                         scope["period_start"], scope["period_end"], scope.get("opening_balance"), scope.get("closing_balance"),
-                        status] + ([scope["currency"], scope["ledger_asof"], available.get("amount"),
-                                    available.get("asof"), review.get("original_net"), review.get("reviewed_net"),
-                                    review.get("net_change")] if native else []))
+                        status] + values)
     for current in workbook:
         format_sheet(current)
     workbook.save(path)

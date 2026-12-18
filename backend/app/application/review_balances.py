@@ -19,8 +19,8 @@ def movement_signature(rows):
     return sha256(dumps([(r.transaction_id, r.date, r.amount) for r in rows if not r.is_deleted]).encode()).hexdigest()
 
 
-def review_ofx_block(part, before, after):
-    """Compare like-for-like postings. A dated OFX balance supplies no opening."""
+def review_account_block(part, before, after):
+    """Keep the first active sequence and net, independent of the source format."""
     scope = part["statement_account"]
     baseline = part.get("original_movements") or movement_signature(before)
     if baseline == movement_signature(after):
@@ -32,7 +32,7 @@ def review_ofx_block(part, before, after):
 
     # Always compare with the first version, even across edits and reloads.
     # An older, already edited snapshot may have only a signature.
-    previous = scope.get("ofx_review") or {}
+    previous = scope.get("ofx_review") or scope.get("account_review") or {}
     original = previous.get("original_net") if scope.get("edited") else net(before)
     reviewed = net(after)
     part["original_movements"] = baseline
@@ -41,6 +41,15 @@ def review_ofx_block(part, before, after):
         "reviewed_net": float(reviewed),
         "net_change": float(reviewed - Decimal(str(original))) if original is not None else None,
     }
+    if not scope.get("ofx_native"):
+        # Printed dates include both days, unlike the OFX search interval.
+        days = [r.date for r in after if not r.is_deleted]
+        if scope.get("period_start") and any(day < scope["period_start"] for day in days):
+            review["outside_start"] = True
+        if scope.get("period_end") and any(day > scope["period_end"] for day in days):
+            review["outside_end"] = True
+        return review
+
     # OFX 3.2.7. A server can return older postings. Only a newly assigned
     # date can invalidate an existing bound. Edited dates export at midnight.
     start, end = ofx_instant(scope.get("dtstart")), ofx_instant(scope.get("dtend"))
@@ -57,6 +66,53 @@ def review_ofx_block(part, before, after):
         if end and posting >= end:
             review["outside_end"] = True
     return review
+
+
+def project_account_balances(source, part, before, preview, report, review, eligible):
+    """Keep original PDF positions and eligibility separate from the revised series."""
+    scope = part["statement_account"]
+    key = scope["block_id"]
+    blocks = source["blocks"]
+    if not review:
+        saved = blocks.pop(key, None)
+        if saved:
+            part["requires_review"] = saved["requires_review"]
+            for row in preview + report:
+                row.running_balance = saved["positions"].get(row.transaction_id)
+        return
+
+    if key not in blocks:
+        blocks[key] = {"requires_review": part["requires_review"], "eligible": eligible,
+                       "positions": {r.transaction_id: r.running_balance for r in before}}
+    part["requires_review"] = True
+    review["ledger_eligible"] = blocks[key]["eligible"]
+    opening = scope.get("opening_balance")
+    comparable = not (review.get("outside_start") or review.get("outside_end"))
+    calculated = calculate_running_balances(preview, report, opening if comparable else None)
+    if calculated is not None:
+        review["calculated_closing_balance"] = calculated
+        if review["ledger_eligible"]:
+            review["difference"] = round(scope["closing_balance"] - calculated, 2)
+
+
+def review_account_metrics(content):
+    metrics = content["pdf_processing_metrics"]
+    source = content["_review_balance_source"]
+    if source["blocks"]:
+        metrics.update(financial_controls_validated=0, export_recommendation="review_recommended",
+                       export_recommendation_reason="statement_account_edited", balance_validation_status="review_required")
+        if "ocr_balance_arithmetic_matches" in metrics:
+            metrics["ocr_balance_arithmetic_matches"] = 0
+    else:
+        _restore_metrics(metrics, source)
+        content.pop("_review_balance_source")
+
+
+def account_source(content):
+    metrics = content["pdf_processing_metrics"]
+    return content.setdefault("_review_balance_source", {
+        "metrics": {k: metrics[k] for k in _REVIEW_METRICS if k in metrics}, "blocks": {},
+    })
 
 
 def _source(content, rows, part):
@@ -93,24 +149,36 @@ def supports_statement_review(content):
                 and all(r.get("transaction_id") and not r.get("statement_account") for r in rows))
 
 
+def rejected_statement_controls(content):
+    """A failed reader check is independent of the net after manual edits."""
+    rows = content.get("report_transactions") or content.get("preview_transactions") or []
+    return supports_statement_review(content) and any(
+        "financial_validation_failed" in (row.get("warning_types") or []) for row in rows
+    )
+
+
 def batch_balance_projection(content):
     if content.get("file_type") == "ofx" and content.get("document_parts"):
         return {"document_parts": content["document_parts"]}
     # Canonical storage projects its own snapshot in the SQL transaction.
-    if content.get("authority") == "postgres_v1" or not supports_statement_review(content):
+    scoped = any(p.get("statement_account") for p in content.get("document_parts") or [])
+    if content.get("authority") == "postgres_v1" or not (scoped or supports_statement_review(content)):
         return {}
     metrics = review_metrics(content)
     return {"document_parts": content.get("document_parts", []),
             "pdf_processing_metrics": {k: metrics[k] for k in _REVIEW_METRICS if k in metrics}}
 
 
-def _restore_evidence(content, source, part, preview, report):
-    # Restore only fields owned by the balance projection. Keep all unrelated
-    # edits, receipts, source regions, annotations and version metadata intact.
-    metrics = content["pdf_processing_metrics"]
+def _restore_metrics(metrics, source):
     for key in _REVIEW_METRICS:
         metrics.pop(key, None)
     metrics.update(source["metrics"])
+
+
+def _restore_evidence(content, source, part, preview, report):
+    # Restore only fields owned by the balance projection. Keep all unrelated
+    # edits, receipts, source regions, annotations and version metadata intact.
+    _restore_metrics(content["pdf_processing_metrics"], source)
     if part:
         part.pop("calculated_closing_balance", None)
         part.update(source["part"])
