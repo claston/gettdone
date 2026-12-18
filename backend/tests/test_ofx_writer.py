@@ -1,3 +1,5 @@
+import re
+
 from app.application.models import NormalizedTransaction
 from app.application.ofx_parser import parse_ofx_transactions
 from app.application.ofx_writer import build_ofx_statement
@@ -29,7 +31,7 @@ def test_build_ofx_statement_contains_required_tags_and_roundtrips() -> None:
     assert "<DTPOSTED>20260402000000[-3:BRT]" in statement
     assert "<TRNAMT>-58.90" in statement
     assert "<TRNAMT>2500.00" in statement
-    assert "<FITID>OFXS-" in statement
+    assert len(re.findall(r"<FITID>[0-9a-f]{32}\n", statement)) == 2
 
     parsed = parse_ofx_transactions(statement.encode("utf-8"))
     assert parsed == transactions

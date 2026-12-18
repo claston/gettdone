@@ -10,8 +10,7 @@ from openpyxl import Workbook
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
-from app.application.ofx_identity import build_fit_id_sequence
-from app.application.ofx_writer import build_ofx_statement
+from app.application.ofx_writer import build_ofx_statement, published_fit_ids, published_scope
 from app.application.reconciliation import ReconciliationResult
 from app.application.spreadsheet_safety import safe_csv_value
 
@@ -204,17 +203,6 @@ def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scop
                                               document_number=r.document_number, document_reference_type=r.document_reference_type,
                                               statement_account=r.statement_account)
                         for r in block_rows if not r.is_deleted]
-        blocks.append((scope, block_rows, transactions))
-        account_transactions.setdefault(scope["account_id"], []).extend(transactions)
-    fit_ids = {key: iter(build_fit_id_sequence(transactions)) for key, transactions in account_transactions.items()}
-    responses, prefix = [], None
-    for scope, block_rows, transactions in blocks:
-        balance = account_ledger_balance(scope, block_rows)
-        # Santander's native and OCR block readers require a dated SALDO EM
-        # row matching this boundary. Other scopes cannot imply that contract.
-        closing_date = scope.get("closing_date")
-        if closing_date is None and layout_name == SANTANDER_OCR_LAYOUT and balance is not None:
-            closing_date = scope["period_end"]
         native = scope.get("ofx_native")
         card = scope.get("ofx_kind") == "CCACCTFROM"
         export_scope = scope if native else None
@@ -224,11 +212,26 @@ def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scop
                 and not scope.get("account_key") and not scope.get("currency")
                 and re.fullmatch(r"\d+-\d", scope.get("account_number") or "")):
             export_scope = dict(scope, account_number=scope["account_number"].replace("-", ""))
+        account = published_scope(native_scope=export_scope, bank_id=scope["bank_code"], bank_branch=scope["bank_branch"],
+                                  account_number=scope["account_number"], currency=scope.get("currency"), card=card)
+        blocks.append((scope, block_rows, transactions, export_scope, account))
+        account_transactions.setdefault(account, []).extend(transactions)
+    fit_ids = {key: iter(published_fit_ids(rows_for_account, key))
+               for key, rows_for_account in account_transactions.items()}
+    responses, prefix = [], None
+    for scope, block_rows, transactions, export_scope, account in blocks:
+        balance = account_ledger_balance(scope, block_rows)
+        # Santander's native and OCR block readers require a dated SALDO EM
+        # row matching this boundary. Other scopes cannot imply that contract.
+        closing_date = scope.get("closing_date")
+        if closing_date is None and layout_name == SANTANDER_OCR_LAYOUT and balance is not None:
+            closing_date = scope["period_end"]
+        card = account.ofx_kind == "CCACCTFROM"
         statement = build_ofx_statement(transactions, bank_id=scope["bank_code"], bank_branch=scope["bank_branch"],
                                         account_number=scope["account_number"], closing_balance=balance, closing_date=closing_date,
                                         currency=scope.get("currency"), account_type="credit_card" if card else "bank",
                                         native_scope=export_scope,
-                                        fit_ids=[next(fit_ids[scope["account_id"]]) for _ in transactions])
+                                        fit_ids=[next(fit_ids[account]) for _ in transactions])
         message = "CREDITCARDMSGSRSV1" if card else "BANKMSGSRSV1"
         before, _, body = statement.partition(f"  <{message}>\n")
         response, _, _ = body.partition(f"  </{message}>")

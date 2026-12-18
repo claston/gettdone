@@ -17,7 +17,6 @@ DETAILS = ["SIMULAÇÃO / SEM VALOR BANCÁRIO", "Página Editora Ltda", "Ref. 1 
 def offline(monkeypatch):
     monkeypatch.setenv("TEXTRACT_ENABLED", "false")
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
-    monkeypatch.setenv("OFX_FITID_SECRET", "rel-02-6-1-synthetic")
 
 
 def test_benchmark_source_is_intact_and_only_the_posting_is_imported():

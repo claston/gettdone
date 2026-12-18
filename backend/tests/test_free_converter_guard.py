@@ -210,17 +210,27 @@ def test_real_pipeline_exports_match_independent_oracle_and_frozen_baseline(tmp_
     frozen = json.loads(guard.FROZEN_BASELINE.read_text(encoding="utf-8"))
     frozen["cases"] = {case["id"]: frozen["cases"][case["id"]] for case in cases}
     comparison = guard.compare_frozen_snapshots(frozen, candidate)
-    # Without approvals the guard must flag exactly the former clock-dated balance.
+    # Without approvals, require the full three audited OFXs, including every FITID.
     empty = frozen["cases"]["free_empty_statement"]["snapshot"]["artifacts"]["converted.ofx"]
     old_ledger = (
         "        <LEDGERBAL>\n          <BALAMT>150.00\n"
         "          <DTASOF><generation-date>[-3:BRT]\n        </LEDGERBAL>\n"
     )
-    assert comparison["errors"] == ["free_empty_statement: 1 unapproved characterization differences"]
+    replacements = {
+        "free_catalog_inline_signed_values": ("OFXS-FEEC60183526B7B6", "b572375f99ffb09ce2e974aadff94769"),
+        "free_long_multiline_transfer": ("OFXS-30FCC94824A98117", "ae5097d5d34a7dc767779050140302ae"),
+    }
+    expected = {"free_empty_statement": empty.replace(old_ledger, "")}
+    for name, (old, new) in replacements.items():
+        original = frozen["cases"][name]["snapshot"]["artifacts"]["converted.ofx"]
+        expected[name] = original.replace("<FITID>" + old, "<FITID>" + new).replace(
+            "<FITID>OFXS-2A9C78C9D745268B", "<FITID>4fb86406faa313e1e4f00d437ef1c438",
+        )
+    assert comparison["errors"] == [f"{name}: 1 unapproved characterization differences" for name in sorted(expected)]
     assert comparison["differences"] == [{
-        "case": "free_empty_statement", "path": "$.artifacts.converted.ofx", "change": "changed",
-        "before": empty, "after": empty.replace(old_ledger, ""),
-    }]
+        "case": name, "path": "$.artifacts.converted.ofx", "change": "changed",
+        "before": frozen["cases"][name]["snapshot"]["artifacts"]["converted.ofx"], "after": expected[name],
+    } for name in sorted(expected)]
     for case in cases:
         assert not guard.source_checks(case, actual[case["id"]])
     case = next(case for case in cases if case["id"] == "free_catalog_inline_signed_values")

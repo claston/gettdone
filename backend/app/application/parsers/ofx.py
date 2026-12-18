@@ -1,5 +1,6 @@
 import re
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from datetime import datetime
 from html import unescape
 
@@ -7,6 +8,7 @@ from app.application.bank_catalog import load_bank_catalog, normalize_bank_code
 from app.application.errors import InvalidFileContentError
 from app.application.models import CanonicalTransaction, NormalizedTransaction
 from app.application.normalization.amount import parse_amount
+from app.application.ofx_identity import FitIdScope, transaction_key
 from app.application.parsers.ofx_corrections import CORRECTION_ERROR, CORRECTION_TAG
 from app.application.parsers.ofx_statements import read_statements, transaction_currency
 
@@ -68,6 +70,9 @@ def parse_ofx_document(raw_bytes: bytes) -> tuple[list[NormalizedTransaction], l
         parts.append({"id": scope["block_id"], "document_type": "bank_statement", "included_in_statement": True,
                       "statement_account": scope, "opening_balance": None, "closing_balance": scope["closing_balance"],
                       "requires_review": True})
+    # The writer embeds oversized documents in MEMO. Only try to reverse
+    # that projection for a snapshot, never inside a correction chain.
+    occurrences = Counter() if not corrected and " | Documento: " in text else None
     for entry in entries:
         try:
             row = _parse_transaction(entry.block)
@@ -77,6 +82,8 @@ def parse_ofx_document(raw_bytes: bytes) -> tuple[list[NormalizedTransaction], l
             raise InvalidFileContentError(
                 "Um lançamento do OFX está incompleto ou ilegível. Confira a data, o valor e o histórico no extrato do banco."
             ) from exc
+        if occurrences is not None:
+            row = _recover_document(row, entry, scopes[entry.block_index], occurrences)
         references = {"fitid": entry.fitid, "correctfitid": entry.target, "correctaction": entry.action}
         for tag in ("CHECKNUM", "REFNUM", "SRVRTID", "DTPOSTED"):
             value = _extract_optional_tag(entry.block, tag)
@@ -92,6 +99,23 @@ def parse_ofx_document(raw_bytes: bytes) -> tuple[list[NormalizedTransaction], l
             statement_account=row.statement_account,
         ))
     return rows, sources, parts
+
+
+def _recover_document(row, entry, scope, occurrences):
+    """Do not strip arbitrary bank MEMOs or infer a unique REFNUM from free text."""
+    account = FitIdScope.from_native(scope)
+    if not row.document_number and re.fullmatch("[0-9a-f]{32}", entry.fitid or ""):
+        name = unescape(_extract_optional_tag(entry.block, "NAME") or "")
+        prefix = name + " | Documento: "
+        if name and row.description.startswith(prefix):
+            document = row.description[len(prefix):]
+            if len(document) > 12:
+                candidate = replace(row, description=name, document_number=document)
+                key = transaction_key(candidate, account)
+                if key.fit_id(occurrences[key] + 1) == entry.fitid:
+                    row = candidate
+    occurrences[transaction_key(row, account)] += 1
+    return row
 
 
 def _parse_transaction(block: str) -> NormalizedTransaction:
