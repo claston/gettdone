@@ -96,11 +96,17 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **Produto** — Em uma ou várias contas, uma edição preserva cada controle originalmente elegível, sua natureza, data e proveniência, inclusive quando gera divergência. Mantenha saldos observados, calculados e manuais separados. Uma edição não promove um controle rejeitado ou ausente. Recalcule os resultados do bloco, sinalize a divergência antes de exportar e preserve os demais blocos. Confira [a REL-02.3](../backend/tests/test_review_balances.py) e [a matriz da REL-02.6.4](rel-02-6-4-evidencias.md#revisão-de-uma-ou-várias-contas).
 
+**PDF multiconta** — A [REL-02.6.4.1](rel-02-6-4-1-evidencias.md) preserva a elegibilidade anterior à primeira edição de cada bloco. Ela exige validação de origem, abertura e fechamento conhecidos, datas dentro do período e conciliação original. A revisão não concede elegibilidade a blocos recusados ou a linhas antigas sem confirmação. Se um lançamento sair do período impresso, identifique o limite afetado e suspenda o cálculo com aquela abertura. Preserve a observação datada. Ao recuperar a sequência original, restaure as posições e os alertas da fonte.
+
+**PDF de conta única** — O aviso de revisão do documento, isoladamente, não retira do download padrão uma posição já publicada pelo conversor. Publicação e validação financeira são decisões distintas. A troca de conta mantém o filtro de herança descrito acima. A [proteção dos sete casos com aviso](../backend/tests/test_statement_review_parity.py) exige tanto o saldo original quanto a continuidade da revisão.
+
 **OFX nativo** — Sem abertura independente, compare o líquido revisado com o original do bloco. Não deduza uma abertura nem afirme divergência do saldo bancário. Conserve `LEDGERBAL` e `AVAILBAL` com seus próprios `DTASOF`. Se uma data nova ultrapassar o período, avise e omita somente o limite comprometido. Veja [os testes de revisão e restauração](../backend/tests/test_ofx_accounts.py).
 
 ## CF-11 Formatos e paridade
 
 **Produto** — Free e PRO compartilham as regras financeiras e os avisos. Preserve os mesmos movimentos em OFX, CSV e XLSX.
+
+**Paridade** — [PDF, OCR simulado e OFX reimportado](../backend/tests/test_statement_review_parity.py) verificam valores esperados por conta, inclusive após edição compensatória, exclusão, retorno manual e restauração. [HTTP e lote PRO](../backend/tests/test_statement_account_exports.py) cobrem o isolamento e a reabertura. O OFX não transporta a abertura impressa nem o histórico da revisão do PDF.
 
 **Hoje** — [`ExportArtifactService.write_convert_artifacts`](../backend/app/application/export_artifact_service.py) projeta as linhas ativas. Compare valores com sinal no OFX e CSV com crédito menos débito no XLSX.
 

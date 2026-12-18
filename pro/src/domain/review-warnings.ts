@@ -115,7 +115,19 @@ export function ofxReviewNotices(rows: readonly Transaction[]) {
     if (!scope?.blockId || !review || seen.has(scope.blockId)) continue;
     seen.add(scope.blockId);
     const messages = [accountLabel(scope) || "Extrato"];
-    if (review.netChange) {
+    if (
+      review.difference &&
+      review.calculated != null &&
+      review.closing != null
+    ) {
+      const money = new Intl.NumberFormat("pt-BR", {
+        style: "currency",
+        currency: "BRL",
+      });
+      messages.push(
+        `O saldo calculado é ${money.format(review.calculated)} e o impresso é ${money.format(review.closing)}. A diferença é de ${money.format(Math.abs(review.difference))}.`,
+      );
+    } else if (review.netChange) {
       const direction = review.netChange > 0 ? "aumentou" : "diminuiu";
       const amount = Math.abs(review.netChange).toLocaleString("pt-BR", {
         minimumFractionDigits: 2,
@@ -126,7 +138,12 @@ export function ofxReviewNotices(rows: readonly Transaction[]) {
         `O líquido dos lançamentos ${direction} ${units}${amount} em relação ao original.`,
       );
     }
-    if (review.outsideStart || review.outsideEnd)
+    if (review.printed) {
+      if (review.outsideStart)
+        messages.push("Há lançamento antes do início do período do extrato.");
+      if (review.outsideEnd)
+        messages.push("Há lançamento depois do fim do período do extrato.");
+    } else if (review.outsideStart || review.outsideEnd)
       messages.push(
         "Há uma data fora do período original. O OFX ficará sem o limite de período afetado.",
       );
@@ -137,7 +154,10 @@ export function ofxReviewNotices(rows: readonly Transaction[]) {
       id: scope.blockId,
       text: messages.join(" "),
       discrepancy: Boolean(
-        review.netChange || review.outsideStart || review.outsideEnd,
+        review.difference ||
+        review.netChange ||
+        review.outsideStart ||
+        review.outsideEnd,
       ),
     });
   }

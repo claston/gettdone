@@ -39,5 +39,19 @@ for (const currency of ['USD', 'EUR', 'BRL']) {
   assert.equal(kpis.innerHTML.includes('R$'), currency === 'BRL');
   if (currency !== 'BRL') assert.ok(formatCurrency(-9.9).includes(currency));
 }
+const pdf = {bank_branch: "0017", account_number: "12345-6", block_id: "A", closing_balance: 130};
+state.analysisSnapshot = {document_parts: [{statement_account: pdf, opening_balance: 100, closing_balance: 130}]};
+state.previewRows = [{amount: 60, statement_account: {...pdf, account_review: {
+  net_change: 10, calculated_closing_balance: 140, difference: -10
+}}}];
+renderAccountKpis(state.analysisSnapshot);
+assert.match(kpis.innerHTML, /Conta 12345-6.*130,00.*140,00.*10,00.*Confira/s);
+state.previewRows[0].statement_account.account_review = {net_change: 0, outside_start: true};
+renderAccountKpis(state.analysisSnapshot);
+assert.match(kpis.innerHTML, /antes do início/);
+assert.ok(!kpis.innerHTML.includes('140,00'));
+state.previewRows[0].statement_account = pdf;
+renderAccountKpis(state.analysisSnapshot);
+assert.ok(!kpis.innerHTML.includes('role="alert"'));
 """
     subprocess.run([NODE, "-e", "eval(" + json.dumps("\n".join(functions) + program) + ")"], check=True)

@@ -42,6 +42,14 @@ interface ApiTransaction {
     fid?: string;
     currency?: string;
     period_start?: string;
+    closing_balance?: number | null;
+    account_review?: {
+      net_change?: number | null;
+      outside_start?: boolean;
+      outside_end?: boolean;
+      calculated_closing_balance?: number;
+      difference?: number;
+    };
     ofx_review?: {
       net_change?: number | null;
       outside_start?: boolean;
@@ -1106,8 +1114,9 @@ function transactionWarnings(
   fallback: readonly string[] = [],
 ) {
   const codes = row.warning_types ?? fallback;
-  // The native notice applies to the statement, including deleted rows.
-  return row.statement_account?.ofx_review
+  // The notice applies to the statement, including deleted rows.
+  return row.statement_account?.ofx_review ||
+    row.statement_account?.account_review
     ? codes.filter((code) => code !== "statement_account_edited")
     : codes;
 }
@@ -1160,7 +1169,8 @@ function mapStatementAccount(
   row: ApiTransaction,
 ): Transaction["statementAccount"] {
   const scope = row.statement_account;
-  if (scope?.ofx_native) {
+  if (scope?.ofx_native || scope?.account_review) {
+    const review = scope.ofx_review ?? scope.account_review;
     return {
       bankBranch: String(scope.bank_branch || ""),
       accountNumber: String(scope.account_number || ""),
@@ -1170,10 +1180,14 @@ function mapStatementAccount(
       accountType: scope.account_type,
       blockId: scope.block_id,
       periodStart: scope.period_start?.split("-").reverse().join("/"),
-      ofxReview: scope.ofx_review && {
-        netChange: scope.ofx_review.net_change,
-        outsideStart: scope.ofx_review.outside_start,
-        outsideEnd: scope.ofx_review.outside_end,
+      ofxReview: review && {
+        netChange: review.net_change,
+        outsideStart: review.outside_start,
+        outsideEnd: review.outside_end,
+        printed: Boolean(scope.account_review),
+        closing: scope.closing_balance,
+        calculated: scope.account_review?.calculated_closing_balance,
+        difference: scope.account_review?.difference,
         hasBalances: Boolean(scope.ledger_asof || scope.available_balance),
       },
     };
