@@ -1,5 +1,6 @@
 import csv
-from datetime import date
+from collections.abc import Callable
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from io import StringIO
 from pathlib import Path
@@ -65,6 +66,9 @@ def statement_export_options(review, closing_balance):
 
 
 class ExportArtifactService:
+    def __init__(self, *, now_provider: Callable[[], datetime] | None = None):
+        self.now_provider = now_provider
+
     def write_analysis_report_workbook(
         self,
         output_path: Path,
@@ -116,8 +120,9 @@ class ExportArtifactService:
         grouped_statement: dict | None = None,
         reviewed_balances: dict | None = None,
     ) -> None:
+        generated_at = self.now_provider() if self.now_provider else None
         if financial_document is not None:
-            write_financial_artifacts(output_dir, financial_document, bank_code=bank_code,
+            write_financial_artifacts(output_dir, financial_document, generated_at=generated_at, bank_code=bank_code,
                                       bank_branch=bank_branch, account_number=account_number)
             return
         active_rows = self._active_rows(report_rows)
@@ -125,7 +130,7 @@ class ExportArtifactService:
             from app.application.statement_account_export import write_account_artifacts
 
             write_account_artifacts(output_dir, report_rows, format_sheet=self._format_sheet, layout_name=layout_inference_name,
-                                    format_date=self._format_convert_date, scopes=statement_accounts)
+                                    format_date=self._format_convert_date, scopes=statement_accounts, generated_at=generated_at)
             return
         ofx_rows = [item for item in active_rows if not self._is_opening_balance_row(item)]
         normalized_transactions = [
@@ -147,6 +152,7 @@ class ExportArtifactService:
         (output_dir / "converted.ofx").write_text(
             build_ofx_statement(
                 normalized_transactions,
+                generated_at=generated_at,
                 account_type=ofx_account_type,
                 closing_balance=closing_balance,
                 closing_date=closing_date,

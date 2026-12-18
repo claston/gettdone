@@ -3,6 +3,7 @@ import re
 from app.application.models import NormalizedTransaction
 from app.application.ofx_parser import parse_ofx_transactions
 from app.application.ofx_writer import build_ofx_statement
+from tests.ofx_response_helpers import fixed_ofx_clock
 
 
 def test_build_ofx_statement_contains_required_tags_and_roundtrips() -> None:
@@ -55,6 +56,7 @@ def test_build_ofx_statement_accepts_credit_card_account_type() -> None:
     assert "<BANKMSGSRSV1>" not in statement
 
 
+@fixed_ofx_clock
 def test_build_ofx_statement_generates_stable_fitids() -> None:
     transactions = [
         NormalizedTransaction(

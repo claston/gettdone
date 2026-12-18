@@ -15,6 +15,7 @@ from app.application.statement_account_export import statement_currency
 from app.application.storage_service import TempAnalysisStorage
 from app.application.structured_conversion import build_structured_conversion_result_from_analysis_data
 from tests.ocr_conversion_http_helpers import public_client
+from tests.ofx_response_helpers import fixed_ofx_clock, response_tree
 from tests.test_ofx_corrections import DELETE, ORIGINAL, OWNER, REPLACE, cents, document, entry, statement
 from tests.test_passive_conversion import read_export
 
@@ -46,6 +47,7 @@ def matrix(raw):
 
 
 @pytest.mark.real_http
+@fixed_ofx_clock
 def test_free_cycle(tmp_path):
     with public_client(tmp_path) as client:
         def upload(raw):
@@ -68,6 +70,7 @@ def verify_accounts(client, analysis, owner, context=None, currency="BRL"):
     def download():
         response = client.get(path, params={**owner, "format": "ofx"})
         assert response.status_code == 200, response.text
+        response_tree(response.text, banks=2)
         return response.text
 
     original = download()
@@ -365,6 +368,7 @@ def test_reimport_converter_generated_consolidated_statement(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("multiple", [False, True], ids=["single", "multiple"])
+@fixed_ofx_clock
 def test_native_review_keeps_dated_observations_independent_from_net(tmp_path, multiple):
     first = block("12345", ORIGINAL, entry("C", "10.00"), balance="0")
     data = analyze(document(first, SECOND) if multiple else document(first))

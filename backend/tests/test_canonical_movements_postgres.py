@@ -25,6 +25,7 @@ from app.application.conversion.conversion_job import ConversionJob
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError
 from app.application.models import TransactionRow
 from app.application.pro_organization import OrganizationService
+from tests.ofx_response_helpers import fixed_ofx_clock
 
 DSN = os.getenv("CANONICAL_MOVEMENTS_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DSN, reason="Requires disposable local PostgreSQL")
@@ -474,6 +475,7 @@ def test_insert_delete_restore_and_review_have_stable_ids_and_audit(database):
         assert conn.execute(f'SELECT count(*) AS n FROM "{schema}".movement_operations').fetchone()["n"] == 4
 
 
+@fixed_ofx_clock
 def test_exporter_financial_parity_uses_ofx67_normalizers(database, tmp_path, monkeypatch):
     from app.adapters.conversion.canonical_artifacts import LocalCanonicalObjects
     from app.application.canonical_artifacts import CanonicalArtifactService

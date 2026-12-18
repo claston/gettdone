@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import NamedTuple
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
@@ -26,6 +27,12 @@ def published_scope(*, native_scope, bank_id, bank_branch, account_number, curre
                       _normalize_numeric_identifier(bank_branch, fallback="0001"), number, "CHECKING", currency=currency)
 
 
+class StatementResponse(NamedTuple):
+    card: bool
+    institution: list[str]
+    lines: list[str]
+
+
 def build_ofx_statement(
     transactions: list[NormalizedTransaction],
     *,
@@ -39,55 +46,28 @@ def build_ofx_statement(
     fit_ids: list[str] | None = None,
     statement_period: dict[str, str] | None = None,
     native_scope: dict | None = None,
+    generated_at: datetime | None = None,
 ) -> str:
-    # This primitive writes one response. A caller with several source
-    # blocks must use the document exporter, including for empty blocks.
-    complete_statement = native_scope is not None
-    if native_scope is None and any((row.statement_account or {}).get("ofx_native") for row in transactions):
-        scopes = [row.statement_account or {} for row in transactions]
-        if len({(s.get("account_id"), s.get("block_id")) for s in scopes}) != 1:
-            raise InvalidFileContentError("Use a exportação por extrato para manter as contas e os períodos separados.")
-        native_scope = scopes[0]  # A bare list cannot attest to completeness.
-        account_type = "credit_card" if native_scope["ofx_kind"] == "CCACCTFROM" else "bank"
-    if native_scope:
-        from app.application.parsers.ofx_statements import CURRENCY_ERROR
+    response = build_statement_response(
+        transactions, account_type=account_type, closing_balance=closing_balance, closing_date=closing_date,
+        bank_branch=bank_branch, account_number=account_number, bank_id=bank_id, currency=currency,
+        fit_ids=fit_ids, statement_period=statement_period, native_scope=native_scope,
+    )
+    return build_ofx_document([response], generated_at=generated_at)
 
-        currency = native_scope["currency"]
-        for row in transactions:
-            scope = row.statement_account or {}
-            source = scope.get("ofx_source") or {}
-            if source.get("currency", currency) != currency or scope.get("currency") != currency:
-                raise InvalidFileContentError(CURRENCY_ERROR)
-            if any(scope.get(key) != native_scope.get(key) for key in ("block_id", "account_id")):
-                raise InvalidFileContentError("A conta do lançamento não corresponde ao extrato de origem.")
-    normalized_account_type = str(account_type or "").strip().lower()
-    is_credit_card_statement = normalized_account_type in {"credit_card", "credit-card", "card", "cc"}
-    if is_credit_card_statement:
-        message_open_lines = [
-            "  <CREDITCARDMSGSRSV1>",
-            "    <CCSTMTTRNRS>",
-            "      <CCSTMTRS>",
-        ]
-        message_close_lines = [
-            "      </CCSTMTRS>",
-            "    </CCSTMTTRNRS>",
-            "  </CREDITCARDMSGSRSV1>",
-        ]
-    else:
-        message_open_lines = [
-            "  <BANKMSGSRSV1>",
-            "    <STMTTRNRS>",
-            "      <STMTRS>",
-        ]
-        message_close_lines = [
-            "      </STMTRS>",
-            "    </STMTTRNRS>",
-            "  </BANKMSGSRSV1>",
-        ]
 
-    account = published_scope(native_scope=native_scope, bank_id=bank_id, bank_branch=bank_branch,
-                              account_number=account_number, currency=currency, card=is_credit_card_statement)
+def _generation_time() -> datetime:
+    return datetime.now(timezone.utc)
 
+
+def _success_lines() -> list[str]:
+    # OFX 1.0.2 section 3.1.4. Generation succeeded even if the statement needs review.
+    return ["      <STATUS>", "        <CODE>0", "        <SEVERITY>INFO", "      </STATUS>"]
+
+
+def build_ofx_document(responses: list[StatementResponse], *, generated_at: datetime | None = None) -> str:
+    # One technical timestamp per document, independent of posting and balance dates.
+    timestamp = (generated_at or _generation_time()).astimezone(timezone.utc)
     lines = [
         "OFXHEADER:100",
         "DATA:OFXSGML",
@@ -100,8 +80,73 @@ def build_ofx_statement(
         "NEWFILEUID:NONE",
         "",
         "<OFX>",
-        *_institution_lines(native_scope),
-        *message_open_lines,
+        "  <SIGNONMSGSRSV1>",
+        "    <SONRS>",
+        *_success_lines(),
+        f"      <DTSERVER>{timestamp:%Y%m%d%H%M%S}[0:GMT]",
+        "      <LANGUAGE>POR",
+        *responses[0].institution,
+        "    </SONRS>",
+        "  </SIGNONMSGSRSV1>",
+    ]
+    # OFXMAIN.DTD permits each set once, bank first. Preserve block order within each set.
+    for card, name in ((False, "BANKMSGSRSV1"), (True, "CREDITCARDMSGSRSV1")):
+        group = [response for response in responses if response.card == card]
+        if group:
+            lines.append(f"  <{name}>")
+            for response in group:
+                lines.extend(response.lines)
+            lines.append(f"  </{name}>")
+    lines.extend(["</OFX>", ""])
+    return "\n".join(lines)
+
+
+def build_statement_response(
+    transactions: list[NormalizedTransaction],
+    *,
+    account_type: str | None = None,
+    closing_balance: float | None = None,
+    closing_date: str | None = None,
+    bank_branch: str | None = None,
+    account_number: str | None = None,
+    bank_id: str | None = None,
+    currency: str | None = None,
+    fit_ids: list[str] | None = None,
+    statement_period: dict[str, str] | None = None,
+    native_scope: dict | None = None,
+) -> StatementResponse:
+    # This primitive writes one response. A caller with several source
+    # blocks must use the document exporter, including for empty blocks.
+    complete_statement = native_scope is not None
+    if native_scope is None and any((row.statement_account or {}).get("ofx_native") for row in transactions):
+        scopes = [row.statement_account or {} for row in transactions]
+        if len({(s.get("account_id"), s.get("block_id")) for s in scopes}) != 1:
+            raise InvalidFileContentError("Use a exportação por extrato para manter as contas e os períodos separados.")
+        native_scope = scopes[0]  # A bare list cannot attest to completeness.
+    if native_scope:
+        from app.application.parsers.ofx_statements import CURRENCY_ERROR
+
+        account_type = "credit_card" if native_scope["ofx_kind"] == "CCACCTFROM" else "bank"
+        currency = native_scope["currency"]
+        for row in transactions:
+            scope = row.statement_account or {}
+            source = scope.get("ofx_source") or {}
+            if source.get("currency", currency) != currency or scope.get("currency") != currency:
+                raise InvalidFileContentError(CURRENCY_ERROR)
+            if any(scope.get(key) != native_scope.get(key) for key in ("block_id", "account_id")):
+                raise InvalidFileContentError("A conta do lançamento não corresponde ao extrato de origem.")
+    normalized_account_type = str(account_type or "").strip().lower()
+    is_credit_card_statement = normalized_account_type in {"credit_card", "credit-card", "card", "cc"}
+    prefix = "CC" if is_credit_card_statement else ""
+    account = published_scope(native_scope=native_scope, bank_id=bank_id, bank_branch=bank_branch,
+                              account_number=account_number, currency=currency, card=is_credit_card_statement)
+
+    lines = [
+        f"    <{prefix}STMTTRNRS>",
+        # Section 3.2.3. This offline response has no client request ID to echo.
+        "      <TRNUID>0",
+        *_success_lines(),
+        f"      <{prefix}STMTRS>",
         *([f"        <CURDEF>{_escape_ofx_text(currency)}"] if account.currency else []),
         *(
             _native_account_lines(native_scope) if native_scope else
@@ -158,14 +203,8 @@ def build_ofx_statement(
             ]
         )
 
-    lines.extend(
-        [
-            "        </BANKTRANLIST>",
-            *_native_balance_lines(native_scope if complete_statement else None),
-            *message_close_lines,
-            "</OFX>",
-        ]
-    )
+    lines.append("        </BANKTRANLIST>")
+    lines.extend(_native_balance_lines(native_scope if complete_statement else None))
     asof = _resolve_ledger_asof(transactions, closing_date) if closing_balance is not None and not native_scope else None
     if asof:
         ledger_lines = [
@@ -174,18 +213,16 @@ def build_ofx_statement(
             f"          <DTASOF>{asof}",
             "        </LEDGERBAL>",
         ]
-        insert_index = lines.index("        </BANKTRANLIST>") + 1
-        for offset, item in enumerate(ledger_lines):
-            lines.insert(insert_index + offset, item)
-    return "\n".join(lines) + "\n"
+        lines.extend(ledger_lines)
+    lines.extend([f"      </{prefix}STMTRS>", f"    </{prefix}STMTTRNRS>"])
+    return StatementResponse(is_credit_card_statement, _institution_lines(native_scope), lines)
 
 
 def _institution_lines(scope):
     if not scope or not (scope.get("fid") or scope.get("org")):
         return []
     fields = [f"        <{k}>{_escape_ofx_text(scope[k.lower()])}" for k in ("ORG", "FID") if scope.get(k.lower())]
-    return ["  <SIGNONMSGSRSV1>", "    <SONRS>", "      <FI>", *fields,
-            "      </FI>", "    </SONRS>", "  </SIGNONMSGSRSV1>"]
+    return ["      <FI>", *fields, "      </FI>"]
 
 
 def _native_account_lines(scope):

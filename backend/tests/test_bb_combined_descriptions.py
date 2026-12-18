@@ -4,6 +4,7 @@ import pytest
 from app.application import pdf_parser
 from tests.fixtures.recovery_acceptance import grid_pdf
 from tests.ocr_conversion_http_helpers import public_client
+from tests.ofx_response_helpers import fixed_ofx_clock
 from tests.test_oct20_followup_ocr import ocr
 
 
@@ -93,6 +94,7 @@ def test_ocr_header_vertical_jitter_is_not_a_history_continuation(offset):
 
 
 @pytest.mark.parametrize("mode", ["native", "ocr"])
+@fixed_ofx_clock
 def test_next_page_metadata_stays_outside_history_and_ofx_identity(mode):
     from app.application.ofx_writer import build_ofx_statement
 

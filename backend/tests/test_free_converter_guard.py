@@ -226,6 +226,17 @@ def test_real_pipeline_exports_match_independent_oracle_and_frozen_baseline(tmp_
         expected[name] = original.replace("<FITID>" + old, "<FITID>" + new).replace(
             "<FITID>OFXS-2A9C78C9D745268B", "<FITID>4fb86406faa313e1e4f00d437ef1c438",
         )
+    # REL-03.3. Require the exact response and the existing PDF fixture clock.
+    status = "      <STATUS>\n        <CODE>0\n        <SEVERITY>INFO\n      </STATUS>\n"
+    signon = (
+        "  <SIGNONMSGSRSV1>\n    <SONRS>\n"
+        f"{status}      <DTSERVER>20260101000000[0:GMT]\n      <LANGUAGE>POR\n"
+        "    </SONRS>\n  </SIGNONMSGSRSV1>\n"
+    )
+    for name, original in expected.items():
+        expected[name] = original.replace("<OFX>\n", "<OFX>\n" + signon).replace(
+            "    <STMTTRNRS>\n", "    <STMTTRNRS>\n      <TRNUID>0\n" + status,
+        )
     assert comparison["errors"] == [f"{name}: 1 unapproved characterization differences" for name in sorted(expected)]
     assert comparison["differences"] == [{
         "case": name, "path": "$.artifacts.converted.ofx", "change": "changed",

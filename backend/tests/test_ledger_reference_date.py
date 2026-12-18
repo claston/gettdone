@@ -7,6 +7,7 @@ from app.application.ofx_writer import build_ofx_statement
 from app.application.storage_service import TempAnalysisStorage
 from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
 from tests.fixtures.structured_statements import sumup_pages
+from tests.ofx_response_helpers import fixed_ofx_clock
 from tests.test_btg_summary_statement import btg_summary_pages
 from tests.test_grouped_balance_controls import analyze, variant
 from tests.test_multi_period_statements import bb_month
@@ -95,6 +96,7 @@ def test_printed_negative_balance_with_or_without_own_date(tmp_path, dated):
     assert data.document_parts[0]["balance_controls"][-1]["date"] == ("2026-11-30" if dated else None)
 
 
+@fixed_ofx_clock
 def test_wise_reference_survives_reload_but_does_not_transfer_to_manual_value(tmp_path):
     data = analyze(generate_native_text_pdf((tuple(wise_lines()),)))
     storage = TempAnalysisStorage(tmp_path)

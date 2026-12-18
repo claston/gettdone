@@ -10,7 +10,7 @@ from openpyxl import Workbook
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
-from app.application.ofx_writer import build_ofx_statement, published_fit_ids, published_scope
+from app.application.ofx_writer import build_ofx_document, build_statement_response, published_fit_ids, published_scope
 from app.application.reconciliation import ReconciliationResult
 from app.application.spreadsheet_safety import safe_csv_value
 
@@ -192,7 +192,7 @@ def write_account_workbook(path, rows, *, format_sheet, format_date, report=Fals
     workbook.save(path)
 
 
-def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scopes=None, layout_name=None):
+def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scopes=None, layout_name=None, generated_at=None):
     from app.application.parsers.pdf.layout_specific.santander_ocr import SANTANDER_OCR_LAYOUT
 
     groups = account_groups(rows, scopes)
@@ -218,7 +218,7 @@ def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scop
         account_transactions.setdefault(account, []).extend(transactions)
     fit_ids = {key: iter(published_fit_ids(rows_for_account, key))
                for key, rows_for_account in account_transactions.items()}
-    responses, prefix = [], None
+    responses = []
     for scope, block_rows, transactions, export_scope, account in blocks:
         balance = account_ledger_balance(scope, block_rows)
         # Santander's native and OCR block readers require a dated SALDO EM
@@ -227,20 +227,14 @@ def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scop
         if closing_date is None and layout_name == SANTANDER_OCR_LAYOUT and balance is not None:
             closing_date = scope["period_end"]
         card = account.ofx_kind == "CCACCTFROM"
-        statement = build_ofx_statement(transactions, bank_id=scope["bank_code"], bank_branch=scope["bank_branch"],
-                                        account_number=scope["account_number"], closing_balance=balance, closing_date=closing_date,
-                                        currency=scope.get("currency"), account_type="credit_card" if card else "bank",
-                                        native_scope=export_scope,
-                                        fit_ids=[next(fit_ids[account]) for _ in transactions])
-        message = "CREDITCARDMSGSRSV1" if card else "BANKMSGSRSV1"
-        before, _, body = statement.partition(f"  <{message}>\n")
-        response, _, _ = body.partition(f"  </{message}>")
-        prefix = before if prefix is None else prefix
-        if not responses or responses[-1][0] != message:
-            responses.append((message, []))
-        responses[-1][1].append(response)
-    messages = "".join(f"  <{name}>\n{''.join(parts)}  </{name}>\n" for name, parts in responses)
-    (output_dir / "converted.ofx").write_text(prefix + messages + "</OFX>\n", encoding="utf-8")
+        statement = build_statement_response(
+            transactions, bank_id=scope["bank_code"], bank_branch=scope["bank_branch"],
+            account_number=scope["account_number"], closing_balance=balance, closing_date=closing_date,
+            currency=scope.get("currency"), account_type="credit_card" if card else "bank",
+            native_scope=export_scope, fit_ids=[next(fit_ids[account]) for _ in transactions],
+        )
+        responses.append(statement)
+    (output_dir / "converted.ofx").write_text(build_ofx_document(responses, generated_at=generated_at), encoding="utf-8")
     buffer = StringIO()
     writer = csv.writer(buffer)
     has_document = any(row.document_number is not None for row in rows if not row.is_deleted)

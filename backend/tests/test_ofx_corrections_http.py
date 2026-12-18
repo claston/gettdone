@@ -22,6 +22,7 @@ from app.main import app
 from app.workers.conversion_lambda import ConversionLambdaProcessor
 from tests.http_runtime import LoopbackClient
 from tests.ocr_conversion_http_helpers import public_client
+from tests.ofx_response_helpers import fixed_ofx_clock
 from tests.test_conversion_workspace_http_real_api import _run_pro_upload_http_server
 from tests.test_ofx_accounts import SAMPLE, verify_accounts
 from tests.test_ofx_corrections import DELETE, ORIGINAL, OWNER, REPLACE, cents, document, entry, statement
@@ -108,6 +109,7 @@ def test_replacement_cannot_silently_become_opening_balance(tmp_path):
 
 @pytest.mark.parametrize("accounts_raw", [SAMPLE, SAMPLE.replace(b"BRL", b"USD"), SAMPLE.replace(b"BRL", b"EUR", 1)],
                          ids=["brl", "usd", "mixed"])
+@fixed_ofx_clock
 def test_pro_corrections_completed_and_rejected_in_same_batch(tmp_path, accounts_raw):
     files = {"accounts.ofx": accounts_raw, "valid.ofx": VALID, "missing.ofx": MISSING, "empty.ofx": document(statement(ORIGINAL, DELETE))}
     files.update({"milli.ofx": VALID.replace(b"45.00", b"0.004"), "conflict.ofx": VALID.replace(b"45.00", b"45.00<TRNAMT>999")})

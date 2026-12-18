@@ -11,6 +11,7 @@ from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
 from tests.fixtures.positioned_cash_statements import positioned_pdf
 from tests.fixtures.recovery_acceptance import bb_outside_header, grid_pdf, sicredi_combined
 from tests.ocr_conversion_http_helpers import configure_ocr
+from tests.ofx_response_helpers import fixed_ofx_clock
 from tests.test_bb_pending_marker import bb_pending_marker
 from tests.test_oct28_late_statement_recovery import bradesco_reordered_period
 from tests.test_page_financial_fragments import sicoob_split_row
@@ -72,6 +73,7 @@ def test_single_account_warning_preserves_original_export_without_claiming_valid
 
 @pytest.mark.parametrize("kind", ["pdf", "ofx"])
 @pytest.mark.parametrize("multiple", [False, True], ids=["single", "multi"])
+@fixed_ofx_clock
 def test_postings_and_dated_ledger_survive_review_and_round_trip(tmp_path, kind, multiple):
     pages = consolidated_pages() if multiple else [account_page()]
     data, path = convert(tmp_path, positioned_pdf(pages))
@@ -154,6 +156,7 @@ def test_postings_and_dated_ledger_survive_review_and_round_trip(tmp_path, kind,
 
 
 @pytest.mark.parametrize("mode", ["native", "text", "analysis"])
+@fixed_ofx_clock
 def test_scoped_dates_and_empty_block_keep_original_observations(tmp_path, monkeypatch, mode):
     pages = consolidated_pages()
     raw = positioned_pdf(pages) if mode == "native" else configure_ocr(monkeypatch, ocr_pages(pages), mode)
@@ -182,6 +185,7 @@ def test_scoped_dates_and_empty_block_keep_original_observations(tmp_path, monke
     assert path.read_bytes() == original
 
 
+@fixed_ofx_clock
 def test_rejected_block_never_becomes_eligible_and_restores_printed_positions(tmp_path):
     data, path = convert(tmp_path, positioned_pdf(consolidated_pages(mismatch=True)))
     initial = path.read_bytes()
@@ -197,6 +201,7 @@ def test_rejected_block_never_becomes_eligible_and_restores_printed_positions(tm
     assert path.read_bytes() == initial
 
 
+@fixed_ofx_clock
 def test_zero_ledger_and_opposite_edits_do_not_cancel_across_accounts(tmp_path):
     pages = consolidated_pages()
     changes = {"30,00": "0,00", "20,00": "50,00", "20,00-": "50,00-"}
