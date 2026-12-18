@@ -1,3 +1,6 @@
+export const ofxReimportNotice =
+  "Já importou este período? Atualizamos a identificação dos lançamentos no OFX. Importar o mesmo período novamente pode gerar duplicidades no seu sistema contábil. Confira a conta e as datas antes de importar.";
+
 export const documentReviewWarnings = new Set([
   "manual_review_recommended",
   "partial_statement",

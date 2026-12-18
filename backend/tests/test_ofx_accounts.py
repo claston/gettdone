@@ -76,7 +76,8 @@ def verify_accounts(client, analysis, owner, context=None, currency="BRL"):
     assert fields(original, "DTASOF") == ["20261130235959[-3:BRT]", "20261129"] * 2
     assert fields(original, "DTEND") == ["20261201"] * 2
     assert fields(original, "CURDEF") == [currency] * 2
-    assert len(fields(original, "FITID")) == 2 and all(fid.startswith("OFXS-") for fid in fields(original, "FITID"))
+    assert len(set(fields(original, "FITID"))) == 2
+    assert all(re.fullmatch("[0-9a-f]{32}", fid) for fid in fields(original, "FITID"))
     assert analysis["closing_balance"] is None and analysis["account_number"] is None
     assert analysis["reconciliation"]["potential_duplicates"] == 0
     rows = analysis["preview_transactions"]
@@ -320,7 +321,7 @@ def test_reimport_own_multi_account_output_preserves_signed_values_and_native_id
     raw = storage.get_convert_report_path(data.analysis_id, "ofx").read_bytes()
     assert fields(raw.decode(), "ACCTID") == ["000123", "67890"]
     ids = fields(raw.decode(), "FITID")
-    assert len(set(ids[:3])) == 3 and ids[0] == ids[3]
+    assert len(set(ids)) == 4
     reimport = analyze(raw)
     assert [row.statement_account["ofx_source"]["fitid"] for row in reimport.preview_transactions] == ids
     assert [row.statement_account["account_number"] for row in reimport.preview_transactions] == ["000123"] * 3 + ["67890"]

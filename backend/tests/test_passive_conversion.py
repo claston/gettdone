@@ -14,6 +14,7 @@ from tests.ocr_conversion_http_helpers import public_client, worker_case
 from tests.test_btg_summary_statement import btg_summary_pages, generate_native_text_pdf
 from tests.test_itau_terminal_controls import statement
 from tests.test_nov14_recovery_boundaries import pagbank_single_day, sicoob_without_closing
+from tests.test_ofx_identity import NOVEMBER_V2 as FITIDS
 from tests.test_pdf_parser_unicred_columns import build_unicred_columns_pdf
 
 pytestmark = pytest.mark.real_http
@@ -23,14 +24,10 @@ MOVEMENTS = [("03", 35050), ("04", -12030), ("06", -990), ("06", -990), ("19", 2
 DESCRIPTIONS = ("PIX RECEBIDO ALFA", "PAGAMENTO ENERGIA", "TARIFA BANCARIA", "TARIFA BANCARIA",
                 "CREDITO SERVICOS BETA", "PIX ENVIADO GAMA")
 PRINTED_A = (100000, 133500, "2026-11-30")
-# HMAC of the six manually transcribed postings, including tariff occurrences 1 and 2.
-FITIDS = ["OFXS-6F85BE669F32711A", "OFXS-687CE831F7EFA311", "OFXS-BA01FE2B30A55535",
-          "OFXS-515DEF4395C54F12", "OFXS-11E7CB4DFD93943C", "OFXS-2784FC7554D4918D"]
 
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
-    monkeypatch.setenv("OFX_FITID_SECRET", "rel-02-6-1-synthetic")
     monkeypatch.setenv("TEXTRACT_ENABLED", "false")
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
 

@@ -39,7 +39,9 @@ def verify_review(client, analysis, owner, *, context=None):
     assert [(r["source_line"], cents(r["amount"])) for r in rows] == [(3, 4500), (4, -1000)]
     assert rows[1]["date"] == "2026-11-02" and rows[1]["description"] == "TARIFA REVISTA"
     original = read_export(client, identifier, owner, "ofx")
-    assert len(set(original["FITID"])) == 2 and all(fid.startswith("OFXS-") for fid in original["FITID"])
+    # Independent V2 vectors for the Free HTTP request and the PRO batch processor.
+    assert original["FITID"] == ["c76c2c3c5ec2a93c9cebad5c82ce50b6", "98a62b04d9298bb16894bf2b05b9fa34"]
+    assert [r["statement_account"]["ofx_source"]["fitid"] for r in rows] == ["X", "B"]
     path = f"/convert-edits/{identifier}"
     if context:
         path = "/api/pro" + path

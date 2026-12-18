@@ -1252,6 +1252,7 @@ export function Review({
             .map((notice) => notice.text)
             .join(" ")}
           ofxBalanceUnconfirmed={conversion.ofxBalanceUnconfirmed}
+          noActivity={conversion.noActivity && !conversion.transactions.length}
           busy={busy}
           close={() => setFormat(false)}
           formats={evidence?.export.available_formats}

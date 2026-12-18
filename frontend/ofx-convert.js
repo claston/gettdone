@@ -123,11 +123,13 @@
   const downloadCsvBtn = document.getElementById("download-csv-btn");
   const hasDualDownloadButtons = Boolean(downloadOfxBtn && downloadExcelBtn);
   const defaultDownloadBtn = downloadSingleBtn || downloadOfxBtn;
-  const ofxBalanceNotice = document.createElement("p");
+  const ofxBalanceNotice = document.createElement("div");
   ofxBalanceNotice.id = "ofx-balance-notice";
-  ofxBalanceNotice.className = "review-warning-card";
-  ofxBalanceNotice.setAttribute("role", "note");
-  ofxBalanceNotice.textContent = "Não foi possível confirmar o saldo final. Alguns sistemas contábeis podem não aceitar o arquivo OFX sem essa informação. Confira o extrato original ou use Excel ou CSV.";
+  const balanceMessage = document.createElement("p");
+  balanceMessage.className = "review-warning-card";
+  balanceMessage.setAttribute("role", "note");
+  balanceMessage.textContent = "Não foi possível confirmar o saldo final. Alguns sistemas contábeis podem não aceitar o arquivo OFX sem essa informação. Confira o extrato original ou use Excel ou CSV.";
+  ofxBalanceNotice.appendChild(balanceMessage);
   const outputFormat = hasDualDownloadButtons
     ? "ofx"
     : String(document.body.getAttribute("data-output-format") || "ofx")
@@ -136,6 +138,10 @@
       ? "excel"
       : "ofx";
   const ofxButton = downloadOfxBtn || (outputFormat === "ofx" ? downloadSingleBtn : null);
+  const ofxReimportNotice = document.createElement("p");
+  ofxReimportNotice.id = "ofx-reimport-notice";
+  ofxReimportNotice.setAttribute("role", "note");
+  ofxReimportNotice.textContent = "Já importou este período? Atualizamos a identificação dos lançamentos no OFX. Importar o mesmo período novamente pode gerar duplicidades no seu sistema contábil. Confira a conta e as datas antes de importar.";
   const requireAuthAccess = String(document.body.getAttribute("data-require-auth") || "").trim().toLowerCase() === "true";
   const PUBLIC_CONVERT_PATH = "./convert.html";
   const INTERNAL_LOGIN_URL = "./login.html?next=%2Fofx-convert.html&force_auth=1";
@@ -244,7 +250,7 @@
     if (downloadCsvBtn) {
       downloadCsvBtn.disabled = isDisabled;
     }
-    updateOfxBalanceNotice();
+    updateOfxNotices();
     const report = financialDocument(state.analysisSnapshot);
     if (report && !report.export.available_formats.includes("ofx")) {
       if (downloadOfxBtn) downloadOfxBtn.disabled = true;
@@ -252,16 +258,23 @@
     }
   }
 
-  function updateOfxBalanceNotice() {
+  function updateOfxNotices() {
+    if (!ofxButton) return;
     const analysis = state.analysisSnapshot;
     const report = financialDocument(analysis);
-    if (ofxButton && analysis && !report && !isPayablesReport(analysis) && !hasStatementAccounts(analysis) &&
-        optionalBalance(state.closingBalanceOverride) === null) {
-      downloadSection.querySelector(".download-row").before(ofxBalanceNotice);
-      ofxButton.setAttribute("aria-describedby", ofxBalanceNotice.id);
-    } else if (ofxBalanceNotice.isConnected) {
-      ofxBalanceNotice.remove();
-      ofxButton?.removeAttribute("aria-describedby");
+    const showBalance = analysis && !report && !isPayablesReport(analysis) && !hasStatementAccounts(analysis) &&
+      optionalBalance(state.closingBalanceOverride) === null;
+    const showReimport = analysis && (report ? report.export.available_formats.includes("ofx") :
+      state.previewRows.length > 0 || (!isNoActivityStatement(analysis) && analysis.transactions_total > 0));
+    ofxReimportNotice.remove();
+    ofxBalanceNotice.remove();
+    if (showBalance && showReimport) ofxBalanceNotice.appendChild(ofxReimportNotice);
+    const notice = showBalance ? ofxBalanceNotice : showReimport ? ofxReimportNotice : null;
+    if (notice) {
+      downloadSection.querySelector(".download-row").before(notice);
+      ofxButton.setAttribute("aria-describedby", notice.id);
+    } else {
+      ofxButton.removeAttribute("aria-describedby");
     }
   }
 
@@ -3649,7 +3662,7 @@
     state.closingBalanceOverride = parsed;
     state.closingBalanceManuallyEdited = true;
     state.pendingSettings.closing_balance = roundMoney(parsed);
-    updateOfxBalanceNotice();
+    updateOfxNotices();
     target.value = toMoneyInputValue(parsed);
     persistCurrentViewState();
     setStatus("Saldo final atualizado para o próximo download OFX.", "success");

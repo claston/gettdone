@@ -39,6 +39,8 @@ it.each([
       screen.getByRole("button", { name: "Baixar" }),
     );
     expect(download).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "OFX" })).toHaveAccessibleDescription(/duplicidades/);
+    expect(screen.getByRole("button", { name: "CSV" })).not.toHaveAccessibleDescription(/duplicidades/);
     fireEvent.click(screen.getByRole("button", { name: label }));
     expect(download).toHaveBeenCalledWith(
       `/convert-report/analysis?format=${format}&expected_version=7`,
@@ -64,9 +66,19 @@ it("offers only supported formats for financial reports", () => {
   expect(
     screen.queryByRole("button", { name: "OFX" }),
   ).not.toBeInTheDocument();
+  expect(screen.queryByText(/duplicidades/)).not.toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: "CSV" }),
   ).toBeEnabled();
+});
+
+it("omits the reimport notice for an empty statement", () => {
+  render(
+    <DocumentDownload conversion={{ ...conversion, noActivity: true }} disabled={false} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Baixar" }));
+  expect(screen.getByRole("button", { name: "OFX" })).toBeEnabled();
+  expect(screen.queryByText(/duplicidades/)).not.toBeInTheDocument();
 });
 
 it("keeps the dialog available for retry when download fails", async () => {

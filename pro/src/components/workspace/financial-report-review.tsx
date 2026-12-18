@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
+import { ofxReimportNotice } from "@/domain/review-warnings";
 import type { FinancialDocument } from "@/domain/workspace";
 import { formatCurrency } from "@/domain/workspace";
 
@@ -95,6 +96,7 @@ export function FinancialReportReview({
   const dateLabel = titleReport
     ? (titleDateLabels[titleDateRole ?? ""] ?? "Data informada")
     : "Data";
+  const reimportId = useId();
   const canExportOfx =
     !!base && report.export.available_formats.includes("ofx");
   return (
@@ -184,8 +186,12 @@ export function FinancialReportReview({
               ),
             )}
           </div>
+          <small id={reimportId} className="ofx-reimport-note">
+            {ofxReimportNotice}
+          </small>
           {account.every(Boolean) && (
             <a
+              aria-describedby={reimportId}
               className="secondary-button"
               href={downloadUrl(base, "ofx", account)}
               download

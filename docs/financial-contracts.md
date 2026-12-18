@@ -26,6 +26,8 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **Produto** — Preserve repetições legítimas e páginas de cada bloco. Lacunas exigem revisão, sem afirmar continuidade.
 
+**Identidade sintética** — A [decisão V2](rel-02-6-5-1-identidade.md) numera ocorrências desde 1 na ordem ativa de cada combinação de conta publicada, moeda, dia, valor assinado e histórico normalizado, inclusive entre blocos. Um recorte que separe duas tarifas iguais pode reutilizar o primeiro ID. Nunca descarte linhas por essa coincidência. O FITID não serve como chave de incorporação em CF-12.
+
 **OFX nativo** — A [REL-02.6.3](rel-02-6-3-evidencias.md) consolida substituições e exclusões pela identidade bancária dentro do arquivo antes da normalização. Referências ambíguas ou sem original impedem a conversão. Veja os [testes do leitor](../backend/tests/test_ofx_corrections.py) e a [revisão e reimportação em HTTP](../backend/tests/test_ofx_corrections_http.py) para CF-07, CF-08 e CF-11.
 
 **Contas e moedas** — A [REL-02.6.4](rel-02-6-4-evidencias.md) vincula lançamentos e controles ao extrato de origem antes da conciliação. O FITID recebido é evidência por conta. A exportação segue usando o sintético. Veja os [testes de isolamento](../backend/tests/test_ofx_accounts.py) para CF-01, CF-05, CF-07, CF-08, CF-10 e CF-11. A moeda original de uma compra já convertida pelo emissor não altera a de contabilização. Totais em várias moedas exigem uma evolução independente.
@@ -114,7 +116,9 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **Data do saldo** — A [REL-02.5](rel-02-5-dtasof.md) vincula `DTASOF` ao fechamento efetivamente publicado. [`_closing_date`](../backend/app/application/export_artifact_service.py) verifica origem, escopo e valor. Sem data comprovada, inclusive para fechamento manual, [`_resolve_ledger_asof`](../backend/app/application/ofx_writer.py) usa a maior data dos movimentos ativos exportados apenas por compatibilidade. Sem ambas as datas, omite o agregado. Confira os [cenários de referência](../backend/tests/test_ledger_reference_date.py).
 
-**Pendente** — Política de `FITID` após edição. O histórico participa da geração em [`build_stable_fit_id`](../backend/app/application/ofx_identity.py). Os [testes do escritor](../backend/tests/test_ofx_writer.py) cobrem repetição e releitura interna, sem certificar conformidade estrutural externa.
+**FITID e revisão** — Em CF-07 e CF-08, republicar com a mesma chave financeira e ocorrência recupera o [FITID V2](../backend/app/application/ofx_identity.py). Alterar conta, moeda, dia, valor ou histórico normalizado muda a chave e pode renumerar repetições. Documento editável, saldos e anotações ficam fora. Em CF-09, consultar um arquivo já gerado pode devolver a versão anterior. É proibido usar segredos de autenticação para gerar identidade financeira. Veja os [vetores, recortes e ciclos de reimportação](../backend/tests/test_ofx_identity.py) e [limites de compatibilidade](rel-02-6-5-1-identidade.md).
+
+**Mudanças de extração** — Uma nova leitura do mesmo documento pode mudar a agência, conta, moeda ou descrição normalizada. Mesmo sem alteração na fórmula V2, uma correção de escopo pode renumerar todos os lançamentos da conta. Uma correção de histórico pode afetar a linha e as classes de repetição envolvidas. Confira os [testes de caracterização](../backend/tests/test_ofx_identity.py) e o [aceite restrito da transição](rel-02-6-5-1-evidencias.md#aceite-v2). Free e PRO avisam sobre duplicação antes de baixar OFX. Nunca deduza que o cliente já importou um período.
 
 ## CF-12 Incorporação
 

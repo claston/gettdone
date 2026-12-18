@@ -2,7 +2,27 @@ from datetime import datetime
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
-from app.application.ofx_identity import build_fit_id_sequence
+from app.application.ofx_identity import FitIdScope, build_fit_id_sequence, transaction_key
+
+
+def _posted_amount(transaction: NormalizedTransaction) -> str:
+    return f"{transaction.amount:.2f}"
+
+
+def published_fit_ids(transactions: list[NormalizedTransaction], account: FitIdScope) -> list[str]:
+    # Use exactly the existing TRNAMT projection, even for inputs with fractional cents.
+    return build_fit_id_sequence(transaction_key(row, account, posted_amount=_posted_amount(row)) for row in transactions)
+
+
+def published_scope(*, native_scope, bank_id, bank_branch, account_number, currency, card):
+    if native_scope is not None:
+        return FitIdScope.from_native(native_scope)
+    number = _normalize_numeric_identifier(account_number, fallback="000000")
+    currency = currency if currency in {"BRL", "USD"} else None
+    if card:
+        return FitIdScope("CCACCTFROM", account_number=number, currency=currency)
+    return FitIdScope("BANKACCTFROM", _normalize_numeric_identifier(bank_id, fallback="000"),
+                      _normalize_numeric_identifier(bank_branch, fallback="0001"), number, "CHECKING", currency=currency)
 
 
 def build_ofx_statement(
@@ -64,9 +84,8 @@ def build_ofx_statement(
             "  </BANKMSGSRSV1>",
         ]
 
-    normalized_branch = _normalize_numeric_identifier(bank_branch, fallback="0001")
-    normalized_account = _normalize_numeric_identifier(account_number, fallback="000000")
-    normalized_bank_id = _normalize_numeric_identifier(bank_id, fallback="000")
+    account = published_scope(native_scope=native_scope, bank_id=bank_id, bank_branch=bank_branch,
+                              account_number=account_number, currency=currency, card=is_credit_card_statement)
 
     lines = [
         "OFXHEADER:100",
@@ -82,20 +101,20 @@ def build_ofx_statement(
         "<OFX>",
         *_institution_lines(native_scope),
         *message_open_lines,
-        *([f"        <CURDEF>{_escape_ofx_text(currency)}"] if currency and (native_scope or currency in {"BRL", "USD"}) else []),
+        *([f"        <CURDEF>{_escape_ofx_text(currency)}"] if account.currency else []),
         *(
             _native_account_lines(native_scope) if native_scope else
             [
                 "        <CCACCTFROM>",
-                f"          <ACCTID>{normalized_account}",
+                f"          <ACCTID>{account.account_number}",
                 "        </CCACCTFROM>",
             ]
             if is_credit_card_statement
             else [
                 "        <BANKACCTFROM>",
-                f"          <BANKID>{normalized_bank_id}",
-                f"          <BRANCHID>{normalized_branch}",
-                f"          <ACCTID>{normalized_account}",
+                f"          <BANKID>{account.bank_code}",
+                f"          <BRANCHID>{account.bank_branch}",
+                f"          <ACCTID>{account.account_number}",
                 "          <ACCTTYPE>CHECKING",
                 "        </BANKACCTFROM>",
             ]
@@ -116,7 +135,7 @@ def build_ofx_statement(
             raise ValueError('Invalid statement period')
         period_end = end.strftime('%Y%m%d000000')
         lines.extend([f"          <DTSTART>{start.strftime('%Y%m%d000000')}", f'          <DTEND>{period_end}'])
-    fit_ids = build_fit_id_sequence(transactions) if fit_ids is None else fit_ids
+    fit_ids = published_fit_ids(transactions, account) if fit_ids is None else fit_ids
     for transaction, fit_id in zip(transactions, fit_ids, strict=True):
         reference_lines, memo = _document_reference(transaction)
         source = (transaction.statement_account or {}).get("ofx_source") or {}
@@ -128,7 +147,7 @@ def build_ofx_statement(
                 "          <STMTTRN>",
                 f"            <TRNTYPE>{_transaction_type_tag(transaction.type)}",
                 f"            <DTPOSTED>{_escape_ofx_text(posted)}",
-                f"            <TRNAMT>{transaction.amount:.2f}",
+                f"            <TRNAMT>{_posted_amount(transaction)}",
                 f"            <FITID>{fit_id}",
                 *reference_lines,
                 f"            <NAME>{_escape_ofx_text(transaction.description)}",

@@ -41,7 +41,7 @@ def test_public_module_can_be_imported_first(module: str) -> None:
 
 @pytest.mark.parametrize(
     "module",
-    ["app.application.parsers.csv", "app.application.conversion.identity"],
+    ["app.application.parsers.csv", "app.application.conversion.identity", "app.application.ofx_identity"],
 )
 def test_leaf_import_does_not_initialize_unrelated_services(module: str) -> None:
     _run_in_fresh_process(
@@ -52,6 +52,27 @@ def test_leaf_import_does_not_initialize_unrelated_services(module: str) -> None
         "'app.application.conversion.sqs_conversion_queue'}; "
         "assert not forbidden.intersection(sys.modules), forbidden.intersection(sys.modules)"
     )
+
+
+@pytest.mark.parametrize("legacy,token", [(None, None), ("synthetic-worker", "synthetic-a"), (None, "synthetic-api")])
+def test_fitid_is_an_isolated_reproducible_leaf(legacy, token, monkeypatch):
+    for name, value in (("OFX_FITID_SECRET", legacy), ("ACCESS_CONTROL_TOKEN_SECRET", token)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    _run_in_fresh_process("""
+import sys
+from app.application.ofx_identity import FitIdScope, build_stable_fit_id
+from app.application.models import NormalizedTransaction
+from decimal import Decimal
+forbidden = ('app.adapters', 'app.dependencies', 'app.workers', 'app.application.access_control',
+             'app.application.storage', 'app.application.auth', 'boto3', 'fastapi', 'psycopg')
+row = NormalizedTransaction('2026-11-06', 'A & B - 01', Decimal('90071992547409.93'), 'inflow')
+scope = FitIdScope('CCACCTFROM', account_number='Ω|00', fid='055', currency='EUR')
+assert build_stable_fit_id(row, scope=scope) == 'f1a2b52edf5ddfba1661c5695fd2a983'
+assert not [m for m in sys.modules if m.startswith(forbidden)]
+""")
 
 
 def test_package_exports_keep_the_existing_class_identity() -> None:
