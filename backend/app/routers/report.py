@@ -1,9 +1,11 @@
+import json
 import logging
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BeforeValidator
 
 from app.application import (
     AccessControlService,
@@ -21,6 +23,7 @@ from app.application.conversion.conversion_runtime_config import (
 )
 from app.application.conversion_feedback import save_feedback
 from app.application.errors import InvalidFileContentError
+from app.application.normalization.money import money_float
 from app.dependencies import (
     get_access_control_service,
     get_async_conversion_report_service,
@@ -237,12 +240,19 @@ def get_reconcile_report(
     return FileResponse(path=report_path, media_type=media_type, filename=filename)
 
 
+def _checked_balance(value):
+    try:
+        return money_float(value) if value is not None else None
+    except InvalidFileContentError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.get("/convert-report/{processing_id}", response_model=None)
 def get_convert_report(
     processing_id: str,
     file_format: Literal["ofx", "csv", "xlsx"] = Query(default="ofx", alias="format"),
     expected_version: int | None = Query(default=None, ge=1),
-    closing_balance: float | None = Query(default=None),
+    closing_balance: Annotated[float | None, Query(), BeforeValidator(_checked_balance)] = None,
     bank_branch: str | None = Query(default=None),
     account_number: str | None = Query(default=None),
     bank_code: str | None = Query(default=None),
@@ -343,7 +353,32 @@ def get_convert_report(
     )
 
 
-@router.post("/convert-edits/{processing_id}", response_model=ConvertEditsResponse, response_model_exclude_unset=True)
+async def validate_edit_amounts(request: Request):
+    # The framework decodes JSON numbers as floats before model validation.
+    # Check the original tokens too, including values sent as numeric strings.
+    if not (raw := await request.body()):
+        return
+    try:
+        body = json.loads(raw, parse_float=str, parse_int=str)
+    except (UnicodeError, json.JSONDecodeError):
+        return  # Leave invalid request bodies to FastAPI's normal validation.
+    try:
+        if not isinstance(body, dict):
+            return
+        for key in ("opening_balance", "closing_balance"):
+            if body.get(key) is not None:
+                money_float(body[key])
+        if isinstance(body.get("edits"), list):
+            for edit in body["edits"]:
+                for key in ("credit", "debit"):
+                    if isinstance(edit, dict) and edit.get(key) is not None:
+                        money_float(edit[key])
+    except InvalidFileContentError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/convert-edits/{processing_id}", response_model=ConvertEditsResponse, response_model_exclude_unset=True,
+             dependencies=[Depends(validate_edit_amounts)])
 @router.get("/convert-edits/{processing_id}/operations/{operation_id}",
             response_model=ConvertEditsResponse, response_model_exclude_unset=True)
 @router.get(
@@ -355,7 +390,7 @@ def get_convert_report(
     "/api/pro/convert-edits/{processing_id}",
     response_model=ConvertEditsResponse,
     response_model_exclude_unset=True,
-    dependencies=[Depends(require_pro_browser_request)],
+    dependencies=[Depends(require_pro_browser_request), Depends(validate_edit_amounts)],
 )
 def apply_convert_edits(
     processing_id: str,

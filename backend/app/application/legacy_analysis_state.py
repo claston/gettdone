@@ -7,6 +7,7 @@ from dataclasses import asdict
 from app.application.balance_checks import parse_balance_check
 from app.application.models import AnalysisData, BeforeAfterRow, TransactionRow
 from app.application.normalization.balance import calculate_running_balances, opening_from_posting
+from app.application.normalization.money import money_float
 from app.application.review_balances import batch_balance_projection
 from app.application.source_regions import parse_source_regions
 from app.application.structured_conversion import build_structured_conversion_result_from_analysis_data
@@ -35,9 +36,9 @@ class LegacyAnalysisState:
     ) -> dict[str, float | str]:
         normalized: dict[str, float | str] = {}
         if opening_balance is not None:
-            normalized["opening_balance"] = float(opening_balance)
+            normalized["opening_balance"] = money_float(opening_balance)
         if closing_balance is not None:
-            normalized["closing_balance"] = float(closing_balance)
+            normalized["closing_balance"] = money_float(closing_balance)
         branch = str(bank_branch or "").strip()
         if branch:
             normalized["bank_branch"] = branch
@@ -55,11 +56,11 @@ class LegacyAnalysisState:
         opening_raw = content.get("convert_opening_balance")
         if opening_raw is None and empty_statement:
             opening_raw = content.get("opening_balance")
-        opening_balance = float(opening_raw) if opening_raw is not None else None
+        opening_balance = money_float(opening_raw) if opening_raw is not None else None
         closing_raw = content.get("convert_closing_balance")
         if closing_raw is None and empty_statement:
             closing_raw = content.get("closing_balance")
-        closing_balance = float(closing_raw) if closing_raw is not None else None
+        closing_balance = money_float(closing_raw) if closing_raw is not None else None
         preserve_bank_metadata = (content.get("file_type") == "ofx"
                                   or content.get("file_type") == "pdf" and content.get("financial_document") is None)
         source = content if preserve_bank_metadata or empty_statement else {}
@@ -107,7 +108,7 @@ class LegacyAnalysisState:
                     description=str(item.get("description") or ""),
                     document_number=item.get("document_number") if isinstance(item.get("document_number"), str) else None,
                     document_reference_type=item.get("document_reference_type"),
-                    amount=float(item.get("amount") or 0.0),
+                    amount=money_float(item.get("amount") or 0.0),
                     category=str(item.get("category") or "Outros"),
                     reconciliation_status=str(item.get("reconciliation_status") or "unmatched"),
                     source_page=item.get("source_page") if isinstance(item.get("source_page"), int) else None,
@@ -280,15 +281,13 @@ class LegacyAnalysisState:
 
 
     def _build_amount_from_credit_debit(self, credit_raw: object, debit_raw: object) -> float:
-        credit = None if credit_raw is None else float(credit_raw)
-        debit = None if debit_raw is None else float(debit_raw)
+        credit = None if credit_raw is None else money_float(credit_raw)
+        debit = None if debit_raw is None else money_float(debit_raw)
         has_credit = credit is not None and credit > 0
         has_debit = debit is not None and debit > 0
         if has_credit == has_debit:
             raise ValueError("Provide only one of credit or debit.")
-        if has_credit:
-            return round(float(credit), 2)
-        return -round(abs(float(debit)), 2)
+        return credit if has_credit else -debit
 
 
     def _resolve_balance_bounds(

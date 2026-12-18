@@ -7,9 +7,8 @@ from html import unescape
 from app.application.bank_catalog import load_bank_catalog, normalize_bank_code
 from app.application.errors import InvalidFileContentError
 from app.application.models import CanonicalTransaction, NormalizedTransaction
-from app.application.normalization.amount import parse_amount
 from app.application.ofx_identity import FitIdScope, transaction_key
-from app.application.parsers.ofx_corrections import CORRECTION_ERROR, CORRECTION_TAG
+from app.application.parsers.ofx_corrections import CORRECTION_ERROR, CORRECTION_TAG, Entry
 from app.application.parsers.ofx_statements import read_statements, transaction_currency
 
 
@@ -75,7 +74,7 @@ def parse_ofx_document(raw_bytes: bytes) -> tuple[list[NormalizedTransaction], l
     occurrences = Counter() if not corrected and " | Documento: " in text else None
     for entry in entries:
         try:
-            row = _parse_transaction(entry.block)
+            row = _parse_transaction(entry)
         except InvalidFileContentError as exc:
             if corrected:
                 raise InvalidFileContentError(CORRECTION_ERROR) from exc
@@ -85,7 +84,8 @@ def parse_ofx_document(raw_bytes: bytes) -> tuple[list[NormalizedTransaction], l
         if occurrences is not None:
             row = _recover_document(row, entry, scopes[entry.block_index], occurrences)
         references = {"fitid": entry.fitid, "correctfitid": entry.target, "correctaction": entry.action}
-        for tag in ("CHECKNUM", "REFNUM", "SRVRTID", "DTPOSTED"):
+        references["dtposted"] = entry.posted
+        for tag in ("CHECKNUM", "REFNUM", "SRVRTID"):
             value = _extract_optional_tag(entry.block, tag)
             if value:
                 references[tag.lower()] = unescape(value)
@@ -118,18 +118,19 @@ def _recover_document(row, entry, scope, occurrences):
     return row
 
 
-def _parse_transaction(block: str) -> NormalizedTransaction:
-    date_raw = _extract_required_tag(block, "DTPOSTED")
-    amount_raw = _extract_required_tag(block, "TRNAMT")
+def _parse_transaction(entry: Entry) -> NormalizedTransaction:
+    block = entry.block
+    if not entry.posted or entry.amount is None:
+        raise InvalidFileContentError("Missing posting date or amount.")
     description_raw = _extract_optional_tag(block, "MEMO") or _extract_optional_tag(block, "NAME")
     if not description_raw:
         raise InvalidFileContentError("OFX transaction is missing MEMO/NAME.")
     # OFX 11.4.4.1 assigns the sign to TRNAMT, including replacements.
-    amount = parse_amount(amount_raw)
+    amount = entry.amount
     document_tag = "REFNUM" if _extract_optional_tag(block, "REFNUM") else "CHECKNUM"
     document = _extract_optional_tag(block, document_tag)
     return NormalizedTransaction(
-        date=_parse_ofx_date(date_raw),
+        date=_parse_ofx_date(entry.posted),
         description=unescape(description_raw.strip()),
         amount=amount,
         type="inflow" if amount >= 0 else "outflow",
@@ -145,13 +146,6 @@ def _decode_ofx_bytes(raw_bytes: bytes) -> str:
         except UnicodeDecodeError:
             continue
     raise InvalidFileContentError("Unable to decode OFX bytes.")
-
-
-def _extract_required_tag(block: str, tag: str) -> str:
-    value = _extract_optional_tag(block, tag)
-    if not value:
-        raise InvalidFileContentError(f"OFX transaction is missing '{tag}'.")
-    return value
 
 
 def _extract_optional_tag(block: str, tag: str) -> str | None:

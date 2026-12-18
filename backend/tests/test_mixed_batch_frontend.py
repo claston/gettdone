@@ -91,6 +91,9 @@ rows()[0].children[1].events.click();
 assert.deepEqual(opened, [ready.result]);
 """,
         "mixed_feedback": """
+for (const code of ['MonetaryPrecisionError', 'ConflictingPostingError']) {
+  assert.equal(batchFailureMessage({...failed, error_code: code, error_message: 'Confira o extrato.'}), 'Confira o extrato.');
+}
 renderBatchResults([ready, {...failed, error_code: 'fiscal_invoice'},
   {...failed, error_code: 'InternalError', error_message: 'SECRET diagnostic'}]);
 assert.equal(rows()[0].children[1].textContent, 'Revisar');

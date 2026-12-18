@@ -22,6 +22,7 @@ from app.application.document_type_classifier import (
 from app.application.errors import InvalidFileContentError
 from app.application.financial_event_projection import event_amount, event_date
 from app.application.models import AnalysisData, BeforeAfterRow, NormalizedTransaction, TransactionRow
+from app.application.normalization.money import monetary_totals
 from app.application.normalization.transaction_normalizer import normalize_transactions as default_normalize_transactions
 from app.application.parsers.ofx_corrections import CORRECTION_ERROR
 from app.application.parsers.pdf.grouped_controls import project_grouped_balances
@@ -348,9 +349,7 @@ class ConversionPipeline:
                 preview_rows[index].statement_account = deepcopy(scope)
                 report_rows[index].statement_account = deepcopy(scope)
 
-        total_inflows = round(sum(item.amount for item in transactions if item.amount > 0), 2)
-        total_outflows = round(sum(item.amount for item in transactions if item.amount < 0), 2)
-        net_total = round(total_inflows + total_outflows, 2)
+        total_inflows, total_outflows, net_total = monetary_totals(transactions)
         closing_balance = self.resolve_closing_balance(
             preview_rows,
             opening_balance,

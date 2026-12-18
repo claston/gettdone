@@ -6,6 +6,7 @@ from json import dumps
 
 from app.application.balance_checks import parse_balance_check, statement_balance_check
 from app.application.normalization.balance import calculate_running_balances, resolve_descending_running_balance
+from app.application.normalization.money import money_float
 from app.application.ofx_writer import format_ofx_date
 from app.application.parsers.ofx_statements import ofx_instant
 from app.application.pdf_review_guidance import review_metrics
@@ -37,9 +38,9 @@ def review_account_block(part, before, after):
     reviewed = net(after)
     part["original_movements"] = baseline
     review = {
-        "original_net": float(original) if original is not None else None,
-        "reviewed_net": float(reviewed),
-        "net_change": float(reviewed - Decimal(str(original))) if original is not None else None,
+        "original_net": money_float(original) if original is not None else None,
+        "reviewed_net": money_float(reviewed),
+        "net_change": money_float(reviewed - Decimal(str(original))) if original is not None else None,
     }
     if not scope.get("ofx_native"):
         # Printed dates include both days, unlike the OFX search interval.

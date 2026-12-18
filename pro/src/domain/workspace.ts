@@ -296,9 +296,16 @@ function isValidDate(value: string): boolean {
 
 export function parseBrazilianCurrency(value: string): number | null {
   if (!value.trim()) return null;
-  const normalized = value.replace(/\./g, "").replace(",", ".");
-  if (!/^-?\d+(\.\d{1,2})?$/.test(normalized)) return Number.NaN;
-  return Number(normalized);
+  const match = /^(-?)(\d+|\d{1,3}(?:\.\d{3})+)(?:,(\d{1,2})0*)?$/.exec(
+    value.trim(),
+  );
+  if (!match) return Number.NaN;
+  const units = match[2].replace(/\./g, "").replace(/^0+(?=\d)/, "");
+  const expected = units + "." + (match[3] || "").padEnd(2, "0");
+  const parsed = Number(expected);
+  if (!Number.isFinite(parsed) || parsed.toFixed(2) !== expected)
+    return Number.NaN;
+  return match[1] ? -parsed : parsed;
 }
 
 export function validateTransactionField(

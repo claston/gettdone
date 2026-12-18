@@ -3,12 +3,13 @@ import hashlib
 import json
 import re
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
 
 from app.application.errors import InvalidFileContentError
+from app.application.normalization.money import MonetaryPrecisionError, money_float
 from app.application.parsers.ofx_corrections import (
     CORRECTION_ERROR,
     CORRECTION_TAG,
+    ConflictingPostingError,
     Entry,
     consolidated_entries,
     field_value,
@@ -85,11 +86,8 @@ def _balance(block):
     asof = field_value(block, "DTASOF", required=True)
     ofx_instant(asof)
     if not re.fullmatch(r"[+-]?\d{1,16}(?:[.,]\d+)?", raw):
-        raise InvalidFileContentError(SCOPE_ERROR)
-    amount = Decimal(raw.replace(",", "."))
-    if amount != amount.quantize(Decimal("0.01")) or Decimal(str(float(amount))) != amount:
-        raise InvalidFileContentError(SCOPE_ERROR)
-    return {"amount": float(amount), "asof": asof}
+        raise MonetaryPrecisionError
+    return {"amount": money_float(raw.replace(",", ".")), "asof": asof}
 
 
 def _scope(index, fields, institution, strict):
@@ -125,6 +123,8 @@ def read_statements(text: str) -> tuple[list[dict], list[Entry]]:
     corrections = bool(CORRECTION_TAG.search(text))
     try:
         return _read(text, corrections)
+    except (MonetaryPrecisionError, ConflictingPostingError):
+        raise
     except InvalidFileContentError as exc:
         raise InvalidFileContentError(CORRECTION_ERROR if corrections else SCOPE_ERROR) from exc
 

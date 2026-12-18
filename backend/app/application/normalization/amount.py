@@ -1,11 +1,13 @@
 import re
 
 from app.application.errors import InvalidFileContentError
+from app.application.normalization.money import MonetaryPrecisionError, money_float
 
 
 def parse_amount(raw: object) -> float:
-    original = raw
     value = str(raw).strip().replace("\u2212", "-")
+    if re.fullmatch(r"[+-]?(?:inf(?:inity)?|s?nan|\d+(?:[.,]\d+)?e[+-]?\d+)", value, re.I):
+        raise MonetaryPrecisionError
     value = re.sub(r"(?i)(?:US|R)\$", "", value)
     value = re.sub(r"[^\d,.\-+()\s]", "", value)
     negative = value.startswith("(") and value.endswith(")")
@@ -26,10 +28,9 @@ def parse_amount(raw: object) -> float:
 
     value = _normalize_numeric_separators(value)
 
-    try:
-        parsed = float(value)
-    except ValueError as exc:
-        raise InvalidFileContentError(f"Invalid amount value: {original!r}.") from exc
+    if not value:
+        raise InvalidFileContentError("Invalid amount value.")
+    parsed = money_float(value)
 
     if negative and parsed > 0:
         return -parsed

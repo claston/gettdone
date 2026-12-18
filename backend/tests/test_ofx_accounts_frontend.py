@@ -15,6 +15,7 @@ def test_free_never_renders_foreign_amounts_as_brl():
     source = (Path(__file__).resolve().parents[2] / "frontend/ofx-convert.js").read_text(encoding="utf-8")
     functions = []
     for name in ("formatCurrency", "accountLabel", "ofxReviewNotice", "renderAccountKpis", "escapeAttr", "roundMoney",
+                 "parseMoneyInput", "parsePtBrMoney", "buildPatchFromHistoryRow",
                  "buildDerivedSummaryFromRows", "isOpeningBalanceRow", "normalizeTextToken"):
         match = re.search(r"(?m)^  function " + name + r"\(", source)
         end = source.index("\n  }", match.end()) + len("\n  }")
@@ -23,6 +24,18 @@ def test_free_never_renders_foreign_amounts_as_brl():
 const assert = require('node:assert/strict');
 const state = {previewRows: []}, kpis = {};
 const buildReviewWarningsMarkup = () => "";
+for (const parse of [parseMoneyInput, parsePtBrMoney]) {
+  assert.equal(parse("100,100"), 100.10);
+  assert.equal(parse("1.234,56"), 1234.56);
+  assert.equal(parse("0,00"), 0);
+  for (const raw of ["2,675", "0,004", "90071992547409,93", "1,0000000000000000001"]) {
+    assert.equal(parse(raw), null);
+  }
+}
+assert.equal(parseMoneyInput("2.675"), null);
+assert.equal(parsePtBrMoney("-0,01"), -0.01);
+assert.equal(buildPatchFromHistoryRow("A", {amount:-0.01}).debit, 0.01);
+assert.equal(buildDerivedSummaryFromRows([{amount:70000000000000}, {amount:0.01}, {amount:-70000000000000}]).netTotal, 0.01);
 for (const currency of ['USD', 'EUR', 'BRL']) {
   const scope = {ofx_native: true, bank_code: '033', account_number: '0001', currency,
     closing_balance: 0, ledger_asof: '20261130', block_id: 'A'};

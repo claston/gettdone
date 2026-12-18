@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
 from app.application.ofx_identity import build_stable_fit_id
 from app.application.ofx_writer import build_ofx_statement
@@ -76,8 +77,9 @@ def test_neutral_representation_and_financial_changes():
 def test_exact_decimal_and_published_precision_are_distinct_boundaries():
     assert build_stable_fit_id(replace(FEE, amount=Decimal("-1.001"))) != build_stable_fit_id(
         replace(FEE, amount=Decimal("-1.002")))
-    # Legacy input is a float. Its wire value is the financial observation on reimport.
-    text = build_ofx_statement([replace(FEE, amount=-2.675)], **ACCOUNT)
+    with pytest.raises(InvalidFileContentError, match="centavos"):
+        build_ofx_statement([replace(FEE, amount=-2.675)], **ACCOUNT)
+    text = build_ofx_statement([replace(FEE, amount=-2.67)], **ACCOUNT)
     assert "<TRNAMT>-2.67\n" in text
     assert ids(build_ofx_statement(parse_ofx_transactions(text.encode()))) == ids(text)
 

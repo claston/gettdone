@@ -2,15 +2,16 @@ from datetime import datetime
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
+from app.application.normalization.money import money_float
 from app.application.ofx_identity import FitIdScope, build_fit_id_sequence, transaction_key
 
 
 def _posted_amount(transaction: NormalizedTransaction) -> str:
-    return f"{transaction.amount:.2f}"
+    return f"{money_float(transaction.amount):.2f}"
 
 
 def published_fit_ids(transactions: list[NormalizedTransaction], account: FitIdScope) -> list[str]:
-    # Use exactly the existing TRNAMT projection, even for inputs with fractional cents.
+    # Use the same checked TRNAMT projection for identity and publication.
     return build_fit_id_sequence(transaction_key(row, account, posted_amount=_posted_amount(row)) for row in transactions)
 
 
@@ -169,7 +170,7 @@ def build_ofx_statement(
     if asof:
         ledger_lines = [
             "        <LEDGERBAL>",
-            f"          <BALAMT>{float(closing_balance):.2f}",
+            f"          <BALAMT>{money_float(closing_balance):.2f}",
             f"          <DTASOF>{asof}",
             "        </LEDGERBAL>",
         ]
@@ -206,7 +207,7 @@ def _native_balance_lines(scope):
     for tag, amount, asof in (("LEDGERBAL", scope["closing_balance"], scope["ledger_asof"]),
                               ("AVAILBAL", available.get("amount"), available.get("asof"))):
         if amount is not None and asof:
-            lines.extend([f"        <{tag}>", f"          <BALAMT>{amount:.2f}",
+            lines.extend([f"        <{tag}>", f"          <BALAMT>{money_float(amount):.2f}",
                           f"          <DTASOF>{_escape_ofx_text(asof)}", f"        </{tag}>"])
     return lines
 
