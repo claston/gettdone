@@ -78,6 +78,8 @@ interface ApiTransaction {
 
 const publicFailureCodes = new Set([
   "InvalidFileContentError",
+  "MonetaryPrecisionError",
+  "ConflictingPostingError",
   "PdfFinancialValidationError",
   "OcrFinancialAmbiguityError",
   "UnsupportedDocumentContentError",

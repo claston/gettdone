@@ -3057,6 +3057,7 @@
     if (isFiscalBatchJob(job)) return "Nota fiscal identificada. No PRO, selecione a empresa e importe a nota na gestão fiscal, quando habilitada.";
     if (job.error_code === "upload_failed") return "O envio deste arquivo falhou. Selecione-o novamente para enviar.";
     const publicCodes = ["InvalidFileContentError", "PdfFinancialValidationError", "OcrFinancialAmbiguityError",
+      "MonetaryPrecisionError", "ConflictingPostingError",
       "UnsupportedDocumentContentError", "CrossPageTransactionSplitError", "invalid_pdf_content", "insufficient_text",
       "pages_limit_exceeded", "quota_exceeded", "password_protected_pdf", "file_too_large", "unsupported_document_type",
       "unsupported_type", "cross_page_transaction_split", "ocr_service_unavailable"];

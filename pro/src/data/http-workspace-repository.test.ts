@@ -105,6 +105,12 @@ describe("documentos e lotes já abertos", () => {
   );
 
   it.each([
+    ["MonetaryPrecisionError", "Confira os centavos.", "Confira os centavos."],
+    [
+      "ConflictingPostingError",
+      "Confira a data e o valor.",
+      "Confira a data e o valor.",
+    ],
     [
       "PdfFinancialValidationError",
       "Confira o saldo na página 2.",
@@ -577,7 +583,10 @@ it("mantém saldo desconhecido na revisão sem gravar nem recuperar um valor obs
   const repository = createHttpWorkspaceRepository({ apiUrl: "/", fetcher });
   const [conversion] = (await repository.getBatch("batch-real")).conversions;
   expect(conversion.ofxBalanceUnconfirmed).toBe(true);
-  expect(conversion.transactions.map((row) => row.balance)).toEqual([null, null]);
+  expect(conversion.transactions.map((row) => row.balance)).toEqual([
+    null,
+    null,
+  ]);
   fetcher.mockClear();
   const saved = await repository.saveTransactions(
     conversion.id,
