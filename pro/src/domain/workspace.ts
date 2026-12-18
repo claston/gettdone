@@ -29,6 +29,10 @@ export interface Transaction {
     periodStart?: string;
     ofxReview?: {
       netChange?: number | null;
+      printed?: boolean;
+      closing?: number | null;
+      calculated?: number;
+      difference?: number;
       outsideStart?: boolean;
       outsideEnd?: boolean;
       hasBalances?: boolean;

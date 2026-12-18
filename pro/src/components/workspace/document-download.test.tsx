@@ -150,6 +150,37 @@ it("keeps OFX requiring a destination account in the report's account flow", () 
   expect(screen.getByText(/informe a conta de destino/)).toBeVisible();
 });
 
+it("distingue o saldo calculado do impresso no PDF multiconta antes de baixar", () => {
+  const source = {
+    bank_branch: "0017",
+    account_number: "12345-6",
+    block_id: "A",
+    closing_balance: 130,
+    account_review: {
+      net_change: 10,
+      calculated_closing_balance: 140,
+      difference: -10,
+    },
+  };
+  const mapped = mapDocumentReview(
+    {
+      file_type: "pdf",
+      preview_transactions: [
+        { statement_account: source },
+        { statement_account: source },
+      ],
+    },
+    { analysis_id: "a", batch_id: "b", job_id: "j", filename: "teste.pdf" },
+  );
+  expect(mapped.status).toBe("NEEDS_REVIEW");
+  render(<DocumentDownload conversion={mapped} disabled={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "Baixar" }));
+  expect(screen.getByText(/Conta 12345-6.*140,00.*130,00/)).toHaveTextContent(
+    /10,00.*Confira/,
+  );
+  expect(download).not.toHaveBeenCalled();
+});
+
 it("exibe a diferença uma vez por extrato antes do download, inclusive após exclusão", () => {
   const source = {
     ofx_native: true,
