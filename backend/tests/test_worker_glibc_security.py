@@ -13,6 +13,8 @@ def test_worker_installs_corrected_glibc_with_matching_loader_and_conversion_mod
     dockerfile = (ROOT / name).read_text(encoding="utf-8")
     for package in ("libc6", "libc-bin", "libc-gconv-modules-extra"):
         assert f"{package}=2.43-10" in dockerfile.split()
+        assert f"  {package}_2.43-10_amd64.deb" in dockerfile
+    assert dockerfile.index("sha256sum -c -") < dockerfile.index("dpkg -i")
     assert '"/opt/check_worker_glibc.py"' in dockerfile
     assert "libc6 libc-gconv-modules-extra" in dockerfile
 
@@ -21,6 +23,10 @@ def test_worker_installs_corrected_glibc_with_matching_loader_and_conversion_mod
 def test_ci_and_deploy_record_the_verified_glibc_runtime(workflow):
     content = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
     assert "/opt/check_worker_glibc.py > artifacts/glibc-runtime.json" in content
+    commands = content.split("scripts/check_worker_vulnerabilities.py --scanner ")[1:]
+    assert len(commands) == (2 if workflow.startswith("deploy") else 1)
+    for command in commands:
+        assert "--glibc-evidence artifacts/glibc-runtime.json" in command.split("--output", 1)[0]
     assert "--ignore-unfixed" not in content
 
 

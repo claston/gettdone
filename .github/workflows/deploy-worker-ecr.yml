@@ -181,6 +181,7 @@ jobs:
           print(f"Scan coverage verified: {len(native)} OS packages; {len(packages)} Python packages.")
           PY
           python3 scripts/check_worker_vulnerabilities.py --scanner trivy \
+            --glibc-evidence artifacts/glibc-runtime.json \
             --report artifacts/vulnerabilities.json --runtime-evidence artifacts/zlib-after.json --openssl-evidence artifacts/openssl-runtime.json \
             --output artifacts/trivy-security-decision.json
 
@@ -423,6 +424,7 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
           python3 scripts/check_worker_vulnerabilities.py --scanner ecr \
+            --glibc-evidence artifacts/glibc-runtime.json \
             --report artifacts/ecr-vulnerabilities.json --runtime-evidence artifacts/zlib-after.json --openssl-evidence artifacts/openssl-runtime.json \
             --image-digest "$IMAGE_DIGEST" --verified-image-digest "$VERIFIED_IMAGE_DIGEST" \
             --output artifacts/ecr-security-decision.json

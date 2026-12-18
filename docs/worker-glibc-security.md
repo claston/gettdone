@@ -1,8 +1,37 @@
 # Worker Debian e CVE-2026-146838
 
-**Integração bloqueada.** Na [PR #730](https://github.com/claston/gettdone/pull/730),
-a CI verificou os pacotes corrigidos de sid e o funcionamento da imagem.
-O Trivy continua reportando a CVE nos dois pacotes do runtime.
+**Exceção temporária do worker até 02/01/2027 às 00h UTC.** Na
+[PR #730](https://github.com/claston/gettdone/pull/730), a CI verificou os
+pacotes corrigidos de sid. O Trivy ainda reportou a CVE nos dois pacotes
+do runtime. A matriz abaixo registra o bloqueio anterior à autorização.
+
+## Limites da exceção aprovada em 18/12/2026
+
+De 18/12/2026 até o início de 02/01/2027 UTC (01/01 às 21h em Brasília),
+somente achados HIGH de CVE-2026-146838 em `libc6` ou
+`libc-gconv-modules-extra` na revisão exata `2.43-10` podem ser aceitos.
+O limite de 15 dias também está no verificador. Não há renovação automática.
+Os relatórios brutos permanecem nos artefatos. As decisões registram cada
+item aceito, motivo, referências e expiração, mesmo se outro achado bloquear.
+
+- O build verifica as assinaturas Debian, os hashes do APT e os três
+  SHA-256 abaixo antes de instalar os pacotes. A imagem verifica os arquivos
+  contra os manifestos, incluindo libc, loader, resolver e módulos gconv.
+- A decisão exige `glibc-runtime.json` da própria imagem, glibc 2.43,
+  inventário e mapeamentos conferidos, NSS, locale C, Python UTF-8 e
+  carregamento de CP1255 e CP1258. Evidência ausente ou divergente bloqueia
+  a exceção. Não se presume que o código vulnerável seja inalcançável.
+- O Trivy deve identificar o aviso Debian como `affected` sem versão
+  corrigida e inventariar os dois pacotes amd64 da fonte glibc na revisão
+  aprovada. O ECR Basic exige scan completo, sem versão corrigida indicada
+  e digest correspondente à imagem construída e verificada na execução.
+  O caminho da candidata histórica não fornece essa prova.
+- A versão `2.43-7`, qualquer CRITICAL e demais HIGH continuam bloqueados.
+  Ao surgir correção reconhecida pelo scanner, remover as duas entradas e
+  a lógica específica da exceção, preservando as verificações da imagem.
+  Para revogar imediatamente, remover as duas entradas e repetir a CI.
+  A expiração bloqueia novas aprovações desses achados sem alterar imagens
+  já implantadas.
 
 ## Evidências de 18/12/2026
 
@@ -163,7 +192,8 @@ e, na raiz do checkout com o venv ativo, apontar `artifacts` para seu conteúdo.
 ```sh
 python scripts/check_worker_vulnerabilities.py --scanner trivy \
   --report artifacts/vulnerabilities.json --runtime-evidence artifacts/zlib-after.json \
-  --openssl-evidence artifacts/openssl-runtime.json --output tmp/decision.json
+  --openssl-evidence artifacts/openssl-runtime.json --glibc-evidence artifacts/glibc-runtime.json \
+  --output tmp/decision.json
 ```
 
 Comparar `Results[].Packages` e `Results[].Vulnerabilities` com
@@ -177,7 +207,7 @@ Nenhum teste na AWS ou publicação de imagem faz parte da validação.
 
 ## Integração e REL-03.3
 
-Manter o bloqueio enquanto houver HIGH ou CRITICAL. Repetir a CI com a base
+Manter o bloqueio enquanto houver achados fora da autorização. Repetir a CI com a base
 atualizada quando houver alteração no aviso de trixie ou na detecção do
 Trivy. Conferir a cobertura e exigir a aprovação efetiva da etapa de segurança.
 Mudança de distribuição ou política exige decisão separada. Para desfazer
