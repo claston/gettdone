@@ -6,6 +6,7 @@ import hashlib
 import json
 import locale
 import socket
+import sys
 from pathlib import Path
 
 EXPECTED_PACKAGE = "2.43-10"
@@ -47,6 +48,14 @@ def verify_loaded_file(relative: str) -> None:
         raise RuntimeError(f"Unexpected mappings for {expected}: {paths}")
 
 
+def verify_locale() -> str:
+    # C.utf8 belongs to builder-only libc-bin. CPython uses UTF-8 mode in C.
+    ctype = locale.setlocale(locale.LC_CTYPE)
+    if locale.getpreferredencoding(False).lower() != "utf-8" or sys.getfilesystemencoding() != "utf-8":
+        raise RuntimeError(f"Expected UTF-8 for Python text and filenames under {ctype}")
+    return ctype
+
+
 def verify_converters(libc) -> None:
     # Use glibc directly. Python's own codecs do not exercise Debian gconv.
     libc.iconv_open.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
@@ -71,14 +80,15 @@ def main() -> None:
         raise RuntimeError(f"Unexpected loaded glibc: {version}")
     for name in ("libc.so.6", "ld-linux-x86-64.so.2"):
         verify_loaded_file(f"usr/lib/x86_64-linux-gnu/{name}")
-    ctype = locale.setlocale(locale.LC_CTYPE, "C.UTF-8")
+    ctype = verify_locale()
     verify_converters(libc)
     # Exercise the resolver/NSS path without contacting an external service.
     if not socket.getaddrinfo("localhost", 443, type=socket.SOCK_STREAM):
         raise RuntimeError("Local hostname resolution failed")
     print(json.dumps({"package": EXPECTED_PACKAGE, "runtime": version,
                       "inventory": "passed", "localhost_resolution": "passed",
-                      "loaded_files": "passed", "locale": ctype, "converters": CONVERTERS}))
+                      "loaded_files": "passed", "locale": ctype, "python_encoding": "utf-8",
+                      "converters": CONVERTERS}))
 
 
 if __name__ == "__main__":

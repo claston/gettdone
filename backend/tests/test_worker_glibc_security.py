@@ -53,6 +53,16 @@ def test_inventory_accepts_matching_files(tmp_path, checker):
     checker.verify_inventory(tmp_path)
 
 
+def test_distroless_c_locale_requires_python_utf8(checker, monkeypatch):
+    monkeypatch.setattr(checker.locale, "setlocale", lambda category: "C")
+    monkeypatch.setattr(checker.locale, "getpreferredencoding", lambda change: "utf-8")
+    monkeypatch.setattr(checker.sys, "getfilesystemencoding", lambda: "utf-8")
+    assert checker.verify_locale() == "C"
+    monkeypatch.setattr(checker.locale, "getpreferredencoding", lambda change: "ascii")
+    with pytest.raises(RuntimeError, match="UTF-8"):
+        checker.verify_locale()
+
+
 @pytest.mark.parametrize("other", ["", "/tmp/libc.so.6", "/usr/lib/x86_64-linux-gnu/libc.so.6 (deleted)"])
 def test_loaded_library_must_come_from_verified_inventory(checker, monkeypatch, other):
     relative = "usr/lib/x86_64-linux-gnu/libc.so.6"
