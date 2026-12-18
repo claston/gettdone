@@ -14,6 +14,7 @@ from app.application.parsers.ofx import parse_ofx_transactions
 from app.application.storage_service import TempAnalysisStorage
 from tests.fixtures.positioned_cash_statements import positioned_pdf
 from tests.ocr_conversion_http_helpers import configure_ocr, public_client, worker_case
+from tests.ofx_response_helpers import fixed_ofx_clock, response_tree
 from tests.test_statement_account_blocks import account_page, consolidated_pages, inactive_page, ocr_pages
 
 
@@ -25,6 +26,7 @@ def enabled(monkeypatch):
 
 
 def assert_ofx_accounts(content, *, first_credit=50):
+    response_tree(content.decode(), banks=2)
     blocks = re.findall(r"<STMTTRNRS>(.*?)</STMTTRNRS>", content.decode(), re.S)
     assert len(blocks) == 2
     for i, (block, account, balance) in enumerate(zip(blocks, ["123456", "987654"], [130, 230], strict=True)):
@@ -106,6 +108,7 @@ def test_json_reload_and_anchored_insert_preserve_account_identity(tmp_path):
 
 
 @pytest.mark.real_http
+@fixed_ofx_clock
 def test_worker_preserves_separate_account_exports(tmp_path):
     with worker_case(tmp_path, positioned_pdf(consolidated_pages()), include_batch_id=True) as (client, job, batch):
         data = job["result"]["analysis"]

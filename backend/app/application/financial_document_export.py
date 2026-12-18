@@ -159,7 +159,8 @@ def write_financial_workbook(path: Path, document: dict):
     workbook.save(path)
 
 
-def write_financial_artifacts(output_dir: Path, document: dict, *, bank_code=None, bank_branch=None, account_number=None):
+def write_financial_artifacts(output_dir: Path, document: dict, *, bank_code=None, bank_branch=None, account_number=None,
+                              generated_at=None):
     rows = [dict(record_type="event", **_flatten(event)) for event in document["events"]]
     rows.extend(dict(record_type="observation", **_flatten(item)) for item in document["observations"])
     headers = list(dict.fromkeys(key for row in rows for key in row)) or ["event_type", "amount", "cash_effect"]
@@ -178,5 +179,6 @@ def write_financial_artifacts(output_dir: Path, document: dict, *, bank_code=Non
     rows = [NormalizedTransaction(date=event_date(event), description=event["description"],
             amount=float(Decimal(event["cash_effect"])), type="inflow" if Decimal(event["cash_effect"]) >= 0 else "outflow")
             for event in document["events"] if event["cash_effect"] is not None]
-    (output_dir / "converted.ofx").write_text(build_ofx_statement(rows, bank_id=bank_code, bank_branch=bank_branch,
+    (output_dir / "converted.ofx").write_text(build_ofx_statement(rows, generated_at=generated_at, bank_id=bank_code,
+                                                               bank_branch=bank_branch,
                                                                account_number=account_number, currency="BRL"), encoding="utf8")

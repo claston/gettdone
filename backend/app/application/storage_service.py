@@ -39,7 +39,7 @@ class TempAnalysisStorage(LegacyAnalysisState):
         self.ttl_seconds = ttl_seconds
         self.retention_resolver = retention_resolver
         self.now_provider = now_provider or (lambda: datetime.now(timezone.utc))
-        self.export_artifact_service = export_artifact_service or ExportArtifactService()
+        self.export_artifact_service = export_artifact_service or ExportArtifactService(now_provider=now_provider)
         self.review_commands = ReviewCommandService(now_provider=lambda: self.now_provider())
         self.root_dir.mkdir(parents=True, exist_ok=True)
 
