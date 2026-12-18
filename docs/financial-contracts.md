@@ -114,6 +114,10 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 **Produto** — Free e PRO compartilham as regras financeiras e os avisos. Preserve os mesmos movimentos em OFX, CSV e XLSX.
 
+**Resposta OFX 1.0.2** — A [REL-03.3](rel-03-3-estrutura-ofx.md) separa o instante técnico de geração (`DTSERVER`) das datas financeiras e o identificador da resposta avulsa (`TRNUID=0`) do FITID V2. Um único signon precede os conjuntos de banco e cartão, nessa ordem. Preserve uma resposta por bloco, a ordem dentro de cada tipo e os saldos de CF-10. Sucesso de geração não valida o extrato. Confira os [testes de estrutura e restauração](../backend/tests/test_ofx_response.py) e os [downloads Free e PRO](../backend/tests/test_ofx_accounts.py). Compare arquivos completos com relógio controlado.
+
+**Identidade nativa pendente de F6** — Até a [decisão definitiva sobre os campos inválidos](rel-03-3-estrutura-ofx.md#f6--identificação-nativa-originalmente-inválida), preserve FID recebido sem ORG e BANKID, BRANCHID ou ACCTTYPE recebidos em CCACCTFROM. Essas saídas continuam não conformes. Não crie esses defeitos em entradas válidas. Remover os campos pode renumerar os FITIDs na reimportação.
+
 **Paridade** — [PDF, OCR simulado e OFX reimportado](../backend/tests/test_statement_review_parity.py) verificam valores esperados por conta, inclusive após edição compensatória, exclusão, retorno manual e restauração. [HTTP e lote PRO](../backend/tests/test_statement_account_exports.py) cobrem o isolamento e a reabertura. O OFX não transporta a abertura impressa nem o histórico da revisão do PDF.
 
 **Hoje** — [`ExportArtifactService.write_convert_artifacts`](../backend/app/application/export_artifact_service.py) projeta as linhas ativas. Compare valores com sinal no OFX e CSV com crédito menos débito no XLSX.
