@@ -1,6 +1,6 @@
 # REL-03.3 — Respostas OFX SGML 1.0.2
 
-Base de 18/12/2026 em `7c2e8c7`, ponta da [#728](https://github.com/claston/gettdone/pull/728), descendente de `85c447b` ([#727](https://github.com/claston/gettdone/pull/727)). Escopo F2. Apenas entradas sintéticas, arquivos locais e servidores de teste em loopback.
+Base de integração em 18/12/2026 em `2bd9ec7` ([#728](https://github.com/claston/gettdone/pull/728)), sucessora de `85c447b` ([#727](https://github.com/claston/gettdone/pull/727)). A árvore completa de `2bd9ec7` é idêntica à de `7c2e8c7`, usada nos ensaios iniciais. Escopo F2. Apenas entradas sintéticas, arquivos locais e servidores de teste em loopback.
 
 ## Contrato de saída
 
@@ -123,7 +123,7 @@ Em 18/12/2026, o responsável pelo produto autorizou exclusivamente os três con
 
 Os 260 blocos STMTRS permaneceram idênticos. Os 703 movimentos conservaram FITIDs, ordem, repetições, valores, sinais, datas, descrições e referências. Os 137 LEDGERBAL, as contas, as moedas e as ausências de dados permaneceram iguais. Não houve outra mudança financeira. Os sete arquivos sem movimentos continuaram vazios.
 
-O [manifesto](transaction-document-approvals.json) conserva os 14 registros anteriores e acrescenta três para a árvore `backend/app` de `d098983`, identificada por `8c0f0caf59481abbfb979083daef1c2f43d42f37`. Dois usam a referência da CI de push `85c447b` e o terceiro usa `26d1b7b231daa09d69d68ee0fcfed515cef8ec4b`. O aceite é vinculado à referência e à árvore. Se a base mudar, repetir a comparação antes da integração. Nenhuma mudança em baselines congeladas, comparadores, tolerâncias ou harness.
+O [manifesto](transaction-document-approvals.json) conserva os 14 registros anteriores e acrescenta três para a árvore `backend/app` identificada por `8c0f0caf59481abbfb979083daef1c2f43d42f37`. Após a integração da #728, os comparadores recusaram as 60 e 166 diferenças diretas com os vínculos anteriores. A conferência contra a nova base reproduziu os três SHA-256 acima e os 260 blocos financeiros idênticos. Só os dois campos `reference_commit` de PDF e revisão passaram de `85c447b` para `2bd9ec7974acd8a3f46bb19fa72cf83325e66f03`. O terceiro registro permanece vinculado a `26d1b7b231daa09d69d68ee0fcfed515cef8ec4b`. Se a base mudar novamente, repetir a comparação antes da integração. Nenhuma mudança em baselines congeladas, comparadores, tolerâncias ou harness.
 
 A releitura confirmou os 17 registros e as três listas exatas contra ambas as bases. Com o manifesto ativo, o controle aprovado passou e todas as oito mutações de um caractere foram recusadas. O teste das três expectativas e os testes de exportação por conta passaram nos 35 casos.
 
@@ -131,7 +131,7 @@ A releitura confirmou os 17 registros e as três listas exatas contra ambas as b
 
 ## Reprodução local
 
-1. Na worktree isolada, use o Python do venv do projeto. Execute `scripts/test_backend.py --workers 1 --impacted --base 7c2e8c7 --dry-run --explain`, depois a seleção com os testes de CF-01, CF-02 e CF-06 a CF-11 e a suíte sem filtros. Os [testes de resposta](../backend/tests/test_ofx_response.py) leem a árvore SGML por conta e os [testes HTTP](../backend/tests/test_ofx_accounts.py) conferem os downloads em Free e PRO.
-2. Execute `scripts/check_pdf_compatibility.py --base-ref 7c2e8c7` e `scripts/check_review_compatibility.py --base-ref 7c2e8c7` em diretórios novos para obter as diferenças brutas. Compare os campos `strict`, `frozen` e `differences`. Para verificar o aceite da CI, repita os dois comandos substituindo os argumentos por `--base-ref 85c447b --approvals docs/transaction-document-approvals.json`. Os comparadores exigem a árvore da aplicação em commit.
+1. Na worktree isolada, use o Python do venv do projeto. Execute `scripts/test_backend.py --workers 1 --impacted --base 2bd9ec7 --dry-run --explain`, depois a seleção com os testes de CF-01, CF-02 e CF-06 a CF-11 e a suíte sem filtros. Os [testes de resposta](../backend/tests/test_ofx_response.py) leem a árvore SGML por conta e os [testes HTTP](../backend/tests/test_ofx_accounts.py) conferem os downloads em Free e PRO.
+2. Execute `scripts/check_pdf_compatibility.py --base-ref 2bd9ec7` e `scripts/check_review_compatibility.py --base-ref 2bd9ec7` em diretórios novos para obter as diferenças brutas. Compare os campos `strict`, `frozen` e `differences`. Para verificar o aceite da CI, repita os dois comandos acrescentando `--approvals docs/transaction-document-approvals.json`. Os comparadores exigem a árvore da aplicação em commit.
 3. Para o laboratório privado, siga `tmp/rel031/REPRODUZIR.md` do checkout original. Copie os scripts para diretórios separados, aponte os imports ao backend de cada revisão e mantenha os mesmos controles e leitores. As cópias locais, saídas, logs por caso e auditoria ficam em `tmp/rel033` da worktree. O laboratório não altera dependências da aplicação nem redistribui o pacote oficial.
 4. OpenSP recebe somente os bytes a partir de `<OFX>` com as sete inclusões oficiais resolvidas localmente e catálogo vazio. Execute `onsgmls -s check/local.dtd check/08.sgm` e `ofxdump out/08.ofx`. Confira o código do primeiro e os diagnósticos e pares do segundo. ofxparse e ofxtools recebem os arquivos completos. O ensaio de reimportação compara os campos por ocorrência.
