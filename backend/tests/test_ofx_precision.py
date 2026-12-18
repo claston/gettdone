@@ -1,4 +1,5 @@
 """REL-03.2. Synthetic wire amounts and independent signed-cent oracles."""
+import json
 import re
 from decimal import Decimal
 
@@ -7,6 +8,7 @@ import pytest
 from app.application.default_conversion_pipeline import build_default_conversion_pipeline
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
+from app.application.normalization.money import monetary_totals
 from app.application.ofx_writer import build_ofx_statement
 from app.application.parsers.ofx import parse_ofx_document, parse_ofx_transactions
 from tests.test_ofx_accounts import block
@@ -91,6 +93,14 @@ def test_one_cent_delta_survives_cancellation_and_unrepresentable_sum_is_refused
         assert Decimal(str(result.net_total)) * 100 == cents
     with pytest.raises(InvalidFileContentError, match="centavos"):
         convert("70368744177664.00", "0.01")
+
+
+def test_empty_sums_keep_their_json_representation():
+    rows = parse_ofx_transactions(document(statement(entry("A", "0.00"), entry("B", "1.00"), entry("C", "-1.00"))))
+    assert json.dumps(monetary_totals([])) == "[0, 0, 0]"
+    assert json.dumps(monetary_totals(rows[:1])) == "[0, 0, 0]"
+    assert json.dumps(monetary_totals(rows[:2])) == "[1.0, 0, 1.0]"
+    assert json.dumps(monetary_totals(rows)) == "[1.0, -1.0, 0.0]"
 
 
 @pytest.mark.parametrize("xml", [False, True], ids=["sgml", "xml"])

@@ -39,4 +39,10 @@ def monetary_totals(rows):
                 inflows += amount
             else:
                 outflows += amount
-        return money_float(inflows), money_float(outflows), money_float(inflows + outflows)
+        # Empty sums historically serialize as integer 0. A real cancellation
+        # between nonzero movements still produces a monetary 0.0.
+        return (
+            money_float(inflows) if inflows else 0,
+            money_float(outflows) if outflows else 0,
+            money_float(inflows + outflows) if inflows or outflows else 0,
+        )
