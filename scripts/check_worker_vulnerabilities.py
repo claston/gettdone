@@ -15,6 +15,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 BLOCKING = {"HIGH", "CRITICAL"}
+GLIBC_CVE = "CVE-2026-146838"
+GLIBC_PACKAGES = {"libc6", "libc-gconv-modules-extra"}
 SEVERITIES = BLOCKING | {"MEDIUM", "LOW", "INFORMATIONAL", "UNDEFINED", "UNKNOWN", "NONE"}
 RULE_FIELDS = {"id", "package", "version", "severity", "runtime", "expires_at", "reason", "references"}
 OPTIONAL_OPENSSL_CVES = {"CVE-2026-121482", "CVE-2026-84786", "CVE-2026-95691", "CVE-2026-88823",
@@ -44,6 +46,14 @@ def finding(cve, package, version, severity, *, eligible):
     return {"id": cve, "package": package, "version": version, "severity": severity, "eligible": eligible}
 
 
+def reviewed_glibc_inventory(result):
+    packages = [p for p in result.get("Packages") or [] if p.get("Name") in GLIBC_PACKAGES]
+    return (Counter(p["Name"] for p in packages) == Counter(GLIBC_PACKAGES)
+            and all(p.get("SrcName") == "glibc" and p.get("Arch") == "amd64"
+                    and p.get("Version") == p.get("SrcVersion") == "2.43"
+                    and p.get("Release") == p.get("SrcRelease") == "10" for p in packages))
+
+
 def trivy_findings(report):
     os_info = report.get("Metadata", {}).get("OS", {})
     results = report.get("Results")
@@ -54,9 +64,14 @@ def trivy_findings(report):
     findings = []
     for result in results:
         for item in result.get("Vulnerabilities") or []:
+            eligible = result.get("Class") == "os-pkgs" and result.get("Type") == "debian"
+            if item.get("VulnerabilityID") == GLIBC_CVE:
+                eligible = (eligible and item.get("Status") == "affected"
+                            and item.get("FixedVersion") in (None, "")
+                            and (item.get("DataSource") or {}).get("ID") == "debian"
+                            and reviewed_glibc_inventory(result))
             findings.append(finding(item.get("VulnerabilityID"), item.get("PkgName"), item.get("InstalledVersion"),
-                                    item.get("Severity"), eligible=result.get("Class") == "os-pkgs"
-                                    and result.get("Type") == "debian"))
+                                    item.get("Severity"), eligible=eligible))
     return findings
 
 
@@ -79,15 +94,28 @@ def ecr_findings(report, *, image_digest, verified_image_digest):
     findings = []
     for item in items:
         attributes = {a["key"]: a["value"] for a in item.get("attributes", [])}
+        eligible = verified_image_digest == image_digest
+        if item.get("name") == GLIBC_CVE:
+            eligible = (eligible and attributes.get("fixed_version") in (None, "")
+                        and len(attributes) == len(item.get("attributes", [])))
         findings.append(finding(item.get("name"), attributes.get("package_name"), attributes.get("package_version"),
-                                item.get("severity"), eligible=verified_image_digest == image_digest))
+                                item.get("severity"), eligible=eligible))
     actual_counts = Counter(item["severity"] for item in findings)
     if any(counts.get(key, 0) != actual_counts[key] for key in SEVERITIES):
         raise ValueError("ECR counts do not match detailed findings; refusing a partial scan")
     return findings
 
 
-def runtime_matches(rule, evidence, openssl_evidence):
+def runtime_matches(rule, evidence, openssl_evidence, glibc_evidence, today):
+    if rule["id"] == GLIBC_CVE or rule["package"] in GLIBC_PACKAGES:
+        proof = glibc_evidence or {}
+        return (rule["id"] == GLIBC_CVE and rule["package"] in GLIBC_PACKAGES
+                and rule["severity"] == "HIGH" and date(2026, 12, 18) <= today < date(2027, 1, 2)
+                and rule["version"] == proof.get("package") == "2.43-10"
+                and rule["runtime"] == proof.get("runtime") == "2.43"
+                and proof.get("locale") == "C" and proof.get("python_encoding") == "utf-8"
+                and proof.get("converters") == ["CP1255", "CP1258"]
+                and all(proof.get(key) == "passed" for key in ("inventory", "loaded_files", "localhost_resolution")))
     if rule["package"] == "libssl3t64":
         if rule["id"] not in OPTIONAL_OPENSSL_CVES | {"CVE-2026-124709"}:
             return False
@@ -104,11 +132,13 @@ def runtime_matches(rule, evidence, openssl_evidence):
                 and all(proof.get(check) == "passed" for check in checks)
                 and all(type(proof.get(key)) is int and proof[key] > 0
                         for key in ("source_files", "native_files", "distribution_count")))
-    return (evidence.get("package") == rule["version"] and evidence.get("runtime") == rule["runtime"]
+    return (rule["package"] == "zlib1g" and evidence.get("package") == rule["version"]
+            and evidence.get("runtime") == rule["runtime"]
             and evidence.get("regression") == "passed")
 
 
-def evaluate(report, *, scanner, policy, evidence, today, image_digest="", verified_image_digest="", openssl_evidence=None):
+def evaluate(report, *, scanner, policy, evidence, today, image_digest="", verified_image_digest="",
+             openssl_evidence=None, glibc_evidence=None):
     validate_policy(policy)
     if scanner == "trivy":
         findings = trivy_findings(report)
@@ -123,7 +153,7 @@ def evaluate(report, *, scanner, policy, evidence, today, image_digest="", verif
         match = next((rule for rule in policy["exceptions"]
                       if item["eligible"] and all(rule[key] == item[key] for key in ("id", "package", "version", "severity"))
                       and today < date.fromisoformat(rule["expires_at"])
-                      and runtime_matches(rule, evidence, openssl_evidence)), None)
+                      and runtime_matches(rule, evidence, openssl_evidence, glibc_evidence, today)), None)
         item = {key: value for key, value in item.items() if key != "eligible"}
         if match:
             decision["accepted"].append({**item, **{key: match[key] for key in ("reason", "expires_at", "references")}})
@@ -139,6 +169,7 @@ def main():
     parser.add_argument("--policy", type=Path, default=Path(".github/worker-vulnerability-exceptions.json"))
     parser.add_argument("--runtime-evidence", type=Path)
     parser.add_argument("--openssl-evidence", type=Path)
+    parser.add_argument("--glibc-evidence", type=Path)
     parser.add_argument("--image-digest", default="")
     parser.add_argument("--verified-image-digest", default="")
     parser.add_argument("--output", type=Path, required=True)
@@ -149,10 +180,14 @@ def main():
     openssl_evidence = None
     if args.openssl_evidence and args.openssl_evidence.is_file():
         openssl_evidence = json.loads(args.openssl_evidence.read_text(encoding="utf-8"))
+    glibc_evidence = None
+    if args.glibc_evidence and args.glibc_evidence.is_file():
+        glibc_evidence = json.loads(args.glibc_evidence.read_text(encoding="utf-8"))
     decision = evaluate(json.loads(args.report.read_text(encoding="utf-8")), scanner=args.scanner,
                         policy=json.loads(args.policy.read_text(encoding="utf-8")), evidence=evidence,
                         today=datetime.now(timezone.utc).date(), image_digest=args.image_digest,
-                        verified_image_digest=args.verified_image_digest, openssl_evidence=openssl_evidence)
+                        verified_image_digest=args.verified_image_digest, openssl_evidence=openssl_evidence,
+                        glibc_evidence=glibc_evidence)
     output = json.dumps(decision, indent=2)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(output + "\n", encoding="utf-8")

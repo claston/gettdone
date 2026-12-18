@@ -151,6 +151,7 @@ jobs:
           print(f"Scan coverage verified: {len(os_packages)} OS packages; {len(python_packages)} Python packages.")
           PY
           python scripts/check_worker_vulnerabilities.py --scanner trivy \
+            --glibc-evidence artifacts/glibc-runtime.json \
             --report artifacts/vulnerabilities.json --runtime-evidence artifacts/zlib-after.json --openssl-evidence artifacts/openssl-runtime.json \
             --output artifacts/trivy-security-decision.json
       - name: Save approved candidate for isolated Lambda validation
