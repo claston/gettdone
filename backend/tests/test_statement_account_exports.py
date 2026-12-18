@@ -24,17 +24,16 @@ def enabled(monkeypatch):
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
 
 
-def assert_ofx_accounts(content, *, first_balance=True):
+def assert_ofx_accounts(content, *, first_credit=50):
     blocks = re.findall(r"<STMTTRNRS>(.*?)</STMTTRNRS>", content.decode(), re.S)
     assert len(blocks) == 2
     for i, (block, account, balance) in enumerate(zip(blocks, ["123456", "987654"], [130, 230], strict=True)):
         assert f"<ACCTID>{account}" in block
         assert "<BANKID>033" in block
-        assert [t.amount for t in parse_ofx_transactions(block.encode())] == [50 if first_balance or i else 60, -20]
-        assert ("<LEDGERBAL>" in block) == (i != 0 or first_balance)
-        if i != 0 or first_balance:
-            assert f"<BALAMT>{balance:.2f}" in block
-            assert "<DTASOF>20260930" in block
+        assert [t.amount for t in parse_ofx_transactions(block.encode())] == [50 if i else first_credit, -20]
+        assert block.count("<LEDGERBAL>") == 1
+        assert f"<BALAMT>{balance:.2f}" in block
+        assert "<DTASOF>20260930" in block
 
 
 @pytest.mark.real_http
@@ -72,9 +71,15 @@ def test_http_account_scopes_are_visible_and_preserved_in_every_export(mode, tmp
         assert edited.status_code == 200, edited.text
         accounts = [r["statement_account"]["account_number"] for r in edited.json()["preview_transactions"]]
         assert accounts == ["12345-6"] * 2 + ["98765-4"] * 2
+        review = edited.json()["preview_transactions"][0]["statement_account"]["account_review"]
+        assert (review["calculated_closing_balance"], review["difference"], review["net_change"]) == (140, -10, 10)
+        csv_export = client.get(f"/convert-report/{identifier}", params={**owner, "format": "csv"})
+        assert csv_export.status_code == 200
+        assert [(r["account_number"], float(r["amount"])) for r in csv.DictReader(StringIO(csv_export.text))] == [
+            ("12345-6", 60), ("12345-6", -20), ("98765-4", 50), ("98765-4", -20)]
         exported = client.get(f"/convert-report/{identifier}", params={**owner, "format": "ofx"})
         assert exported.status_code == 200
-        assert_ofx_accounts(exported.content, first_balance=False)
+        assert_ofx_accounts(exported.content, first_credit=60)
         rejected = client.get(f"/convert-report/{identifier}", params={**owner, "format": "ofx", "account_number": "99999"})
         assert rejected.status_code == 400, rejected.text
         assert client.get("/report/an_accounts_nonexistent", params=owner).status_code == 404
@@ -102,13 +107,30 @@ def test_json_reload_and_anchored_insert_preserve_account_identity(tmp_path):
 
 @pytest.mark.real_http
 def test_worker_preserves_separate_account_exports(tmp_path):
-    with worker_case(tmp_path, positioned_pdf(consolidated_pages())) as (client, job):
+    with worker_case(tmp_path, positioned_pdf(consolidated_pages()), include_batch_id=True) as (client, job, batch):
         data = job["result"]["analysis"]
         assert data["transactions_total"] == 4
         assert len({r["statement_account"]["account_id"] for r in data["preview_transactions"]}) == 2
         exported = client.get(f"/convert-report/{data['analysis_id']}", params={"format": "ofx"})
         assert exported.status_code == 200
         assert_ofx_accounts(exported.content)
+        identifier = data["analysis_id"]
+        row = data["preview_transactions"][0]
+        for amount in (60, 50):
+            saved = client.post(f"/api/pro/convert-edits/{identifier}", json={
+                "batch_id": batch, "job_id": job["job_id"], "edits": [{
+                    "row_id": row["transaction_id"], "date": row["date"],
+                    "description": row["description"], "credit": amount}]})
+            assert saved.status_code == 200, saved.text
+            report = client.get(f"/convert-report/{identifier}", params={"format": "ofx"})
+            assert report.status_code == 200
+            assert_ofx_accounts(report.content, first_credit=amount)
+            scope = saved.json()["preview_transactions"][0]["statement_account"]
+            assert (scope.get("account_review") or {}).get("difference") == (-10 if amount == 60 else None)
+            reopened = client.get(f"/api/pro/conversion-batches/{batch}").json()["jobs"][0]["result"]["analysis"]
+            assert reopened["document_parts"][0]["statement_account"] == scope
+            assert reopened["pdf_processing_metrics"]["financial_controls_validated"] == int(amount == 50)
+        assert report.content == exported.content
 
 
 def test_an_inactive_account_remains_in_ofx_and_workbook_summary(tmp_path):

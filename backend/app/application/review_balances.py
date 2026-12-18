@@ -149,14 +149,6 @@ def supports_statement_review(content):
                 and all(r.get("transaction_id") and not r.get("statement_account") for r in rows))
 
 
-def rejected_statement_controls(content):
-    """A failed reader check is independent of the net after manual edits."""
-    rows = content.get("report_transactions") or content.get("preview_transactions") or []
-    return supports_statement_review(content) and any(
-        "financial_validation_failed" in (row.get("warning_types") or []) for row in rows
-    )
-
-
 def batch_balance_projection(content):
     if content.get("file_type") == "ofx" and content.get("document_parts"):
         return {"document_parts": content["document_parts"]}

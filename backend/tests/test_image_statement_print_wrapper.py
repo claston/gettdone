@@ -190,6 +190,16 @@ def test_printed_image_upload_and_reports_over_real_http(tmp_path, monkeypatch, 
             assert analysis["pdf_processing_metrics"]["financial_controls_validated"] == 0
         aid = analysis["analysis_id"]
         assert client.get(f"/report/{aid}", params=owner).status_code == 200
+
+        def check_default_export():
+            exported = client.get(f"/convert-report/{aid}", params={**owner, "format": "ofx"})
+            assert exported.status_code == 200
+            # The original statement can carry a reported balance under review.
+            # A different destination below must not inherit failed controls.
+            assert exported.text.count("<LEDGERBAL>") == 1
+            assert "<BALAMT>130.00" in exported.text
+
+        check_default_export()
         for fmt in ("csv", "xlsx", "ofx"):
             report = client.get(f"/convert-report/{aid}", params={**owner, "format": fmt,
                 "bank_code": "237", "bank_branch": "1234", "account_number": "123456-7"})
@@ -200,6 +210,15 @@ def test_printed_image_upload_and_reports_over_real_http(tmp_path, monkeypatch, 
                     assert "<LEDGERBAL>" not in report.text
                 else:
                     assert "<BALAMT>130.00" in report.text
+        row = analysis["preview_transactions"][0]
+        for amount in (60, 50):
+            saved = client.post(f"/convert-edits/{aid}", params=owner, json={"edits": [{
+                "row_id": row["transaction_id"], "date": row["date"], "description": row["description"],
+                "credit": amount}]})
+            assert saved.status_code == 200, saved.text
+            check_default_export()
+        manual = client.get(f"/convert-report/{aid}", params={**owner, "format": "ofx", "closing_balance": 0})
+        assert manual.status_code == 200 and "<BALAMT>0.00" in manual.text
         supported = client.post("/convert", data=owner, files={
             "file": ("extrato.csv", b"date,description,amount\n2026-09-11,CREDITO,50\n", "text/csv"),
         })

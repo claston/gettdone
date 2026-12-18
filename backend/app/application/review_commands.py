@@ -19,7 +19,6 @@ from app.application.reconciliation import reconcile_transactions
 from app.application.review_balances import (
     account_source,
     project_account_balances,
-    rejected_statement_controls,
     review_account_block,
     review_account_metrics,
     review_statement_balances,
@@ -369,8 +368,10 @@ class ReviewCommandService(LegacyAnalysisState):
             review_statement_balances(content, report_rows, report_rows, report_rows, effective_overrides)
         # A reader's failed financial validation still forbids promoting its
         # unconfirmed bounds when regenerating OFX with destination settings.
-        eligible = (supported or metrics.get("financial_controls_validated")) and not rejected_statement_controls(content)
-        if eligible and not metrics.get("balance_bounds_unavailable"):
+        eligible = supported and not any(
+            "financial_validation_failed" in row.warning_types for row in report_rows
+        )
+        if (eligible or metrics.get("financial_controls_validated")) and not metrics.get("balance_bounds_unavailable"):
             for key in ("opening_balance", "closing_balance"):
                 if effective_overrides.get(key) is None:
                     effective_overrides[key] = content.get(key)
