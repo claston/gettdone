@@ -1,0 +1,51 @@
+# EXP-032 • Auditoria de identidade para decisão H6
+
+Base `251d1d86dbc25b2b2cc65b7322114fa016cbdbc5`. Candidato auditado `14e9842`, árvore de aplicação `ad4b84ff9d0e270233bbd94deee1c8ce8d829d04`. Apenas documentos e controles sintéticos. Este documento descreve a comparação e não concede autorização.
+
+**[FITIDs anteriores e corrigidos por ocorrência](rel-03-5-4-fitids.csv)**. Importar identificadores como texto. A coluna de ordem segue a sequência física de cada OFX. As trincas abaixo representam banco, agência e conta publicados. CHECKING permanece igual. `000`, `0001` e `000000` podem ser substitutos históricos. Nenhum deles comprova identificação por si só.
+
+| Fonte e cenário | Antes → candidato | Movimentos com novo FITID | Prova e interpretação |
+| --- | --- | ---: | --- |
+| C09 • generic_opening_control_is_metadata | 033/0001/000000 → 000/0001/000000 | 2 | O título “Extrato de Conta Corrente BANCO TESTE” identifica um emissor sem código no catálogo. A grade sugeria Santander. O código da análise passa de 033 a desconhecido. O escritor usa o padrão histórico 000. |
+| C25 • bradesco_reordered_header | 237/0001/1234 → 237/1234/1234567 | 2 | “Ag: &#124; CC: 1234 123456-7 &#124; Entre” contém os dois valores na ordem dos rótulos. Totais conferem. |
+| C26 • bradesco_printed_totals_diverge | 237/0001/1234 → 237/1234/1234567 | 2 | Mesmo par de C25 com totais impressos divergentes. O aviso e a rejeição do controle para validação permanecem. |
+| C29 • lot_origin_rotated_native | 000/0001/000000 → 000/0001/123456 | 3 | A linha “0001 - 12345.6 CCOR” fica sob “Ag. Conta”. A agência passa a ser documentada. O 033 da TED não identifica o titular. |
+| C50 • bradesco_native_wrapped | 237/0001/1234567 → 237/1234/1234567 | 3 | “Ag: 1234 &#124; CC: 123456-7”. O cabeçalho reaparece na continuação. |
+| C51 • bradesco_missing_period | 237/0001/00123456 → 237/1234/00123456 | 3 | “Ag: 1234 &#124; CC: 0012345-6”. A ausência de período permanece. |
+| C52 • bradesco_separate_section_opening | 237/0001/123456 → 237/1234/123456 | 4 | “Ag: 1234 &#124; CC: 12345-6”. A abertura da outra seção não fornece a identidade. |
+| P05 • Wise BRL sem atividade | 000/0001/000000 → 000/0001/12345678 | 0 | O leitor Wise confirma “Número da conta” seguido de 12345678, mesmo sem linhas. Mantém saldo de 1,50 e data de 30/04/2026. |
+| continuation • Bradesco com continuação sem novo par | 237/0001/123456 → 237/1234/123456 | 3 | “Extrato de: Ag: 1234 &#124; CC: 12345-6” na primeira página de [bradesco_continuation](../backend/tests/test_audited_financial_extractions.py). A continuação não indica outro destino. |
+| santander • PJ sem movimento | 033/0001/000000 → 033/0001/12.345678-9 | 0 | “Agência”, “0001”, “Conta Corrente” e “12.345678-9” na [página 2 do resumo](../backend/tests/fixtures/empty_statements.py). Sem fechamento datado. |
+| 18w • primitiva de escrita | 000/0001/001 → 000/0001/A-001X | 1 | O parâmetro literal da sonda REL-03.4 é A-001X. Sem documento de origem. A unidade permanece ausente na saída desse controle. |
+| Wise-BRL e Wise-USD • controles adicionais | 000/0001/000000 → 000/0001/12345678 | 6 + 6 | Mesmo rótulo de P05 com seis movimentos em cada unidade, sem conversão cambial. |
+| opaque • variante de Extrato-A | 000/0001/000000 → 000/0001/A-001x | 6 | A conta sob “Conta corrente” foi substituída no PDF sintético por A-001x. As duas tarifas iguais permanecem distintas. |
+
+## Resultado e risco
+
+- H2 comparou 90 PDFs. As 21 diferenças diretas nos sete primeiros casos também aparecem contra a referência congelada. São sete arquivos OFX, seis agências, três contas, o nome e o código de C09, dois nomes de emissor nas linhas canônicas e uma indicação de origem no cabeçalho. Há 96 diferenças herdadas sem nova aprovação necessária. O comparador de revisão não encontrou diferenças em 170 estados.
+- Os sete casos H2 alteram 19 ocorrências. A matriz complementar de controle altera outras 22, incluindo 18w, a continuação Bradesco, Wise nas duas moedas e a variante opaca. Total de 41 ocorrências, 39 FITIDs distintos antes e 39 depois, pois C25 e C26 repetem os mesmos lançamentos. Não somar cópias do mesmo período como ocorrências de produção.
+- Conferência dos OFX após excluir apenas as tags de identificação e FITID, com a mesma normalização de relógio do H2 ou geração fixa nas sondas. Todo o restante coincide, inclusive data, ordem, sinal, valor, texto, referências, moeda, saldos, datas e limites quando presentes. CSV e planilhas coincidem nos casos comparados. O algoritmo e os vetores V2 não mudam.
+- Não há interseção de FITIDs antigos e novos em nenhum arquivo alterado com movimento. Um importador que use somente FITID pode duplicar todos os lançamentos de um período sobreposto já importado ou encaminhá-los para outra conta. Conferir a conta de destino e o período antes de reimportar. Nenhuma medição real de duplicidade ou homologação externa.
+
+## Referências da comparação
+
+A árvore é o objeto Git de `backend/app` em cada commit. Ela não inclui testes, documentação ou frontend. O prefixo inicial correto é `eba11bde`. A forma `eba11be` omite um caractere.
+
+| Commit | Árvore de aplicação | O que mudou |
+| --- | --- | --- |
+| `929d529` | `eba11bde251e95bcd57eef0b79a6cf2517263708` | Primeira implementação da associação bancária. |
+| `14e9842` | `ad4b84ff9d0e270233bbd94deee1c8ce8d829d04` | Continuação sem cabeçalho, identificador composto da Caixa, distinção do conflito do emissor e mensagem de limite OFX. O relatório marcou alterações locais porque havia documentação em edição. A aplicação já estava commitada. |
+| `308654a` | `a05177e71905d6173031b85fa4f57f767b8b5348` | Ajuste de P5 somente em `bank_association.py` no código da aplicação. O outro arquivo do commit acrescenta regressões. |
+
+Os dois primeiros relatórios possuem os mesmos conjuntos completos de diferenças, inclusive os valores anteriores e posteriores. Os pares de FITID são definidos por caso e ordem no OFX. Os 19 movimentos do H2 correspondem a 17 IDs distintos antes e depois porque C25 e C26 contêm os mesmos movimentos.
+
+A comparação direta parte de `251d1d8` e a congelada parte de `c3cf02c4d4631ae591e2a59571dd9d1b557ec5f5`. Elas alcançam os mesmos 21 campos e os mesmos resultados finais. Os sete arquivos OFX anteriores da referência congelada pertencem a outra versão do escritor. Cada conjunto precisa ser conferido contra sua própria referência. Os 19 pares publicados no CSV comparam a entrega com a base direta.
+
+## Como verificar
+
+1. Execute os dois comparadores com a base acima e o manifesto do repositório, conforme a [especificação](rel-03-5-4-identificacao.md). No relatório PDF, filtre por caso e examine as diferenças diretas e as diferenças contra a referência congelada sem aceite herdado. Na execução de `14e9842`, o SHA-256 do corpus gerado foi `cacda2786d9b088016a99bf9e2cf5793e85cf900d05f1f598269476ccb6492e0`.
+2. Para as sondas fora do H2, passe os mesmos bytes pelo pipeline de cada revisão em diretórios temporários separados e salve a análise com relógio fixo em 19/12/2026, 01h UTC. O conjunto complementar inclui estados da réplica sintética REL-03.4, revisões, o controle 18w e os geradores acima. Use [wise_lines](../backend/tests/test_wise_statements.py) com e sem atividade e [variant](../backend/tests/test_grouped_balance_controls.py) para a conta opaca. Para 18w, invoque `build_ofx_statement` com uma entrada PIX de 10 em 01/11/2026, conta A-001X e moeda EUR.
+3. Em 62 estados complementares, houve 55 OFX e 57 de cada artefato CSV, XLSX e relatório. Só os sete OFX adicionais listados mudaram. Na Caixa inativa, a separação de agência, operação e conta mantém `104/1234/0000000123456`. Estados recusados e formatos indisponíveis mantiveram o mesmo resultado.
+4. Compare as ocorrências pela ordem física, inclusive os lançamentos iguais. Os dois registros de ordem zero indicam arquivos sem movimentos. Os testes de [associação](../backend/tests/test_bank_association.py) exercitam três ciclos de reimportação para os casos com movimento. O leitor local continua sem aceitar uma lista de transações inteiramente vazia.
+
+O escopo proposto para aceite específico abrange as diferenças acima e o registro exato das 21 diferenças H2 por referência e árvore no manifesto existente. Não abrange outras diferenças, alteração de fórmulas, tolerâncias ou baselines, ativação geral de políticas, merge ou implantação.
