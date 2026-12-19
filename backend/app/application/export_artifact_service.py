@@ -8,6 +8,7 @@ from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 
+from app.application.bank_association import common_identity
 from app.application.bank_resolver import resolve_bank_code
 from app.application.financial_document_export import write_financial_artifacts, write_financial_workbook
 from app.application.models import AnalysisData, NormalizedTransaction, TransactionRow
@@ -53,6 +54,12 @@ def statement_export_options(review, closing_balance):
     parts = review.get("document_parts")
     metrics = review.get("pdf_processing_metrics")
     options = {"closing_date": _closing_date(review, closing_balance)}
+    if review.get("file_type") == "pdf" and not statement_scopes(parts) and review.get("ofx_account_type") != "credit_card":
+        identity, conflicts = common_identity(review.get("ofx_evidence"))
+        if conflicts:
+            options["bank_conflict"] = True
+        if identity.get("account_type") == "SAVINGS":
+            options["savings"] = True
     if review.get("source_descriptions"):
         options["source_descriptions"] = review["source_descriptions"]
     if review.get("_review_balance_source"):
@@ -122,6 +129,8 @@ class ExportArtifactService:
         balance_bounds_unavailable: bool = False,
         statement_accounts: list[dict[str, object]] | None = None,
         allow_layout_bank_fallback: bool = True,
+        bank_conflict: bool = False,
+        savings: bool = False,
         statement_period: dict[str, str] | None = None,
         grouped_statement: dict | None = None,
         reviewed_balances: dict | None = None,
@@ -155,14 +164,15 @@ class ExportArtifactService:
             for item in ofx_rows
         ]
 
-        resolved_bank_code = resolve_bank_code(
+        resolved_bank_code = bank_code if bank_code and not bank_code.isdigit() else resolve_bank_code(
             bank_code_override=bank_code,
             layout_inference_name=layout_inference_name if allow_layout_bank_fallback else None,
         )
         issue = write_ofx_file(
             output_dir, build_ofx_statement, normalized_transactions,
             generated_at=generated_at,
-            account_type=ofx_account_type,
+            account_type="savings" if savings else ofx_account_type,
+            bank_conflict=bank_conflict,
             closing_balance=closing_balance,
             closing_date=closing_date,
             bank_branch=bank_branch,

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable
 from uuid import uuid4
 
+from app.application.bank_association import check_destination
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError, InvalidFileContentError
 from app.application.legacy_analysis_state import LegacyAnalysisState, _is_confirmed_empty_statement
 from app.application.models import TransactionRow
@@ -281,6 +282,7 @@ class ReviewCommandService(LegacyAnalysisState):
             record_receipt()
             return ReviewCommandResult(unchanged=True)
 
+        check_destination(content, requested_overrides)
         effective_overrides = {**self._extract_convert_overrides(content), **requested_overrides}
         active_rows = self._active_rows(report_rows)
         if recalculate:
@@ -358,6 +360,7 @@ class ReviewCommandService(LegacyAnalysisState):
             account_number=account_number,
             bank_code=bank_code,
         )
+        check_destination(content, requested_overrides)
         effective_overrides = {**persisted_overrides, **requested_overrides}
         metrics = content.get("pdf_processing_metrics") or {}
         supported = supports_statement_review(content)

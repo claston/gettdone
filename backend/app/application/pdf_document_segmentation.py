@@ -84,7 +84,13 @@ def _has_statement_title(text: str) -> bool:
 
 def _statement_identity(text: str) -> str | None:
     normalized = _statement_header(text)
+    # Both labels precede the pair in text-stream order. Only the complete
+    # bounded pair proves which token belongs to CC, never a lone number.
+    displaced = re.search(r"\bAG:\s*\|\s*CC:", normalized)
+    pair = displaced and re.match(r"\s*(\d{3,8}(?:-\d)?)\s+(\d{4,20}-\d)\s*\|", normalized[displaced.end():])
     columns = re.search(
+        r"\bAG\. CONTA EMISSAO EXTRATO SALDO ANTERIOR (\d{3,8})\s*-\s*(\d{4,20}\.\d) CCOR\b", normalized,
+    ) or re.search(
         r"\bAGENCIA\s+CONTA(?: CORRENTE)?\s+(\d{3,6}(?:-\d)?)\s+"
         r"(\d[\d.]*[-/]\d+|\d{4,})(?![\d,./])\b", normalized,
     )
@@ -97,12 +103,16 @@ def _statement_identity(text: str) -> str | None:
             r"(\d[\d.]*[-/]\d+|\d{4,})(?![\d,./])\b", normalized,
         )
     if columns:
+        if pair and pair.groups() != columns.groups():
+            return None
         period = re.search(r"\b(?:JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\s+20\d{2}\b", normalized)
         return "|".join((columns[1], columns[2], period[0] if period else ""))
+    if displaced:
+        return f"{pair[1]}|{pair[2]}|" if pair else None
     account = re.search(r"\b(?:CC|C/C|CONTA(?: CORRENTE)?)\s*[:.]?\s*(\d[\d.]*[-/]\d+|\d{4,})(?![\d,./])\b", normalized)
     if account is None:
         return None
-    agency = re.search(r"\b(?:AG|AGENCIA)\s*[:.]?\s*(\d{3,6}(?:-\d)?)", normalized)
+    agency = re.search(r"\b(?:AG|AGENCIA)\s*[:.]?\s*(\d{3,8}(?:-\d)?)(?=\s|[|,;]|$)", normalized)
     if agency is None:
         # Native Nubank exports put the agency value before the column labels.
         agency = re.search(r"(?<![\d./-])(\d{3,6}(?:-\d)?)\s+(?:(?:CPF|CNPJ)\s+)?AGENCIA\s+CONTA\b", normalized)

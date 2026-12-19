@@ -99,11 +99,17 @@ def test_http_wise_worker_review_report_and_export_preserve_balances_and_currenc
                 assert reopened["jobs"][0]["result"]["analysis"]["preview_transactions"][0]["review_regions"] == [marker]
             if currency:
                 assert edited.json()["closing_balance"] == expected_balance
-            for query in ["", "&account_number=87654321"]:
+            for query in ["", "&account_number=12345678", "&account_number=87654321", ""]:
                 exported = owner.get(f"/convert-report/{job['analysis_id']}?format=ofx{query}")
+                if currency and query == "&account_number=87654321":
+                    assert exported.status_code == 400 and "conta" in exported.json()["detail"]
+                    assert "<LEDGERBAL>" not in exported.text
+                    continue
                 assert exported.status_code == 200, exported.text
                 assert exported.text.count("<STMTTRN>") == expected_count
                 if currency:
+                    assert "<ACCTID>12345678" in exported.text
+                    assert f"<BALAMT>{expected_balance:.2f}" in exported.text
                     assert f"<CURDEF>{currency}" in exported.text
             missing = owner.get("/report/an_nonexistent")
             assert missing.status_code == 404

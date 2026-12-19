@@ -252,6 +252,7 @@ def resolve_statement_issuer(extracted_text: str | None) -> StatementIssuerEvide
             # holder value on the next line. Keep any issuer before the labels.
             skip_owner_value = _only_private_field_labels(line[private.start():])
             line = line[:private.start()]
+        line = re.sub(r"^EXTRATO DE CONTA (?:CORRENTE|POUPANCA) (?=BANCO )", "", line)
         candidate = _institution_candidate_from_line(line)
         banks = _match_known_bank_names(line)
         names.update(banks or ({candidate} if candidate else set()))

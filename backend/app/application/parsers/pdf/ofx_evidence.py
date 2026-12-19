@@ -1,13 +1,9 @@
-"""Additional source facts lost by the document-wide PDF summary.
-
-Keep reader scopes and balance controls in their existing locations. Never
-change a parser decision or feed evidence back to the artifact writer.
-"""
+"""Source facts by PDF block, independent of transaction and balance validation."""
 import re
 from collections import defaultdict
 from decimal import Decimal
 
-from app.application.bank_catalog import resolve_bank_code_from_name
+from app.application.bank_catalog import load_bank_catalog, resolve_bank_code_from_name
 from app.application.bank_identity import resolve_statement_issuer
 from app.application.errors import PdfFinancialValidationError
 from app.application.normalization.text import normalize_upper_text
@@ -20,8 +16,28 @@ from app.application.pdf_document_segmentation import _statement_header, _statem
 # numeric compatibility extractor would accept just a prefix.
 _ACCOUNT = re.compile(
     r"(?im)^[ \t]*(?:n[úu]mero da )?conta(?: corrente| poupan[çc]a)?(?:[ \t]*:)?[ \t]*(?:\r?\n[ \t]*)?"
-    r"(?=[\w.*•/-]*[0-9])([\w.*•/-]+)[ \t]*$"
+    r"(?=[\w.*•/-]*[0-9])([\w.*•/-]+)[ \t]*\r?$"
 )
+_INLINE_PAIR = re.compile(
+    r"(?im)^[ \t]*(?:ag[eê]ncia|ag\.?)\s*:\s*([0-9]{3,8}(?:-[\da-z])?)[ \t|]+"
+    r"(?:conta(?: corrente| poupan[çc]a)?|cc|c/c)\s*:\s*(?=[\w.-]*\d)([\w.-]+)(?=[ \t]*\r?$|[ \t]*\|)"
+)
+
+
+def _legal_footer(text, layout):
+    # A layout alone is only a hint. Require a full, unique legal name
+    # isolated immediately above pagination in the matching statement.
+    from app.application.bank_resolver import resolve_bank_code
+
+    lines = [normalize_upper_text(line) for line in text.splitlines() if line.strip()]
+    if (len(lines) < 3 or not re.fullmatch(r"\d+\s*/\s*\d+", lines[-1])
+            or "INSTITUICAO DE PAGAMENTO" not in lines[-2]):
+        return None
+    matches = {bank.code for bank in load_bank_catalog()
+               if bank.active and normalize_upper_text(bank.name) == lines[-2]}
+    if len(matches) == 1 and resolve_bank_code(layout_inference_name=layout) in matches:
+        return next(iter(matches))
+    return None
 
 
 def _header_facts(texts, layout, *, scoped):
@@ -41,17 +57,29 @@ def _header_facts(texts, layout, *, scoped):
                    if normalize_upper_text(m[0]) in header and not re.fullmatch(r"\d+/\d+/\d+", m[1])}
         if literal:
             candidates["account_number"].update(literal)
-        if identity := _statement_identity(text):
+        pairs = {m.groups() for m in _INLINE_PAIR.finditer(text) if normalize_upper_text(m[0]) in header}
+        if pairs:
+            for branch, account in pairs:
+                candidates["bank_branch"].add(branch)
+                candidates["account_number"].add(account)
+        elif identity := _statement_identity(text):
             branch, number, _ = identity.split("|")
             if branch:
                 candidates["bank_branch"].add(branch)
             if not literal:
                 candidates["account_number"].add(number)
+        elif re.search(r"\bAG:\s*\|\s*CC:", header):
+            facts.setdefault("conflicts", []).append("account_number")
         elif match := re.search(r"\bAGENCIA\s*:?\s*(\d{3,8}(?:-\d)?)(?=\s|$)", header):
             candidates["bank_branch"].add(match[1])
         issuer = resolve_statement_issuer(text)
+        if issuer and issuer.source.startswith("conflicting_"):
+            facts.setdefault("conflicts", []).append("bank_code")
         if issuer and issuer.bank_name and (code := resolve_bank_code_from_name(issuer.bank_name)):
             candidates["bank_code"].add(code)
+        elif not issuer and (code := _legal_footer(text, layout)):
+            candidates["bank_code"].add(code)
+            facts["bank_code_source"] = "footer"
         for code in re.findall(r"\bCODIGO DO BANCO\s*:?\s*(\d+)(?=\s|$)", header):
             candidates["bank_code"].add(code)
         for label, kind in (("CONTA CORRENTE", "CHECKING"), ("CONTA POUPANCA", "SAVINGS")):

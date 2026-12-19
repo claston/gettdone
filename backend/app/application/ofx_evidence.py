@@ -11,6 +11,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
+from app.application.bank_association import identifier
 from app.application.errors import InvalidFileContentError
 from app.application.export_artifact_service import _closing_date
 from app.application.legacy_analysis_state import LegacyAnalysisState
@@ -162,7 +163,10 @@ def _pdf(d, content, part, facts, rows, multiple):
         if scope.get(key):
             d.record(key, scope[key], "statement_account." + key)
         elif facts.get(key):
-            d.record(key, facts[key], header)
+            source = header
+            if key == "bank_code" and facts.get("bank_code_source") == "footer":
+                source = header.replace(".header", ".footer")
+            d.record(key, facts[key], source)
         elif not multiple and not scope:
             d.record(key, content.get(key), "analysis." + key, "inferred")
     if scope and content.get("layout_inference_name") == SANTANDER_OCR_LAYOUT:
@@ -203,7 +207,7 @@ def _destination(d, content, multiple):
         value = content.get("convert_" + key)
         if not value:
             continue
-        if d.value(key) is not None and value != d.value(key):
+        if d.value(key) is not None and identifier(value) != identifier(d.value(key)):
             # Existing overrides cannot distinguish a correction from a move.
             d.blocked.add("destination_unconfirmed")
             d.ledger_eligible = False
