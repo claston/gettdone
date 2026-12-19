@@ -490,9 +490,11 @@ class ConversionPipeline:
         )
 
         if extension == "pdf" and not is_payables_report:
+            from app.application.bank_association import bind_pdf_identity
             from app.application.parsers.pdf.ofx_evidence import capture_pdf_evidence
 
             analysis_data.ofx_evidence = capture_pdf_evidence(analysis_data, parsed_document, kept_indices)
+            bind_pdf_identity(analysis_data)
 
         return ProcessingResult(
             analysis_data=analysis_data,

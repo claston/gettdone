@@ -13,7 +13,7 @@ NODE = shutil.which("node")
 @pytest.mark.skipif(NODE is None, reason="Node is required to execute frontend balance regressions")
 def test_conversion_edit_render_and_download_keep_unavailable_balances_unknown():
     source = (Path(__file__).resolve().parents[2] / "frontend" / "ofx-convert.js").read_text(encoding="utf-8")
-    names = ["isNoActivityStatement", "renderKpis", "applyConversionPayload", "buildDisplayedRunningBalances",
+    names = ["escapeAttr", "isNoActivityStatement", "renderKpis", "applyConversionPayload", "buildDisplayedRunningBalances",
              "buildDerivedSummaryFromRows", "syncBalancesFromPayload", "hasUnavailableBalanceBounds", "optionalBalance",
              "ensureReviewSession", "runDownloadReport"]
     functions = []

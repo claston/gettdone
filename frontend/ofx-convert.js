@@ -1281,11 +1281,18 @@
     return `${left}-${right}`;
   }
 
+  function bankIdentifierForEdit(value) {
+    if (financialDocument(state.analysisSnapshot)) return normalizeDigits(value);
+    return value.trim().replace(/^([0-9]+)[.-]([0-9])$/, "$1$2");
+  }
+
   function normalizeBankBranchDisplay(value) {
+    if (!financialDocument(state.analysisSnapshot)) return String(value || "");
     return normalizeDashedNumeric(value, 4, 1);
   }
 
   function normalizeAccountDisplay(value) {
+    if (!financialDocument(state.analysisSnapshot)) return String(value || "");
     // BCB DICT: up to 20 digits, including the check digit. Preserve leading zeros.
     const sanitized = String(value || "").replace(/[^\d-]/g, "");
     const hyphen = sanitized.indexOf("-");
@@ -1350,6 +1357,7 @@
     if (analysisBankCode) {
       return analysisBankCode;
     }
+    if (analysis?.pdf_processing_metrics?.statement_issuer_source) return "";
     return inferBankCodeFromLayout((analysis && analysis.layout_inference_name) || "");
   }
 
@@ -1462,8 +1470,8 @@
     const closingBalanceValue = balancesUnavailable || closingBalance === null ? "" : toMoneyInputValue(closingBalance);
     const isOfxFlow = outputFormat === "ofx";
     const isCreditCardFlow = isOfxFlow && resolveOfxAccountType(analysis) === "credit_card";
-    const bankBranchValue = normalizeBankBranchDisplay(state.bankBranchOverride);
-    const accountNumberValue = normalizeAccountDisplay(state.accountNumberOverride);
+    const bankBranchValue = escapeAttr(normalizeBankBranchDisplay(state.bankBranchOverride));
+    const accountNumberValue = escapeAttr(normalizeAccountDisplay(state.accountNumberOverride));
     const bankCodeValue = String(state.bankCodeOverride || "").trim();
     const bankOptionsMarkup = bankCodeOptions.map((item) => {
       const selected = item.code === bankCodeValue ? " selected" : "";
@@ -3603,8 +3611,8 @@
     if (target.id === "bank-branch-input") {
       state.bankBranchOverride = normalizeBankBranchDisplay(target.value);
       target.value = state.bankBranchOverride;
-      const digits = normalizeDigits(state.bankBranchOverride);
-      if (digits) state.pendingSettings.bank_branch = digits;
+      const branch = bankIdentifierForEdit(state.bankBranchOverride);
+      if (branch) state.pendingSettings.bank_branch = branch;
       else delete state.pendingSettings.bank_branch;
       persistCurrentViewState();
       setStatus("Agência atualizada para o próximo download OFX.", "success");
@@ -3613,8 +3621,8 @@
     if (target.id === "account-number-input") {
       state.accountNumberOverride = normalizeAccountDisplay(target.value);
       target.value = state.accountNumberOverride;
-      const digits = normalizeDigits(state.accountNumberOverride);
-      if (digits) state.pendingSettings.account_number = digits;
+      const account = bankIdentifierForEdit(state.accountNumberOverride);
+      if (account) state.pendingSettings.account_number = account;
       else delete state.pendingSettings.account_number;
       persistCurrentViewState();
       setStatus("Conta atualizada para o próximo download OFX.", "success");

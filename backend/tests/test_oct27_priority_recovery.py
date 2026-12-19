@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 
 from app.application import pdf_parser
-from app.application.errors import PdfFinancialValidationError
+from app.application.errors import InvalidFileContentError, PdfFinancialValidationError
 from tests.fixtures.recovery_acceptance import grid_pdf
 
 
@@ -182,7 +182,10 @@ def test_fragment_edits_and_regenerated_exports_do_not_invent_statement_balances
     assert [row["running_balance"] for row in content["report_transactions"]] == [None, 130, None, 135, None]
     assert "<LEDGERBAL>" not in (folder / "converted.ofx").read_text(encoding="cp1252")
     (folder / "converted.xlsx").unlink()
-    storage.get_convert_report_path(analysis.analysis_id, "ofx", bank_code="000")
+    with pytest.raises(InvalidFileContentError, match="conta"):
+        storage.get_convert_report_path(analysis.analysis_id, "ofx", bank_code="000")
+    storage.get_convert_report_path(analysis.analysis_id, "ofx", bank_code="542")
+    assert "<LEDGERBAL>" not in (folder / "converted.ofx").read_text(encoding="cp1252")
     workbook = load_workbook(folder / "converted.xlsx", data_only=True)
     summary = dict(workbook["Resumo"].iter_rows(min_row=2, values_only=True))
     assert summary["Saldo anterior"] is summary["Saldo final"] is None

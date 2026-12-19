@@ -10,7 +10,7 @@ from openpyxl import Workbook
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
-from app.application.ofx_text import export_description, write_ofx_file
+from app.application.ofx_text import ExportTextError, export_description, write_ofx_file
 from app.application.ofx_writer import build_ofx_document, build_statement_response, published_fit_ids, published_scope
 from app.application.reconciliation import ReconciliationResult
 from app.application.spreadsheet_safety import safe_csv_value, workbook_text_supported
@@ -55,6 +55,8 @@ def block_scope(scope):
 
 def account_groups(rows, scopes=None):
     groups = OrderedDict((scope["block_id"], (dict(scope), [])) for scope in scopes or [])
+    if scopes and len(groups) != len(scopes):
+        raise InvalidFileContentError("Não foi possível distinguir os períodos das contas no extrato.")
     for row in rows:
         scope = row.statement_account
         if scope and scope.get("ofx_native"):
@@ -64,9 +66,15 @@ def account_groups(rows, scopes=None):
         elif not scope or any(not scope.get(key) for key in ("account_id", "block_id", "bank_code", "bank_branch", "account_number")):
             raise InvalidFileContentError("Um lançamento está sem sua conta de origem; a exportação foi interrompida.")
         key = scope["block_id"]
+        if scopes and key not in groups:
+            raise InvalidFileContentError("O lançamento não pertence a nenhuma das contas do extrato.")
         if key in groups and not groups[key][1]:
             original = groups[key][0]
-            if any(original.get(field) != scope.get(field) for field in ("account_id", "bank_code", "bank_branch", "account_number")):
+            # Legacy reviews can lower eligibility on the rows. They cannot
+            # replace the block's identity, period or observed controls.
+            bound = ("account_id", "bank_code", "bank_branch", "account_number", "account_type", "currency",
+                     "period_start", "period_end", "opening_balance", "closing_balance", "closing_date")
+            if any(original.get(field) != scope.get(field) for field in bound):
                 raise InvalidFileContentError("A conta do lançamento não corresponde ao bloco de origem.")
             groups[key] = (scope, [])
         if key in groups and groups[key][0] != scope:
@@ -200,6 +208,7 @@ def _account_statement(rows, scopes, layout_name, generated_at, source_descripti
 
     groups = account_groups(rows, scopes)
     account_transactions = OrderedDict()
+    owners = {}
     blocks = []
     for scope, block_rows in groups.values():
         transactions = [NormalizedTransaction(r.date, export_description(r, source_descriptions), r.amount,
@@ -217,7 +226,12 @@ def _account_statement(rows, scopes, layout_name, generated_at, source_descripti
                 and re.fullmatch(r"\d+-\d", scope.get("account_number") or "")):
             export_scope = dict(scope, account_number=scope["account_number"].replace("-", ""))
         account = published_scope(native_scope=export_scope, bank_id=scope["bank_code"], bank_branch=scope["bank_branch"],
-                                  account_number=scope["account_number"], currency=scope.get("currency"), card=card)
+                                  account_number=scope["account_number"], currency=scope.get("currency"), card=card,
+                                  account_type=str(scope.get("account_type") or "").lower())
+        if not native and owners.setdefault(account, scope["account_id"]) != scope["account_id"]:
+            raise ExportTextError(
+                "Duas contas ficariam com a mesma identificação no OFX. Confira os lançamentos por conta no CSV."
+            )
         blocks.append((scope, block_rows, transactions, export_scope, account))
         account_transactions.setdefault(account, []).extend(transactions)
     fit_ids = {key: iter(published_fit_ids(rows_for_account, key))
@@ -234,7 +248,7 @@ def _account_statement(rows, scopes, layout_name, generated_at, source_descripti
         statement = build_statement_response(
             transactions, bank_id=scope["bank_code"], bank_branch=scope["bank_branch"],
             account_number=scope["account_number"], closing_balance=balance, closing_date=closing_date,
-            currency=scope.get("currency"), account_type="credit_card" if card else "bank",
+            currency=scope.get("currency"), account_type="credit_card" if card else account.account_type,
             native_scope=export_scope, fit_ids=[next(fit_ids[account]) for _ in transactions],
         )
         responses.append(statement)

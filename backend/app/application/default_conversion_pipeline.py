@@ -443,6 +443,14 @@ def _extract_bank_account_metadata(extracted_text: str | None) -> tuple[str | No
     xp_account = extract_xp_account_metadata(extracted_text or "")
     if xp_account is not None:
         return xp_account
+    if re.search(r"\bAg:\s*\|\s*CC:", text, re.I):
+        from app.application.pdf_document_segmentation import _statement_identity
+
+        identity = _statement_identity(text)
+        if not identity:
+            return None, None
+        branch, account, _ = identity.split("|")
+        return branch or None, account
     raw_lines = [line.strip() for line in str(extracted_text or "").splitlines() if line.strip()]
     if not raw_lines:
         return None, None
@@ -478,7 +486,7 @@ def _extract_bank_account_metadata_from_header(raw_lines: list[str]) -> tuple[st
     ) -> str | None:
         if label_pattern:
             match = re.search(
-                rf"{label_pattern}\s*[:\-]?\s*(\d{{{min_len},{max_len}}}(?:[-.]\d)?)\b",
+                rf"{label_pattern}\s*[:\-]?\s*(\d{{{min_len},{max_len}}}(?:[-.]\d)?)(?=\s|[|,;]|$)",
                 line,
             )
         else:

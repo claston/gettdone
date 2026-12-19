@@ -31,8 +31,12 @@ def test_web_account_documents_export_over_real_http(tmp_path, monkeypatch, fact
         xlsx = client.get(f"/convert-report/{identifier}", params={**owner, "format": "xlsx"})
         assert csv.status_code == xlsx.status_code == 200
         workbook = load_workbook(BytesIO(xlsx.content), data_only=True)
-        ofx = client.get(f"/convert-report/{identifier}", params={**owner, "format": "ofx", "bank_code": "237",
-            "bank_branch": "1234", "account_number": "12345-6"})
+        settings = {**owner, "format": "ofx", "bank_code": "237", "bank_branch": "1234", "account_number": "12345-6"}
+        if factory is itau_complete:
+            wrong_bank = client.get(f"/convert-report/{identifier}", params=settings)
+            assert wrong_bank.status_code == 400 and "conta" in wrong_bank.json()["detail"]
+            settings["bank_code"] = "341"
+        ofx = client.get(f"/convert-report/{identifier}", params=settings)
         if factory is xp_web:
             assert ofx.status_code == 400 and "OFX" in ofx.text
             assert "dates.settlement" in csv.text and "dates.transaction" in csv.text
@@ -48,8 +52,8 @@ def test_web_account_documents_export_over_real_http(tmp_path, monkeypatch, fact
             if factory is descending_cards:
                 assert analysis["bank_code"] is None and analysis["bank_name"] is None
                 assert "COBRANCA DE JUROS" in csv.text
-            manual = client.get(f"/convert-report/{identifier}", params={**owner, "format": "ofx", "bank_code": "237",
-                "bank_branch": "1234", "account_number": "12345-6", "closing_balance": 0})
+            assert f"<BANKID>{settings['bank_code']}" in ofx.text
+            manual = client.get(f"/convert-report/{identifier}", params={**settings, "closing_balance": 0})
             assert manual.status_code == 200
             assert "<BALAMT>0.00" in manual.text
         assert client.get("/report/an_nonexistent_web_account", params=owner).status_code == 404

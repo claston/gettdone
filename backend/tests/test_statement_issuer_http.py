@@ -28,6 +28,11 @@ def test_review_cases_preserve_financial_rows_and_export_the_right_identity(tmp_
         ofx = client.get(f"/convert-report/{analysis['analysis_id']}", params={**owner, "format": "ofx"})
         assert ofx.status_code == 200 and f"<BANKID>{code}" in ofx.text
         assert ofx.text.count("<STMTTRN>") == 3
+        if code == "000":
+            redirected = client.get(f"/convert-report/{analysis['analysis_id']}",
+                                    params={**owner, "format": "ofx", "bank_code": "033"})
+            assert redirected.status_code == 400 and "conta" in redirected.json()["detail"]
+            assert client.get(ofx.request.url).content == ofx.content
 
 
 @pytest.mark.parametrize("mode", ["text", "analysis"])

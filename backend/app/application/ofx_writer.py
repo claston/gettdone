@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from typing import NamedTuple
 from unicodedata import normalize
 
+from app.application.bank_association import identifier
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
 from app.application.normalization.money import money_float
@@ -18,15 +19,26 @@ def published_fit_ids(transactions: list[NormalizedTransaction], account: FitIdS
     return build_fit_id_sequence(transaction_key(row, account, posted_amount=_posted_amount(row)) for row in transactions)
 
 
-def published_scope(*, native_scope, bank_id, bank_branch, account_number, currency, card):
+def _account_field(value, label, limit):
+    try:
+        return project_text(value, label, limit)
+    except ExportTextError as exc:
+        raise ExportTextError(
+            f"O OFX não permite representar o campo de {label} como informado. "
+            "Confira a identificação no extrato. Os lançamentos continuam disponíveis em CSV."
+        ) from exc
+
+
+def published_scope(*, native_scope, bank_id, bank_branch, account_number, currency, card, account_type=None):
     if native_scope is not None:
         return FitIdScope.from_native(native_scope)
-    number = _normalize_numeric_identifier(account_number, fallback="000000")
+    number = _account_field(identifier(account_number) or "000000", "conta", 22)
     currency = currency if currency in {"BRL", "USD"} else None
     if card:
         return FitIdScope("CCACCTFROM", account_number=number, currency=currency)
-    return FitIdScope("BANKACCTFROM", _normalize_numeric_identifier(bank_id, fallback="000"),
-                      _normalize_numeric_identifier(bank_branch, fallback="0001"), number, "CHECKING", currency=currency)
+    return FitIdScope("BANKACCTFROM", _account_field(bank_id or "000", "banco", 9),
+                      _account_field(identifier(bank_branch) or "0001", "agência", 22), number,
+                      "SAVINGS" if account_type == "savings" else "CHECKING", currency=currency)
 
 
 class StatementResponse(NamedTuple):
@@ -49,7 +61,13 @@ def build_ofx_statement(
     statement_period: dict[str, str] | None = None,
     native_scope: dict | None = None,
     generated_at: datetime | None = None,
+    bank_conflict: bool = False,
 ) -> str:
+    if bank_conflict:
+        raise ExportTextError(
+            "O extrato contém dados de conta conflitantes. Confira a identificação no documento antes de importar. "
+            "Você pode baixar os lançamentos em CSV."
+        )
     response = build_statement_response(
         transactions, account_type=account_type, closing_balance=closing_balance, closing_date=closing_date,
         bank_branch=bank_branch, account_number=account_number, bank_id=bank_id, currency=currency,
@@ -141,7 +159,8 @@ def build_statement_response(
     is_credit_card_statement = normalized_account_type in {"credit_card", "credit-card", "card", "cc"}
     prefix = "CC" if is_credit_card_statement else ""
     account = published_scope(native_scope=native_scope, bank_id=bank_id, bank_branch=bank_branch,
-                              account_number=account_number, currency=currency, card=is_credit_card_statement)
+                              account_number=account_number, currency=currency, card=is_credit_card_statement,
+                              account_type=normalized_account_type)
 
     lines = [
         f"    <{prefix}STMTTRNRS>",
@@ -154,16 +173,16 @@ def build_statement_response(
             _native_account_lines(native_scope) if native_scope else
             [
                 "        <CCACCTFROM>",
-                f"          <ACCTID>{account.account_number}",
+                f"          <ACCTID>{_escape_ofx_text(account.account_number)}",
                 "        </CCACCTFROM>",
             ]
             if is_credit_card_statement
             else [
                 "        <BANKACCTFROM>",
-                f"          <BANKID>{account.bank_code}",
-                f"          <BRANCHID>{account.bank_branch}",
-                f"          <ACCTID>{account.account_number}",
-                "          <ACCTTYPE>CHECKING",
+                f"          <BANKID>{_escape_ofx_text(account.bank_code)}",
+                f"          <BRANCHID>{_escape_ofx_text(account.bank_branch)}",
+                f"          <ACCTID>{_escape_ofx_text(account.account_number)}",
+                f"          <ACCTTYPE>{account.account_type}",
                 "        </BANKACCTFROM>",
             ]
         ),
@@ -328,8 +347,3 @@ def _resolve_ledger_asof(transactions: list[NormalizedTransaction], closing_date
         # Compatibility reference only. Never store this as a printed date.
         return format_ofx_date(max(transaction.date for transaction in transactions))
     return None
-
-
-def _normalize_numeric_identifier(value: str | None, *, fallback: str) -> str:
-    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
-    return digits or fallback
