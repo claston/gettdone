@@ -87,7 +87,7 @@ class PostgresMovementRepository:
 
     def _analysis(self, conn, scope, *, for_read=False):
         source = self._source(conn, scope, for_read=for_read)
-        columns = "analysis_id, version, metadata, read_enabled, edit_enabled, ui_enabled" if for_read else "*"
+        columns = "analysis_id, version, metadata, currency, read_enabled, edit_enabled, ui_enabled" if for_read else "*"
         analysis = conn.execute(f"""SELECT {columns} FROM {self.p}canonical_analyses
             WHERE analysis_id = %s AND organization_id = %s AND job_id = %s
                 AND client_id IS NOT DISTINCT FROM %s AND expires_at > clock_timestamp() FOR UPDATE""",
@@ -137,6 +137,16 @@ class PostgresMovementRepository:
             content = self._snapshot(conn, analysis)
             self._unexpired(conn, scope)
             return content
+
+    def diagnose_ofx(self, scope: MovementScope):
+        """Compare evidence and the immutable unit under the same authorized read lock."""
+        from app.application.ofx_evidence import diagnose_ofx
+
+        with self._connect() as conn:
+            analysis, _ = self._analysis(conn, scope, for_read=True)
+            result = diagnose_ofx(self._snapshot(conn, analysis), canonical_currency=analysis["currency"])
+            self._unexpired(conn, scope)
+            return result
 
     def authorize_source(self, scope: MovementScope):
         with self._connect() as conn:
@@ -253,7 +263,7 @@ class PostgresMovementRepository:
 
     def _project(self, conn, scope, content, source):
         payload = deepcopy(source["result_payload"] or {})
-        payload["analysis"] = {key: value for key, value in content.items() if key != "_review_balance_source"}
+        payload["analysis"] = {key: value for key, value in content.items() if key not in {"_review_balance_source", "ofx_evidence"}}
         payload["authority"] = "postgres_v1"
         if content.get("reviewed_at"):
             payload["reviewed_at"] = content["reviewed_at"]

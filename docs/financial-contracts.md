@@ -112,6 +112,8 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 ## CF-11 Formatos e paridade
 
+**Diagnóstico interno** — Na [REL-03.5.1](rel-03-5-evidencia-ofx.md), consulte `diagnose_ofx` sobre a versão autorizada. Para análises canônicas, use o método do repositório que compara a moeda da análise na mesma transação. O resultado não determina os formatos disponíveis, a publicação ou a identidade V2. Confira CF-03 a CF-10 para a diferença entre controle, elegibilidade e revisão.
+
 **Produto** — Free e PRO compartilham as regras financeiras e os avisos. Preserve os mesmos movimentos em OFX, CSV e XLSX.
 
 **Resposta OFX 1.0.2** — A [REL-03.3](rel-03-3-estrutura-ofx.md) separa o instante técnico de geração (`DTSERVER`) das datas financeiras e o identificador da resposta avulsa (`TRNUID=0`) do FITID V2. Um único signon precede os conjuntos de banco e cartão, nessa ordem. Preserve uma resposta por bloco, a ordem dentro de cada tipo e os saldos de CF-10. Sucesso de geração não valida o extrato. Confira os [testes de estrutura e restauração](../backend/tests/test_ofx_response.py) e os [downloads Free e PRO](../backend/tests/test_ofx_accounts.py). Compare arquivos completos com relógio controlado.

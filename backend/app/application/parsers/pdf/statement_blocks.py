@@ -31,7 +31,7 @@ class StatementBlock:
     period: tuple[str, str] | None
 
 
-def _period(text):
+def document_period(text):
     # A standalone print timestamp is not a movement or the statement period.
     period_header = "\n".join(line for line in text.splitlines()
                               if not re.fullmatch(rf"\s*{_DATE}\s+\d{{2}}:\d{{2}}(?::\d{{2}})?\s*", line))
@@ -93,7 +93,7 @@ def statement_blocks(pages, *, validate_identity=True):
         positional = positional_kind(text)
         is_statement = (classify_document_type("page.pdf", b"", extracted_text=text).document_type == BANK_STATEMENT
                         or bool(positional) or bool(_COVER_MONTH.match(normalized)))
-        period = _period(text) if is_statement else None
+        period = document_period(text) if is_statement else None
         lot_date = re.search(r"(?m)^\s*\d{6,8}\s+\d{3}#?\s+(\d{2}/\d{2}/(?:\d{4}|\d{2}))\b",
                              "\n".join(upper(line) for line in text.splitlines()))
         month_key = lot_date[1][3:] if positional == "lot_origin" and lot_date else None
@@ -281,7 +281,17 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
     extraction = original_extraction
     if extraction is None and len(extracted_pages) == len(pages) and results[0].source_extraction:
         extraction = replace(results[0].source_extraction, document_hash=document_hash, pages=extracted_pages)
+    # Retain the reader's partition before aggregate metrics discard local
+    # observations. Counts refer to unfiltered transactions, never edited rows.
+    evidence = tuple({
+        "count": len(result.transactions),
+        "validated": bool(result.parse_metrics.get("financial_controls_validated")
+                          and not result.parse_metrics.get("statement_validation_failed")),
+        "ledger_date": result.parse_metrics.get("ledger_date"),
+        "ledger_amount": result.parse_metrics.get("ledger_amount"),
+    } for result in results)
     return PdfParseResult(transactions=transactions, canonical_transactions=canonical, layout=results[0].layout,
+        block_evidence=evidence,
         extracted_text="\n".join(result.extracted_text for result in results), source_page_texts=tuple(source_pages),
         source_layout_lines=tuple(source_lines) if any(source_lines) else None, source_extraction=extraction,
         parse_metrics=metrics, document_parts=parts)

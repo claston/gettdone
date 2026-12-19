@@ -49,7 +49,7 @@ def canonical_record_payload(record, owner):
         scope = service.resolve(owner, record.result.analysis_id)
         if scope is None:
             raise AnalysisNotFoundError
-        analysis = service.read(scope)
+        analysis = {k: v for k, v in service.read(scope).items() if k != "ofx_evidence"}
         return {**payload, "analysis": analysis, "reviewed_at": analysis.get("reviewed_at")}
     except AnalysisNotFoundError:
         raise HTTPException(404, "Analysis not found") from None

@@ -18,6 +18,7 @@ class PdfParseResult:
     source_extraction: RawDocumentExtraction | None = None
     document_parts: list[dict[str, object]] | None = None
     financial_document: dict | None = None
+    block_evidence: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
