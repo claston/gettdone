@@ -7,7 +7,7 @@ from app.application.bank_catalog import load_bank_catalog, normalize_bank_code
 from app.application.errors import InvalidFileContentError
 from app.application.models import CanonicalTransaction, NormalizedTransaction
 from app.application.ofx_identity import FitIdScope, transaction_key
-from app.application.ofx_text import decode_ofx, unescape_value
+from app.application.ofx_text import DOCUMENT_SEPARATOR, decode_ofx, unescape_value
 from app.application.parsers.ofx_corrections import CORRECTION_ERROR, CORRECTION_TAG, Entry
 from app.application.parsers.ofx_statements import read_statements, transaction_currency
 
@@ -137,7 +137,13 @@ def _recover_document(row, entry, scope, occurrences):
     account = FitIdScope.from_native(scope)
     if not row.document_number and re.fullmatch("[0-9a-f]{32}", entry.fitid or ""):
         name = unescape_value(_extract_optional_tag(entry.block, "NAME") or "")
-        prefix = name + " | Documento: "
+        # A long history does not fit in NAME. Only one possible split and
+        # the matching occurrence of that financial key authorize recovery.
+        if not name and row.description.count(DOCUMENT_SEPARATOR) == 1:
+            history, _, _ = row.description.partition(DOCUMENT_SEPARATOR)
+            if len(history) > 32:
+                name = history
+        prefix = name + DOCUMENT_SEPARATOR
         if name and row.description.startswith(prefix):
             document = row.description[len(prefix):]
             if len(document) > 12:

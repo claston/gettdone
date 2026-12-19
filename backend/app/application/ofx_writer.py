@@ -6,7 +6,7 @@ from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
 from app.application.normalization.money import money_float
 from app.application.ofx_identity import FitIdScope, build_fit_id_sequence, transaction_key
-from app.application.ofx_text import ExportTextError, project_text
+from app.application.ofx_text import DOCUMENT_SEPARATOR, ExportTextError, project_text
 
 
 def _posted_amount(transaction: NormalizedTransaction) -> str:
@@ -285,11 +285,11 @@ def _document_reference(transaction, description):
     if not transaction.document_reference_type and len(normalize("NFC", document)) > 12:
         # A generic document does not attest to uniqueness. The reader verifies
         # the complete prefix and occurrence against V2 before recovering it.
-        if len(description) > 32 or lines or " | Documento: " in document:
+        if lines or DOCUMENT_SEPARATOR in document or (len(description) > 32 and DOCUMENT_SEPARATOR in description):
             raise ExportTextError(
                 "O OFX não comporta o documento e o histórico completos. Confira o lançamento ou baixe o CSV ou XLSX."
             )
-        return lines, project_text(f"{description} | Documento: {document}", "histórico com documento", 255)
+        return lines, project_text(f"{description}{DOCUMENT_SEPARATOR}{document}", "histórico com documento", 255)
     if transaction.document_reference_type == "REFNUM":
         tag, value = "REFNUM", project_text(document, "referência bancária", 32)
     else:

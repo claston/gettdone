@@ -6,6 +6,7 @@ from unicodedata import normalize
 from app.application.errors import InvalidFileContentError
 from app.application.normalization.text import normalize_description_text
 
+DOCUMENT_SEPARATOR = " | Documento: "
 _ENTITIES = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}
 _REFERENCE = re.compile(r"&(amp|lt|gt|quot|apos|#[0-9]{1,7}|#x[0-9a-fA-F]{1,6});")
 
