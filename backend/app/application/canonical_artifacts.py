@@ -22,7 +22,7 @@ class CanonicalArtifactService:
             return self._generate(scope)
 
     def _generate(self, scope):
-        snapshot = self.repository.read(scope)
+        snapshot = self.repository.read(scope, for_export=True)
         version = snapshot["version"]
         current = self.repository.artifact(scope, version=version)
         if current:

@@ -169,4 +169,4 @@ def parse_period_cash_columns(source):
         fail()
     layout = "banco_do_nordeste_periodo_cash_ocr_v1" if nordeste else "caixa_periodo_cash_columns_ocr_v1"
     return VerifiedStatement(rows, layout, opening, running, printed_balance_checks=checks, candidate_rows=len(rows),
-                             balance_bounds_unavailable=opening is None)
+                             balance_bounds_unavailable=opening is None, document_period=(start, end) if start else None)

@@ -58,6 +58,7 @@ class WiseMetadata:
     balance_date: date
     account_number: str
     period_zones: tuple[str, ...]
+    balance_zone: str | None
 
 
 def extract_wise_metadata(text: str) -> WiseMetadata:
@@ -79,8 +80,10 @@ def extract_wise_metadata(text: str) -> WiseMetadata:
     if end is not None and balance_date != end or currency != titles[0] or trailing_currency != currency:
         _fail()
     zones = {tuple(re.findall(_ZONE, match[0])) for match in periods}
+    balance_zones = {re.search(_ZONE, match[0])[0][1:-1] for match in summaries}
     return WiseMetadata(currency, start, end, balance, balance_date, accounts[0],
-                        next(iter(zones)) if len(zones) == 1 else ())
+                        next(iter(zones)) if len(zones) == 1 else (),
+                        next(iter(balance_zones)) if len(balance_zones) == 1 else None)
 
 
 @dataclass(frozen=True)

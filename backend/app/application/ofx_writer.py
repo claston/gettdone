@@ -1,4 +1,6 @@
-from datetime import datetime, timezone
+import re
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import NamedTuple
 from unicodedata import normalize
 
@@ -8,6 +10,7 @@ from app.application.models import NormalizedTransaction
 from app.application.normalization.money import money_float
 from app.application.ofx_identity import FitIdScope, build_fit_id_sequence, transaction_key
 from app.application.ofx_text import DOCUMENT_SEPARATOR, ExportTextError, project_text
+from app.application.statement_currency import CURRENCIES
 
 
 def _posted_amount(transaction: NormalizedTransaction) -> str:
@@ -33,7 +36,7 @@ def published_scope(*, native_scope, bank_id, bank_branch, account_number, curre
     if native_scope is not None:
         return FitIdScope.from_native(native_scope)
     number = _account_field(identifier(account_number) or "000000", "conta", 22)
-    currency = currency if currency in {"BRL", "USD"} else None
+    currency = currency if currency in CURRENCIES else None
     if card:
         return FitIdScope("CCACCTFROM", account_number=number, currency=currency)
     return FitIdScope("BANKACCTFROM", _account_field(bank_id or "000", "banco", 9),
@@ -62,6 +65,8 @@ def build_ofx_statement(
     native_scope: dict | None = None,
     generated_at: datetime | None = None,
     bank_conflict: bool = False,
+    ledger_zone: str | None = None,
+    available_balance: tuple[float, str] | None = None,
 ) -> str:
     if bank_conflict:
         raise ExportTextError(
@@ -71,7 +76,8 @@ def build_ofx_statement(
     response = build_statement_response(
         transactions, account_type=account_type, closing_balance=closing_balance, closing_date=closing_date,
         bank_branch=bank_branch, account_number=account_number, bank_id=bank_id, currency=currency,
-        fit_ids=fit_ids, statement_period=statement_period, native_scope=native_scope,
+        fit_ids=fit_ids, statement_period=statement_period, native_scope=native_scope, available_balance=available_balance,
+        ledger_zone=ledger_zone,
     )
     return build_ofx_document([response], generated_at=generated_at)
 
@@ -134,6 +140,8 @@ def build_statement_response(
     fit_ids: list[str] | None = None,
     statement_period: dict[str, str] | None = None,
     native_scope: dict | None = None,
+    available_balance: tuple[float, str] | None = None,
+    ledger_zone: str | None = None,
 ) -> StatementResponse:
     # This primitive writes one response. A caller with several source
     # blocks must use the document exporter, including for empty blocks.
@@ -196,12 +204,8 @@ def build_statement_response(
                 continue
             if value := native_scope.get(tag.lower()):
                 lines.append(f"          <{tag}>{_escape_ofx_text(value)}")
-    if not native_scope and not transactions and statement_period:
-        start, end = (datetime.fromisoformat(statement_period[key]) for key in ('start_date', 'end_date'))
-        if start > end:
-            raise ValueError('Invalid statement period')
-        period_end = end.strftime('%Y%m%d000000')
-        lines.extend([f"          <DTSTART>{start.strftime('%Y%m%d000000')}", f'          <DTEND>{period_end}'])
+    if not native_scope and statement_period:
+        lines.extend(_civil_window(statement_period, transactions))
     fit_ids = published_fit_ids(transactions, account) if fit_ids is None else fit_ids
     for transaction, fit_id in zip(transactions, fit_ids, strict=True):
         source = (transaction.statement_account or {}).get("ofx_source") or {}
@@ -220,7 +224,7 @@ def build_statement_response(
                 *reference_lines,
                 *_name_lines(description, source),
                 f"            <MEMO>{_escape_ofx_text(memo)}",
-                *_original_currency_lines(source),
+                *_transaction_currency_lines(source),
                 "          </STMTTRN>",
             ]
         )
@@ -228,6 +232,8 @@ def build_statement_response(
     lines.append("        </BANKTRANLIST>")
     lines.extend(_native_balance_lines(native_scope if complete_statement else None))
     asof = _resolve_ledger_asof(transactions, closing_date) if closing_balance is not None and not native_scope else None
+    if asof and closing_date and ledger_zone:
+        asof = _civil_midnight(date.fromisoformat(closing_date), ledger_zone)
     if asof:
         ledger_lines = [
             "        <LEDGERBAL>",
@@ -236,6 +242,10 @@ def build_statement_response(
             "        </LEDGERBAL>",
         ]
         lines.extend(ledger_lines)
+    if available_balance and not native_scope:
+        amount, day = available_balance
+        lines.extend(["        <AVAILBAL>", f"          <BALAMT>{money_float(amount):.2f}",
+                      f"          <DTASOF>{format_ofx_date(day)}", "        </AVAILBAL>"])
     lines.extend([f"      </{prefix}STMTRS>", f"    </{prefix}STMTTRNRS>"])
     return StatementResponse(is_credit_card_statement, _institution_lines(native_scope), lines)
 
@@ -271,13 +281,16 @@ def _native_balance_lines(scope):
     return lines
 
 
-def _original_currency_lines(source):
-    if not source or not source.get("original_currency"):
+def _transaction_currency_lines(source):
+    original = source.get("original_currency")
+    symbol = original or source.get("explicit_currency")
+    if not symbol:
         return []
-    lines = ["            <ORIGCURRENCY>"]
+    tag = "ORIGCURRENCY" if original else "CURRENCY"
+    lines = [f"            <{tag}>"]
     if source.get("currate"):
         lines.append(f"              <CURRATE>{_escape_ofx_text(source['currate'])}")
-    return [*lines, f"              <CURSYM>{_escape_ofx_text(source['original_currency'])}", "            </ORIGCURRENCY>"]
+    return [*lines, f"              <CURSYM>{_escape_ofx_text(symbol)}", f"            </{tag}>"]
 
 
 def _name_lines(description, source):
@@ -314,6 +327,36 @@ def _document_reference(transaction, description):
     else:
         tag, value = "CHECKNUM", project_text(document, "número do cheque ou documento", 12)
     return [*lines, f"            <{tag}>{_escape_ofx_text(value)}"], description
+
+
+def _civil_window(period, transactions):
+    """The printed last day is inclusive. OFX ends at the next local midnight."""
+    try:
+        start, end = (date.fromisoformat(period[k]) for k in ("start_date", "end_date"))
+    except (ValueError, KeyError, TypeError):
+        return []
+    if (start > end or end == date.max or period.get("basis") != "document_metadata"
+            or any(not start.isoformat() <= t.date <= end.isoformat() for t in transactions)):
+        return []
+    lines = []
+    for tag, day, zone in (("DTSTART", start, period.get("start_zone")),
+                           ("DTEND", end + timedelta(days=1), period.get("end_zone"))):
+        value = _civil_midnight(day, zone)
+        if not value:
+            return []
+        lines.append(f"          <{tag}>{value}")
+    return lines
+
+
+def _civil_midnight(day, zone):
+    if not zone or zone == "GMT-03:00":
+        return format_ofx_date(day.isoformat())
+    match = re.fullmatch(r"GMT([+-])(\d{2}):(00|15|30|45)", zone)
+    if not match or int(match[2]) > 14 or (match[2] == "14" and match[3] != "00"):
+        return None
+    hours = int(match[2]) + Decimal(match[3]) / 60
+    offset = -hours if match[1] == "-" else hours
+    return f"{day:%Y%m%d}000000[{offset}]"
 
 
 def format_ofx_date(raw_date: str) -> str:

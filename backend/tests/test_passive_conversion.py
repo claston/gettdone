@@ -15,7 +15,7 @@ from tests.ocr_conversion_http_helpers import public_client, worker_case
 from tests.test_btg_summary_statement import btg_summary_pages, generate_native_text_pdf
 from tests.test_itau_terminal_controls import statement
 from tests.test_nov14_recovery_boundaries import pagbank_single_day, sicoob_without_closing
-from tests.test_ofx_identity import NOVEMBER_V2 as FITIDS
+from tests.test_ofx_identity import NOVEMBER_BRL_V2 as FITIDS
 from tests.test_pdf_parser_unicred_columns import build_unicred_columns_pdf
 
 pytestmark = pytest.mark.real_http
@@ -45,7 +45,8 @@ def read_export(client, identifier, owner, fmt):
     if fmt == "ofx":
         def fields(tag):
             return re.findall(fr"<{tag}>([^<\r\n]+)", response.content.decode("cp1252"))
-        return {tag: fields(tag) for tag in ("DTPOSTED", "TRNAMT", "FITID", "NAME", "MEMO", "BALAMT", "DTASOF", "BANKID", "ACCTID")}
+        return {tag: fields(tag) for tag in ("CURDEF", "DTSTART", "DTEND", "DTPOSTED", "TRNAMT", "FITID",
+                                            "NAME", "MEMO", "BALAMT", "DTASOF", "BANKID", "ACCTID")}
     if fmt == "csv":
         return list(csv.DictReader(StringIO(response.content.decode("utf-8-sig"))))
     book = load_workbook(BytesIO(response.content), data_only=True)
@@ -90,7 +91,7 @@ def verify_passive(client, analysis, owner, directory, case, batch_context=None)
         raw = (directory / identifier / "converted.ofx").read_bytes()
         assert raw.count(b"<MEMO>TARIFA BANC\xc1RIA\r\n") == 2
         assert raw.count(b"<MEMO>CR\xc9DITO SERVI\xc7OS BETA\r\n") == 1
-        assert ofx["FITID"] == FITIDS
+        assert ofx["CURDEF"] == ["BRL"] and ofx["FITID"] == FITIDS
         assert [r["description"] for r in exports["csv"]] == list(DESCRIPTIONS)
         assert [r[1] for r in xlsx["Conversao"][1:]] == list(DESCRIPTIONS)
     assert [cents(r[2] or 0) - cents(r[3] or 0) for r in xlsx["Conversao"][1:]] == amounts

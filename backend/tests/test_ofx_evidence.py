@@ -244,10 +244,14 @@ def test_passive(tmp_path):
     saved = deepcopy(content)
     assert one(content).fields["currency"].origin == "document"
     assert content == saved and all((folder / k).read_bytes() == v for k, v in before.items())
-    assert b"<CURDEF>" not in before["converted.ofx"]
+    assert b"<CURDEF>BRL" in before["converted.ofx"]
+    data.ofx_evidence.pop("capture_revision")
+    storage.save_analysis(data)
+    historical = (folder / "converted.ofx").read_bytes()
+    assert b"<CURDEF>" not in historical and b"<DTSTART>" not in historical
     data.ofx_evidence = None
     storage.save_analysis(data)
-    assert (folder / "converted.ofx").read_bytes() == before["converted.ofx"]
+    assert (folder / "converted.ofx").read_bytes() == historical
     assert (folder / "converted.csv").read_bytes() == before["converted.csv"]
     legacy = json.loads((folder / "analysis.json").read_bytes())
     assert "ofx_evidence" not in legacy and one(legacy).fields["currency"].origin == "unknown"
@@ -281,7 +285,8 @@ def test_passive_s3_and_reopened_review(tmp_path):
     saved = reader.apply_convert_edits(data.analysis_id, [edit])
     assert "ofx_evidence" not in saved
     reopened = S3AnalysisStorage(root_dir=tmp_path / "reopened", bucket="synthetic", s3_client=client)
-    reopened.get_convert_report_path(data.analysis_id, "ofx")
+    raw = reopened.get_convert_report_path(data.analysis_id, "ofx").read_bytes()
+    assert b"<CURDEF>BRL" in raw and b"<DTEND>20261201000000[-3:BRT]" in raw and b"<BALAMT>1335.00" in raw
     content = json.loads((tmp_path / "reopened" / data.analysis_id / "analysis.json").read_bytes())
     d = one(content)
     assert "balance_difference" in d.warnings and d.ledger_eligible

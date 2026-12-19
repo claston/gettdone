@@ -25,6 +25,23 @@ def ids(text):
     return re.findall(r"<FITID>([^<\r\n]+)", text)
 
 
+NOVEMBER_BRL_V2 = [
+    "b1a411409f30a3ea9ef80062813a45c7", "4ab6fbeff9cc239b303221fdf4f9dd69",
+    "48739409c21940cce61b808839c58aad", "3e06bd9567e1431fe381703fa60968f4",
+    "6ea80c48f245d07822e37fc149fb4d0e", "067a9bdc52475b8d862a9fed311dab0d",
+]
+
+
+def test_both_november_scopes_preserve_the_v2_vectors():
+    from tests.test_passive_conversion import MOVEMENTS, SOURCE_DESCRIPTIONS
+
+    rows = [NormalizedTransaction("2026-11-" + day, memo, value / 100, "inflow" if value >= 0 else "outflow")
+            for (day, value), memo in zip(MOVEMENTS, SOURCE_DESCRIPTIONS, strict=True)]
+    account = dict(bank_id="000", bank_branch="0001", account_number="000012345")
+    assert ids(build_ofx_statement(rows, **account)) == NOVEMBER_V2
+    assert ids(build_ofx_statement(rows, **account, currency="BRL")) == NOVEMBER_BRL_V2
+
+
 def test_v2_account_vectors_and_occurrences():
     def export(**changes):
         return ids(build_ofx_statement([FEE], **{**ACCOUNT, **changes}))[0]
@@ -164,17 +181,17 @@ def test_pdf_review_across_process_settings(tmp_path, monkeypatch, pro):
     monkeypatch.setenv("OFX_FITID_SECRET", "synthetic-worker")
     raw = (FIXTURES / "Extrato-A.pdf").read_bytes()
     with review(tmp_path, raw, pro) as (initial, save, export, reopen):
-        assert export("ofx")["FITID"] == NOVEMBER_V2
+        assert export("ofx")["FITID"] == NOVEMBER_BRL_V2
         monkeypatch.setenv("OFX_FITID_SECRET", "synthetic-api")
         row = initial["preview_transactions"][2]
         edit = {"row_id": row["transaction_id"], "date": row["date"], "description": "Tarifa bancária", "debit": 9.90}
         save([{**edit, "document_number": "0001234567890"}])
         assert reopen()["preview_transactions"][2]["document_number"] == "0001234567890"
-        assert export("ofx")["FITID"] == NOVEMBER_V2
+        assert export("ofx")["FITID"] == NOVEMBER_BRL_V2
         save([{"row_id": row["transaction_id"], "action": "delete"}])
-        assert export("ofx")["FITID"] == NOVEMBER_V2[:3] + NOVEMBER_V2[4:]
+        assert export("ofx")["FITID"] == NOVEMBER_BRL_V2[:3] + NOVEMBER_BRL_V2[4:]
         save([{**edit, "action": "restore", "description": row["description"]}])
-        assert export("ofx")["FITID"] == NOVEMBER_V2
+        assert export("ofx")["FITID"] == NOVEMBER_BRL_V2
 
 
 def test_pdf_and_native_bank_snapshot_across_three_reimports(tmp_path, monkeypatch):
@@ -186,7 +203,7 @@ def test_pdf_and_native_bank_snapshot_across_three_reimports(tmp_path, monkeypat
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
     raw = (FIXTURES / "Extrato-B.pdf").read_bytes()
     data, path = convert(tmp_path, raw)
-    assert ids(path.read_text(encoding="cp1252")) == NOVEMBER_V2
+    assert ids(path.read_text(encoding="cp1252")) == NOVEMBER_BRL_V2
     row = data.preview_transactions[2]
     TempAnalysisStorage(tmp_path).apply_convert_edits(data.analysis_id, [
         {"row_id": row.transaction_id, "date": row.date, "description": row.description, "debit": 9.90,
@@ -199,5 +216,5 @@ def test_pdf_and_native_bank_snapshot_across_three_reimports(tmp_path, monkeypat
         assert tuple(r.description for r in rows) == SOURCE_DESCRIPTIONS
         assert tuple(normalize_description_text(r.description) for r in rows) == DESCRIPTIONS
         assert rows[2].document_number == "0001234567890" and rows[3].document_number is None
-        assert [r.statement_account["ofx_source"]["fitid"] for r in rows] == NOVEMBER_V2
-        assert ids(path.read_text(encoding="cp1252")) == NOVEMBER_V2
+        assert [r.statement_account["ofx_source"]["fitid"] for r in rows] == NOVEMBER_BRL_V2
+        assert ids(path.read_text(encoding="cp1252")) == NOVEMBER_BRL_V2

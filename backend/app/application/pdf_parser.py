@@ -1579,6 +1579,9 @@ def _build_verified_statement_result(statement, pages):
         return combine_verified_blocks(statement, pages, _build_verified_statement_result)
     ledger = ({"ledger_date": statement.closing_date, "ledger_amount": str(statement.closing)}
               if statement.closing_date and statement.closing is not None else {})
+    if statement.document_period:
+        start, end = statement.document_period
+        ledger.update(document_start=start, document_end=end)
     if not statement.rows:
         if statement.opening is None or statement.opening != statement.closing:
             raise PdfFinancialValidationError("Não foi possível confirmar os saldos do extrato sem movimentação.")

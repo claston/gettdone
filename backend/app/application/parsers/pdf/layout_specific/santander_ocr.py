@@ -353,6 +353,7 @@ def parse_santander_ocr(extraction):
     # compares them with the summary. Keep them instead of re-deriving an
     # opening from the first posting when the summary uses a different label.
     return parsed, {"financial_controls_validated": 1, "verified_opening_balance": float(controls["opening"]),
+                    "document_start": start.isoformat(), "document_end": end.isoformat(),
                     "ledger_date": end.isoformat(), "ledger_amount": str(controls["closing"]),
                     "verified_closing_balance": float(controls["closing"]), "ocr_amounts_recovered_from_summary": len(recovered),
                     "ocr_off_row_marks_excluded": len(marks), "omitted_zero_debit_control_confirmed": int(omitted_zero_debit)}

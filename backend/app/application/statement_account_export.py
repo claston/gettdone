@@ -14,6 +14,7 @@ from app.application.ofx_text import ExportTextError, export_description, write_
 from app.application.ofx_writer import build_ofx_document, build_statement_response, published_fit_ids, published_scope
 from app.application.reconciliation import ReconciliationResult
 from app.application.spreadsheet_safety import safe_csv_value, workbook_text_supported
+from app.application.statement_currency import declared_units
 
 
 def reconcile_account_rows(transactions, scopes, reconcile):
@@ -36,6 +37,10 @@ def reconcile_account_rows(transactions, scopes, reconcile):
 def statement_currency(content):
     from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
 
+    units = set(declared_units(content).values())
+    units.discard(None)
+    if len(units) == 1:
+        return units.pop()
     if content.get("file_type") == "ofx":
         scopes = statement_scopes(content.get("document_parts"))
         if scopes and scopes[0].get("currency"):
@@ -203,7 +208,7 @@ def write_account_workbook(path, rows, *, format_sheet, format_date, report=Fals
     workbook.save(path)
 
 
-def _account_statement(rows, scopes, layout_name, generated_at, source_descriptions):
+def _account_statement(rows, scopes, layout_name, generated_at, source_descriptions, pdf_blocks):
     from app.application.parsers.pdf.layout_specific.santander_ocr import SANTANDER_OCR_LAYOUT
 
     groups = account_groups(rows, scopes)
@@ -219,6 +224,8 @@ def _account_statement(rows, scopes, layout_name, generated_at, source_descripti
         native = scope.get("ofx_native")
         card = scope.get("ofx_kind") == "CCACCTFROM"
         export_scope = scope if native else None
+        block = (pdf_blocks or {}).get(scope["block_id"])
+        currency = block.currency if block else scope.get("currency")
         # Historical local single-account exports join a numeric check digit.
         # Never normalize opaque IDs or coalesce two native statement blocks.
         if (native and len(groups) == 1 and not card and not scope.get("account_type")
@@ -226,18 +233,18 @@ def _account_statement(rows, scopes, layout_name, generated_at, source_descripti
                 and re.fullmatch(r"\d+-\d", scope.get("account_number") or "")):
             export_scope = dict(scope, account_number=scope["account_number"].replace("-", ""))
         account = published_scope(native_scope=export_scope, bank_id=scope["bank_code"], bank_branch=scope["bank_branch"],
-                                  account_number=scope["account_number"], currency=scope.get("currency"), card=card,
+                                  account_number=scope["account_number"], currency=currency, card=card,
                                   account_type=str(scope.get("account_type") or "").lower())
         if not native and owners.setdefault(account, scope["account_id"]) != scope["account_id"]:
             raise ExportTextError(
                 "Duas contas ficariam com a mesma identificação no OFX. Confira os lançamentos por conta no CSV."
             )
-        blocks.append((scope, block_rows, transactions, export_scope, account))
+        blocks.append((scope, block_rows, transactions, export_scope, account, block))
         account_transactions.setdefault(account, []).extend(transactions)
     fit_ids = {key: iter(published_fit_ids(rows_for_account, key))
                for key, rows_for_account in account_transactions.items()}
     responses = []
-    for scope, block_rows, transactions, export_scope, account in blocks:
+    for scope, block_rows, transactions, export_scope, account, block in blocks:
         balance = account_ledger_balance(scope, block_rows)
         # Santander's native and OCR block readers require a dated SALDO EM
         # row matching this boundary. Other scopes cannot imply that contract.
@@ -248,7 +255,8 @@ def _account_statement(rows, scopes, layout_name, generated_at, source_descripti
         statement = build_statement_response(
             transactions, bank_id=scope["bank_code"], bank_branch=scope["bank_branch"],
             account_number=scope["account_number"], closing_balance=balance, closing_date=closing_date,
-            currency=scope.get("currency"), account_type="credit_card" if card else account.account_type,
+            currency=account.currency, statement_period=block.period if block else None,
+            account_type="credit_card" if card else account.account_type,
             native_scope=export_scope, fit_ids=[next(fit_ids[account]) for _ in transactions],
         )
         responses.append(statement)
@@ -256,8 +264,8 @@ def _account_statement(rows, scopes, layout_name, generated_at, source_descripti
 
 
 def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scopes=None, layout_name=None, generated_at=None,
-                            source_descriptions=None):
-    issue = write_ofx_file(output_dir, _account_statement, rows, scopes, layout_name, generated_at, source_descriptions)
+                            source_descriptions=None, pdf_blocks=None):
+    issue = write_ofx_file(output_dir, _account_statement, rows, scopes, layout_name, generated_at, source_descriptions, pdf_blocks)
     native = any(scope.get("ofx_native") for scope, _ in account_groups(rows, scopes).values())
     buffer = StringIO()
     writer = csv.writer(buffer)
