@@ -7,6 +7,7 @@ from app.application.bank_catalog import load_bank_catalog, resolve_bank_code_fr
 from app.application.bank_identity import resolve_statement_issuer
 from app.application.errors import PdfFinancialValidationError
 from app.application.normalization.text import normalize_upper_text
+from app.application.parsers.pdf.empty_statement import CAIXA_PERSONAL_INACTIVE_LAYOUT
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES, extract_wise_metadata
 from app.application.parsers.pdf.statement_blocks import document_period
 from app.application.pdf_document_segmentation import _statement_header, _statement_identity
@@ -73,8 +74,6 @@ def _header_facts(texts, layout, *, scoped):
         elif match := re.search(r"\bAGENCIA\s*:?\s*(\d{3,8}(?:-\d)?)(?=\s|$)", header):
             candidates["bank_branch"].add(match[1])
         issuer = resolve_statement_issuer(text)
-        if issuer and issuer.source.startswith("conflicting_"):
-            facts.setdefault("conflicts", []).append("bank_code")
         if issuer and issuer.bank_name and (code := resolve_bank_code_from_name(issuer.bank_name)):
             candidates["bank_code"].add(code)
         elif not issuer and (code := _legal_footer(text, layout)):
@@ -119,6 +118,10 @@ def capture_pdf_evidence(data, parsed, kept_indices):
         numbers = part.get("pages") or (range(1, len(pages) + 1) if len(parts) == 1 else [])
         texts = [pages[n - 1] for n in numbers if 1 <= n <= len(pages)]
         facts = _header_facts(texts, parsed.layout_inference_name, scoped=scoped)
+        if not scoped and parsed.layout_inference_name == CAIXA_PERSONAL_INACTIVE_LAYOUT:
+            # The validated reader already split branch / operation / account.
+            # The whole labelled string is not an opaque account number.
+            facts.update(bank_branch=data.bank_branch, account_number=data.account_number)
         if not scoped and len(parts) == len(parsed.block_evidence):
             local = parsed.block_evidence[index]
             stop = offset + local["count"]

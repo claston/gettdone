@@ -36,6 +36,9 @@ def check_passive_download(browser, base, root):
                 elif "/convert-edits/" in path:
                     writes.append(request.post_data_json)
                     response = client.post(path, params=owner, json=writes[-1])
+                    if writes[-1].get("bank_branch") == "3434":
+                        assert response.status_code == 400 and "conta" in response.json()["detail"]
+                        return route.fulfill(status=400, headers=headers, json=response.json())
                 elif "/convert-report/" in path:
                     response = client.get(path, params={**owner, "format": parse_qs(url.query)["format"][0]})
                 else:
@@ -106,8 +109,15 @@ def check_passive_download(browser, base, root):
                 branch = page.locator("#bank-branch-input")
                 branch.fill("3434")
                 branch.blur()
-                assert b"<BRANCHID>3434" in download("ofx")
+                ofx.click()
+                expect(page.locator("#status-msg")).to_contain_text("diverge da conta")
+                assert json.loads(metadata.read_text(encoding="utf-8")) == initial
                 assert len(writes) == 1 and "opening_balance" not in writes[0] and "closing_balance" not in writes[0]
+                branch.fill("0001")
+                branch.blur()
+                restored = download("ofx")
+                assert b"<BRANCHID>0001" in restored and b"<BALAMT>1335.00" in restored
+                assert len(writes) == 2 and "opening_balance" not in writes[1] and "closing_balance" not in writes[1]
                 page.get_by_role("button", name="Editar linha", exact=True).first.click()
                 page.locator("#edit-transaction-credit").fill("351,50")
                 page.get_by_role("button", name="Salvar edição").click()
@@ -123,6 +133,6 @@ def check_passive_download(browser, base, root):
                 expect(warning).to_have_count(0)
                 expect(positions.last).to_contain_text("1.335,00")
                 assert b"<BALAMT>1335.00" in download("ofx")
-                assert len(writes) == 3
+                assert len(writes) == 4
             page.close()
     print("Free passive download: A/B, restoration, repeated OFX, Excel, bank-only and explicit zero passed.")

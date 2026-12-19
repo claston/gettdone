@@ -71,6 +71,7 @@ def main():
                         "analysis_id": "an_review_smoke", "file_type": "pdf", "transactions_total": 1,
                         "total_inflows": 10, "total_outflows": 0, "net_total": 10,
                         "opening_balance": 0, "closing_balance": 10,
+                        "bank_branch": "00015-X", "account_number": "00aB-8",
                         "preview_transactions": [{"date": "2026-10-01", "description": "Crédito sintético",
                                                   "amount": 10, "type": "inflow", "warning_types": []}],
                         "pdf_processing_metrics": {"export_recommendation": "safe_to_export"},
@@ -102,6 +103,9 @@ def main():
                         "name": "synthetic.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF"})
                     page.locator("#convert-btn").click()
                     expect(page.locator("#review-section")).to_be_visible()
+                    if "excel" not in filename:
+                        expect(page.locator("#bank-branch-input")).to_have_value("00015-X")
+                        expect(page.locator("#account-number-input")).to_have_value("00aB-8")
                     expect(page.locator("#review-section").get_by_text(GUIDANCE, exact=True)).to_be_visible()
                     expect(page.locator(".review-warning-title")).to_have_count(0)
                     expect(page.locator("#review-section th")).to_have_text([
@@ -117,6 +121,9 @@ def main():
                     expect(page.locator("#review-rows tr").first.locator("td").nth(2)).to_have_text("000ABC-01/2")
                     page.reload(wait_until="domcontentloaded")
                     expect(page.locator("#review-rows tr").first.locator("td").nth(2)).to_have_text("000ABC-01/2")
+                    if "excel" not in filename:
+                        expect(page.locator("#bank-branch-input")).to_have_value("00015-X")
+                        expect(page.locator("#account-number-input")).to_have_value("00aB-8")
                     page.get_by_role("button", name="Editar linha", exact=True).click()
                     page.get_by_role("textbox", name="Documento", exact=True).fill("")
                     page.get_by_role("button", name="Salvar edição", exact=True).click()

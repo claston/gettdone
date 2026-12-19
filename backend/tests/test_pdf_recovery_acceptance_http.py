@@ -45,7 +45,15 @@ def test_public_recovery_cases_preserve_rows_and_export_semantics(kind, tmp_path
             workbook = load_workbook(BytesIO(xlsx.content))
             assert "Data de liquidação" in [cell.value for cell in workbook["Eventos"][1]]
         else:
+            # The original request above crosses accounts (Bradesco) or
+            # institutions (BB and Sicredi). Only the source may keep controls.
+            assert ofx.status_code == 400 and "conta" in ofx.json()["detail"]
+            bank, number = {"bradesco": ("237", "123456-7"), "bb": ("001", "12345-6"),
+                            "sicredi_text": ("748", "12345-6"), "sicredi_tables": ("748", "12345-6")}[kind]
+            ofx = client.get(f"/convert-report/{aid}", params={**owner, "format": "ofx", "bank_code": bank,
+                             "account_number": number})
             assert ofx.status_code == 200 and ofx.text.count("<STMTTRN>") == count
+            assert f"<BANKID>{bank}" in ofx.text and f"<ACCTID>{number.replace('-', '')}" in ofx.text
         assert client.get("/report/an_nonexistent", params=owner).status_code == 404
 
 

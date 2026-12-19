@@ -112,10 +112,17 @@ def test_http_empty_statement_completes_in_worker_and_exports(tmp_path: Path, ap
             ofx = owner.get(f"/convert-report/{job['analysis_id']}?format=ofx")
             assert ofx.status_code == 200, ofx.text
             assert "<BANKTRANLIST>" in ofx.text and "<STMTTRN>" not in ofx.text
-            overridden = owner.get(f"/convert-report/{job['analysis_id']}?format=ofx&bank_code=033&account_number=123456")
+            number = "12.345678-9" if statement_kind == "santander" else "123456"
+            overridden = owner.get(f"/convert-report/{job['analysis_id']}?format=ofx&bank_code=033&account_number={number}")
             assert overridden.status_code == 200, overridden.text
             assert "<BANKID>033" in overridden.text
-            assert "<ACCTID>123456" in overridden.text
+            assert f"<ACCTID>{number}" in overridden.text
+            if statement_kind == "santander":
+                assert analysis["account_number"] == number
+                assert f"<ACCTID>{number}" in ofx.text
+                changed = owner.get(f"/convert-report/{job['analysis_id']}?format=ofx&bank_code=033&account_number=123456")
+                assert changed.status_code == 400 and "conta" in changed.json()["detail"]
+                assert owner.get(f"/convert-report/{job['analysis_id']}?format=ofx").content == overridden.content
             # Neither fixture prints a dated closing. Account settings cannot supply it.
             assert "<LEDGERBAL>" not in ofx.text and "<LEDGERBAL>" not in overridden.text
             if statement_kind == "santander":

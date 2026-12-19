@@ -5,6 +5,7 @@ from dataclasses import asdict
 
 import pytest
 
+from app.application.bank_association import common_identity
 from app.application.errors import InvalidFileContentError
 from app.application.ofx_evidence import diagnose_ofx
 from app.application.ofx_writer import build_ofx_statement
@@ -16,6 +17,7 @@ from tests.fixtures.positioned_cash_statements import positioned_pdf
 from tests.fixtures.recovery_acceptance import bradesco_monthly_native
 from tests.test_grouped_balance_controls import ORIGINAL, analyze, variant
 from tests.test_multi_period_statements import bb_month, pdf
+from tests.test_oct26_recovery import caixa_empty_lines
 from tests.test_oct28_late_statement_recovery import bradesco_reordered_period
 from tests.test_oct28_new_statement_failures import brb_lot_statement
 from tests.test_ofx_accounts import analyze as reimport
@@ -80,6 +82,14 @@ def test_explicit_unknown_owner_beats_layout(tmp_path):
     assert fields(save(tmp_path, data), "BANKID") == ["000"]
 
 
+def test_inactive_caixa_keeps_operation_out_of_account(tmp_path):
+    data = analyze(generate_native_text_pdf((caixa_empty_lines(),)))
+    d, = diagnose_ofx(asdict(data))
+    assert d.value("bank_branch") == data.bank_branch == "1234"
+    assert d.value("account_number") == data.account_number == "000000012345-6"
+    assert fields(save(tmp_path, data), "ACCTID") == ["0000000123456"]
+
+
 @pytest.mark.parametrize("source", [
     ORIGINAL, generate_native_text_pdf((wise_lines(empty=True),)),
     pdf([bb_month(1)[0].replace("31/01/2025 S A L D O", "29/01/2025 S A L D O")]),
@@ -135,6 +145,16 @@ def test_conflicting_or_incomplete_pair_does_not_publish_wrong_account(tmp_path)
         save(tmp_path, data)
     for fmt in ("csv", "xlsx"):
         assert TempAnalysisStorage(tmp_path).get_convert_report_path(data.analysis_id, fmt).exists()
+
+
+def test_an_unlabelled_continuation_is_not_a_conflicting_account():
+    identity = {"bank_branch": "1234", "account_number": "12345-6"}
+    evidence = {"version": 1, "blocks": {"a": identity, "b": {"row_ids": ["t2"]}}}
+    assert common_identity(evidence) == (identity, set())
+    evidence["blocks"]["b"]["account_number"] = "12345-7"
+    assert "account_number" in common_identity(evidence)[1]
+    evidence["blocks"] = {"a": {"bank_branch": "1234"}, "b": {"account_number": "12345-6"}}
+    assert common_identity(evidence) == ({}, set(identity))
 
 
 def test_labels_preserve_opaque_values_and_exclude_counterparty():

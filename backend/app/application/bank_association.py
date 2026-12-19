@@ -15,7 +15,7 @@ def identifier(value):
 
 
 def common_identity(evidence):
-    """Only collapse a field shared by every block. Never join two partial identities."""
+    """A continuation can lack a header. Never combine disjoint partial identities."""
     if not evidence or evidence.get("version") != 1:
         return {}, set()
     blocks = list(evidence.get("blocks", {}).values())
@@ -23,10 +23,13 @@ def common_identity(evidence):
     common = {}
     for key in IDENTITY_FIELDS:
         values = [block[key] for block in blocks if block.get(key)]
-        if values and (len(values) != len(blocks) or len({identifier(value) for value in values}) > 1):
+        if len({identifier(value) for value in values}) > 1:
             conflicts.add(key)
         elif values and key not in conflicts:
             common[key] = values[0]
+    if common and not any(common.keys() <= block.keys() for block in blocks):
+        conflicts.update(common)
+        common.clear()
     return common, conflicts
 
 
@@ -48,6 +51,11 @@ def check_destination(content, requested):
     if any(p.get("statement_account") for p in content.get("document_parts") or []):
         return
     common, conflicts = common_identity(content.get("ofx_evidence"))
+    # An ambiguous issuer keeps the historical unidentified export. It does
+    # not justify rebinding the controls to either candidate in a new edit.
+    issuer = (content.get("pdf_processing_metrics") or {}).get("statement_issuer_source")
+    if str(issuer).startswith("conflicting_"):
+        conflicts.add("bank_code")
     for key in DESTINATION_FIELDS:
         saved = content.get("convert_" + key)
         proposed = requested.get(key) or saved

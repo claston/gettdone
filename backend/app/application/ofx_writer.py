@@ -19,15 +19,25 @@ def published_fit_ids(transactions: list[NormalizedTransaction], account: FitIdS
     return build_fit_id_sequence(transaction_key(row, account, posted_amount=_posted_amount(row)) for row in transactions)
 
 
+def _account_field(value, label, limit):
+    try:
+        return project_text(value, label, limit)
+    except ExportTextError as exc:
+        raise ExportTextError(
+            f"O OFX não permite representar o campo de {label} como informado. "
+            "Confira a identificação no extrato. Os lançamentos continuam disponíveis em CSV."
+        ) from exc
+
+
 def published_scope(*, native_scope, bank_id, bank_branch, account_number, currency, card, account_type=None):
     if native_scope is not None:
         return FitIdScope.from_native(native_scope)
-    number = project_text(identifier(account_number) or "000000", "conta", 22)
+    number = _account_field(identifier(account_number) or "000000", "conta", 22)
     currency = currency if currency in {"BRL", "USD"} else None
     if card:
         return FitIdScope("CCACCTFROM", account_number=number, currency=currency)
-    return FitIdScope("BANKACCTFROM", project_text(bank_id or "000", "banco", 9),
-                      project_text(identifier(bank_branch) or "0001", "agência", 22), number,
+    return FitIdScope("BANKACCTFROM", _account_field(bank_id or "000", "banco", 9),
+                      _account_field(identifier(bank_branch) or "0001", "agência", 22), number,
                       "SAVINGS" if account_type == "savings" else "CHECKING", currency=currency)
 
 
