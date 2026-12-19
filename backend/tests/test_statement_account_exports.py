@@ -26,8 +26,8 @@ def enabled(monkeypatch):
 
 
 def assert_ofx_accounts(content, *, first_credit=50):
-    response_tree(content.decode(), banks=2)
-    blocks = re.findall(r"<STMTTRNRS>(.*?)</STMTTRNRS>", content.decode(), re.S)
+    response_tree(content.decode("cp1252"), banks=2)
+    blocks = re.findall(r"<STMTTRNRS>(.*?)</STMTTRNRS>", content.decode("cp1252"), re.S)
     assert len(blocks) == 2
     for i, (block, account, balance) in enumerate(zip(blocks, ["123456", "987654"], [130, 230], strict=True)):
         assert f"<ACCTID>{account}" in block
@@ -141,7 +141,7 @@ def test_an_inactive_account_remains_in_ofx_and_workbook_summary(tmp_path):
                                                   analysis_id="an_inactive_account").analysis_data
     storage = TempAnalysisStorage(tmp_path)
     storage.save_analysis(data)
-    ofx = storage.get_convert_report_path(data.analysis_id, "ofx").read_text()
+    ofx = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="cp1252")
     assert ofx.count("<BANKACCTFROM>") == 2
     assert "<ACCTID>987654" in ofx
     assert "<BALAMT>200.00" in ofx
@@ -161,7 +161,7 @@ def test_two_inactive_accounts_do_not_create_a_global_account_or_cash_movements(
     assert data.bank_branch is data.account_number is data.opening_balance is data.closing_balance is None
     storage = TempAnalysisStorage(tmp_path)
     storage.save_analysis(data)
-    ofx = storage.get_convert_report_path(data.analysis_id, "ofx").read_text()
+    ofx = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="cp1252")
     assert ofx.count("<BANKACCTFROM>") == 2
     assert "<STMTTRN>" not in ofx
     with pytest.raises(InvalidFileContentError):
@@ -174,7 +174,7 @@ def test_repeated_blocks_of_one_account_keep_distinct_ofx_transaction_ids(tmp_pa
                                                   analysis_id="an_repeated_account_blocks").analysis_data
     storage = TempAnalysisStorage(tmp_path)
     storage.save_analysis(data)
-    ofx = storage.get_convert_report_path(data.analysis_id, "ofx").read_text()
+    ofx = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="cp1252")
     blocks = re.findall(r"<STMTTRNRS>(.*?)</STMTTRNRS>", ofx, re.S)
     ids = [value for block in blocks if "<ACCTID>123456" in block for value in re.findall(r"<FITID>([^\n<]+)", block)]
     assert len(ids) == len(set(ids)) == 4

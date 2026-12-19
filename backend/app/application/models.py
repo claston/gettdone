@@ -117,3 +117,4 @@ class AnalysisData:
     statement_balance_check: BalanceCheck | None = None
     original_opening_inferred_from: str | None = None
     original_closing_reference: dict[str, str] | None = None
+    source_descriptions: dict[str, str] | None = None

@@ -264,6 +264,7 @@ def main():
     parser.add_argument("--base-ref")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "tmp/pdf-compatibility")
     parser.add_argument("--worker", type=Path)
+    parser.add_argument("--baseline-tree", help=argparse.SUPPRESS)
     parser.add_argument("--corpus", type=Path)
     parser.add_argument("--report", type=Path)
     parser.add_argument("--repeat", type=int, default=1, help="Measured repetitions per fixture (same ordered corpus).")
@@ -276,7 +277,7 @@ def main():
                       PYTHONDONTWRITEBYTECODE="1", CANONICAL_LAYOUT_CAPTURE_ENABLED="false", PDF_MULTI_ACCOUNT_ENABLED="true")
     if args.worker:
         strict_worker(args.worker, json.loads(args.corpus.read_text(encoding="utf-8")), args.report,
-                      repeat=args.repeat, profile=args.profile)
+                      repeat=args.repeat, profile=args.profile, baseline_tree=args.baseline_tree)
         return 0
     if not args.base_ref:
         parser.error("--base-ref is required; an absent baseline must not silently pass")
@@ -310,7 +311,8 @@ def main():
             try:
                 subprocess.run([sys.executable, str(Path(__file__).resolve()), "--worker", str(backend),
                                 "--corpus", str(corpus.resolve()), "--report", str(report.resolve()),
-                                "--repeat", str(args.repeat), "--profile", args.profile], check=True, cwd=ROOT, timeout=180 * args.repeat)
+                                "--repeat", str(args.repeat), "--profile", args.profile,
+                                *(["--baseline-tree", base_app_tree] if name == "baseline" else [])], check=True, cwd=ROOT, timeout=180 * args.repeat)
             except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
                 failure = {"errors": [f"{name}: worker infrastructure failure ({type(exc).__name__})"],
                            "timeouts": int(isinstance(exc, subprocess.TimeoutExpired)), "baseline_commit": ref}

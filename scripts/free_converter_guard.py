@@ -148,6 +148,33 @@ def compare_frozen_with_trusted_base(frozen, base_report, candidate_report, *, a
     return candidate
 
 
+# Only the archived baseline is eligible for the historical writer defect.
+# A candidate running at the same HEAD still has to produce strict 1252.
+LEGACY_UTF8_TREE = "8c0f0caf59481abbfb979083daef1c2f43d42f37"
+
+
+def read_ofx_artifact(path, *, baseline_tree=None):
+    raw = path.read_bytes()
+    legacy = baseline_tree == LEGACY_UTF8_TREE
+    if not legacy and (b"\n" in raw.replace(b"\r\n", b"") or b"\r" in raw.replace(b"\r\n", b"")):
+        raise ValueError("Invalid OFX line endings")
+    content = raw.replace(b"\r\n", b"\n")
+    header, separator, body = content.partition(b"\n\n")
+    lines = header.decode("ascii").split("\n")
+    fields = dict(line.split(":", 1) for line in lines)
+    if (not separator or not body.startswith(b"<OFX>") or len(fields) != len(lines)
+            or fields.get("OFXHEADER") != "100" or fields.get("DATA") != "OFXSGML"
+            or fields.get("VERSION") != "102" or fields.get("ENCODING") != "USASCII"
+            or fields.get("CHARSET") != "1252"):
+        raise ValueError("Unexpected OFX header")
+    text = content.decode("utf-8" if legacy else "cp1252")
+    # In this controlled corpus a UTF-8 sequence disguised as Windows-1252
+    # is evidence of corruption. Do not use this heuristic for bank uploads.
+    if not legacy and re.search(rb"[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}", body):
+        raise ValueError("Unexpected UTF-8 sequence in OFX 1252 fixture")
+    return text
+
+
 def normalize_ofx(content, *, empty):
     # Empty statements use datetime.now() for DTASOF; nonempty dates are financial.
     if empty:
@@ -373,7 +400,7 @@ def compare_performance(baseline, candidate):
     return {"errors": errors}
 
 
-def worker(backend, corpus, output, *, repeat=1, profile="offline-local"):
+def worker(backend, corpus, output, *, repeat=1, profile="offline-local", baseline_tree=None):
     """Actual parsing -> pipeline -> filesystem persistence -> production exporters."""
     import base64
     import tempfile
@@ -437,7 +464,8 @@ def worker(backend, corpus, output, *, repeat=1, profile="offline-local"):
                         if path.suffix == ".xlsx":
                             artifacts[path.name] = snapshot_workbook(path)
                         elif path.suffix == ".ofx":
-                            artifacts[path.name] = normalize_ofx(path.read_text(encoding="utf-8"), empty=data.transactions_total == 0)
+                            artifacts[path.name] = normalize_ofx(
+                                read_ofx_artifact(path, baseline_tree=baseline_tree), empty=data.transactions_total == 0)
                         elif path.suffix == ".csv":
                             artifacts[path.name] = snapshot_csv(path.read_text(encoding="utf-8"))
                     snapshot["artifacts"] = artifacts

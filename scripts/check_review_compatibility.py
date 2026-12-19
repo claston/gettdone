@@ -17,12 +17,12 @@ from io import BytesIO
 from pathlib import Path
 from shutil import copytree, ignore_patterns
 
-from free_converter_guard import TIMING_FIELDS, compare_snapshots, normalize_ofx, snapshot_csv, snapshot_workbook
+from free_converter_guard import TIMING_FIELDS, compare_snapshots, normalize_ofx, read_ofx_artifact, snapshot_csv, snapshot_workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def worker(backend, report):
+def worker(backend, report, *, baseline_tree=None):
     sys.path[:0] = [str(backend), str(ROOT / "backend")]
     import app
     from app.application.default_conversion_pipeline import build_default_conversion_pipeline
@@ -87,7 +87,8 @@ def worker(backend, report):
                         elif path.suffix == ".csv":
                             artifacts[path.name] = snapshot_csv(path.read_text(encoding="utf-8"))
                         elif path.suffix == ".ofx":
-                            artifacts[path.name] = normalize_ofx(path.read_text(encoding="utf-8"), empty=kind == "empty")
+                            artifacts[path.name] = normalize_ofx(
+                                read_ofx_artifact(path, baseline_tree=baseline_tree), empty=kind == "empty")
                     results[f"{key}/{label}"] = {"snapshot": {"response": response,
                         "metadata": json.loads(metadata.read_text(encoding="utf-8")), "artifacts": artifacts}}
 
@@ -157,6 +158,7 @@ def main():
     parser.add_argument("--base-ref")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "tmp/ofx68-review-gate")
     parser.add_argument("--worker", type=Path)
+    parser.add_argument("--baseline-tree", help=argparse.SUPPRESS)
     parser.add_argument("--report", type=Path)
     parser.add_argument("--approvals", type=Path, help="Exact authorized differences bound to the base revision and candidate app tree.")
     args = parser.parse_args()
@@ -164,13 +166,14 @@ def main():
                       PYTHONDONTWRITEBYTECODE="1", CANONICAL_LAYOUT_CAPTURE_ENABLED="false", PDF_MULTI_ACCOUNT_ENABLED="true",
                       PYTHONHASHSEED="0")
     if args.worker:
-        worker(args.worker, args.report)
+        worker(args.worker, args.report, baseline_tree=args.baseline_tree)
         return 0
     if not args.base_ref:
         parser.error("--base-ref is required")
     ref = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options", args.base_ref + "^{commit}"],
                                   cwd=ROOT, text=True).strip()
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    base_app_tree = subprocess.check_output(["git", "rev-parse", ref + ":backend/app"], cwd=ROOT, text=True).strip()
     candidate_app_tree = subprocess.check_output(["git", "rev-parse", "HEAD:backend/app"], cwd=ROOT, text=True).strip()
     approvals = json.loads(args.approvals.read_text(encoding="utf-8")) if args.approvals else []
     if approvals and subprocess.check_output(["git", "status", "--porcelain", "--", "backend/app"], cwd=ROOT, text=True).strip():
@@ -185,7 +188,8 @@ def main():
         for name, backend in (("baseline", Path(temporary) / "backend"), ("candidate", candidate)):
             report = args.output_dir.resolve() / f"{name}.json"
             try:
-                subprocess.run([sys.executable, str(Path(__file__).resolve()), "--worker", str(backend), "--report", str(report)],
+                subprocess.run([sys.executable, str(Path(__file__).resolve()), "--worker", str(backend), "--report", str(report),
+                                *(["--baseline-tree", base_app_tree] if name == "baseline" else [])],
                                check=True, cwd=ROOT, timeout=180)
             except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
                 failure = {"baseline_commit": ref, "errors": [f"{name}: worker infrastructure failure ({type(exc).__name__})"]}

@@ -226,6 +226,14 @@ def test_real_pipeline_exports_match_independent_oracle_and_frozen_baseline(tmp_
         expected[name] = original.replace("<FITID>" + old, "<FITID>" + new).replace(
             "<FITID>OFXS-2A9C78C9D745268B", "<FITID>4fb86406faa313e1e4f00d437ef1c438",
         )
+    # REL-03.4. Only the redundant overlength NAME goes away. Keep the
+    # complete MEMO and every other byte of the previous expectation.
+    long_name = (
+        "            <NAME>TRANSFERENCIA ENTRE CONTAS PROPRIAS CLIENTE FICTICIO ALFA E BETA "
+        "CANAL INTERNET REFERENCIA OPERACIONAL DO DOCUMENTO FICTICIO XYZ\n"
+    )
+    assert expected["free_long_multiline_transfer"].count(long_name) == 1
+    expected["free_long_multiline_transfer"] = expected["free_long_multiline_transfer"].replace(long_name, "")
     # REL-03.3. Require the exact response and the existing PDF fixture clock.
     status = "      <STATUS>\n        <CODE>0\n        <SEVERITY>INFO\n      </STATUS>\n"
     signon = (
@@ -248,3 +256,39 @@ def test_real_pipeline_exports_match_independent_oracle_and_frozen_baseline(tmp_
     bad = deepcopy(actual[case["id"]])
     bad["snapshot"]["artifacts"]["converted.csv"][1][2] = "1250.01"
     assert guard.source_checks(case, bad)
+
+
+def test_strict_ofx_artifact_reader_and_historical_exception(tmp_path):
+    path = tmp_path / "converted.ofx"
+    header = "OFXHEADER:100\r\nDATA:OFXSGML\r\nVERSION:102\r\nENCODING:USASCII\r\nCHARSET:1252\r\n\r\n"
+    text = header + "<OFX><MEMO>ÁGUA E CAFÉ €</OFX>\r\n"
+    path.write_bytes(text.encode("cp1252"))
+    assert guard.read_ofx_artifact(path) == text.replace("\r\n", "\n")
+    with pytest.raises(UnicodeDecodeError):
+        guard.read_ofx_artifact(path, baseline_tree=guard.LEGACY_UTF8_TREE)
+    path.write_bytes(text.encode("utf-8"))
+    assert guard.read_ofx_artifact(path, baseline_tree=guard.LEGACY_UTF8_TREE) == text.replace("\r\n", "\n")
+    for bad in (text.encode(), text.replace("ÁGUA", "CAFÉ").encode(), text.replace("1252", "65001").encode(),
+                text.replace("102", "103").encode(), text.replace("USASCII", "UNICODE").encode(),
+                text.replace("1252", "1252\r\nCHARSET:1252").encode(), text.encode("cp1252") + b"\x81",
+                text.encode("cp1252").replace(b"CAF\xc9", b"CAF\xc3\xa9"), b"\xef\xbb\xbf" + text.encode("cp1252"),
+                text.replace("\r\n", "\n").encode("cp1252")):
+        path.write_bytes(bad)
+        with pytest.raises(ValueError):
+            guard.read_ofx_artifact(path, baseline_tree="unknown")
+
+
+def test_ofx_artifact_comparison_still_rejects_financial_mutations(tmp_path):
+    path = tmp_path / "converted.ofx"
+    header = "OFXHEADER:100\r\nDATA:OFXSGML\r\nVERSION:102\r\nENCODING:USASCII\r\nCHARSET:1252\r\n\r\n"
+    row = "<STMTTRN><DTPOSTED>20261101<TRNAMT>-9.90<FITID>A<MEMO>CAFÉ</STMTTRN>"
+    second = row.replace("FITID>A", "FITID>B")
+
+    def snapshot(content):
+        path.write_bytes((header + "<OFX>" + content + "</OFX>\r\n").encode("cp1252"))
+        return {"sample": {"snapshot": {"converted.ofx": guard.read_ofx_artifact(path)}}}
+
+    original = snapshot(row + second)
+    for changed in [row, second + row, row + row, *[row.replace(a, b) + second for a, b in (
+            ("CAFÉ", "CAFE"), ("-9.90", "-9.91"), ("-9.90", "9.90"), ("20261101", "20261102"), ("FITID>A", "FITID>C"))]]:
+        assert guard.compare_snapshots(original, snapshot(changed))["errors"]

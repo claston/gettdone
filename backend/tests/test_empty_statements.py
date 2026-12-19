@@ -187,5 +187,7 @@ def test_empty_snapshot_editing_requires_positive_confirmation(tmp_path, monkeyp
     }])
     assert saved["transactions_total"] == 1
     assert saved["preview_transactions"][0]["transaction_id"]
-    ofx = storage.get_convert_report_path("an_empty_edit", "ofx").read_text()
+    raw = storage.get_convert_report_path("an_empty_edit", "ofx").read_bytes()
+    assert b"<MEMO>Inclus\xe3o manual\r\n" in raw
+    ofx = raw.decode("cp1252")
     assert ofx.count("<STMTTRN>") == 1

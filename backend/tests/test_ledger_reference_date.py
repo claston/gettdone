@@ -27,7 +27,7 @@ def convert(tmp_path, *pages):
     ).analysis_data
     storage = TempAnalysisStorage(tmp_path)
     storage.save_analysis(analysis)
-    return storage.get_convert_report_path(analysis.analysis_id, "ofx").read_text(encoding="utf-8")
+    return storage.get_convert_report_path(analysis.analysis_id, "ofx").read_text(encoding="cp1252")
 
 
 @pytest.mark.parametrize("currency", ["BRL", "USD"])
@@ -90,7 +90,7 @@ def test_printed_negative_balance_with_or_without_own_date(tmp_path, dated):
     data = analyze(variant("-1.000,00", "-665,00", replace={} if dated else {"30/11/2026": None}))
     storage = TempAnalysisStorage(tmp_path)
     storage.save_analysis(data)
-    ofx = storage.get_convert_report_path(data.analysis_id, "ofx", bank_code="341").read_text(encoding="utf-8")
+    ofx = storage.get_convert_report_path(data.analysis_id, "ofx", bank_code="341").read_text(encoding="cp1252")
     assert "<BALAMT>-665.00" in ofx
     assert ("<DTASOF>20261130" if dated else "<DTASOF>20261127") in ofx
     assert data.document_parts[0]["balance_controls"][-1]["date"] == ("2026-11-30" if dated else None)
@@ -102,10 +102,10 @@ def test_wise_reference_survives_reload_but_does_not_transfer_to_manual_value(tm
     storage = TempAnalysisStorage(tmp_path)
     storage.save_analysis(data)
     path = storage.get_convert_report_path(data.analysis_id, "ofx", bank_code="341")
-    original = path.read_text(encoding="utf-8")
+    original = path.read_text(encoding="cp1252")
     assert "<DTASOF>20260430" in original
     TempAnalysisStorage(tmp_path).apply_convert_edits(data.analysis_id, [], closing_balance=1.5)
-    assert path.read_text(encoding="utf-8") == original.replace("<DTASOF>20260430", "<DTASOF>20260410")
+    assert path.read_text(encoding="cp1252") == original.replace("<DTASOF>20260430", "<DTASOF>20260410")
 
 
 @pytest.mark.parametrize("mutation", ["manual", "duplicate", "invalid", "missing", "available", "calculated", "other_amount"])

@@ -180,14 +180,14 @@ def test_fragment_edits_and_regenerated_exports_do_not_invent_statement_balances
     content = json.loads((folder / "analysis.json").read_text(encoding="utf-8"))
     assert content["opening_balance"] is content["closing_balance"] is None
     assert [row["running_balance"] for row in content["report_transactions"]] == [None, 130, None, 135, None]
-    assert "<LEDGERBAL>" not in (folder / "converted.ofx").read_text(encoding="utf-8")
+    assert "<LEDGERBAL>" not in (folder / "converted.ofx").read_text(encoding="cp1252")
     (folder / "converted.xlsx").unlink()
     storage.get_convert_report_path(analysis.analysis_id, "ofx", bank_code="000")
     workbook = load_workbook(folder / "converted.xlsx", data_only=True)
     summary = dict(workbook["Resumo"].iter_rows(min_row=2, values_only=True))
     assert summary["Saldo anterior"] is summary["Saldo final"] is None
     storage.apply_convert_edits(analysis.analysis_id, [], opening_balance=100, closing_balance=142)
-    assert "<BALAMT>142.00" in (folder / "converted.ofx").read_text(encoding="utf-8")
+    assert "<BALAMT>142.00" in (folder / "converted.ofx").read_text(encoding="cp1252")
 
 
 def test_structural_account_detail_does_not_use_counterparty_bank_as_issuer():

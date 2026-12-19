@@ -1,10 +1,12 @@
 from datetime import datetime, timezone
 from typing import NamedTuple
+from unicodedata import normalize
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
 from app.application.normalization.money import money_float
 from app.application.ofx_identity import FitIdScope, build_fit_id_sequence, transaction_key
+from app.application.ofx_text import DOCUMENT_SEPARATOR, ExportTextError, project_text
 
 
 def _posted_amount(transaction: NormalizedTransaction) -> str:
@@ -183,8 +185,9 @@ def build_statement_response(
         lines.extend([f"          <DTSTART>{start.strftime('%Y%m%d000000')}", f'          <DTEND>{period_end}'])
     fit_ids = published_fit_ids(transactions, account) if fit_ids is None else fit_ids
     for transaction, fit_id in zip(transactions, fit_ids, strict=True):
-        reference_lines, memo = _document_reference(transaction)
         source = (transaction.statement_account or {}).get("ofx_source") or {}
+        description = project_text(transaction.description, "histórico", 255, formatting=True)
+        reference_lines, memo = _document_reference(transaction, description)
         posted = source.get("dtposted", "")
         if posted[:8] != transaction.date.replace("-", ""):
             posted = format_ofx_date(transaction.date)
@@ -194,9 +197,9 @@ def build_statement_response(
                 f"            <TRNTYPE>{_transaction_type_tag(transaction.type)}",
                 f"            <DTPOSTED>{_escape_ofx_text(posted)}",
                 f"            <TRNAMT>{_posted_amount(transaction)}",
-                f"            <FITID>{fit_id}",
+                f"            <FITID>{_escape_ofx_text(fit_id)}",
                 *reference_lines,
-                f"            <NAME>{_escape_ofx_text(transaction.description)}",
+                *_name_lines(description, source),
                 f"            <MEMO>{_escape_ofx_text(memo)}",
                 *_original_currency_lines(source),
                 "          </STMTTRN>",
@@ -258,18 +261,40 @@ def _original_currency_lines(source):
     return [*lines, f"              <CURSYM>{_escape_ofx_text(source['original_currency'])}", "            </ORIGCURRENCY>"]
 
 
-def _document_reference(transaction: NormalizedTransaction) -> tuple[list[str], str]:
+def _name_lines(description, source):
+    # A complementary payee is independent of the editable history (MEMO).
+    name = source.get("name")
+    if name and source.get("memo") and name != source["memo"] and not source.get("generic_document"):
+        name = project_text(name, "nome", 32, formatting=True)
+    elif len(description) <= 32:
+        name = description
+    else:
+        return []  # The complete description fits in MEMO alone.
+    return [f"            <NAME>{_escape_ofx_text(name)}"]
+
+
+def _document_reference(transaction, description):
+    source = (transaction.statement_account or {}).get("ofx_source") or {}
+    lines = []
+    if source.get("refnum") and source.get("checknum"):
+        check = project_text(source["checknum"], "número do cheque", 12)
+        lines.append(f"            <CHECKNUM>{_escape_ofx_text(check)}")
     document = transaction.document_number
     if not document:
-        return [], transaction.description
-    # CHECKNUM also permits other reference numbers. A generic bank document
-    # is not proof of uniqueness; only an explicit source REFNUM retains that role.
-    tag = "REFNUM" if transaction.document_reference_type == "REFNUM" else "CHECKNUM"
-    limit = 32 if tag == "REFNUM" else 12
-    if len(document) <= limit and not any(ord(char) < 32 for char in document):
-        return [f"            <{tag}>{_escape_ofx_text(document)}"], transaction.description
-    # Preserve the complete reference rather than truncate it or invent a unique ID.
-    return [], f"{transaction.description} | Documento: {document}"
+        return lines, description
+    if not transaction.document_reference_type and len(normalize("NFC", document)) > 12:
+        # A generic document does not attest to uniqueness. The reader verifies
+        # the complete prefix and occurrence against V2 before recovering it.
+        if lines or DOCUMENT_SEPARATOR in document or (len(description) > 32 and DOCUMENT_SEPARATOR in description):
+            raise ExportTextError(
+                "O OFX não comporta o documento e o histórico completos. Confira o lançamento ou baixe o CSV ou XLSX."
+            )
+        return lines, project_text(f"{description}{DOCUMENT_SEPARATOR}{document}", "histórico com documento", 255)
+    if transaction.document_reference_type == "REFNUM":
+        tag, value = "REFNUM", project_text(document, "referência bancária", 32)
+    else:
+        tag, value = "CHECKNUM", project_text(document, "número do cheque ou documento", 12)
+    return [*lines, f"            <{tag}>{_escape_ofx_text(value)}"], description
 
 
 def format_ofx_date(raw_date: str) -> str:
@@ -290,7 +315,7 @@ def _escape_ofx_text(raw_text: str) -> str:
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
-        .strip()
+        .strip(" \r\n\t")
     )
 
 

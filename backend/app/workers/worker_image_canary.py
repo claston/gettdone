@@ -150,7 +150,7 @@ NEWFILEUID:NONE
                 target, report_rows=analysis.report_transactions, layout_inference_name=analysis.layout_inference_name,
                 opening_balance=analysis.opening_balance, closing_balance=analysis.closing_balance,
             )
-            exported = (target / "converted.ofx").read_text(encoding="utf-8")
+            exported = (target / "converted.ofx").read_bytes().decode("cp1252")
             if exported.count("<STMTTRN>") != 2 or "<TRNAMT>40.00" not in exported or "<TRNAMT>-40.00" not in exported:
                 raise RuntimeError(f"{suffix}: incorrect synthetic OFX export")
             # Also read the generated spreadsheet through its native compression/XML dependencies.

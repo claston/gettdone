@@ -47,7 +47,7 @@ def test_interleaved_blocks_keep_occurrences_and_round_trip(tmp_path):
     for _ in range(2):
         data = analyze(raw)
         storage.save_analysis(data)
-        text = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="utf8")
+        text = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="cp1252")
         root = response_tree(text, banks=3, cards=2, institution=True)
         assert tags(root[0][0][3]) == ["ORG", "FID"]
         assert [v.text for v in root[0][0][3]] == ["TEST&CO", "033"]
@@ -57,8 +57,8 @@ def test_interleaved_blocks_keep_occurrences_and_round_trip(tmp_path):
         assert all(tags(a) == ["ACCTID", "ACCTKEY"] for a in root.iter("CCACCTFROM"))
         assert len({v.text for v in root.iter("FITID")}) == 5
         if raw.startswith(b"OFXHEADER"):
-            assert text.encode() == raw
-        raw = text.encode()
+            assert text.encode("cp1252") == raw
+        raw = text.encode("cp1252")
 
 
 def test_generation_time_is_independent_of_review_and_restoration(tmp_path):
@@ -68,7 +68,7 @@ def test_generation_time_is_independent_of_review_and_restoration(tmp_path):
     storage.save_analysis(data)
 
     def read():
-        root = response_tree(storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="utf8"), banks=2)
+        root = response_tree(storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="cp1252"), banks=2)
         assert root.findtext(".//DTSERVER") == now.astimezone(timezone.utc).strftime("%Y%m%d%H%M%S[0:GMT]")
         return root[1]
 

@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.application.errors import AnalysisAccessDeniedError, AnalysisEditConflictError, AnalysisNotFoundError
 from app.application.office_documents import OfficeReviews, document_period, fingerprint, matches_month, record_source
+from app.application.ofx_text import ExportTextError
 from app.dependencies import (
     get_access_control_service,
     get_async_conversion_report_service,
@@ -326,13 +327,18 @@ def download_package(request: PackageRequest, owner=Depends(organization_owner),
                                         continue
                             if data is not None:
                                 files.append((f'{base}/movimentos.{fmt}', data))
+                        except ExportTextError as exc:
+                            item['cautions'].append(str(exc))
                         except (ValueError, AnalysisNotFoundError):
                             if fmt != 'ofx':
                                 raise
                         except HTTPException as exc:
-                            if fmt != 'ofx' or exc.status_code != 400:
+                            if isinstance(exc.__cause__, ExportTextError):
+                                item['cautions'].append(str(exc.__cause__))
+                            elif fmt == 'ofx' and exc.status_code == 400:
+                                item['cautions'].append('OFX indisponível para este documento. Consulte as planilhas.')
+                            else:
                                 raise
-                            item['cautions'].append('OFX indisponível para este documento; consulte as planilhas.')
                     if not any(name.endswith('.csv') for name, _ in files):
                         raise AnalysisNotFoundError
                 raw = original_bytes(record, store)

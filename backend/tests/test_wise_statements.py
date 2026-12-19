@@ -77,7 +77,7 @@ def test_wise_preserves_six_movements_dates_balances_references_and_clean_descri
         tmp_path, report_rows=analysis.report_transactions, layout_inference_name=analysis.layout_inference_name,
         opening_balance=analysis.opening_balance, closing_balance=analysis.closing_balance,
     )
-    ofx = (tmp_path / "converted.ofx").read_text(encoding="utf-8")
+    ofx = (tmp_path / "converted.ofx").read_text(encoding="cp1252")
     assert ofx.count("<STMTTRN>") == 6
     assert f"<CURDEF>{currency}" in ofx
     assert "<BALAMT>1.50" in ofx
@@ -96,7 +96,7 @@ def test_complete_wise_empty_statement_preserves_balance_and_export_currency(cur
         tmp_path, report_rows=analysis.report_transactions, layout_inference_name=analysis.layout_inference_name,
         closing_balance=analysis.closing_balance,
     )
-    ofx = (tmp_path / "converted.ofx").read_text(encoding="utf-8")
+    ofx = (tmp_path / "converted.ofx").read_text(encoding="cp1252")
     assert "<STMTTRN>" not in ofx
     assert f"<CURDEF>{currency}" in ofx
 

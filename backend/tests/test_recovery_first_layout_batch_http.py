@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from app.application.normalization.text import normalize_description_text
 from app.application.parsers.ofx import parse_ofx_transactions
 from tests.fixtures.positioned_cash_statements import positioned_pdf
 from tests.fixtures.recovery_acceptance import grid_pdf
@@ -64,5 +65,13 @@ def test_banrisul_ocr_worker_preserves_full_pix_history_in_preview_and_ofx(tmp_p
         assert analysis["closing_balance"] == 130.01
         exported = client.get(f"/convert-report/{job['analysis_id']}", params={"format": "ofx"})
         assert exported.status_code == 200
-        row = parse_ofx_transactions(exported.content)[0]
-        assert (row.description, row.amount, row.type) == (expected, -20, "outflow")
+        rows = parse_ofx_transactions(exported.content)
+        row = rows[0]
+        assert (normalize_description_text(row.description), row.amount, row.type) == (expected, -20, "outflow")
+        assert row.description == "PIX NOME: HUBER SERVIÇOS FICTÍCIOS"
+        assert b"<MEMO>PIX NOME: HUBER SERVI\xc7OS FICT\xcdCIOS\r\n" in exported.content
+        assert [(r.date, r.amount, r.statement_account["ofx_source"]["fitid"]) for r in rows] == [
+            ("2026-04-01", -20, "d5d8177bc6b6ca11f3feadaafcc98915"),
+            ("2026-04-01", 50, "cd9475f0baf4af69f09eee5116a92598"),
+            ("2026-04-02", 0.01, "bf41343d8e00e8c41cdba3a9a15d00b6"),
+        ]

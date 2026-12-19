@@ -502,8 +502,8 @@ def test_exporter_financial_parity_uses_ofx67_normalizers(database, tmp_path, mo
         elif name.endswith("csv"):
             assert snapshot_csv(before.read_text(encoding="utf-8")) == snapshot_csv(after.read_text(encoding="utf-8"))
         else:
-            assert normalize_ofx(before.read_text(encoding="utf-8"), empty=False) == normalize_ofx(
-                after.read_text(encoding="utf-8"), empty=False)
+            assert normalize_ofx(before.read_text(encoding="cp1252"), empty=False) == normalize_ofx(
+                after.read_text(encoding="cp1252"), empty=False)
 
 
 def test_download_revalidates_expiry_after_object_read(database, tmp_path):

@@ -7,6 +7,7 @@ import pytest
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
+from app.application.normalization.text import normalize_description_text
 from app.application.ofx_identity import build_stable_fit_id
 from app.application.ofx_writer import build_ofx_statement
 from app.application.parsers.ofx import parse_ofx_transactions
@@ -102,7 +103,13 @@ def test_reordering_overlap_and_split_of_identical_fees():
 def test_document_round_trip_keeps_history_and_both_fees(tag, length):
     document = "0&<" + "1" * (length - 3)
     fee = replace(FEE, description="TARIFA | Documento: ORIGINAL")
-    text = build_ofx_statement([replace(fee, document_number=document, document_reference_type=tag), fee], **ACCOUNT)
+    rows = [replace(fee, document_number=document, document_reference_type=tag), fee]
+    if length > {"CHECKNUM": 12, "REFNUM": 32}[tag]:
+        with pytest.raises(InvalidFileContentError, match="limite"):
+            build_ofx_statement(rows, **ACCOUNT)
+        # A generic document of exactly the same length is still recoverable.
+        rows[0] = replace(rows[0], document_reference_type=None)
+    text = build_ofx_statement(rows, **ACCOUNT)
     initial = ids(text)
     for _ in range(3):
         parsed = parse_ofx_transactions(text.encode())
@@ -132,18 +139,18 @@ def test_native_scope_and_bank_provenance_across_blocks(tmp_path):
     raw = document(x, block("X", account="00123"), y)
     data, path = convert(tmp_path, raw, "ofx")
     assert [r.statement_account["ofx_source"]["fitid"] for r in data.preview_transactions] == ["X", "X", "Y"]
-    a, b, c = ids(path.read_text(encoding="utf-8"))
+    a, b, c = ids(path.read_text(encoding="cp1252"))
     assert len({a, b, c}) == 3
     # Two indistinguishable rows swap ownership, even though the sequence is unchanged.
     reversed_data, path = convert(tmp_path / "swap", document(y, x), "ofx")
     assert [r.statement_account["ofx_source"]["fitid"] for r in reversed_data.preview_transactions] == ["Y", "X"]
-    assert ids(path.read_text(encoding="utf-8")) == [a, c]
+    assert ids(path.read_text(encoding="cp1252")) == [a, c]
     _, path = convert(tmp_path / "partial", document(y), "ofx")
-    assert ids(path.read_text(encoding="utf-8")) == [a]
+    assert ids(path.read_text(encoding="cp1252")) == [a]
     variations = [x.replace("CHECKING", "SAVINGS"), x.replace("CHECKING", "CHECKING<ACCTKEY>01"),
                   x.replace("<BRANCHID>01", ""), x.replace("<ACCTTYPE>CHECKING", "")]
     _, path = convert(tmp_path / "scopes", document(x, *variations), "ofx")
-    assert len(set(ids(path.read_text(encoding="utf-8")))) == 5
+    assert len(set(ids(path.read_text(encoding="cp1252")))) == 5
 
 
 @pytest.mark.real_http
@@ -172,14 +179,14 @@ def test_pdf_review_across_process_settings(tmp_path, monkeypatch, pro):
 
 def test_pdf_and_native_bank_snapshot_across_three_reimports(tmp_path, monkeypatch):
     from app.application.storage_service import TempAnalysisStorage
-    from tests.test_passive_conversion import DESCRIPTIONS, FIXTURES, MOVEMENTS, cents
+    from tests.test_passive_conversion import DESCRIPTIONS, FIXTURES, MOVEMENTS, SOURCE_DESCRIPTIONS, cents
     from tests.test_statement_review_parity import convert
 
     monkeypatch.setenv("TEXTRACT_ENABLED", "false")
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
     raw = (FIXTURES / "Extrato-B.pdf").read_bytes()
     data, path = convert(tmp_path, raw)
-    assert ids(path.read_text(encoding="utf-8")) == NOVEMBER_V2
+    assert ids(path.read_text(encoding="cp1252")) == NOVEMBER_V2
     row = data.preview_transactions[2]
     TempAnalysisStorage(tmp_path).apply_convert_edits(data.analysis_id, [
         {"row_id": row.transaction_id, "date": row.date, "description": row.description, "debit": 9.90,
@@ -189,7 +196,8 @@ def test_pdf_and_native_bank_snapshot_across_three_reimports(tmp_path, monkeypat
         data, path = convert(tmp_path / str(cycle), path.read_bytes(), "ofx")
         rows = data.preview_transactions
         assert [(r.date, cents(r.amount)) for r in rows] == [("2026-11-" + d, v) for d, v in MOVEMENTS]
-        assert tuple(r.description for r in rows) == DESCRIPTIONS
+        assert tuple(r.description for r in rows) == SOURCE_DESCRIPTIONS
+        assert tuple(normalize_description_text(r.description) for r in rows) == DESCRIPTIONS
         assert rows[2].document_number == "0001234567890" and rows[3].document_number is None
         assert [r.statement_account["ofx_source"]["fitid"] for r in rows] == NOVEMBER_V2
-        assert ids(path.read_text(encoding="utf-8")) == NOVEMBER_V2
+        assert ids(path.read_text(encoding="cp1252")) == NOVEMBER_V2

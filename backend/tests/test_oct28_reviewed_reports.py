@@ -38,7 +38,7 @@ def test_omie_separates_realized_cash_pending_and_controls(tmp_path):
     assert all(v["status"] == "passed" for v in document["validations"])
     assert Decimal(document["metadata"]["closing_balance"]) == 130
     write_financial_artifacts(tmp_path, document, bank_code="001", bank_branch="0001", account_number="12345")
-    ofx = (tmp_path / "converted.ofx").read_text(encoding="utf-8")
+    ofx = (tmp_path / "converted.ofx").read_text(encoding="cp1252")
     assert ofx.count("<STMTTRN>") == 2
     assert "<TRNAMT>-20.00" in ofx
     assert "90.00" not in ofx

@@ -1,0 +1,51 @@
+Caso;Movimentos na base;DTD antes;ofxtools antes;ofxparse antes;libofx antes;DTD depois;ofxtools depois;ofxparse depois;libofx depois;Alterações por movimento;Pendências
+01;6;não;não;sim;não;não;não;sim;não;bytes (3), texto (3);F4 (moeda) + F4 (período)
+02;6;não;não;sim;não;não;não;sim;não;bytes (3), texto (3);F4 (moeda) + F4 (período)
+03;6;não;não;sim;não;não;não;sim;não;bytes (3), texto (3);F4 (moeda) + F4 (período) + F5 (saldo)
+04;6;não;não;sim;não;não;não;sim;não;bytes (3), texto (3);F4 (moeda) + F4 (período) + F5 (saldo)
+04m;6;não;não;sim;não;não;não;sim;não;bytes (3), texto (3);F4 (moeda) + F4 (período)
+05;0;não;não;sim;não;não;não;sim;não;—;F4 (período)
+06;6;não;não;sim;não;não;não;sim;não;bytes (3), texto (3);F4 (moeda) + F4 (período)
+07;6;não;não;sim;não;não;não;sim;não;bytes (3), texto (3);F4 (moeda) + F4 (período)
+08;2;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+09;6;não;não;sim;não;não;não;sim;não;bytes (3), texto (3);F4 (moeda) + F4 (período)
+10;6;não;não;sim;não;não;não;sim;não;bytes (3), texto (3);F4 (moeda) + F4 (período)
+10d;5;não;não;sim;não;não;não;sim;não;bytes (3), texto (3);F4 (moeda) + F4 (período)
+11;6;não;não;sim;não;não;não;sim;não;bytes (3), texto (3);F4 (moeda) + F4 (período)
+12;2;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+13;1;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+14;1;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+15;1;sim;sim;sim;não;sim;sim;sim;não;—;libofx (câmbio)
+15b;1;não;não;sim;não;não;não;sim;não;—;F4 (taxa) + libofx (câmbio)
+16;1;sim;sim;sim;sim;não;sim;sim;sim;bytes (1), texto (1), escape (1);OpenSP entidades + OpenSP repertório
+16b;1;sim;sim;sim;sim;sim;sim;sim;sim;bytes (1), texto (1);—
+16e;6;não;não;sim;não;não;não;sim;não;bytes (4), texto (3);F4 (moeda) + F4 (período) + OpenSP entidades + OpenSP repertório
+16f;6;não;não;não;não;não;não;sim;não;bytes (4), texto (3);F4 (moeda) + F4 (período)
+16g;6;não;não;não;não;—;—;—;—;só OFX suspenso;F3 fora de 1252
+17;1;sim;não;sim;sim;—;—;—;—;só OFX suspenso;F7 histórico 260 e REFNUM 40
+18;1;não;não;sim;não;não;não;sim;não;—;F4 (moeda) + F4 (período) + F5 (saldo) + F6 (banco e tipo)
+18w;1;não;não;sim;não;não;não;sim;não;—;F4 (moeda) + F4 (período) + F5 (saldo)
+19;1;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+20;2;não;não;sim;não;não;não;sim;não;—;F4 (moeda) + F4 (período)
+21;4;não;não;sim;não;não;não;sim;não;—;F4 (moeda) + F4 (período) + F5 (saldo)
+22;0;—;—;—;—;—;—;—;—;;F1 (precisão)
+23;1;sim;sim;sim;sim;sim;sim;sim;sim;texto (1), referência (1);—
+24;1;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+25;1;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+27;0;—;—;—;—;—;—;—;—;;F1 (precisão)
+28;1;sim;sim;sim;sim;sim;sim;sim;sim;texto (1), FITID (1);—
+29;1;sim;sim;sim;sim;—;—;—;—;só OFX suspenso;F7 CHECKNUM 13
+30;1;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+31;1;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+33;0;—;—;—;—;—;—;—;—;;F1 (precisão)
+34;1;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+35;0;—;—;—;—;—;—;—;—;;F8 (conflito de valor)
+36;1;sim;sim;sim;sim;não;sim;sim;sim;bytes (1), texto (1);OpenSP repertório
+37;1;não;sim;sim;sim;não;sim;sim;sim;—;OpenSP entidades
+38;2;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+39;2;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+40;1;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+41;1;sim;sim;sim;não;sim;sim;sim;não;—;libofx (câmbio)
+42;1;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+43;1;sim;sim;sim;sim;sim;sim;sim;sim;—;—
+44;1;sim;sim;sim;sim;não;sim;sim;sim;texto (1), escape (1);OpenSP entidades

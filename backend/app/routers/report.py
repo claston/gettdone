@@ -24,6 +24,7 @@ from app.application.conversion.conversion_runtime_config import (
 from app.application.conversion_feedback import save_feedback
 from app.application.errors import InvalidFileContentError
 from app.application.normalization.money import money_float
+from app.application.ofx_text import ExportTextError
 from app.dependencies import (
     get_access_control_service,
     get_async_conversion_report_service,
@@ -149,6 +150,8 @@ def get_report(
             allow_unowned=False,
         )
         report_path = service.get_report_path(analysis_id)
+    except ExportTextError as exc:
+        raise HTTPException(400, str(exc)) from exc
     except AnalysisEditConflictError:
         canonical = resolve_canonical(identity, analysis_id, access=access_control_service)
         if canonical is None:

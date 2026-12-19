@@ -10,9 +10,10 @@ from openpyxl import Workbook
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
+from app.application.ofx_text import export_description, write_ofx_file
 from app.application.ofx_writer import build_ofx_document, build_statement_response, published_fit_ids, published_scope
 from app.application.reconciliation import ReconciliationResult
-from app.application.spreadsheet_safety import safe_csv_value
+from app.application.spreadsheet_safety import safe_csv_value, workbook_text_supported
 
 
 def reconcile_account_rows(transactions, scopes, reconcile):
@@ -125,7 +126,8 @@ def _account_columns(row):
     if scope.get("ofx_native"):
         source = scope.get("ofx_source") or {}
         values.extend([scope["currency"], scope["ofx_kind"], scope["account_type"], scope["account_key"],
-                       scope.get("fid"), source.get("fitid"), source.get("original_currency"), source.get("currate")])
+                       scope.get("fid"), source.get("fitid"), source.get("original_currency"), source.get("currate"),
+                       source.get("name"), source.get("memo"), source.get("checknum"), source.get("refnum")])
     return values
 
 
@@ -140,7 +142,8 @@ def write_account_workbook(path, rows, *, format_sheet, format_date, report=Fals
                   else ["Data", "Histórico", "Crédito", "Débito", "Saldo"])
                  + ["Banco", "Agência", "Conta", "Bloco", "Página de origem"]
                  + (["Moeda", "Origem", "Tipo de conta", "Chave da conta", "Instituição", "FITID de origem",
-                     "Moeda original", "Taxa informada"] if native else [])
+                     "Moeda original", "Taxa informada", "Nome de origem", "Histórico de origem",
+                     "Cheque de origem", "Referência de origem"] if native else [])
                  + (["Documento"] if has_document else []))
     for row in rows:
         if row.is_deleted:
@@ -192,14 +195,15 @@ def write_account_workbook(path, rows, *, format_sheet, format_date, report=Fals
     workbook.save(path)
 
 
-def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scopes=None, layout_name=None, generated_at=None):
+def _account_statement(rows, scopes, layout_name, generated_at, source_descriptions):
     from app.application.parsers.pdf.layout_specific.santander_ocr import SANTANDER_OCR_LAYOUT
 
     groups = account_groups(rows, scopes)
     account_transactions = OrderedDict()
     blocks = []
     for scope, block_rows in groups.values():
-        transactions = [NormalizedTransaction(r.date, r.description, r.amount, "inflow" if r.amount >= 0 else "outflow",
+        transactions = [NormalizedTransaction(r.date, export_description(r, source_descriptions), r.amount,
+                                              "inflow" if r.amount >= 0 else "outflow",
                                               document_number=r.document_number, document_reference_type=r.document_reference_type,
                                               statement_account=r.statement_account)
                         for r in block_rows if not r.is_deleted]
@@ -234,19 +238,30 @@ def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scop
             native_scope=export_scope, fit_ids=[next(fit_ids[account]) for _ in transactions],
         )
         responses.append(statement)
-    (output_dir / "converted.ofx").write_text(build_ofx_document(responses, generated_at=generated_at), encoding="utf-8")
+    return build_ofx_document(responses, generated_at=generated_at)
+
+
+def write_account_artifacts(output_dir, rows, *, format_sheet, format_date, scopes=None, layout_name=None, generated_at=None,
+                            source_descriptions=None):
+    issue = write_ofx_file(output_dir, _account_statement, rows, scopes, layout_name, generated_at, source_descriptions)
+    native = any(scope.get("ofx_native") for scope, _ in account_groups(rows, scopes).values())
     buffer = StringIO()
     writer = csv.writer(buffer)
     has_document = any(row.document_number is not None for row in rows if not row.is_deleted)
     writer.writerow(["date", "description", "amount", "category", "reconciliation_status",
                      "bank_code", "bank_branch", "account_number", "statement_block", "source_page"]
                     + (["currency", "account_origin", "account_type", "account_key", "institution_id", "source_fitid",
-                        "original_currency", "currency_rate"] if blocks[0][0].get("ofx_native") else [])
+                        "original_currency", "currency_rate", "source_name", "source_memo", "source_checknum",
+                        "source_refnum"] if native else [])
                     + (["document_number"] if has_document else []))
     for row in rows:
         if not row.is_deleted:
             writer.writerow([safe_csv_value(value) for value in
                             [row.date, row.description, row.amount, row.category, row.reconciliation_status] + _account_columns(row)
                             + ([row.document_number] if has_document else [])])
-    (output_dir / "converted.csv").write_text(buffer.getvalue(), encoding="utf-8")
+    (output_dir / "converted.csv").write_text(buffer.getvalue(), encoding="utf-8", newline="")
+    if not workbook_text_supported(rows):
+        (output_dir / "converted.xlsx").unlink(missing_ok=True)
+        return issue
     write_account_workbook(output_dir / "converted.xlsx", rows, format_sheet=format_sheet, format_date=format_date, scopes=scopes)
+    return issue

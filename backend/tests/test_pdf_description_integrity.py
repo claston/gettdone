@@ -1,10 +1,11 @@
 """REL-02.6.1. Only synthetic text and synthetic native PDFs."""
 import pytest
 
+from app.application.normalization.text import normalize_description_text
 from app.application.parsers.pdf.layout_specific.contract import LayoutSpecificParseContext
 from app.application.pdf_parser import _parse_ocr_text_pages, _parse_pdf_transactions_from_page_texts, parse_pdf_transactions
 from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
-from tests.test_passive_conversion import DESCRIPTIONS, FITIDS, FIXTURES, MOVEMENTS, cents
+from tests.test_passive_conversion import DESCRIPTIONS, FITIDS, FIXTURES, MOVEMENTS, SOURCE_DESCRIPTIONS, cents
 from tests.test_review_balances import review
 
 HEADER = ["Extrato de conta corrente", "Agência 0001 Conta 00001234-5",
@@ -128,7 +129,8 @@ def test_b_review_restore_and_exports(tmp_path, pro):
                 assert [r["description"] for r in rows] == expected
                 assert [cents(r["amount"]) for r in rows] == [v for _, v in MOVEMENTS]
             ofx = export("ofx")
-            assert ofx["MEMO"] == ofx["NAME"] == expected
+            assert ofx["MEMO"] == ofx["NAME"] == [*SOURCE_DESCRIPTIONS[:-1], description]
+            assert list(map(normalize_description_text, ofx["MEMO"])) == expected
             assert ofx["FITID"][:5] == FITIDS[:5]
             if action != "edit":
                 assert ofx["FITID"] == FITIDS
