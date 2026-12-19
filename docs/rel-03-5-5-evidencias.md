@@ -1,6 +1,6 @@
 # EXP-033 · REL-03.5.5 · Propagação de evidências financeiras
 
-Especificação incremental v1.0 de 19/12/2026 sobre a [REL-03.5](rel-03-5-evidencia-ofx.md) e a [associação bancária da EXP-032](rel-03-5-4-identificacao.md). Base de reprodução em main com #732 e #733. H2, somente documentos sintéticos.
+Especificação incremental v1.1 de 19/12/2026 sobre a [REL-03.5](rel-03-5-evidencia-ofx.md) e a [associação bancária da EXP-032](rel-03-5-4-identificacao.md). Base de reprodução em main com #732 e #733. H2, somente documentos sintéticos.
 
 A EXP-031 encontrou BRL documental no diagnóstico de 13 estados sem CURDEF, limites civis omitidos nas duas matrizes, sete janelas consumidas pelos leitores, uma data de saldo substituída pela data do último movimento e fechamentos locais ausentes no consolidado. Os 77 FITIDs são uma hipótese a medir novamente.
 
@@ -15,3 +15,11 @@ A EXP-031 encontrou BRL documental no diagnóstico de 13 estados sem CURDEF, lim
 | RF-07 · jornada | Mesmas regras no Free, PRO, API e worker. Preservar Enviar PDF → Converter → Baixar, formatos e recusas de integridade. Sem H1, nova confirmação, migração ou ativação integral de D + C. | CF-06, 09, 11, 12 |
 
 Exigir regressões inicialmente vermelhas, seleção por impacto complementada, suíte sequencial completa, lint, HTTP, paridade de frontend e comparações diretas e congeladas de PDF e revisão. Autorizar diferenças protegidas somente após reconciliação da árvore definitiva. Sem autorização, manter a candidata local.
+
+## Adendo v1.1 · Decisão do responsável durante a EXP-033
+
+O exemplo com janeiro em USD e março em BRL produzia líquido 60 ao somar indevidamente 30 de cada bloco. Antes de totalizar, recusar a análise em PDF apenas se ao menos dois blocos financeiros independentes declararem, cada um de forma inequívoca, unidades de contabilização diferentes. A recusa impede os três arquivos. A mensagem autorizada é “Este extrato contém movimentações em moedas diferentes. Para garantir que os valores estejam corretos, envie um extrato separado para cada moeda.”
+
+Manter a conversão em caso de ausência, ambiguidade, valor original, referência de câmbio, compra internacional em fatura de moeda única, várias contas na mesma moeda ou extrato inteiro em BRL, USD ou EUR. Não preencher o bloco sem prova. As recusas de integridade anteriores permanecem válidas. Evolução futura depende de um contrato que represente totais separados por unidade. Esta versão não introduz câmbio, total multimoeda nem extensão pública. A decisão de produto não autoriza diferenças protegidas do H6.
+
+Ver [medições e limites](rel-03-5-5-auditoria.md).
