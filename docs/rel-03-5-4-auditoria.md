@@ -1,6 +1,6 @@
 # EXP-032 • Auditoria de identidade para decisão H6
 
-Base `251d1d86dbc25b2b2cc65b7322114fa016cbdbc5`. Candidato auditado `14e9842`, árvore de aplicação `ad4b84ff9d0e270233bbd94deee1c8ce8d829d04`. Apenas documentos e controles sintéticos. Este documento descreve a comparação e não concede autorização.
+Base `251d1d86dbc25b2b2cc65b7322114fa016cbdbc5`. Aplicação definitiva `a05177e71905d6173031b85fa4f57f767b8b5348`, produzida por `308654a` e comparada em `6d7654e` com a árvore de trabalho limpa. Apenas documentos e controles sintéticos. Este documento descreve a comparação e não concede autorização.
 
 **[FITIDs anteriores e corrigidos por ocorrência](rel-03-5-4-fitids.csv)**. Importar identificadores como texto. A coluna de ordem segue a sequência física de cada OFX. As trincas abaixo representam banco, agência e conta publicados. CHECKING permanece igual. `000`, `0001` e `000000` podem ser substitutos históricos. Nenhum deles comprova identificação por si só.
 
@@ -37,9 +37,25 @@ A árvore é o objeto Git de `backend/app` em cada commit. Ela não inclui teste
 | `14e9842` | `ad4b84ff9d0e270233bbd94deee1c8ce8d829d04` | Continuação sem cabeçalho, identificador composto da Caixa, distinção do conflito do emissor e mensagem de limite OFX. O relatório marcou alterações locais porque havia documentação em edição. A aplicação já estava commitada. |
 | `308654a` | `a05177e71905d6173031b85fa4f57f767b8b5348` | Ajuste de P5 somente em `bank_association.py` no código da aplicação. O outro arquivo do commit acrescenta regressões. |
 
-Os dois primeiros relatórios possuem os mesmos conjuntos completos de diferenças, inclusive os valores anteriores e posteriores. Os pares de FITID são definidos por caso e ordem no OFX. Os 19 movimentos do H2 correspondem a 17 IDs distintos antes e depois porque C25 e C26 contêm os mesmos movimentos.
+Os três relatórios possuem os mesmos conjuntos completos de diferenças, inclusive os valores anteriores e posteriores. Os pares de FITID são definidos por caso e ordem no OFX. Os 19 movimentos do H2 correspondem a 17 IDs distintos antes e depois porque C25 e C26 contêm os mesmos movimentos.
 
 A comparação direta parte de `251d1d8` e a congelada parte de `c3cf02c4d4631ae591e2a59571dd9d1b557ec5f5`. Elas alcançam os mesmos 21 campos e os mesmos resultados finais. Os sete arquivos OFX anteriores da referência congelada pertencem a outra versão do escritor. Cada conjunto precisa ser conferido contra sua própria referência. Os 19 pares publicados no CSV comparam a entrega com a base direta.
+
+## Verificação incremental de P5
+
+A suíte detectou na árvore intermediária que uma restrição impedia o complemento de agência em análises antigas com emissor incerto. O [teste de origem](../backend/tests/test_statement_issuer_evidence.py) ficou inalterado. Após a correção, passaram as variantes de cabeçalho simples e conflitante, as duas rotas de ajuste e os [controles negativos de destino](../backend/tests/test_bank_association.py).
+
+A comparação entre `14e9842` e `6d7654e` confirmou igualdade dos 90 resultados financeiros de PDF, dos 170 estados de revisão, dos 62 estados complementares e do arquivo CSV completo desta auditoria. Os sete PDFs afetados são idênticos byte a byte. A única entrada regenerada com bytes diferentes foi o PDF sintético protegido por senha, com a mesma rejeição. O SHA-256 do corpus final é `d8ed88d882d8fb9e9cec6d645697e30475893812871213da1521ce4cd34cd1b1`.
+
+| Conjunto idêntico nas três árvores | SHA-256 |
+| --- | --- |
+| 21 diferenças diretas | `f25bc5acc1e24792836820c24bc303d5087e61fe14ec01d1bd0275b4e34a070d` |
+| 21 diferenças contra a referência congelada, excluindo as 96 herdadas | `7781310a2457749636e2041e6f6d9cafe5a910dce2c7f5ab99350a985cc454c7` |
+| 19 pares de FITID por caso e ordem | `4bca64e6b6ec4d5bed12a5e892b73eb7e4c69c7df08178dd5bff386f4293151d` |
+
+Para reproduzir os resumos, usar JSON em UTF-8, sem espaços adicionais, chaves ordenadas e caracteres não ASCII literais. Conservar a ordem dos vetores de diferenças do comparador. Para os FITIDs, ordenar as listas `[caso, ordem, anterior, corrigido]` por caso e posição física a partir de 1. A conferência incluiu igualdade direta dos registros antes do cálculo dos resumos.
+
+Com o leitor do produto, os movimentos originais reproduziram os 41 FITIDs antigos e os 41 novos trocando somente a identificação publicada. Duas gerações por caso (28 saídas) e três ciclos de reimportação nos 12 casos com movimentos (36 ciclos) preservaram as identidades e os dados financeiros. Em cópias na memória, o comparador recusou 15 adulterações no PDF e as mesmas 15 na revisão, abrangendo centavo, sinal, dia, histórico, ordem, exclusão, repetição, conta, banco, agência, saldo, data do saldo, FITID, moeda e referência.
 
 ## Como verificar
 

@@ -82,11 +82,11 @@ A especificação foi registrada em `1c8ec04`, antes da implementação. A base 
 | --- | --- |
 | TIA e PostgreSQL 16 local descartável | Prévia com `--impacted --dry-run --explain`, seguida de `--impacted` com complementos por comportamento. 489 testes passaram. A prévia ampliada selecionou 38 módulos. Para as lacunas por nome, foram incluídos testes de segmentação, comandos de revisão, exportação por conta e verificações de navegador. |
 | Regressão e paridade | Após a correção de P5, 313 testes direcionados passaram, incluindo o teste original de emissor desconhecido. Os testes HTTP que antes aceitavam a conta divergente passaram a exigir recusa, além do sucesso no destino de origem. |
-| Backend sem filtro, `scripts/test_backend.py --workers 1` | A rodada anterior à correção P5 teve 6.692 aprovações, 46 testes ignorados, duas falhas esperadas e a única regressão descrita acima. |
+| Backend sem filtro, `scripts/test_backend.py --workers 1` | 6.710 passaram, 46 foram ignorados e duas falhas eram esperadas. Nenhuma falha inesperada em 22 min 03 s. PostgreSQL 16 local descartável para os testes canônicos. Os 46 ignorados dependem de outras configurações de banco (42), instâncias do PRO (3) ou Tesseract (1). |
 | Navegador e frontend | Playwright passou em revisão, download passivo, editor e multiconta do Free. O PRO passou em 521 testes de 74 arquivos. Sessão administrativa aprovada. |
 | HTTP local | O contrato atual devolve 405 para `POST /analyze`. A jornada ativa devolveu 200 para `POST /convert` com CSV, consulta de relatório e os três downloads. OFX inválido retornou 400. Testes HTTP usam PDFs no Free e no PRO e incluem reabertura pelo worker. |
 | Lint | Ruff, sintaxe do JavaScript, navegação, texto UTF-8, verificação de tipos do PRO e ESLint sem erros. |
-| Compatibilidade | Revisão com 170 estados e zero diferenças. Na auditoria de referência, H2 com 90 PDFs, 21 diferenças novas em sete deles. As outras 96 diferenças contra a referência congelada são herdadas. H6 pendente. A integração depende de autorização específica para essas diferenças. |
+| Compatibilidade | Revisão com 170 estados e zero diferenças. H2 com 90 PDFs, 21 diferenças novas em sete deles. As outras 96 diferenças contra a referência congelada são herdadas. H6 pendente. A integração depende de autorização específica para essas diferenças. |
 
 Para repetir a comparação no checkout da entrega, execute cada comando separadamente na raiz. O PDF retorna código 1 enquanto as diferenças protegidas estiverem sem autorização. A revisão deve ser executada mesmo nesse caso.
 
