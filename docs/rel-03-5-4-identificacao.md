@@ -86,9 +86,9 @@ A especificação foi registrada em `1c8ec04`, antes da implementação. A base 
 | Navegador e frontend | Playwright passou em revisão, download passivo, editor e multiconta do Free. O PRO passou em 521 testes de 74 arquivos. Sessão administrativa aprovada. |
 | HTTP local | O contrato atual devolve 405 para `POST /analyze`. A jornada ativa devolveu 200 para `POST /convert` com CSV, consulta de relatório e os três downloads. OFX inválido retornou 400. Testes HTTP usam PDFs no Free e no PRO e incluem reabertura pelo worker. |
 | Lint | Ruff, sintaxe do JavaScript, navegação, texto UTF-8, verificação de tipos do PRO e ESLint sem erros. |
-| Compatibilidade | Revisão com 170 estados e zero diferenças. H2 com 90 PDFs, 21 diferenças novas em sete deles. As outras 96 diferenças contra a referência congelada são herdadas. H6 pendente. A integração depende de autorização específica para essas diferenças. |
+| Compatibilidade | Revisão com 170 estados e zero diferenças. H2 com 90 PDFs e 21 diferenças autorizadas em sete deles para cada referência. As outras 96 diferenças contra a referência congelada são herdadas. O [aceite H6](rel-03-5-4-auditoria.md#aceite-h6) documenta o vínculo à árvore definitiva e a correção da referência congelada. |
 
-Para repetir a comparação no checkout da entrega, execute cada comando separadamente na raiz. O PDF retorna código 1 enquanto as diferenças protegidas estiverem sem autorização. A revisão deve ser executada mesmo nesse caso.
+Para repetir a comparação no checkout da entrega, execute cada comando separadamente na raiz. Ambos devem retornar código 0. Confira no relatório PDF que as diferenças diretas têm aceite explícito e que a comparação congelada preserva os 96 aceites herdados. O comparador de revisão deve retornar 170 estados sem divergências.
 
 ```powershell
 backend\venv\Scripts\python.exe scripts/check_pdf_compatibility.py --base-ref 251d1d8 --approvals docs/transaction-document-approvals.json

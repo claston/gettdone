@@ -1,6 +1,6 @@
 # EXP-032 • Auditoria de identidade para decisão H6
 
-Base `251d1d86dbc25b2b2cc65b7322114fa016cbdbc5`. Aplicação definitiva `a05177e71905d6173031b85fa4f57f767b8b5348`, produzida por `308654a` e comparada em `6d7654e` com a árvore de trabalho limpa. Apenas documentos e controles sintéticos. Este documento descreve a comparação e não concede autorização.
+Base `251d1d86dbc25b2b2cc65b7322114fa016cbdbc5`. Aplicação definitiva `a05177e71905d6173031b85fa4f57f767b8b5348`, produzida por `308654a` e comparada em `6d7654e` com a árvore de trabalho limpa. Apenas documentos e controles sintéticos. O escopo do aceite está [registrado ao final](#aceite-h6).
 
 **[FITIDs anteriores e corrigidos por ocorrência](rel-03-5-4-fitids.csv)**. Importar identificadores como texto. A coluna de ordem segue a sequência física de cada OFX. As trincas abaixo representam banco, agência e conta publicados. CHECKING permanece igual. `000`, `0001` e `000000` podem ser substitutos históricos. Nenhum deles comprova identificação por si só.
 
@@ -39,7 +39,9 @@ A árvore é o objeto Git de `backend/app` em cada commit. Ela não inclui teste
 
 Os três relatórios possuem os mesmos conjuntos completos de diferenças, inclusive os valores anteriores e posteriores. Os pares de FITID são definidos por caso e ordem no OFX. Os 19 movimentos do H2 correspondem a 17 IDs distintos antes e depois porque C25 e C26 contêm os mesmos movimentos.
 
-A comparação direta parte de `251d1d8` e a congelada parte de `c3cf02c4d4631ae591e2a59571dd9d1b557ec5f5`. Elas alcançam os mesmos 21 campos e os mesmos resultados finais. Os sete arquivos OFX anteriores da referência congelada pertencem a outra versão do escritor. Cada conjunto precisa ser conferido contra sua própria referência. Os 19 pares publicados no CSV comparam a entrega com a base direta.
+A comparação direta parte de `251d1d86dbc25b2b2cc65b7322114fa016cbdbc5`. O [comparador H2](../scripts/free_converter_guard.py) aponta para [free_converter_document_baseline.json](../backend/tests/fixtures/free_converter_document_baseline.json), com referência congelada `26d1b7b231daa09d69d68ee0fcfed515cef8ec4b`. A referência `c3cf02c` citada no primeiro pedido de aceite pertence a outro arquivo, `free_converter_baseline.json`. A correção dessa citação não muda os dados comparados. O SHA-256 das 21 diferenças congeladas reproduzidas diretamente com a referência ativa é o mesmo da auditoria abaixo.
+
+As duas comparações alcançam os mesmos 21 campos e os mesmos resultados finais. Os sete arquivos OFX anteriores da referência congelada pertencem a outra versão do escritor. Cada conjunto precisa ser conferido contra sua própria referência. Os 19 pares publicados no CSV comparam a entrega com a base direta.
 
 ## Verificação incremental de P5
 
@@ -64,4 +66,12 @@ Com o leitor do produto, os movimentos originais reproduziram os 41 FITIDs antig
 3. Em 62 estados complementares, houve 55 OFX e 57 de cada artefato CSV, XLSX e relatório. Só os sete OFX adicionais listados mudaram. Na Caixa inativa, a separação de agência, operação e conta mantém `104/1234/0000000123456`. Estados recusados e formatos indisponíveis mantiveram o mesmo resultado.
 4. Compare as ocorrências pela ordem física, inclusive os lançamentos iguais. Os dois registros de ordem zero indicam arquivos sem movimentos. Os testes de [associação](../backend/tests/test_bank_association.py) exercitam três ciclos de reimportação para os casos com movimento. O leitor local continua sem aceitar uma lista de transações inteiramente vazia.
 
-O escopo proposto para aceite específico abrange as diferenças acima e o registro exato das 21 diferenças H2 por referência e árvore no manifesto existente. Não abrange outras diferenças, alteração de fórmulas, tolerâncias ou baselines, ativação geral de políticas, merge ou implantação.
+## Aceite H6
+
+Em 19/12/2026, o responsável pelo produto autorizou expressamente o registro das 21 diferenças da EXP-032 em C09, C25, C26, C29, C50, C51 e C52 e das 19 ocorrências de FITID correspondentes na comparação com a base direta. O aceite vale exclusivamente para a árvore `a05177e71905d6173031b85fa4f57f767b8b5348`. O responsável reconheceu o risco de duplicação ao reimportar períodos já importados com identificadores antigos.
+
+O aceite da base direta é vinculado a `251d1d86dbc25b2b2cc65b7322114fa016cbdbc5`. Em complemento à autorização inicial, o responsável autorizou substituir exclusivamente a referência congelada `c3cf02c` por `26d1b7b231daa09d69d68ee0fcfed515cef8ec4b`, mediante confirmação da referência ativa. Verificamos a constante `FROZEN_BASELINE`, o campo `reference_commit` do arquivo indicado e a chamada de `compare_frozen_with_trusted_base` no [comparador de PDF](../scripts/check_pdf_compatibility.py). A reprodução com a referência ativa devolveu as mesmas 21 diferenças congeladas, com o resumo `7781310a…454c7` registrado acima.
+
+O [manifesto](transaction-document-approvals.json) recebeu dois conjuntos exatos, um por referência, para os mesmos 21 campos. A árvore autorizada não recebeu registro para `c3cf02c`. Os valores anteriores e posteriores foram comparados campo a campo com os relatórios que fundamentaram o aceite. O arquivo congelado permaneceu inalterado.
+
+Os 96 registros de diferenças herdadas mantêm o aceite anterior. Sondas complementares não fazem parte das exceções do manifesto. Nenhuma outra diferença, árvore, mudança de política, alteração de baseline ou tolerância, merge ou implantação foi autorizada por esse aceite.
