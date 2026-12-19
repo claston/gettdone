@@ -44,6 +44,31 @@ def bind_pdf_identity(data):
             setattr(data, key, common[key])
 
 
+def _has_account_or_controls(content, requested):
+    """An issuer conflict alone does not bind an otherwise unidentified legacy export."""
+    if requested.get("account_number") or content.get("convert_account_number"):
+        return True
+    review = content.get("_review_balance_source") or {}
+    for side in ("opening", "closing"):
+        field = side + "_balance"
+        if any(value is not None for value in (review.get(side), requested.get(field), content.get("convert_" + field))):
+            return True
+    if any(content.get(k) for k in ("original_closing_reference", "original_opening_inferred_from", "statement_balance_check")):
+        return True
+    metrics = content.get("pdf_processing_metrics") or {}
+    if metrics.get("financial_controls_validated") or metrics.get("statement_no_activity"):
+        return True
+    blocks = (content.get("ofx_evidence") or {}).get("blocks", {})
+    parts = [p for p in content.get("document_parts") or [] if p.get("included_in_statement") is not False]
+    for source in (content, *blocks.values(), *parts):
+        if any(source.get(k) for k in (*DESTINATION_FIELDS, "period", "balance_controls", "ledger_date",
+                                       "opening_observed", "closing_observed", "validated")):
+            return True
+        if source.get("opening_balance") is not None or source.get("closing_balance") is not None:
+            return True
+    return False
+
+
 def check_destination(content, requested):
     """Check the prospective version before edits, receipts or artifacts are written."""
     if content.get("file_type") != "pdf" or content.get("financial_document"):
@@ -51,18 +76,20 @@ def check_destination(content, requested):
     if any(p.get("statement_account") for p in content.get("document_parts") or []):
         return
     common, conflicts = common_identity(content.get("ofx_evidence"))
-    # An ambiguous issuer keeps the historical unidentified export. It does
-    # not justify rebinding the controls to either candidate in a new edit.
+    # The issuer marker concerns the bank alone. A branch complement must
+    # neither select an issuer nor revive the bank suggested by the layout.
     issuer = (content.get("pdf_processing_metrics") or {}).get("statement_issuer_source")
-    if str(issuer).startswith("conflicting_"):
-        conflicts.add("bank_code")
     for key in DESTINATION_FIELDS:
         saved = content.get("convert_" + key)
         proposed = requested.get(key) or saved
         if not proposed:
             continue
+        # A documented correction can supersede an obsolete summary or edit.
+        # Without that evidence, the first manual complement remains binding.
         original = common.get(key) or content.get(key) or saved
-        if conflicts or original and identifier(original) != identifier(proposed):
+        ambiguous_bank = (key == "bank_code" and str(issuer).startswith("conflicting_")
+                          and _has_account_or_controls(content, requested))
+        if conflicts or ambiguous_bank or (original and identifier(original) != identifier(proposed)):
             raise InvalidFileContentError(
                 "A identificação informada diverge da conta do extrato. "
                 "Confira o banco, a agência e a conta e mantenha os dados de origem."

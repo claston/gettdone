@@ -5,7 +5,7 @@ from dataclasses import asdict
 
 import pytest
 
-from app.application.bank_association import common_identity
+from app.application.bank_association import check_destination, common_identity
 from app.application.errors import InvalidFileContentError
 from app.application.ofx_evidence import diagnose_ofx
 from app.application.ofx_writer import build_ofx_statement
@@ -15,6 +15,7 @@ from app.application.storage_service import TempAnalysisStorage
 from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
 from tests.fixtures.positioned_cash_statements import positioned_pdf
 from tests.fixtures.recovery_acceptance import bradesco_monthly_native
+from tests.test_export_artifact_service import _build_snapshot
 from tests.test_grouped_balance_controls import ORIGINAL, analyze, variant
 from tests.test_multi_period_statements import bb_month, pdf
 from tests.test_oct26_recovery import caixa_empty_lines
@@ -119,6 +120,96 @@ def test_complement_keeps_zero_and_document_origin(tmp_path):
     d, = diagnose_ofx(json.loads((path.parent / "analysis.json").read_bytes()))
     assert d.ledger_eligible and d.fields["bank_code"].origin == "manual"
     assert d.original["account_number"].value == "00001234-5"
+
+
+@pytest.mark.parametrize("edit", [False, True])
+def test_issuer_ambiguity_allows_independent_branch_but_not_a_new_bank(tmp_path, edit):
+    data = _build_snapshot()
+    data.layout_inference_name = "caixa_app_extrato_ocr_sem_cabecalho_v1"
+    data.pdf_processing_metrics = {"statement_issuer_source": "conflicting_header"}
+    data.account_number = "000123-4"
+    data.closing_balance = 0
+    data.original_closing_reference = {"amount": 0, "date": "2026-04-02"}
+    assert fields(save(tmp_path, data), "BANKID") == ["000"]
+    root = tmp_path / data.analysis_id
+
+    def adjust(**settings):
+        storage = TempAnalysisStorage(tmp_path)
+        if edit:
+            storage.apply_convert_edits(data.analysis_id, [], **settings)
+        else:
+            storage.get_convert_report_path(data.analysis_id, "ofx", **settings)
+
+    adjust(bank_branch="0012-X", account_number="0001234")
+    stored = json.loads((root / "analysis.json").read_bytes())
+    assert stored["bank_code"] is None and stored.get("convert_bank_code") is None
+    assert stored["account_number"] == "000123-4"
+    text = (root / "converted.ofx").read_text(encoding="cp1252")
+    assert fields(text, "BANKID") == ["000"] and fields(text, "BRANCHID") == ["0012-X"]
+    assert fields(text, "ACCTID") == ["0001234"]
+    before = {p.name: p.read_bytes() for p in root.iterdir()}
+    for change in ({"bank_code": "033"}, {"bank_branch": "0012-x"}, {"account_number": "1234"},
+                   {"bank_branch": "0012-X", "bank_code": "104", "closing_balance": 0}):
+        with pytest.raises(InvalidFileContentError, match="conta"):
+            adjust(**change)
+        assert {p.name: p.read_bytes() for p in root.iterdir()} == before
+
+
+@pytest.mark.parametrize("binding", [
+    {"closing_balance": 0}, {"opening_balance": 0}, {"convert_closing_balance": 0},
+    {"_review_balance_source": {"closing": 0}},
+    {"convert_account_number": "000123-4"},
+    {"original_closing_reference": {"date": "2026-04-02", "amount": 0}},
+    {"document_parts": [{"period": {"start_date": "2026-04-01", "end_date": "2026-04-30"}}]},
+    {"document_parts": [{"balance_controls": [{"kind": "closing", "amount": 0}]}]},
+    {"ofx_evidence": {"version": 1, "blocks": {"a": {"period": ["2026-04-01", "2026-04-30"]}}}},
+    {"ofx_evidence": {"version": 1, "blocks": {"a": {"closing_observed": True}}}},
+    {"account_number": "000123-4"}, {"bank_branch": "0012"},
+])
+def test_conflicting_issuer_cannot_reassign_source_even_with_partial_evidence(binding):
+    content = {"file_type": "pdf", "pdf_processing_metrics": {"statement_issuer_source": "conflicting_footer"},
+               **binding}
+    check_destination(content, {"bank_branch": "0012"})
+    with pytest.raises(InvalidFileContentError, match="conta"):
+        check_destination(content, {"bank_code": "033"})
+
+
+def test_unbound_manual_bank_is_not_replaced_on_reopen(tmp_path):
+    data = _build_snapshot()
+    data.pdf_processing_metrics = {"statement_issuer_source": "conflicting_header"}
+    data.layout_inference_name = "caixa_app_extrato_ocr_sem_cabecalho_v1"
+    save(tmp_path, data)
+    with pytest.raises(InvalidFileContentError, match="conta"):
+        TempAnalysisStorage(tmp_path).apply_convert_edits(data.analysis_id, [], bank_code="033", closing_balance=0)
+    with pytest.raises(InvalidFileContentError, match="conta"):
+        TempAnalysisStorage(tmp_path).get_convert_report_path(data.analysis_id, "ofx", bank_code="033",
+                                                              account_number="00123-4")
+    TempAnalysisStorage(tmp_path).apply_convert_edits(data.analysis_id, [], bank_code="033")
+    storage = TempAnalysisStorage(tmp_path)
+    path = storage.get_convert_report_path(data.analysis_id, "ofx", bank_branch="0012")
+    before = path.read_bytes()
+    assert fields(before.decode("cp1252"), "BANKID") == ["033"]
+    with pytest.raises(InvalidFileContentError, match="conta"):
+        storage.apply_convert_edits(data.analysis_id, [], bank_code="104")
+    assert path.read_bytes() == before
+
+
+def test_unrelated_excluded_part_cannot_bind_an_unknown_issuer():
+    content = {"file_type": "pdf", "pdf_processing_metrics": {"statement_issuer_source": "conflicting_header"},
+               "document_parts": [{"included_in_statement": False, "closing_balance": 750}]}
+    check_destination(content, {"bank_code": "033"})
+
+
+def test_only_documented_correction_can_supersede_a_wrong_stored_identifier():
+    content = {"file_type": "pdf", "account_number": "1234", "convert_account_number": "9999",
+               "ofx_evidence": {"version": 1, "blocks": {"a": {"account_number": "001234-5"}}}}
+    check_destination(content, {"account_number": "0012345"})
+    for settings in ({"bank_branch": "0001"}, {"account_number": "1234"}, {"account_number": "9999"}):
+        with pytest.raises(InvalidFileContentError, match="conta"):
+            check_destination(content, settings)
+    content["ofx_evidence"]["blocks"]["b"] = {"account_number": "00999-1"}
+    with pytest.raises(InvalidFileContentError, match="conta"):
+        check_destination(content, {"account_number": "0012345"})
 
 
 @pytest.mark.parametrize("pro", [False, True])
