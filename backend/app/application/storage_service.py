@@ -89,6 +89,8 @@ class TempAnalysisStorage(LegacyAnalysisState):
 
         json_path = analysis_dir / "analysis.json"
         metadata = asdict(data)
+        if data.ofx_evidence is None:
+            metadata.pop("ofx_evidence")
         if data.source_descriptions is None:
             metadata.pop("source_descriptions")
         if data.original_opening_inferred_from is None:

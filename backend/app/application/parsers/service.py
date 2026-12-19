@@ -35,6 +35,7 @@ class ParsedDocument:
     source_extraction: RawDocumentExtraction | None = None
     document_parts: list[dict[str, object]] | None = None
     financial_document: dict | None = None
+    block_evidence: tuple[dict, ...] = ()
 
 
 class ParsingService:
@@ -123,6 +124,7 @@ class ParsingService:
                 source_extraction=getattr(result, "source_extraction", None),
                 document_parts=getattr(result, "document_parts", None),
                 financial_document=getattr(result, "financial_document", None),
+                block_evidence=getattr(result, "block_evidence", ()),
                 parse_metrics=result.parse_metrics,
                 canonical_transactions=result.canonical_transactions,
             )

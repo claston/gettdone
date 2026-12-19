@@ -209,6 +209,7 @@ class CanonicalCompletion:
              record.job.document.file_type, identity.identity_id)).fetchone() if cohort["ui_enabled"] and not explicit else None
         if repeated:
             snapshot = repo._snapshot(conn, repeated)
+            snapshot.pop("ofx_evidence", None)
             payload = {**(record.result.payload or {}), "analysis": snapshot, "authority": "postgres_v1",
                        "canonical_source_job_id": repeated["job_id"]}
             if snapshot.get("reviewed_at"):

@@ -94,6 +94,29 @@ def edit(repository, scope, *, version=1, operation="edit", amount=2.75):
                             expected_version=version, operation_id=operation, channel="pro")
 
 
+def test_canonical_ofx_evidence_survives_review_without_relabelling(database):
+    repository, scope, content, schema, *_ = database
+    evidence = {"version": 1, "blocks": {"statement-1": {"currencies": ["EUR"]}}}
+    content["ofx_evidence"] = deepcopy(evidence)
+    initial = enroll(database)
+    assert enroll(database) == initial
+    assert initial["ofx_evidence"] == evidence
+    edit(repository, scope)
+    saved = repository.read(scope)
+    assert saved["version"] == 2 and saved["ofx_evidence"] == evidence
+    diagnosis, = repository.diagnose_ofx(scope)
+    assert diagnosis.fields["currency"].value == "EUR"
+    assert "canonical_currency_conflict" in diagnosis.blocked
+    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+        analysis = conn.execute(f'SELECT * FROM "{schema}".canonical_analyses').fetchone()
+        assert analysis["baseline"]["ofx_evidence"] == evidence
+        assert "ofx_evidence" not in analysis["projection"]["analysis"]
+        assert analysis["currency"] == "BRL"
+        assert conn.execute(f'SELECT currency FROM "{schema}".bank_movements').fetchone()["currency"] == "BRL"
+        with pytest.raises(psycopg.errors.RaiseException, match="Canonical scope"):
+            conn.execute(f"""UPDATE "{schema}".canonical_analyses SET currency = 'EUR'""")
+
+
 def test_commit_receipt_baseline_and_legacy_writer_fence(database):
     repository, scope, content, schema, batches, _ = database
     initial = enroll(database)
