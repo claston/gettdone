@@ -41,7 +41,28 @@ O [inventário de FITIDs](rel-03-5-5-fitids.csv) mostra cada par, documento, con
 - Os 77 pares de P equivalem a nove pares distintos, devido à reutilização do mesmo extrato e das revisões. A projeção sem H1 não altera os 20 identificadores hipotéticos da inferência.
 - A réplica ampliada tem 69 estados, incluindo os 16 de P. Os mesmos 16 OFX foram conferidos e contados uma vez. As sondas adicionais X registraram 44 trocas fora das matrizes. São 24 em quatro variantes de seis linhas (USD, EUR, CHF e CAD), seis com conta opaca, sete na fatura internacional, quatro em duas contas BRL, duas no único bloco declarado da sonda parcial e uma na chamada direta 18w com EUR, sem PDF. O inventário totaliza 121 ocorrências e 53 pares distintos. Os formatos tabulares, recusas e disponibilidade da réplica ampliada permaneceram iguais.
 - **R1 · risco de duplicação.** Reconverter com a nova unidade produz outro FITID em cada linha listada. Importar as duas versões no mesmo destino pode duplicar lançamentos em sistemas que deduplicam pelo FITID. Conferir conta, data, valor, histórico e ocorrência antes de importar períodos já incorporados. A identidade interna não usa o FITID. Restaurar reproduz a versão financeira de origem sob o mesmo escopo.
-- Em 83 de 86 estados testados, três reimportações sucessivas mantiveram os campos publicados de conta, moeda, datas, valores, históricos, controles e FITIDs. P05 e C57 não têm lançamentos e o leitor OFX exige STMTTRN. Em X-parcial, janeiro declara BRL e março apenas menciona a moeda original de uma operação. O PDF continua conversível nos três formatos e só janeiro recebe CURDEF. A regra de integridade do leitor OFX já rejeita a combinação de unidade declarada e ausente na reentrada. Não foi flexibilizada. A autoridade canônica ainda comporta uma unidade por análise, sem prova adicional por linha. A evolução requer revisar essa representação e a política de reimportação sem inventar identificação.
+- Em 83 de 86 estados testados, três reimportações sucessivas mantiveram os campos publicados de conta, moeda, datas, valores, históricos, controles e FITIDs. P05 e C57 não têm lançamentos e o leitor OFX exige STMTTRN. O terceiro caso é X-parcial, detalhado abaixo.
+
+### X-parcial · Limitação de interoperabilidade
+
+**A nova representação introduziu a recusa de reimportação de X-parcial.** A regra monetária do leitor já existia. O arquivo produzido pela main era aceito. A conversão do PDF continua oferecendo OFX, CSV e XLSX e preserva os quatro lançamentos. Quem baixar o novo OFX não conseguirá reabri-lo neste conversor para esse cenário.
+
+O mesmo PDF sintético da conta 123456 declara BRL em janeiro. Em março há apenas a menção “Moeda original: USD”, que não identifica a unidade de contabilização. A main consolidava os dois meses em uma resposta sem CURDEF. A candidata separa os meses, mantém a lacuna de fevereiro e publica BRL apenas em janeiro. A combinação de moeda declarada e ausente aciona a recusa de integridade nos dois leitores. Não há prova de duas moedas efetivamente lançadas.
+
+| Arquivo de origem | Leitor da main | Leitor da candidata |
+| --- | --- | --- |
+| OFX da main, uma resposta sem moeda | Aceito em três ciclos | Aceito em três ciclos |
+| OFX da candidata, duas respostas com BRL e ausência | Recusado no primeiro ciclo | Recusado no primeiro ciclo |
+
+O teste cruzado utilizou as duas versões de aplicação identificadas abaixo, com os mesmos bytes de cada artefato para os dois leitores. A verificação dos ciclos aceitos incluiu conta, datas, valores, históricos e FITIDs. Para reproduzir, combinar as páginas sintéticas de `bb_month(1)` e `bb_month(3)` com os rótulos “Moeda: BRL” e “Moeda original: USD” antes de “Cliente:”, como na [regressão de isolamento](../backend/tests/test_financial_evidence_export.py). As assinaturas abaixo identificam a execução com relógio fixo.
+
+| Artefato de X-parcial | SHA-256 |
+| --- | --- |
+| PDF sintético | `ed4131ba9a5a141931c649a02e28a10994579e1d16d8fdda757c22febcd8d972` |
+| OFX da main | `6fc5d7234c1a9cea36189ae1eda9fc2e39a54cb0e1272e1f94063e3c33bc5d97` |
+| OFX da candidata | `8f1e30dddd70b7c0b86b79193535ad2fb9bca5a6f405002458545780e647a718` |
+
+A verificação ampliada de aceitação cruzou 288 estados por versão de saída, sendo 122 das matrizes e sondas com OFX e 166 de revisão. Ambos os leitores aceitaram 278 arquivos da main e 277 da candidata. Dez estados sem lançamentos foram recusados nas duas versões. X-parcial foi a única nova recusa. Nenhum leitor mudou o resultado ao receber o mesmo arquivo. Não se atribuiu moeda a março nem se flexibilizou a leitura. A evolução depende de um contrato que represente a incerteza local sem tratá-la como unidade comum já comprovada.
 
 ## Conferência H2 e escopo do H6
 
@@ -90,6 +111,10 @@ A referência congelada possui 117 diferenças históricas válidas perante a ma
 4. O PRO passou em 521 testes de 74 arquivos com Node 22 e um worker, no TypeScript e no ESLint. No Free passaram os testes de navegador de revisão, download passivo, multiconta e editor. Ruff, verificação de UTF-8, navegação e espaços em branco passaram.
 5. Em HTTP real local, o POST para /analyze retornou 405 na aplicação atual. O POST para /convert aceitou CSV e PDF em EUR. O relatório e os três downloads retornaram 200. O OFX inválido e o PDF com mistura comprovada retornaram 400. O worker rejeitou a mesma mistura sem artefato parcial. Não houve acesso a dados reais, serviço de produção ou benchmark integral.
 
+## Aceite H6
+
+Em 19/12/2026 o responsável pelo produto autorizou expressamente as 148 diferenças descritas nesta auditoria, limitadas às duas referências, ao commit de aplicação, à árvore e ao SHA-256 consolidado da tabela acima. O aceite inclui as 121 ocorrências documentadas de mudança de identidade por moeda comprovada e o risco R1 de duplicidade. O [manifesto](transaction-document-approvals.json) registra separadamente 42 diferenças diretas de PDF, 64 de revisão e 42 contra a referência congelada. As 77 herdadas conservam seus registros anteriores. A autorização não abrange diferenças adicionais ou outra árvore de aplicação.
+
 ## Parecer de integração
 
-A validação funcional passou. Os dois guardiões aguardam somente o H6 para os conjuntos exatos acima. Não integrar antes da autorização e da CI. Reverter o código desta entrega preserva o esquema e os registros anteriores. Não refazer incorporações nem substituir arquivos já importados automaticamente.
+A validação funcional passou. Após o registro, os dois guardiões terminaram com código zero nos 90 casos de PDF e 170 estados de revisão. A conferência dos três grupos reproduziu o SHA-256 autorizado, com 77 diferenças herdadas preservadas e nenhuma diferença sem autorização. Recomenda-se integrar após a aprovação da CI, considerando a limitação de reimportação de X-parcial e o risco R1. Reverter o código desta entrega preserva o esquema e os registros anteriores. Não refazer incorporações nem substituir arquivos já importados automaticamente.
