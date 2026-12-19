@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from openpyxl import load_workbook
 
+from app.application.normalization.text import normalize_description_text
 from tests.fixtures.recovery_acceptance import grid_pdf
 from tests.ocr_conversion_http_helpers import public_client, worker_case
 from tests.test_btg_summary_statement import btg_summary_pages, generate_native_text_pdf
@@ -23,6 +24,8 @@ FIXTURES = Path(__file__).parent / "fixtures" / "rel01"
 MOVEMENTS = [("03", 35050), ("04", -12030), ("06", -990), ("06", -990), ("19", 20000), ("27", -7540)]
 DESCRIPTIONS = ("PIX RECEBIDO ALFA", "PAGAMENTO ENERGIA", "TARIFA BANCARIA", "TARIFA BANCARIA",
                 "CREDITO SERVICOS BETA", "PIX ENVIADO GAMA")
+SOURCE_DESCRIPTIONS = ("PIX RECEBIDO ALFA", "PAGAMENTO ENERGIA", "TARIFA BANCÁRIA", "TARIFA BANCÁRIA",
+                       "CRÉDITO SERVIÇOS BETA", "PIX ENVIADO GAMA")
 PRINTED_A = (100000, 133500, "2026-11-30")
 
 
@@ -41,7 +44,7 @@ def read_export(client, identifier, owner, fmt):
     assert response.status_code == 200
     if fmt == "ofx":
         def fields(tag):
-            return re.findall(fr"<{tag}>([^<\r\n]+)", response.text)
+            return re.findall(fr"<{tag}>([^<\r\n]+)", response.content.decode("cp1252"))
         return {tag: fields(tag) for tag in ("DTPOSTED", "TRNAMT", "FITID", "NAME", "MEMO", "BALAMT", "DTASOF", "BANKID", "ACCTID")}
     if fmt == "csv":
         return list(csv.DictReader(StringIO(response.content.decode("utf-8-sig"))))
@@ -82,7 +85,11 @@ def verify_passive(client, analysis, owner, directory, case, batch_context=None)
     assert [cents(r["amount"]) for r in exports["csv"]] == amounts
     xlsx = exports["xlsx"]
     if case in ("A", "B"):
-        assert ofx["NAME"] == ofx["MEMO"] == list(DESCRIPTIONS)
+        assert ofx["NAME"] == ofx["MEMO"] == list(SOURCE_DESCRIPTIONS)
+        assert tuple(map(normalize_description_text, ofx["MEMO"])) == DESCRIPTIONS
+        raw = (directory / identifier / "converted.ofx").read_bytes()
+        assert raw.count(b"<MEMO>TARIFA BANC\xc1RIA\r\n") == 2
+        assert raw.count(b"<MEMO>CR\xc9DITO SERVI\xc7OS BETA\r\n") == 1
         assert ofx["FITID"] == FITIDS
         assert [r["description"] for r in exports["csv"]] == list(DESCRIPTIONS)
         assert [r[1] for r in xlsx["Conversao"][1:]] == list(DESCRIPTIONS)

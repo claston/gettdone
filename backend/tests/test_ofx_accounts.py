@@ -190,7 +190,7 @@ def test_single_currency_across_blocks_and_edit(tmp_path, currency):
         if step:
             storage.apply_convert_edits(data.analysis_id, [{"row_id": data.preview_transactions[0].transaction_id,
                 "date": "2026-11-02", "description": "TESTE", "debit": 123}])
-        exported = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="utf-8")
+        exported = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="cp1252")
         assert fields(exported, "CURDEF") == [currency, currency]
         assert fields(exported, "ACCTID") == ["A-01", "A01"]
         assert fields(exported, "TRNAMT") == ["-123.00" if step else "-9.90", "-9.90"]
@@ -247,7 +247,7 @@ def test_multiple_periods_repetitions_empty_blocks_and_anchored_insert(tmp_path)
     assert a.statement_account["account_id"] == b.statement_account["account_id"]
     assert a.statement_account["block_id"] != b.statement_account["block_id"]
     path = storage.get_convert_report_path(data.analysis_id, "ofx")
-    exported = path.read_text(encoding="utf-8")
+    exported = path.read_text(encoding="cp1252")
     assert fields(exported, "DTSTART") == ["20261201", "20261101", "20261101"]
     assert fields(exported, "ACCTID") == ["12345", "2", "12345"]
     assert fields(exported, "BALAMT")[::2] == ["80.20", "0.00", "90.10"]
@@ -259,8 +259,8 @@ def test_multiple_periods_repetitions_empty_blocks_and_anchored_insert(tmp_path)
     assert "ofx_source" not in saved["preview_transactions"][0]["statement_account"]
     assert saved["preview_transactions"][0]["statement_account"]["ofx_review"]["net_change"] == 10
     assert "ofx_review" not in saved["preview_transactions"][1]["statement_account"]
-    assert fields(path.read_text(encoding="utf-8"), "DTSTART") == fields(exported, "DTSTART")
-    assert matrix(path.read_text(encoding="utf-8")) == [
+    assert fields(path.read_text(encoding="cp1252"), "DTSTART") == fields(exported, "DTSTART")
+    assert matrix(path.read_text(encoding="cp1252")) == [
         (["12345"], [-990], ["80.20", "0.00"]), (["2"], [], ["0.00", "0.00"]), (["12345"], [1000, -990], ["90.10", "0.00"])]
 
 
@@ -375,14 +375,14 @@ def test_native_review_keeps_dated_observations_independent_from_net(tmp_path, m
     storage = TempAnalysisStorage(tmp_path)
     storage.save_analysis(data)
     path = storage.get_convert_report_path(data.analysis_id, "ofx")
-    initial = path.read_text(encoding="utf-8")
+    initial = path.read_text(encoding="cp1252")
     debit, credit = data.preview_transactions[:2]
 
     def save(amount=9.9, incoming=10, date="2026-11-01", memo="TARIFA", missing=()):
         edits = [{"row_id": debit.transaction_id, "date": date, "description": memo, "debit": amount},
                  {"row_id": credit.transaction_id, "date": credit.date, "description": credit.description, "credit": incoming}]
         result = storage.apply_convert_edits(data.analysis_id, edits)
-        exported = path.read_text(encoding="utf-8")
+        exported = path.read_text(encoding="cp1252")
         first_block = exported.split("<STMTRS>")[1]
         assert fields(first_block, "BALAMT") == ["0.00", "0.00"]
         assert fields(first_block, "DTASOF") == ["20261130235959[-3:BRT]", "20261129"]
@@ -407,7 +407,7 @@ def test_native_review_keeps_dated_observations_independent_from_net(tmp_path, m
     assert save(date="2026-12-01", missing=("DTEND",))["outside_end"]
     assert save(date="2026-10-31", missing=("DTSTART",))["outside_start"]
     assert save() is None
-    assert path.read_text(encoding="utf-8") == initial
+    assert path.read_text(encoding="cp1252") == initial
 
 
 def test_native_review_never_promotes_missing_or_rejected_controls(tmp_path):
@@ -421,7 +421,7 @@ def test_native_review_never_promotes_missing_or_rejected_controls(tmp_path):
     row = data.preview_transactions[0]
     storage.apply_convert_edits(data.analysis_id, [{"row_id": row.transaction_id, "date": row.date,
                                                      "description": row.description, "debit": 12}])
-    text = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="utf-8")
+    text = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="cp1252")
     assert "<LEDGERBAL>" not in text
     assert fields(text, "BALAMT") == ["0.00"] and fields(text, "DTASOF") == ["20261129"]
 
@@ -438,7 +438,7 @@ def test_edited_date_compares_instants_at_exclusive_end(tmp_path, end, retained)
     row = data.preview_transactions[0]
     storage.apply_convert_edits(data.analysis_id, [{"row_id": row.transaction_id, "date": "2026-12-01",
                                                      "description": row.description, "debit": 9.90}])
-    text = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="utf-8")
+    text = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="cp1252")
     assert fields(text, "DTPOSTED") == ["20261201000000[-3:BRT]"]
     assert fields(text, "DTEND") == ([end] if retained else [])
     assert fields(text, "DTSTART") == ["20261101"]

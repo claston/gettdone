@@ -62,10 +62,10 @@ def test_document_survives_pipeline_storage_and_all_exports(tmp_path, monkeypatc
         index = next(i for i, value in enumerate(values[0]) if value in {"Documento", "document_number"})
         assert [row[index] for row in values[1:]] == ["001103", "001103"]
         book.close()
-    exported = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="utf-8")
+    exported = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="cp1252")
     assert exported.count("<CHECKNUM>001103") == 2
     assert len(set(re.findall(r"<FITID>([^\n<]+)", exported))) == 2
-    assert [row.document_number for row in parse_ofx_transactions(exported.encode())] == ["001103", "001103"]
+    assert [row.document_number for row in parse_ofx_transactions(exported.encode("cp1252"))] == ["001103", "001103"]
 
 
 def test_document_does_not_change_fitid_and_long_values_are_not_truncated():

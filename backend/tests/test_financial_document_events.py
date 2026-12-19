@@ -182,7 +182,7 @@ def test_receipts_ofx_requires_destination_and_never_claims_bank_balance(tmp_pat
     with pytest.raises(InvalidFileContentError, match="conta"):
         storage.get_convert_report_path(result.analysis_id, "ofx")
     path = storage.get_convert_report_path(result.analysis_id, "ofx", bank_code="237", bank_branch="1234", account_number="56789")
-    ofx = path.read_text(encoding="utf8")
+    ofx = path.read_text(encoding="cp1252")
     assert ofx.count("<STMTTRN>") == 2 and "<TRNAMT>102.00" in ofx
     assert "<DTPOSTED>20260902" in ofx and "<ACCTID>56789" in ofx
     assert "<LEDGERBAL>" not in ofx
@@ -323,6 +323,6 @@ def test_events_survive_s3_reload_and_export_policy_is_enforced(kind, tmp_path):
             api.get_convert_report_path(result.analysis_id, "ofx", bank_code="237", bank_branch="1234", account_number="56789")
     else:
         path = api.get_convert_report_path(result.analysis_id, "ofx", bank_code="237", bank_branch="1234", account_number="56789")
-        assert "<TRNAMT>102.00" in path.read_text(encoding="utf8")
+        assert "<TRNAMT>102.00" in path.read_text(encoding="cp1252")
         restarted = S3AnalysisStorage(root_dir=tmp_path / "restarted", bucket="private", s3_client=client)
-        assert "<ACCTID>56789" in restarted.get_convert_report_path(result.analysis_id, "ofx").read_text(encoding="utf8")
+        assert "<ACCTID>56789" in restarted.get_convert_report_path(result.analysis_id, "ofx").read_text(encoding="cp1252")

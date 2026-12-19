@@ -58,7 +58,7 @@ def test_write_convert_artifacts_creates_ofx_csv_and_xlsx(tmp_path) -> None:
         account_number="12345-6",
     )
 
-    ofx_text = (tmp_path / "converted.ofx").read_text(encoding="utf-8")
+    ofx_text = (tmp_path / "converted.ofx").read_text(encoding="cp1252")
     csv_text = (tmp_path / "converted.csv").read_text(encoding="utf-8")
     xlsx_path = tmp_path / "converted.xlsx"
 
@@ -130,7 +130,7 @@ def test_write_convert_artifacts_excludes_opening_balance_from_ofx_transactions(
         closing_balance=75.0,
     )
 
-    ofx_text = (tmp_path / "converted.ofx").read_text(encoding="utf-8")
+    ofx_text = (tmp_path / "converted.ofx").read_text(encoding="cp1252")
 
     assert "SALDO ANTERIOR" not in ofx_text
     assert "DEPOSITO" in ofx_text

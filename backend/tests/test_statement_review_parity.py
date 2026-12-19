@@ -65,7 +65,7 @@ def test_single_account_warning_preserves_original_export_without_claiming_valid
     assert data.pdf_processing_metrics["export_recommendation"] == "review_recommended"
     assert any("financial_validation_failed" in row.warning_types for row in data.preview_transactions)
     assert data.closing_balance == balance
-    exported = path.read_text(encoding="utf-8")
+    exported = path.read_text(encoding="cp1252")
     assert [float(value) for value in fields(exported, "TRNAMT")] == amounts
     assert fields(exported, "BALAMT") == [f"{balance:.2f}"]
     assert fields(exported, "DTASOF") == [asof + "000000[-3:BRT]"]

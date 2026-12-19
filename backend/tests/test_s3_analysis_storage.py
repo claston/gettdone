@@ -126,13 +126,13 @@ def test_statement_evidence_and_difference_survive_s3_reload_and_reversion(tmp_p
     reopened = restart("read")
     assert reopened.get_convert_edit_operation(identifier, "plus-one") == saved
     assert reopened.apply_convert_edits(identifier, [patch], operation_id="plus-one") == saved
-    ofx = reopened.get_convert_report_path(identifier, "ofx").read_text(encoding="utf8")
+    ofx = reopened.get_convert_report_path(identifier, "ofx").read_text(encoding="cp1252")
     assert "<BALAMT>1335.00" in ofx and "<DTASOF>20261130" in ofx
     restored = restart("restore").apply_convert_edits(identifier, [{**patch, "credit": 350.50}])
     assert restored["statement_balance_check"] is None
     assert restored["document_parts"] == data.document_parts
     assert restored["preview_transactions"][-1]["running_balance"] == 1335
-    assert "<DTASOF>20261130" in restart("reloaded").get_convert_report_path(identifier, "ofx").read_text(encoding="utf8")
+    assert "<DTASOF>20261130" in restart("reloaded").get_convert_report_path(identifier, "ofx").read_text(encoding="cp1252")
 
 
 def test_failed_artifact_generation_does_not_commit_edit_or_receipt(tmp_path: Path, monkeypatch) -> None:
@@ -207,7 +207,7 @@ def test_s3_analysis_storage_shares_lambda_results_with_api_process(tmp_path: Pa
     api_storage.assert_convert_owner("an_shared123", "user", "usr_123")
 
     assert report_path.exists()
-    assert report_path.read_text(encoding="utf-8").startswith("OFXHEADER:100")
+    assert report_path.read_text(encoding="cp1252").startswith("OFXHEADER:100")
     assert any(key.endswith("/analysis.json") for _bucket, key in client.objects)
     assert any(key.endswith("/converted.ofx") for _bucket, key in client.objects)
 
