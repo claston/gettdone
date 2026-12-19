@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from app.application.errors import AnalysisEditConflictError
+from app.application.ofx_text import ExportTextError
 from app.application.review_commands import ReviewCommandResult, ReviewCommandService
 from app.application.storage_service import TempAnalysisStorage
 
@@ -41,6 +42,8 @@ class CanonicalArtifactService:
                 report_rows=prepared.report_rows,
                 preview_rows=service._parse_transaction_rows(content["preview_transactions"]),
                 effective_overrides=prepared.effective_overrides))
+            if content.get("export_errors"):
+                manifest["export_errors"] = content["export_errors"]
             for name in sorted(FILES):
                 path = root / name
                 if not path.exists():
@@ -59,6 +62,8 @@ class CanonicalArtifactService:
         manifest = self.repository.artifact(scope) or self.generate(scope)
         entry = manifest["files"].get(name)
         if entry is None:
+            if message := manifest.get("export_errors", {}).get(name.split(".")[-1]):
+                raise ExportTextError(message)
             raise ValueError("This statement cannot export the requested format")
         data = self.objects.get(entry["key"])
         if hashlib.sha256(data).hexdigest() != entry["sha256"]:

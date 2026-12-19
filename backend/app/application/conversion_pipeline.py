@@ -24,6 +24,7 @@ from app.application.financial_event_projection import event_amount, event_date
 from app.application.models import AnalysisData, BeforeAfterRow, NormalizedTransaction, TransactionRow
 from app.application.normalization.money import monetary_totals
 from app.application.normalization.transaction_normalizer import normalize_transactions as default_normalize_transactions
+from app.application.ofx_text import requires_original_history
 from app.application.parsers.ofx_corrections import CORRECTION_ERROR
 from app.application.parsers.pdf.grouped_controls import project_grouped_balances
 from app.application.parsers.service import ParsedDocument, ParsingService
@@ -306,6 +307,14 @@ class ConversionPipeline:
             )
             for before_item, after_item in zip(parsed_transactions[:20], transactions[:20], strict=False)
         ]
+        # Keep matching and classification on the normalized history. A native
+        # MEMO is editable text, including punctuation, accents and symbols.
+        transactions = [
+            replace(row, description=source.description)
+            if extension == "ofx" or (source.description != row.description and requires_original_history(source.description))
+            else row
+            for row, source in zip(transactions, parsed_transactions, strict=True)
+        ]
         preview_rows = _build_transaction_rows(
             transactions=transactions,
             statuses=reconciliation_result.statuses,
@@ -449,6 +458,11 @@ class ConversionPipeline:
             preview_transactions=preview_rows,
             report_transactions=report_rows,
             preview_before_after=preview_before_after,
+            source_descriptions=({
+                row.transaction_id: source.description
+                for row, source in zip(report_rows, parsed_transactions, strict=True)
+                if row.transaction_id and row.description != source.description
+            } or None) if extension in {"pdf", "csv", "xlsx"} else None,
             matched_groups=reconciliation_result.matched_groups,
             reversed_entries=reconciliation_result.reversed_entries,
             potential_duplicates=reconciliation_result.potential_duplicates,

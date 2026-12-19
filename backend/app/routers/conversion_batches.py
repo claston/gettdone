@@ -35,6 +35,7 @@ from app.application.conversion.conversion_runtime_config import (
 )
 from app.application.conversion.quota_rejection_history import record_batch_quota_rejection
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError
+from app.application.ofx_text import ExportTextError
 from app.application.review_commands import ReviewCommandService
 from app.dependencies import (
     get_access_control_service,
@@ -806,6 +807,8 @@ def _find_convert_report(analysis_id: str, *, candidates: list[ReportService], f
     for candidate in candidates:
         try:
             return candidate.get_convert_report_path(analysis_id, file_format=file_format)
+        except ExportTextError as exc:
+            raise HTTPException(400, f"O lote não foi baixado. {exc}") from exc
         except AnalysisNotFoundError:
             continue
     return None

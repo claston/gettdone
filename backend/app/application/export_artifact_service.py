@@ -12,9 +12,10 @@ from app.application.bank_resolver import resolve_bank_code
 from app.application.financial_document_export import write_financial_artifacts, write_financial_workbook
 from app.application.models import AnalysisData, NormalizedTransaction, TransactionRow
 from app.application.normalization.balance import opening_from_posting
+from app.application.ofx_text import export_description, write_ofx_file
 from app.application.ofx_writer import build_ofx_statement
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
-from app.application.spreadsheet_safety import force_text_cells, safe_csv_value
+from app.application.spreadsheet_safety import force_text_cells, safe_csv_value, workbook_text_supported
 from app.application.statement_account_export import statement_scopes
 
 
@@ -52,6 +53,8 @@ def statement_export_options(review, closing_balance):
     parts = review.get("document_parts")
     metrics = review.get("pdf_processing_metrics")
     options = {"closing_date": _closing_date(review, closing_balance)}
+    if review.get("source_descriptions"):
+        options["source_descriptions"] = review["source_descriptions"]
     if review.get("_review_balance_source"):
         options["reviewed_balances"] = {
             "opening": review.get("convert_opening_balance"),
@@ -76,6 +79,9 @@ class ExportArtifactService:
         report_rows: list[TransactionRow],
         snapshot: AnalysisData,
     ) -> None:
+        if not workbook_text_supported(report_rows):
+            output_path.unlink(missing_ok=True)
+            return
         if snapshot.financial_document is not None:
             write_financial_workbook(output_path, snapshot.financial_document)
             return
@@ -119,24 +125,28 @@ class ExportArtifactService:
         statement_period: dict[str, str] | None = None,
         grouped_statement: dict | None = None,
         reviewed_balances: dict | None = None,
-    ) -> None:
+        source_descriptions: dict[str, str] | None = None,
+    ) -> str | None:
         generated_at = self.now_provider() if self.now_provider else None
         if financial_document is not None:
-            write_financial_artifacts(output_dir, financial_document, generated_at=generated_at, bank_code=bank_code,
-                                      bank_branch=bank_branch, account_number=account_number)
-            return
+            return write_financial_artifacts(
+                output_dir, financial_document, generated_at=generated_at, bank_code=bank_code,
+                bank_branch=bank_branch, account_number=account_number, workbook_rows=report_rows,
+            )
         active_rows = self._active_rows(report_rows)
         if statement_accounts or any(row.statement_account for row in report_rows):
             from app.application.statement_account_export import write_account_artifacts
 
-            write_account_artifacts(output_dir, report_rows, format_sheet=self._format_sheet, layout_name=layout_inference_name,
-                                    format_date=self._format_convert_date, scopes=statement_accounts, generated_at=generated_at)
-            return
+            return write_account_artifacts(
+                output_dir, report_rows, format_sheet=self._format_sheet, layout_name=layout_inference_name,
+                format_date=self._format_convert_date, scopes=statement_accounts, generated_at=generated_at,
+                source_descriptions=source_descriptions,
+            )
         ofx_rows = [item for item in active_rows if not self._is_opening_balance_row(item)]
         normalized_transactions = [
             NormalizedTransaction(
                 date=item.date,
-                description=item.description,
+                description=export_description(item, source_descriptions),
                 amount=item.amount,
                 type="inflow" if item.amount >= 0 else "outflow",
                 document_number=item.document_number,
@@ -149,20 +159,17 @@ class ExportArtifactService:
             bank_code_override=bank_code,
             layout_inference_name=layout_inference_name if allow_layout_bank_fallback else None,
         )
-        (output_dir / "converted.ofx").write_text(
-            build_ofx_statement(
-                normalized_transactions,
-                generated_at=generated_at,
-                account_type=ofx_account_type,
-                closing_balance=closing_balance,
-                closing_date=closing_date,
-                bank_branch=bank_branch,
-                account_number=account_number,
-                bank_id=resolved_bank_code,
-                currency=WISE_CURRENCIES.get(layout_inference_name),
-                statement_period=statement_period,
-            ),
-            encoding="utf-8",
+        issue = write_ofx_file(
+            output_dir, build_ofx_statement, normalized_transactions,
+            generated_at=generated_at,
+            account_type=ofx_account_type,
+            closing_balance=closing_balance,
+            closing_date=closing_date,
+            bank_branch=bank_branch,
+            account_number=account_number,
+            bank_id=resolved_bank_code,
+            currency=WISE_CURRENCIES.get(layout_inference_name),
+            statement_period=statement_period,
         )
 
         csv_buffer = StringIO()
@@ -174,7 +181,10 @@ class ExportArtifactService:
             writer.writerow([safe_csv_value(value) for value in
                             [item.date, item.description, item.amount, item.category, item.reconciliation_status]
                             + ([item.document_number] if has_document else [])])
-        (output_dir / "converted.csv").write_text(csv_buffer.getvalue(), encoding="utf-8")
+        (output_dir / "converted.csv").write_text(csv_buffer.getvalue(), encoding="utf-8", newline="")
+        if not workbook_text_supported(active_rows):
+            (output_dir / "converted.xlsx").unlink(missing_ok=True)
+            return issue
 
         workbook = Workbook()
         sheet = workbook.active
@@ -231,6 +241,7 @@ class ExportArtifactService:
             summary_sheet.append(["Saldo final", closing_balance_value])
         self._format_sheet(summary_sheet)
         workbook.save(output_dir / "converted.xlsx")
+        return issue
 
     def _active_rows(self, rows: list[TransactionRow]) -> list[TransactionRow]:
         return [item for item in rows if not item.is_deleted]

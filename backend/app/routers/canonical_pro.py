@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 from app.application.errors import AnalysisAccessDeniedError, AnalysisEditConflictError, AnalysisNotFoundError
+from app.application.ofx_text import ExportTextError
 from app.dependencies import get_canonical_pro_service
 
 
@@ -130,6 +131,8 @@ class CanonicalReportAdapter:
 def canonical_bytes(service, scope, name, *, expected_version=None):
     try:
         return service.download(scope, name, expected_version=expected_version)
+    except ExportTextError as exc:
+        raise HTTPException(400, str(exc)) from exc
     except AnalysisNotFoundError:
         raise HTTPException(404, "Analysis not found") from None
     except AnalysisAccessDeniedError:

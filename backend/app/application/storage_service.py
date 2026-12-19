@@ -18,12 +18,37 @@ from app.application.export_artifact_service import ExportArtifactService, state
 from app.application.financial_document_export import assert_financial_export
 from app.application.legacy_analysis_state import LegacyAnalysisState
 from app.application.models import AnalysisData, TransactionRow
+from app.application.ofx_text import ExportTextError
 from app.application.review_commands import ReviewCommandResult, ReviewCommandService
-from app.application.spreadsheet_safety import force_text_cells, safe_csv_value
+from app.application.spreadsheet_safety import force_text_cells, safe_csv_value, workbook_text_supported
 from app.application.statement_account_export import statement_scopes
 from app.application.structured_conversion import build_structured_conversion_result_from_analysis_data
 
 _SAFE_ANALYSIS_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
+
+def _record_export_limits(content, rows, ofx_issue):
+    # A remote cache may still contain the previous version's bytes. Always
+    # consult the current review before offering any of those artifacts.
+    errors = {}
+    if ofx_issue:
+        errors["ofx"] = ofx_issue
+    if not workbook_text_supported(rows):
+        errors["xlsx"] = "O XLSX não comporta o texto completo de um lançamento. Confira o histórico ou baixe o CSV."
+    previous = content.pop("export_errors", {})
+    if errors:
+        content["export_errors"] = errors
+    if errors or previous:
+        export = (content.get("structured_result") or {}).get("export")
+        if export:
+            policy = (content.get("financial_document") or {}).get("export") or {}
+            formats = policy.get("available_formats", ["json", "ofx", "csv", "xlsx"])
+            export["available_formats"] = [fmt for fmt in formats if fmt not in errors]
+
+
+def _check_export(content, file_format):
+    if message := content.get("export_errors", {}).get(file_format):
+        raise ExportTextError(message)
 
 
 class TempAnalysisStorage(LegacyAnalysisState):
@@ -64,10 +89,37 @@ class TempAnalysisStorage(LegacyAnalysisState):
 
         json_path = analysis_dir / "analysis.json"
         metadata = asdict(data)
+        if data.source_descriptions is None:
+            metadata.pop("source_descriptions")
         if data.original_opening_inferred_from is None:
             metadata.pop("original_opening_inferred_from")
         if data.original_closing_reference is None:
             metadata.pop("original_closing_reference")
+        self.export_artifact_service.write_analysis_report_workbook(
+            analysis_dir / "report.xlsx",
+            report_rows=report_rows,
+            snapshot=data,
+        )
+        preserve_bank_metadata = data.file_type == "ofx" or (data.file_type == "pdf" and data.financial_document is None)
+        issue = self.export_artifact_service.write_convert_artifacts(
+            analysis_dir,
+            report_rows=report_rows,
+            ofx_account_type=data.ofx_account_type,
+            layout_inference_name=data.layout_inference_name,
+            opening_balance=data.opening_balance,
+            closing_balance=data.closing_balance,
+            balance_bounds_unavailable=bool((data.pdf_processing_metrics or {}).get("balance_bounds_unavailable")),
+            bank_branch=data.bank_branch if preserve_bank_metadata else None,
+            account_number=data.account_number if preserve_bank_metadata else None,
+            bank_code=data.bank_code if preserve_bank_metadata else None,
+            allow_layout_bank_fallback=not (data.pdf_processing_metrics or {}).get("statement_issuer_source"),
+            **({"financial_document": data.financial_document} if data.financial_document is not None else {}),
+            **({"statement_accounts": statement_scopes(data.document_parts)} if statement_scopes(data.document_parts) else {}),
+            **statement_export_options(metadata, data.closing_balance),
+        )
+        _record_export_limits(metadata, report_rows, issue)
+        if metadata.get("export_errors"):
+            data.structured_result.export.available_formats = metadata["structured_result"]["export"]["available_formats"]
         json_path.write_text(
             json.dumps(
                 {
@@ -84,33 +136,14 @@ class TempAnalysisStorage(LegacyAnalysisState):
             encoding="utf-8",
         )
 
-        self.export_artifact_service.write_analysis_report_workbook(
-            analysis_dir / "report.xlsx",
-            report_rows=report_rows,
-            snapshot=data,
-        )
-        preserve_bank_metadata = data.file_type == "ofx" or (data.file_type == "pdf" and data.financial_document is None)
-        self.export_artifact_service.write_convert_artifacts(
-            analysis_dir,
-            report_rows=report_rows,
-            ofx_account_type=data.ofx_account_type,
-            layout_inference_name=data.layout_inference_name,
-            opening_balance=data.opening_balance,
-            closing_balance=data.closing_balance,
-            balance_bounds_unavailable=bool((data.pdf_processing_metrics or {}).get("balance_bounds_unavailable")),
-            bank_branch=data.bank_branch if preserve_bank_metadata else None,
-            account_number=data.account_number if preserve_bank_metadata else None,
-            bank_code=data.bank_code if preserve_bank_metadata else None,
-            allow_layout_bank_fallback=not (data.pdf_processing_metrics or {}).get("statement_issuer_source"),
-            **({"financial_document": data.financial_document} if data.financial_document is not None else {}),
-            **({"statement_accounts": statement_scopes(data.document_parts)} if statement_scopes(data.document_parts) else {}),
-            **statement_export_options(metadata, data.closing_balance),
-        )
         return expires_at.isoformat()
 
     def get_report_path(self, analysis_id: str) -> Path:
         analysis_dir = self._resolve_analysis_dir(analysis_id)
         report_path = analysis_dir / "report.xlsx"
+        if (analysis_dir / "analysis.json").exists():
+            content, _ = self._read_analysis_metadata(analysis_id=analysis_id, metadata_filename="analysis.json")
+            _check_export(content, "xlsx")
         if not report_path.exists():
             raise AnalysisNotFoundError
         if self._is_expired(analysis_dir):
@@ -149,6 +182,8 @@ class TempAnalysisStorage(LegacyAnalysisState):
                 account_number=account_number,
                 bank_code=bank_code,
             )
+            content, _ = self._read_analysis_metadata(analysis_id=analysis_id, metadata_filename="analysis.json")
+        _check_export(content, file_format)
         if file_format == "ofx":
             suffix = "ofx"
         elif file_format == "xlsx":
@@ -288,7 +323,10 @@ class TempAnalysisStorage(LegacyAnalysisState):
             )
             file_type = str(content.get("file_type") or "").strip().lower()
             conversion_type = f"{file_type}-ofx" if file_type else "pdf-ofx"
-            status = "Sucesso" if (analysis_dir / "converted.ofx").exists() else "Processando"
+            completed = (analysis_dir / "converted.ofx").exists() or (
+                content.get("export_errors") and (analysis_dir / "converted.csv").exists()
+            )
+            status = "Sucesso" if completed else "Processando"
             if content.get("financial_document") is not None:
                 conversion_type = f"{file_type}-xlsx"
                 status = "Sucesso" if (analysis_dir / "converted.xlsx").exists() else "Processando"
@@ -378,7 +416,7 @@ class TempAnalysisStorage(LegacyAnalysisState):
         effective_overrides = result.effective_overrides
         opening_balance_value = content["opening_balance"]
         self._write_report_workbook(analysis_dir, content=content, report_rows=report_rows, preview_rows=preview_rows)
-        self.export_artifact_service.write_convert_artifacts(
+        issue = self.export_artifact_service.write_convert_artifacts(
             analysis_dir,
             report_rows=report_rows,
             ofx_account_type=str(content.get("ofx_account_type") or "").strip() or None,
@@ -395,6 +433,7 @@ class TempAnalysisStorage(LegacyAnalysisState):
                if statement_scopes(content.get("document_parts")) else {}),
             **statement_export_options(content, effective_overrides.get("closing_balance")),
         )
+        _record_export_limits(content, report_rows, issue)
 
     def save_reconcile_report(
         self,
@@ -565,10 +604,9 @@ class TempAnalysisStorage(LegacyAnalysisState):
             content, closing_balance=closing_balance, bank_branch=bank_branch,
             account_number=account_number, bank_code=bank_code,
         )
-        if result.metadata_changed:
-            self._write_metadata(metadata_path, content)
+        previous_errors = content.get("export_errors")
         report_rows, effective_overrides = result.report_rows, result.effective_overrides
-        self.export_artifact_service.write_convert_artifacts(
+        issue = self.export_artifact_service.write_convert_artifacts(
             analysis_dir,
             report_rows=report_rows,
             ofx_account_type=str(content.get("ofx_account_type") or "").strip() or None,
@@ -585,6 +623,9 @@ class TempAnalysisStorage(LegacyAnalysisState):
                if statement_scopes(content.get("document_parts")) else {}),
             **statement_export_options(content, effective_overrides.get("closing_balance")),
         )
+        _record_export_limits(content, report_rows, issue)
+        if result.metadata_changed or previous_errors != content.get("export_errors"):
+            self._write_metadata(metadata_path, content)
 
     def _write_report_workbook(
         self,

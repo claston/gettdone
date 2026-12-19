@@ -2,12 +2,12 @@ import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
-from html import unescape
 
 from app.application.bank_catalog import load_bank_catalog, normalize_bank_code
 from app.application.errors import InvalidFileContentError
 from app.application.models import CanonicalTransaction, NormalizedTransaction
 from app.application.ofx_identity import FitIdScope, transaction_key
+from app.application.ofx_text import decode_ofx, unescape_value
 from app.application.parsers.ofx_corrections import CORRECTION_ERROR, CORRECTION_TAG, Entry
 from app.application.parsers.ofx_statements import read_statements, transaction_currency
 
@@ -21,7 +21,7 @@ class OfxAccountMetadata:
 
 
 def parse_ofx_account_metadata(raw_bytes: bytes) -> OfxAccountMetadata:
-    text = _decode_ofx_bytes(raw_bytes)
+    text = decode_ofx(raw_bytes)
     accounts = re.findall(r"<BANKACCTFROM>\s*(.*?)</BANKACCTFROM>", text, re.IGNORECASE | re.DOTALL)
     if len(accounts) != 1 or re.search(r"<CCACCTFROM>", text, re.I):
         return OfxAccountMetadata()
@@ -59,7 +59,36 @@ def parse_ofx_rows(raw_bytes: bytes) -> tuple[list[NormalizedTransaction], list[
 
 
 def parse_ofx_document(raw_bytes: bytes) -> tuple[list[NormalizedTransaction], list[CanonicalTransaction], list[dict]]:
-    text = _decode_ofx_bytes(raw_bytes)
+    text = decode_ofx(raw_bytes)
+    result = _parse_text(text)
+    # Historical exports used UTF-8 under CHARSET:1252. Do not guess based on
+    # glyphs. Consider the alternative only for our own V2-shaped snapshots
+    # when the declared reading contradicts the financial keys.
+    if (b"CHARSET:1252" in raw_bytes[:512] and b"NEWFILEUID:NONE" in raw_bytes[:512]
+            and not raw_bytes.isascii() and not _matches_snapshot(result[0])):
+        try:
+            alternative = raw_bytes.decode("utf-8")
+            if alternative != text:
+                recovered = _parse_text(alternative)
+                if _matches_snapshot(recovered[0]):
+                    return recovered
+        except (UnicodeDecodeError, InvalidFileContentError):
+            pass
+    return result
+
+
+def _matches_snapshot(rows):
+    occurrences = Counter()
+    for row in rows:
+        scope = row.statement_account
+        key = transaction_key(row, FitIdScope.from_native(scope))
+        occurrences[key] += 1
+        if key.fit_id(occurrences[key]) != scope["ofx_source"].get("fitid"):
+            return False
+    return bool(rows)
+
+
+def _parse_text(text):
     scopes, entries = read_statements(text)
     corrected = CORRECTION_TAG.search(text)
     if not entries and not corrected:
@@ -85,10 +114,12 @@ def parse_ofx_document(raw_bytes: bytes) -> tuple[list[NormalizedTransaction], l
             row = _recover_document(row, entry, scopes[entry.block_index], occurrences)
         references = {"fitid": entry.fitid, "correctfitid": entry.target, "correctaction": entry.action}
         references["dtposted"] = entry.posted
-        for tag in ("CHECKNUM", "REFNUM", "SRVRTID"):
+        if row.document_number and not row.document_reference_type:
+            references["generic_document"] = row.document_number
+        for tag in ("NAME", "MEMO", "CHECKNUM", "REFNUM", "SRVRTID"):
             value = _extract_optional_tag(entry.block, tag)
             if value:
-                references[tag.lower()] = unescape(value)
+                references[tag.lower()] = unescape_value(value)
         references.update(transaction_currency(entry.block, scopes[entry.block_index]["currency"]))
         source = {key: value for key, value in references.items() if value is not None}
         row.statement_account = {**scopes[entry.block_index], "ofx_source": source}
@@ -105,7 +136,7 @@ def _recover_document(row, entry, scope, occurrences):
     """Do not strip arbitrary bank MEMOs or infer a unique REFNUM from free text."""
     account = FitIdScope.from_native(scope)
     if not row.document_number and re.fullmatch("[0-9a-f]{32}", entry.fitid or ""):
-        name = unescape(_extract_optional_tag(entry.block, "NAME") or "")
+        name = unescape_value(_extract_optional_tag(entry.block, "NAME") or "")
         prefix = name + " | Documento: "
         if name and row.description.startswith(prefix):
             document = row.description[len(prefix):]
@@ -131,28 +162,21 @@ def _parse_transaction(entry: Entry) -> NormalizedTransaction:
     document = _extract_optional_tag(block, document_tag)
     return NormalizedTransaction(
         date=_parse_ofx_date(entry.posted),
-        description=unescape(description_raw.strip()),
+        description=unescape_value(description_raw),
         amount=amount,
         type="inflow" if amount >= 0 else "outflow",
-        document_number=unescape(document) if document else None,
+        document_number=unescape_value(document) if document else None,
         document_reference_type=document_tag if document else None,
     )
 
 
-def _decode_ofx_bytes(raw_bytes: bytes) -> str:
-    for encoding in ("utf-8-sig", "utf-8", "latin-1"):
-        try:
-            return raw_bytes.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    raise InvalidFileContentError("Unable to decode OFX bytes.")
-
-
 def _extract_optional_tag(block: str, tag: str) -> str | None:
     # OFX SGML usually has unclosed tags like <DTPOSTED>20260401...
-    match = re.search(rf"<{tag}>\s*([^\r\n<]+)", block, re.IGNORECASE)
+    # The caller has already isolated this STMTTRN. A text field ends at
+    # the next markup, including an explicit scalar end tag. Decode later.
+    match = re.search(rf"<{tag}>([^<]*)", block, re.IGNORECASE)
     if match:
-        return match.group(1).strip()
+        return match.group(1).strip(" \t\r\n") or None
     return None
 
 

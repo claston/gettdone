@@ -9,8 +9,9 @@ from openpyxl import Workbook
 from app.application.errors import InvalidFileContentError
 from app.application.financial_event_projection import event_date
 from app.application.models import NormalizedTransaction
+from app.application.ofx_text import write_ofx_file
 from app.application.ofx_writer import build_ofx_statement
-from app.application.spreadsheet_safety import force_text_cells, safe_csv_value
+from app.application.spreadsheet_safety import force_text_cells, safe_csv_value, workbook_text_supported
 
 LABELS = {
     "amounts.redemptions": "Resgates informados", "amounts.paid_income": "Rendimentos pagos",
@@ -160,7 +161,7 @@ def write_financial_workbook(path: Path, document: dict):
 
 
 def write_financial_artifacts(output_dir: Path, document: dict, *, bank_code=None, bank_branch=None, account_number=None,
-                              generated_at=None):
+                              generated_at=None, workbook_rows=None):
     rows = [dict(record_type="event", **_flatten(event)) for event in document["events"]]
     rows.extend(dict(record_type="observation", **_flatten(item)) for item in document["observations"])
     headers = list(dict.fromkeys(key for row in rows for key in row)) or ["event_type", "amount", "cash_effect"]
@@ -171,7 +172,10 @@ def write_financial_artifacts(output_dir: Path, document: dict, *, bank_code=Non
             writer.writerow({key: safe_csv_value(value)
                              if key not in {"amount", "cash_effect"} and not key.startswith("amounts.") else value
                              for key, value in row.items()})
-    write_financial_workbook(output_dir / "converted.xlsx", document)
+    if workbook_rows is None or workbook_text_supported(workbook_rows):
+        write_financial_workbook(output_dir / "converted.xlsx", document)
+    else:
+        (output_dir / "converted.xlsx").unlink(missing_ok=True)
     if "ofx" not in document["export"]["available_formats"] or not all((bank_code, bank_branch, account_number)):
         (output_dir / "converted.ofx").unlink(missing_ok=True)
         return
@@ -179,6 +183,5 @@ def write_financial_artifacts(output_dir: Path, document: dict, *, bank_code=Non
     rows = [NormalizedTransaction(date=event_date(event), description=event["description"],
             amount=float(Decimal(event["cash_effect"])), type="inflow" if Decimal(event["cash_effect"]) >= 0 else "outflow")
             for event in document["events"] if event["cash_effect"] is not None]
-    (output_dir / "converted.ofx").write_text(build_ofx_statement(rows, generated_at=generated_at, bank_id=bank_code,
-                                                               bank_branch=bank_branch,
-                                                               account_number=account_number, currency="BRL"), encoding="utf8")
+    return write_ofx_file(output_dir, build_ofx_statement, rows, generated_at=generated_at, bank_id=bank_code,
+                          bank_branch=bank_branch, account_number=account_number, currency="BRL")
