@@ -196,6 +196,13 @@ export const statusNames: Record<string, string> = {
 
 export async function download(path: string, name: string) {
   const response = await api.request(path, { cache: "no-store" });
+  if (response.status === 400 && path.startsWith("/convert-report/"))
+    throw new Error(
+      await readApiError(
+        response,
+        "Confira o documento e o formato escolhido.",
+      ),
+    );
   if (!response.ok)
     throw new Error(
       response.status === 409
