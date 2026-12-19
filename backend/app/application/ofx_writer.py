@@ -205,7 +205,15 @@ def build_statement_response(
             if value := native_scope.get(tag.lower()):
                 lines.append(f"          <{tag}>{_escape_ofx_text(value)}")
     if not native_scope and statement_period:
-        lines.extend(_civil_window(statement_period, transactions))
+        if not transactions and "basis" not in statement_period:
+            # Existing callers supplying an empty OFX list already pass the
+            # output boundaries. Only documentary civil dates need conversion.
+            start, end = (datetime.fromisoformat(statement_period[key]) for key in ("start_date", "end_date"))
+            if start > end:
+                raise ValueError("Invalid statement period")
+            lines.extend([f"          <DTSTART>{start:%Y%m%d}000000", f"          <DTEND>{end:%Y%m%d}000000"])
+        else:
+            lines.extend(_civil_window(statement_period, transactions))
     fit_ids = published_fit_ids(transactions, account) if fit_ids is None else fit_ids
     for transaction, fit_id in zip(transactions, fit_ids, strict=True):
         source = (transaction.statement_account or {}).get("ofx_source") or {}

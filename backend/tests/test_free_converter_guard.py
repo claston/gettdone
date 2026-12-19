@@ -245,6 +245,18 @@ def test_real_pipeline_exports_match_independent_oracle_and_frozen_baseline(tmp_
         expected[name] = original.replace("<OFX>\n", "<OFX>\n" + signon).replace(
             "    <STMTTRNRS>\n", "    <STMTTRNRS>\n      <TRNUID>0\n" + status,
         )
+    # EXP-033. The two active PDFs print July 1–31. The empty PDF prints
+    # September 1–30. Require both civil boundaries and every other byte.
+    for name, (start, stop) in {
+        "free_catalog_inline_signed_values": ("20260701", "20260801"),
+        "free_long_multiline_transfer": ("20260701", "20260801"),
+        "free_empty_statement": ("20260901", "20261001"),
+    }.items():
+        marker = "        <BANKTRANLIST>\n"
+        assert expected[name].count(marker) == 1
+        expected[name] = expected[name].replace(
+            marker, marker + f"          <DTSTART>{start}000000[-3:BRT]\n          <DTEND>{stop}000000[-3:BRT]\n",
+        )
     assert comparison["errors"] == [f"{name}: 1 unapproved characterization differences" for name in sorted(expected)]
     assert comparison["differences"] == [{
         "case": name, "path": "$.artifacts.converted.ofx", "change": "changed",

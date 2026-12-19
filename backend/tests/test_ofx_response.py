@@ -27,6 +27,7 @@ def test_single_response_and_empty_list(card, balance):
     assert tags(statement) == ["CURDEF", "CCACCTFROM" if card else "BANKACCTFROM", "BANKTRANLIST"] + (
         ["LEDGERBAL"] if balance is not None else [])
     assert tags(statement[2]) == ["DTSTART", "DTEND"]
+    assert [v.text for v in statement[2]] == ["20261101000000", "20261201000000"]
     if balance is not None:
         assert [v.text for v in statement[3]] == [f"{balance:.2f}", "20261130000000[-3:BRT]"]
 
