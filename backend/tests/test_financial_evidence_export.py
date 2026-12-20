@@ -1,5 +1,7 @@
 """EXP-033. Source observations must survive the actual artifact boundary."""
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from datetime import datetime, timezone
+from hashlib import sha256
 
 import pytest
 
@@ -97,6 +99,38 @@ def test_no_transfer_or_refusal_on_missing_ambiguous_or_informational_unit(tmp_p
     assert fields(text, "CURDEF") == ["BRL"]
     assert "<CURDEF>" not in text.split("<STMTRS>")[2]
     assert len(fields(text, "TRNAMT")) == 4
+
+
+def test_x_partial_main_reimports_but_new_block_scoped_ofx_is_refused(tmp_path, monkeypatch):
+    """Accepted EXP-033 exception. Reassess interoperability in EXP-035."""
+    from app.application import ofx_writer
+    from app.application.parsers.ofx_statements import CURRENCY_ERROR
+
+    clock = datetime(2026, 12, 19, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(ofx_writer, "_generation_time", lambda: clock)
+    data = analyze(monthly("Moeda: BRL", "Moeda original: USD"))
+
+    def export(folder, snapshot):
+        storage = TempAnalysisStorage(tmp_path / folder, now_provider=lambda: clock)
+        storage.save_analysis(snapshot)
+        return storage.get_convert_report_path(snapshot.analysis_id, "ofx").read_bytes()
+
+    # Exercise the legacy projection and verify the exact bytes audited on efed046.
+    previous = export("main", replace(data, ofx_evidence=None))
+    assert sha256(previous).hexdigest() == "6fc5d7234c1a9cea36189ae1eda9fc2e39a54cb0e1272e1f94063e3c33bc5d97"
+    assert previous.count(b"<STMTRS>") == 1 and b"<CURDEF>" not in previous
+    for cycle in range(3):
+        restored = reimport(previous)
+        assert len(restored.report_transactions) == 4
+        previous = export(str(cycle), restored)
+
+    current = export("candidate", data)
+    _, january, march = current.split(b"<STMTRS>")
+    assert b"<CURDEF>BRL" in january and b"<CURDEF>" not in march
+    assert january.count(b"<STMTTRN>") == march.count(b"<STMTTRN>") == 2
+    with pytest.raises(InvalidFileContentError) as error:
+        reimport(current)
+    assert str(error.value) == CURRENCY_ERROR
 
 
 def test_same_unit_separate_accounts(tmp_path, monkeypatch):

@@ -45,6 +45,10 @@ O [inventário de FITIDs](rel-03-5-5-fitids.csv) mostra cada par, documento, con
 
 ### X-parcial · Limitação de interoperabilidade
 
+**Exceção aceita em 19/12/2026.** O responsável pelo produto aprovou a EXP-033 e aceitou expressamente X-parcial para preservar a evidência monetária comprovada sem atribuir moeda ao bloco que não a informa. A avaliação desta limitação fica reservada à EXP-035. O leitor e a política monetária permanecem inalterados nesta entrega.
+
+O teste `test_x_partial_main_reimports_but_new_block_scoped_ofx_is_refused` em [test_financial_evidence_export.py](../backend/tests/test_financial_evidence_export.py) reproduz a saída histórica pelo caminho de compatibilidade e confere seu SHA-256 contra o OFX auditado da main. Exige três reimportações aceitas para essa saída e a recusa monetária específica para os dois blocos da candidata.
+
 **A nova representação introduziu a recusa de reimportação de X-parcial.** A regra monetária do leitor já existia. O arquivo produzido pela main era aceito. A conversão do PDF continua oferecendo OFX, CSV e XLSX e preserva os quatro lançamentos. Quem baixar o novo OFX não conseguirá reabri-lo neste conversor para esse cenário.
 
 O mesmo PDF sintético da conta 123456 declara BRL em janeiro. Em março há apenas a menção “Moeda original: USD”, que não identifica a unidade de contabilização. A main consolidava os dois meses em uma resposta sem CURDEF. A candidata separa os meses, mantém a lacuna de fevereiro e publica BRL apenas em janeiro. A combinação de moeda declarada e ausente aciona a recusa de integridade nos dois leitores. Não há prova de duas moedas efetivamente lançadas.
