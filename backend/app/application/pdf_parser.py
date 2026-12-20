@@ -604,6 +604,7 @@ def _parse_pdf_transactions_strict(
             return _with_parse_observability(
                 _build_verified_statement_result(statement, source_pages),
                 selected_parser="layout_specific_native_cash_columns",
+                posting_currency=statement.posting_currency,
                 parser_selection_reason="native_cash_columns_and_all_printed_totals_validated",
                 extraction_provider="native_pdfium_text", native_text_detected=1, textract_attempted=0,
             )
@@ -685,6 +686,9 @@ def _parse_pdf_transactions_strict(
                     balance_checkpoints={0: float(monthly.opening)},
                 ),
                 native_cash_opening_balance=float(monthly.opening), native_cash_closing_balance=float(monthly.closing),
+                posting_currency=monthly.posting_currency,
+                document_start=monthly.period[0] if monthly.period else None,
+                document_end=monthly.period[1] if monthly.period else None,
                 statement_validation_failed=int(monthly.validation_failed),
                 extraction_provider="native_pdfium_text", native_text_detected=1, textract_attempted=0,
             )
@@ -2250,7 +2254,11 @@ def _build_pdf_parse_result(
 
     # Specialized and generic readers share the same public movement contract.
     # Preserve existing checkpoints while removing any legacy imported control.
-    excluded = [index for index, row in enumerate(parsed_rows) if is_opening_control(row)]
+    # A verified credit/debit cell already distinguishes a posting from an
+    # opening position. A beneficiary's name cannot reverse that decision.
+    excluded = [] if selected_parser == ITAU_NATIVE_MONTHLY_PARSER else [
+        index for index, row in enumerate(parsed_rows) if is_opening_control(row)
+    ]
     opening_controls = [parsed_rows[index] for index in excluded]
     if excluded:
         if balance_checkpoints:
