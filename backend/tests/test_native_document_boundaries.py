@@ -81,7 +81,8 @@ def test_pagination(bank, header, split, tmp_path):
 
 @pytest.mark.parametrize("memo", [
     "PIX AZUL INVESTIMENTOS", "INVESTIMENTO E CIA", "APLICACOES PIX", "Pix Aplicações Silva",
-    "RENDIMENTOS DO SUL", "SALDO FINAL", "SALDO ANTERIOR LTDA", "EXTRATO AZUL", "RESUMO",
+    "RENDIMENTOS DO SUL", "SALDO FINAL", "SALDO ANTERIOR LTDA", "SALDO ANTERIOR", "PIX SALDO ANTERIOR",
+    "EXTRATO AZUL", "RESUMO",
     "PIX POSIÇÃO", "RESGATE", "CONTA CORRENTE", "PIX DÉBITOS AUTOMÁTICOS", "RENDIMENTO BRUTO",
     "Investimentos | Costa", "PIX   Ana\nINVESTIMENTOS", "PIX\nAPLICAÇÕES LIMA",
 ])
@@ -97,6 +98,7 @@ def test_history(memo, tmp_path):
     _, a = convert(tmp_path / "plain", positioned_pdf(ledger(itau, header="full")))
     _, b = convert(tmp_path / "changed", raw)
     old, new = [fields(p.read_text(encoding="cp1252"), "FITID") for p in (a, b)]
+    assert len(old) == len(new) == 5
     assert old[1] != new[1]
     assert old[:1] + old[2:] == new[:1] + new[2:]
 
@@ -135,8 +137,47 @@ def test_annex(bank):
     pages = ledger(bank)
     title = "Saldos por Período" if bank == santander else "02. Investimentos | Posição"
     pages[1] += [(25, 390, title), (30, 360, "14/09"), (95, 360, "CDB RENDA FIXA"), (510, 360, "950,00")]
-    pages.insert(1, [(25, 700, "Atendimento ao cliente"), (25, 60, "Oferta válida até 12/09 por R$ 79,99")])
+    notice = [(25, 700, "Atendimento ao cliente"), (25, 60, "Oferta válida até 12/09 por R$ 79,99")]
+    if bank == itau:
+        title = pages[0][0][2].replace("|002", "|003")
+        pages[0][0] = (25, 775, title)
+        pages[1][0] = (25, 775, title.replace("001|", "003|"))
+        notice.insert(0, (25, 775, title.replace("001|", "002|")))
+    pages.insert(1, notice)
     result = parse_pdf_transactions(positioned_pdf(pages))
     assert [r.amount for r in result.transactions] == [50, -13, 9, 13, -9]
     assert result.parse_metrics["export_recommendation"] == "safe_to_export"
     assert [r.source_page for r in result.canonical_transactions] == [1, 3, 3, 3, 3]
+
+
+def test_displaced_account():
+    pages = ledger(santander, stale=True)
+    pages[0] = [c for c in pages[0] if c[1] not in (708, 696)]
+    pages[0].append((25, 710, "Agência: 0017 Conta: 12345-6"))
+    pages[1].insert(0, (25, 770, "Agência: 0017 Conta: 99999-0"))
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(positioned_pdf(pages))
+
+
+@pytest.mark.parametrize("title", ["02. Investimentos", "Conta Corrente | Aplicações automáticas"])
+def test_separate_schedule(title):
+    first = itau()
+    first[0] = (25, 775, first[0][2].replace("|001", "|002"))
+    appendix = [(25, 775, first[0][2].replace("001|", "002|")), (25, 710, title),
+                (30, 650, "12/09"), (95, 650, "CDB"), (330, 650, "200,00"), (510, 650, "200,00")]
+    result = parse_pdf_transactions(positioned_pdf([first, appendix]))
+    assert [r.amount for r in result.transactions] == [50]
+    assert result.parse_metrics["export_recommendation"] == "safe_to_export"
+
+
+def test_same_sheet_orphan_after_closing():
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(positioned_pdf([itau() + [(30, 395, "14/09"), (95, 395, "PIX AZUL")]]))
+
+
+def test_later_cash_position_is_still_a_control():
+    first = [cell for cell in santander() if cell[1] != 410]
+    later = [(80, 420, "SALDO EM 30/09"), (540, 420, "51,00")]
+    result = parse_pdf_transactions(positioned_pdf([first, later]))
+    assert [r.amount for r in result.transactions] == [50]
+    assert result.parse_metrics["export_recommendation"] == "review_recommended"

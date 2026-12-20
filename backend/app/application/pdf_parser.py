@@ -2254,7 +2254,11 @@ def _build_pdf_parse_result(
 
     # Specialized and generic readers share the same public movement contract.
     # Preserve existing checkpoints while removing any legacy imported control.
-    excluded = [index for index, row in enumerate(parsed_rows) if is_opening_control(row)]
+    # A verified credit/debit cell already distinguishes a posting from an
+    # opening position. A beneficiary's name cannot reverse that decision.
+    excluded = [] if selected_parser == ITAU_NATIVE_MONTHLY_PARSER else [
+        index for index, row in enumerate(parsed_rows) if is_opening_control(row)
+    ]
     opening_controls = [parsed_rows[index] for index in excluded]
     if excluded:
         if balance_checkpoints:

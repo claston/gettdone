@@ -27,6 +27,7 @@ from app.application.normalization.transaction_normalizer import normalize_trans
 from app.application.ofx_text import requires_original_history
 from app.application.parsers.ofx_corrections import CORRECTION_ERROR
 from app.application.parsers.pdf.grouped_controls import project_grouped_balances
+from app.application.parsers.pdf.native_itau_monthly import PARSER as ITAU_NATIVE_MONTHLY_PARSER
 from app.application.parsers.service import ParsedDocument, ParsingService
 from app.application.pdf_parser import parse_pdf_transactions
 from app.application.pdf_representation_classifier import classify_pdf_representation
@@ -242,7 +243,8 @@ class ConversionPipeline:
             layout_inference_name,
         )
         opening_balance, from_posting = resolved if isinstance(resolved, tuple) else (resolved, False)
-        if parse_metrics and parse_metrics.get("selected_parser") == "layout_specific_itau_monthly_native":
+        native_cash = parse_metrics and parse_metrics.get("selected_parser") == ITAU_NATIVE_MONTHLY_PARSER
+        if native_cash:
             # Its cover balance includes automatic investments; the native parser
             # independently validates and exposes the current-account balances.
             opening_balance = float(parse_metrics["native_cash_opening_balance"])
@@ -259,7 +261,7 @@ class ConversionPipeline:
         kept_indices = [
             idx
             for idx, _row in enumerate(metadata_candidate_rows)
-            if is_payables_report or not self.is_balance_metadata_row(metadata_candidate_rows, idx)
+            if is_payables_report or native_cash or not self.is_balance_metadata_row(metadata_candidate_rows, idx)
         ]
         if extension == "ofx" and canonical_transactions:
             # A balance-like memo must never silently consume a replacement.

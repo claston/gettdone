@@ -16,6 +16,7 @@ from app.application.normalization.balance import opening_from_posting
 from app.application.ofx_text import export_description, write_ofx_file
 from app.application.ofx_writer import build_ofx_statement
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
+from app.application.parsers.pdf.native_itau_monthly import PARSER as ITAU_NATIVE_MONTHLY_PARSER
 from app.application.pdf_statement_export import build_pdf_statement, pdf_export_blocks
 from app.application.spreadsheet_safety import force_text_cells, safe_csv_value, workbook_text_supported
 from app.application.statement_account_export import statement_scopes
@@ -55,6 +56,8 @@ def statement_export_options(review, closing_balance):
     parts = review.get("document_parts")
     metrics = review.get("pdf_processing_metrics")
     options = {"closing_date": _closing_date(review, closing_balance)}
+    if (metrics or {}).get("selected_parser") == ITAU_NATIVE_MONTHLY_PARSER:
+        options["posting_columns_verified"] = True
     if review.get("file_type") == "pdf" and not statement_scopes(parts) and review.get("ofx_account_type") != "credit_card":
         identity, conflicts = common_identity(review.get("ofx_evidence"))
         if conflicts:
@@ -140,6 +143,7 @@ class ExportArtifactService:
         pdf_blocks: dict | None = None,
         reviewed_balances: dict | None = None,
         source_descriptions: dict[str, str] | None = None,
+        posting_columns_verified: bool = False,
     ) -> str | None:
         generated_at = self.now_provider() if self.now_provider else None
         if financial_document is not None:
@@ -156,7 +160,7 @@ class ExportArtifactService:
                 format_date=self._format_convert_date, scopes=statement_accounts, generated_at=generated_at,
                 source_descriptions=source_descriptions, pdf_blocks=pdf_blocks,
             )
-        ofx_rows = [item for item in active_rows if not self._is_opening_balance_row(item)]
+        ofx_rows = [item for item in active_rows if posting_columns_verified or not self._is_opening_balance_row(item)]
         normalized_transactions = [
             NormalizedTransaction(
                 date=item.date,
