@@ -46,6 +46,8 @@ O [autoatendimento BB com colunas C/D](../backend/app/application/parsers/pdf/bb
 
 ## CF-03 Saldos impressos
 
+**Recuperação nativa** — Na [REL-04.3](rel-04-3-especificacao.md), o [leitor de colunas](../backend/app/application/parsers/pdf/native_cash_columns.py) exige prova de consulta vazia antes de aceitar isoladamente os últimos lançamentos Bradesco. O Santander Inteligente pode omitir o subtotal de débitos se a coluna estiver vazia e os créditos e limites conferirem. Um rótulo sem valor continua ambíguo. No [mensal Itaú](../backend/app/application/parsers/pdf/native_itau_monthly.py), abertura e primeiro lançamento podem ter a mesma data, cada qual com sua própria evidência. Conferir [variantes, perdas e conflitos](../backend/tests/test_native_document_recovery.py) também para CF-01, CF-02 e CF-06.
+
 **Hoje** — Na leitura agrupada, [`detached_control` e `with_grouped_controls`](../backend/app/application/parsers/pdf/grouped_controls.py) registram origem, natureza, data, página e linha dos controles. Abertura e fechamento não são posições individuais. Saldo disponível não substitui fechamento contábil. No Itaú, [`check_terminal_table`](../backend/app/application/parsers/pdf/itau_terminal_controls.py) distingue caixa, aplicação, agregado e posição terminal.
 
 **Testes** — [Agrupado](../backend/tests/test_grouped_balance_controls.py) contrasta `test_original_controls_are_not_individual_balances` e `test_available_snapshot_is_not_a_ledger_closing`. [Itaú](../backend/tests/test_itau_terminal_controls.py) contrasta `test_conventional_cash_controls_remain_verified` e `test_uncertain_terminal_is_not_silently_skipped`.
@@ -121,6 +123,8 @@ O [autoatendimento BB com colunas C/D](../backend/app/application/parsers/pdf/bb
 **OFX nativo** — Sem abertura independente, compare o líquido revisado com o original do bloco. Não deduza uma abertura nem afirme divergência do saldo bancário. Conserve `LEDGERBAL` e `AVAILBAL` com seus próprios `DTASOF`. Se uma data nova ultrapassar o período, avise e omita somente o limite comprometido. Veja [os testes de revisão e restauração](../backend/tests/test_ofx_accounts.py).
 
 ## CF-11 Formatos e paridade
+
+**Escopo bancário** — Uma coluna de rendimento de aplicações não identifica o banco emissor. A [REL-04.3](rel-04-3-evidencias.md) verifica moeda nas colunas de movimentação dos novos casos e mês no título do extrato Itaú. A projeção dos documentos já aceitos conserva o escopo histórico. Compare também as saídas antes e depois de qualquer mudança na evidência de moeda, inclusive em variantes fora dos 90 PDFs.
 
 **Moeda e período** — Confira a [auditoria da EXP-033](rel-03-5-5-auditoria.md) e [os testes de propagação](../backend/tests/test_financial_evidence_export.py). A declaração de moeda pertence ao bloco. O padrão de gravação não comprova BRL. Em PDF, se dois blocos independentes comprovarem moedas de contabilização distintas, recuse antes de somar. Valores originais, câmbio informativo e compras contabilizadas na mesma unidade não caracterizam mistura. Preserve a autoridade já gravada. No OFX, publique apenas a janela civil completa e aplicável, com fim exclusivo no dia seguinte. Limites de OFX nativo continuam sob a regra de CF-10.
 
