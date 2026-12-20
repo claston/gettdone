@@ -1,12 +1,18 @@
 """Independent, fictional cash tables for REL-04.3."""
+import re
+
 import pytest
 
+from app.application.default_conversion_pipeline import build_default_conversion_pipeline
 from app.application.errors import PdfFinancialValidationError
-from app.application.pdf_parser import parse_pdf_transactions
 from app.application.parsers.pdf.ofx_evidence import _header_facts
+from app.application.pdf_parser import parse_pdf_transactions
 from tests.fixtures.positioned_cash_statements import grid, positioned_pdf
+from tests.ofx_qualification import snapshot_difference
+from tests.test_bank_association import save
 from tests.test_grouped_balance_controls import analyze
 from tests.test_itau_monthly_native_controls import monthly_pdf
+from tests.test_ofx_accounts import fields
 from tests.test_statement_account_blocks import account_page
 
 
@@ -16,7 +22,8 @@ def offline(monkeypatch):
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
 
 
-def bradesco(*, empty=True, conflict=False, truncated=False, split=False, extra=False, tight=False, currency=False):
+def bradesco(*, empty=True, conflict=False, truncated=False, split=False, extra=False, tight=False,
+             currency=False, spaces=False, revised=False):
     header = [(25, 780, "Bradesco Net Empresa Extrato Mensal / Por Período"),
               (25, 755, "Extrato de: Agência: 1234 Conta: 12345-6 Entre 01/07/2025 e 31/07/2025")]
     if empty:
@@ -39,7 +46,13 @@ def bradesco(*, empty=True, conflict=False, truncated=False, split=False, extra=
         rest += [(25, 525, "Total"), (365, 525, "12,34"), (445, 525, "-12,34"), (540, 525, "0,00")]
     if extra:
         rest.append((25, 480, "Atendimento ao cliente"))
-    return positioned_pdf([first, [*columns, *rest]] if split else [first + rest])
+    pages = [first, [*columns, *rest]] if split else [first + rest]
+    if spaces:
+        pages = [[(x, y, t.replace(" ", "   ")) for x, y, t in cells] for cells in pages]
+    if revised:
+        pages = [[(x, y, t.replace("12,34", "19,82").replace("/2025", "/2024")) for x, y, t in cells]
+                 for cells in pages]
+    return positioned_pdf(pages)
 
 
 def santander(*, debit=None, credit="50,00", mixed=False, repeated=False, gap=False):
@@ -97,12 +110,27 @@ def test_no_currency_by_bank_alone():
     assert "currencies" not in block
 
 
+@pytest.mark.parametrize("credit", ["49,99", "50,01"])
+def test_santander_conflicting_credit_still_requires_review(credit):
+    metrics = parse_pdf_transactions(santander(credit=credit)).parse_metrics
+    assert metrics["financial_controls_validated"] == 0
+    assert metrics["export_recommendation"] == "review_recommended"
+
+
 def test_itau_first_day_inclusive():
     result = parse_pdf_transactions(monthly_pdf(first_day="31/08"))
     assert [(r.date, r.amount) for r in result.transactions] == [
         ("2026-08-31", 200), ("2026-08-31", -200), ("2026-09-02", -50), ("2026-09-02", 50)]
     assert result.parse_metrics["statement_validation_failed"] == 0
     assert result.parse_metrics["native_cash_closing_balance"] == 10
+
+
+def test_itau_declared_month_is_not_the_first_cash_day(tmp_path):
+    data = analyze(monthly_pdf(first_day="02/09", opening_day="02/09"))
+    text = save(tmp_path, data)
+    assert [v[:8] for v in fields(text, "DTSTART")] == ["20260901"]
+    assert [v[:8] for v in fields(text, "DTEND")] == ["20261001"]
+    assert fields(text, "CURDEF") == ["BRL"]
 
 
 @pytest.mark.parametrize("raw", [
@@ -133,3 +161,45 @@ def test_reserved_itau_cash_only_reordered():
     assert [(r.date, r.amount) for r in result.transactions] == [("2026-08-31", 200), ("2026-09-02", -50)]
     assert result.parse_metrics["statement_validation_failed"] == 0
     assert result.parse_metrics["native_cash_closing_balance"] == 1150
+
+
+def test_spaces_and_coherent_replacement():
+    assert projection(parse_pdf_transactions(bradesco(spaces=True))) == projection(parse_pdf_transactions(bradesco()))
+    changed = parse_pdf_transactions(bradesco(revised=True))
+    assert [(r.date, r.amount) for r in changed.transactions] == [("2024-07-04", 19.82), ("2024-07-05", -19.82)]
+    assert changed.parse_metrics["financial_controls_validated"] == 1
+
+
+@pytest.mark.parametrize("raw", [bradesco(currency=True), santander(), monthly_pdf(opening_day="01/09")],
+                         ids=["bradesco", "santander", "itau"])
+def test_filename_is_not_financial_identity(raw, tmp_path):
+    pipeline = build_default_conversion_pipeline()
+    texts = []
+    for name in ("arquivo", "extrato"):
+        data = pipeline.run(filename=name + ".pdf", raw_bytes=raw, analysis_id="an_" + name).analysis_data
+        texts.append(save(tmp_path / name, data))
+    for field in ("DTPOSTED", "TRNAMT", "MEMO", "FITID", "CHECKNUM", "BALAMT", "ACCTID", "CURDEF"):
+        assert fields(texts[0], field) == fields(texts[1], field)
+    assert fields(texts[0], "FITID")
+
+
+def test_sensitivity_of_recovered_exports(tmp_path):
+    original = save(tmp_path / "a", analyze(bradesco(currency=True))).encode("cp1252")
+    repeated = save(tmp_path / "b", analyze(santander(repeated=True, credit="100,00"))).encode("cp1252")
+    first, second = re.findall(rb"<STMTTRN>.*?</STMTTRN>", original, re.S)
+    copies = re.findall(rb"<STMTTRN>.*?</STMTTRN>", repeated, re.S)
+    assert len(copies) == 2 and copies[0] != copies[1]
+    assert not snapshot_difference(original, original)
+    assert snapshot_difference(repeated, repeated.replace(copies[1], b""))
+    for mutation in (
+        original.replace(first, b""),
+        original.replace(b"<TRNAMT>12.34", b"<TRNAMT>12.35"),
+        original.replace(b"<TRNAMT>-12.34", b"<TRNAMT>12.34"),
+        original.replace(b"<DTPOSTED>20250704", b"<DTPOSTED>20250703"),
+        re.sub(rb"<ACCTID>[^<\r\n]+", b"<ACCTID>7654321", original),
+        original.replace(second, second + first.replace(b"PIX RECEBIDO LOJA TESTE", b"SALDO ANTERIOR")),
+        original.replace(second, b"<LEDGERBAL><BALAMT>-12.34</LEDGERBAL>"),
+        original[:original.index(second)],
+        original.replace(b"<BALAMT>0.00", b"<BALAMT>0.01"),
+    ):
+        assert snapshot_difference(original, mutation)

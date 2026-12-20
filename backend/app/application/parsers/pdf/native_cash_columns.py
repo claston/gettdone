@@ -239,10 +239,11 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 # Sequential text PDFs are handled by the text reader, which
                 # already preserves independently balanced sections.
                 return None
-            recent = parse_native_cash_columns(raw, page_texts, inherited_kind=inherited_kind, _section="latest")
+            statement, pages = primary
+            recent = parse_native_cash_columns(raw, page_texts, inherited_kind=inherited_kind,
+                                               _section="latest" if statement.rows else "recent_only")
             if recent is None:
                 _fail()
-            statement, pages = primary
             other, _ = recent
             if not statement.rows:
                 if other.partial:
@@ -272,6 +273,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     previous_columns = None
     brl_headers = []
     latest_started = False
+    recent_section = _section in {"latest", "recent_only"}
     with _PDFIUM_LOCK, pdfium.PdfDocument(raw) as document:
         for page_index in range(len(document)):
             with closing(document[page_index]) as page, closing(page.get_textpage()) as tp:
@@ -286,16 +288,16 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 if (_section == "main" and page_index == 0 and len(latest_boxes) == 1
                         and _empty_monthly_query(tp, text, latest_boxes[0])):
                     return VerifiedStatement([], kind, None, None), tuple(source_pages)
-                if _section == "latest" and not latest_started:
+                if recent_section and not latest_started:
                     if latest_top is None:
                         continue
                     latest_started = True
-                columns = _columns(tp, text, santander, below=latest_top if _section == "latest" else None)
+                columns = _columns(tp, text, santander, below=latest_top if recent_section else None)
                 if finished:
                     if columns is not None and kind != BRADESCO_MONTHLY:
                         _fail()
                     continue
-                cutoff = max((box.top for box in latest_boxes), default=0) if _section != "latest" and not inherited_kind else 0
+                cutoff = max((box.top for box in latest_boxes), default=0) if not recent_section and not inherited_kind else 0
                 if cutoff and columns is not None and columns[0].top < cutoff:
                     columns = None
                 continued_monthly = columns is None and kind == BRADESCO_MONTHLY and previous_columns is not None
@@ -309,7 +311,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 if page.get_rotation():
                     _fail()
                 date_col, history, reference, credit, debit, balance = columns
-                if not continued_monthly and (santander or kind == BRADESCO_MONTHLY):
+                if not continued_monthly and (santander or _section == "recent_only"):
                     brl_headers.append(_brl_columns(tp, columns, santander))
                 if kind == BRADESCO_MONTHLY and opening is None:
                     # A sequential text PDF may print the same header without
@@ -396,7 +398,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         if not santander and current is None and kind != BRADESCO_MONTHLY:
                             _fail()
                         opening_date = start-timedelta(days=1) if santander else current
-                        if start and opening_date is not None and opening_date >= start and _section != "latest":
+                        if start and opening_date is not None and opening_date >= start and not recent_section:
                             _fail()
                         continue
                     terminal = (label == "SALDO EM " + end.strftime("%d/%m") if santander
@@ -438,12 +440,14 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                             financial_mismatch(_MESSAGE)
                         else:
                             _fail()
-                    if kind == BRADESCO_MONTHLY:
-                        # A wrapped history can start above or continue below
-                        # the amount baseline; use adjacent monetary row bands.
+                    if _section == "recent_only":
                         top = _history_boundary(groups[index-1][0], anchor) if index else header_bottom-1
                         bottom = (_history_boundary(anchor, groups[index+1][0]) if index+1 < len(groups)
                                   else max(0, anchor.bottom-12))
+                    elif kind == BRADESCO_MONTHLY:
+                        # Preserve the source regions of existing monthly statements.
+                        top = (groups[index-1][0].bottom+anchor.bottom)/2 if index else header_bottom-1
+                        bottom = (groups[index+1][0].bottom+anchor.bottom)/2 if index+1 < len(groups) else max(0, anchor.bottom-12)
                     else:
                         top = anchor.top+1
                         bottom = groups[index+1][0].top+1 if index+1 < len(groups) else max(0, anchor.bottom-12)

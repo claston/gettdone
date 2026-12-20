@@ -9,7 +9,7 @@ from app.application.pdf_parser import parse_pdf_transactions
 
 
 def monthly_pdf(*, wrong_balance=False, wrong_total=False, missing_row=False, shuffled=False, first_day="01/09",
-                cash_only=False, appendix=False, missing_auto_totals=False):
+                cash_only=False, appendix=False, missing_auto_totals=False, opening_day="31/08"):
     writer = PdfWriter()
     font = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Font"),
         NameObject("/Subtype"): NameObject("/Type1"), NameObject("/BaseFont"): NameObject("/Helvetica"),
@@ -23,12 +23,12 @@ def monthly_pdf(*, wrong_balance=False, wrong_total=False, missing_row=False, sh
 
     cell(25, 775, "extrato mensal Itau ag 1234 cc 56789-0 set 2026 001|001")
     cell(25, 750, "01. Conta Corrente e Aplicações Automáticas")
-    cell(25, 725, "saldo em 31/08/26 R$ 1.000,00 saldo em 30/09/26 R$ 1.150,00")
+    cell(25, 725, f"saldo em {opening_day}/26 R$ 1.000,00 saldo em 30/09/26 R$ 1.150,00")
     cell(25, 705, "entradas (créditos) total R$ " + ("201,00" if wrong_total else "200,00"))
     cell(25, 685, "saídas (débitos) total R$ 50,00")
     for x, text in [(30, "data"), (95, "descrição"), (320, "entradas R$"), (410, "saídas R$"), (515, "saldo R$")]:
         cell(x, 650, text)
-    cell(30, 630, "31/08")
+    cell(30, 630, opening_day)
     cell(95, 630, "Saldo anterior")
     cell(510, 630, "1.000,00")
     if first_day:
