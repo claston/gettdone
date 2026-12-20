@@ -28,6 +28,10 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 ## CF-02 Ordem e repetições
 
+**Cobertura após um saldo** — Na [REL-04.2](rel-04-2-especificacao.md), o [leitor BB assinado](../backend/app/application/parsers/pdf/bb_signed_ocr.py) examina também os valores e datas posteriores, inclusive na mesma página. Aberturas reconhecidas pela grade separam blocos. Sem nova abertura, o saldo anterior ao próximo movimento passa a ser um controle intermediário. Consulte os [testes de cobertura](../backend/tests/test_bb_document_coverage.py) para CF-01, CF-03, CF-06, CF-10 e CF-11.
+
+O [autoatendimento BB com colunas C/D](../backend/app/application/parsers/pdf/bb_cash_ocr.py) tem a mesma obrigação no OCR e no PDF textual posicional. Preservar os critérios locais de sinal, depósitos pendentes, valores fragmentados entre páginas e saldos de rodapé.
+
 **Produto** — Preserve repetições legítimas e páginas de cada bloco. Lacunas exigem revisão, sem afirmar continuidade.
 
 **Identidade sintética** — A [decisão V2](rel-02-6-5-1-identidade.md) numera ocorrências desde 1 na ordem ativa de cada combinação de conta publicada, moeda, dia, valor assinado e histórico normalizado, inclusive entre blocos. Um recorte que separe duas tarifas iguais pode reutilizar o primeiro ID. Nunca descarte linhas por essa coincidência. O FITID não serve como chave de incorporação em CF-12.
@@ -99,6 +103,8 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 **Caso B** — O fechamento manual persiste após editar um valor. Informar só a abertura permite calcular posições, sem criar fechamento observado nem `LEDGERBAL`.
 
 ## CF-10 LEDGERBAL
+
+**OCR com mais de um bloco** — O [adaptador OCR](../backend/app/application/pdf_parser.py) conserva a partição de movimentos, a validação e a data observada de cada fechamento. Dois saldos locais elegíveis podem ser publicados com revisão de continuidade e sem saldo global. Uma divergência localizada não invalida o controle independente do outro bloco. A moeda publicada integra o FITID V2. Veja a [comparação da REL-04.2](rel-04-2-evidencias.md).
 
 **Controles por bloco** — Na [REL-03.5.5](rel-03-5-5-evidencias.md), mantenha abertura, fechamento contábil e disponível em observações separadas. O OFX não tem saldo inicial equivalente. Para o disponível use apenas a posição datada elegível em `AVAILBAL`. Em um PDF com vários meses, o vínculo das linhas vem da origem. A janela de uma resposta nunca cobre a lacuna entre duas delas.
 
