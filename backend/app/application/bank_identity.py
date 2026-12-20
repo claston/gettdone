@@ -239,6 +239,10 @@ def resolve_statement_issuer(extracted_text: str | None) -> StatementIssuerEvide
     for line in lines[:40]:
         if line not in header:
             break
+        # Investment tables may start on an appendix page. "Rendimento"
+        # is a column label there, even though it is also a catalog alias.
+        if re.match(r"^APLICACOES\b.*\bVALOR\b.*\bRENDIMENTO\b.*\bSALDO\b", line):
+            break
         if re.match(r"^(?:PIX\b|TED\b|DOC\b|PAGAMENTO\b|TRANSFERENCIA\b|"
                     r"\d{1,2}\s+(?:DE\s+)?(?:JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|"
                     r"AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)\b)", line):
