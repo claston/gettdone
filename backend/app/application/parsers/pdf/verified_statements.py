@@ -38,6 +38,7 @@ class VerifiedStatement:
     balances_are_printed: bool = False
     closing_date: str | None = None
     document_period: tuple[str, str] | None = None
+    validation_failed: bool = False
 
 
 def fail(message="Não foi possível conferir todos os lançamentos e saldos impressos. Envie o extrato original completo."):
