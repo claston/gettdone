@@ -72,3 +72,46 @@ Replay offline com seis originais, sete ocorrências, verificação de hash e re
 | D06 Itaú | Recusa de validação mantida na data de abertura |
 
 Recuperação real de 0/6 PDFs e 0/7 tentativas. Nenhum sucesso real auditável, transição para seguro ou nova falha observada nessa série. A classe econômica incerta de D03 e a leitura monetária de D04 não tornam o replay inconclusivo. Não existe amostra cega, denominador de produção ou estimativa de incidência. Nenhum dado de cliente foi versionado.
+
+A primeira revisão C/D recusava o resumo de limite e CET de D05 mesmo na sonda de sinal suprido. A contraprova do apêndice passou a exigir ausência de data na coluna contábil, marcadores do quadro de custos e ausência de indícios de grade conflitante. Repetimos a sonda e recuperamos as 156 linhas com os controles validados. Essa simulação não autoriza suprir o indicador do documento real. O teste `test_cash_limit_summary_is_not_a_ledger_or_a_page_exemption` exige que uma linha ambígua nessa situação continue sendo detectada.
+
+## Qualificação REL-03.6
+
+Foram 48 observações offline com os instrumentos da [REL-03.6](rel-03-6-reproducao.md), 39 controles e nove arquivos sintéticos do serviço. O SHA-256 do CSV local desta execução foi `2e0ad19196b91e9a30687c81a8a6474ec197d4639a0c335b89092485fbfbc81d`. Os bytes incluem a data técnica de geração, que varia em outra execução.
+
+| Artefato | Resultado financeiro e estrutural |
+| --- | --- |
+| S01 antes e depois | O leitor interno e ofxparse 0.21 leram 2 e 4 movimentos, respectivamente. OpenSP, libofx e ofxtools recusaram ambas as saídas sem CURDEF, DTSTART e DTEND. O dump parcial do libofx reproduziu os campos, apesar da recusa. |
+| Períodos e BRL declarados | Na referência havia a mesma recusa estrutural. A nova saída passou nos quatro modos do OpenSP, em libofx 0.10.9, ofxtools 1.2.0, ofxparse e no leitor interno. Campos das 4 ocorrências iguais. |
+| C/D sem período | Dois movimentos lidos internamente e por ofxparse. Mesmos limites estruturais de S01. |
+| Continuação incompleta e saldo divergente | O leitor interno e ofxparse preservaram 3 e 4 linhas. Os leitores estritos recusaram os arquivos. Além da moeda e período ausentes, o OpenSP apontou STMTRS em resposta sem fechamento elegível. |
+
+Não se presume conformidade de um OFX só porque o download ou a reimportação interna funcionou. Inventar moeda, datas ou saldo para satisfazer um importador violaria os contratos. A política de disponibilidade não foi alterada.
+
+## H2 e governança H6
+
+Os comparadores ativos executaram sobre o mesmo commit limpo com os aceites existentes. PDF e revisão retornaram código 0, respectivamente 90 e 170 casos, zero diferenças diretas e zero diferenças de geometria. As 119 diferenças da referência congelada coincidem integralmente com as herdadas. Nenhuma autorização nova foi registrada ou necessária nos guardiões. Os quatro FITIDs da variante BRL acima são uma diferença observada fora desse corpus.
+
+Uma rodada intermediária sinalizou 18 diferenças no caso `bb_pending_marker_mismatch`. O aviso de depósito pendente foi deslocado de primeiro para terceiro em seis representações. A ordem foi restaurada na origem, antes da nova comparação. Não se alteraram baselines, tolerâncias ou comparadores.
+
+| Referência efetivamente lida | Identificador |
+| --- | --- |
+| Base direta de PDF e revisão | `9ee4c2003bce460544b416c5b7c75f19ff556b81` |
+| Árvore base de backend/app | `e6bc4b19253d4a5ff52fcf8c1d4c7f5afdae9671` |
+| Referência de FROZEN_BASELINE | `26d1b7b231daa09d69d68ee0fcfed515cef8ec4b` |
+| Árvore congelada de backend/app | `b9ae7c48c668dafa2be4a77765db97c79335acf5` |
+| SHA-256 do arquivo congelado | `b2cbaa28f64f3ee575fca43a394ea0d0d6e550061dac1722261549c488c01f25` |
+| Commit da aplicação medido | `44f2d4a7ecb419d320196e2235df1e26eddef4f2` |
+| Árvore de backend/app na primeira rodada aprovada pelos guardiões | `b866b8b526b3c6123dc0e9d45159fcd7a05e8c8a` |
+| SHA-256 da aplicação no comparador de revisão | `5f67f16fb7d256aa2f8fcb1c0ca55b875ef66c1fe6f2e43cafd4a15b1ba9ea33` |
+| SHA-256 do corpus gerado na rodada de 90 PDFs | `354c5092b65b915fa7907562101d8bd9e6c1ac53e664ae50c7b885631c27df81` |
+| SHA-256 de cada lista vazia de diferenças diretas | `4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945` |
+| SHA-256 das 119 diferenças congeladas herdadas | `97c3dd72490c33b9529c8135b3a83d0b2acaaf8af06658160ffff1972ec3a8c5` |
+
+Os hashes das listas usam JSON compacto UTF-8, chaves ordenadas e caracteres Unicode literais. Para repetir na raiz, usar o venv do projeto. Os dois comandos abaixo consultam a referência direta da rodada local.
+
+```powershell
+$py = 'backend\venv\Scripts\python.exe'
+& $py scripts/check_pdf_compatibility.py --base-ref 9ee4c2003bce460544b416c5b7c75f19ff556b81 --approvals docs/transaction-document-approvals.json
+& $py scripts/check_review_compatibility.py --base-ref 9ee4c2003bce460544b416c5b7c75f19ff556b81 --approvals docs/transaction-document-approvals.json
+```
