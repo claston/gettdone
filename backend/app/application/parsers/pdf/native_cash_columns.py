@@ -124,6 +124,19 @@ def _summary(text):
         if len(values) != 1:
             _fail()
         result[key] = values.pop()
+    if not basic and result["debit"] is None:
+        # The summary is read in visual order. Absence requires an empty band,
+        # not just a failed literal match (a number alone is still evidence).
+        band = re.search(rf"TOTAL DE CREDITOS\s+[+-]?{NUMBER}-?(.*?)SALDO DE CONTA CORRENTE EM "
+                         + end.strftime("%d/%m"), text)
+        if not band:
+            _fail()
+        residual = re.sub(r"\s*\(=\)\s*$", "", band[1]).strip()
+        if residual:
+            variant = re.fullmatch(rf"(?:\(-\)\s*)?TOTAL (?:DE )?DEBITOS?\s+({NUMBER})", residual)
+            if not variant:
+                _fail()
+            result["debit"] = _value(variant[1])
     total_label = r"SALDO TOTAL DE CONTA CORRENTE(?: EM)?\s+" + end.strftime("%d/%m")
     cash_totals = {_value(m[1]) for m in re.finditer(total_label + rf"\s+([+-]?{NUMBER}-?)(?![\d,.])", upper(text))}
     if cash_totals:
@@ -296,6 +309,8 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     opening = opening_date = printed_closing = printed_totals = current = None
     finished = False
     checks = 0
+    cash_positions = {}
+    debit_after_position = False
     previous_columns = None
     brl_headers = []
     latest_started = False
@@ -325,7 +340,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         continue
                     latest_started = True
                 columns = _columns(tp, text, santander, below=latest_top if recent_section else None)
-                if finished:
+                if finished and not (santander and columns):
                     if columns is not None and (kind != BRADESCO_MONTHLY or _section == "recent_only"):
                         _fail()
                     if recent_section and previous_columns:
@@ -337,6 +352,9 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                             _fail()
                     continue
                 cutoff = max((box.top for box in latest_boxes), default=0) if not recent_section and not inherited_kind else 0
+                if santander and columns:
+                    sections = _boxes(tp, text, re.compile(r"Saldos\s+por\s+Per[ií]odo", re.I))
+                    cutoff = max((box.top for box in sections if box.top < columns[0].bottom), default=0)
                 if cutoff and columns is not None and columns[0].top < cutoff:
                     columns = None
                 continued_monthly = columns is None and kind == BRADESCO_MONTHLY and previous_columns is not None
@@ -390,7 +408,8 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 values = [box for box in _cash_boxes(tp, text)
                           if box.left > reference.right+3 and box.top < header_bottom-1 and box.bottom > cutoff]
                 dates = [box for box in _boxes(tp, text, _DATE)
-                         if box.left < date_col.right+5 and box.right < reference.left-5 and box.top < header_bottom-1]
+                         if box.left < date_col.right+5 and box.right < reference.left-5 and box.top < header_bottom-1
+                         and box.bottom > cutoff]
                 if dates:
                     history_left = max(history_left, max(box.right for box in dates)+3)
                 groups = []
@@ -402,9 +421,17 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 references = [box for box in _boxes(tp, text, re.compile(r"(?<!\w)\d{1,12}(?!\w)"))
                               if reference.left-8 <= box.left and box.right < credit.left-3
                               and box.top < header_bottom-1 and box.bottom > cutoff]
+                if santander:
+                    # A date with a history but no amount is not a continuation
+                    # of the preceding memo. Descriptive dates lie outside Data.
+                    for day in dates:
+                        if not any(abs(day.bottom-group[0].bottom) < 3 for group in groups):
+                            _fail()
                 used_references = set()
                 lines = _source_lines(tp, text)
                 width, height = page.get_size()
+                terminal_y = cutoff
+                debit_rows = []
                 for index, cells in enumerate(groups):
                     anchor = cells[0]
                     label = upper(bounded(date_col.left-3, anchor.bottom-1, reference.left-3, anchor.top+1))
@@ -460,9 +487,21 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         else:
                             printed_totals = (amounts["credit"], abs(amounts["debit"]))
                         finished = True
+                        terminal_y = anchor.bottom
+                        if santander:
+                            if len(rows) in cash_positions and cash_positions[len(rows)] != printed_closing:
+                                financial_mismatch(_MESSAGE)
+                            cash_positions[len(rows)] = printed_closing
+                            current = None
+                            dates = [box for box in dates if box.bottom < anchor.bottom-2]
+                            continue
                         break
                     if opening is None:
                         _fail()
+                    if santander and finished:
+                        if credit_only and "debit" in amounts:
+                            debit_after_position = True
+                            debit_rows.append(anchor)
                     if set(amounts) == {"balance"}:
                         if not rows or label:
                             _fail()
@@ -518,13 +557,17 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     row = _row(page_index+1, source, current.isoformat(), description, amount, amounts.get("balance"),
                                refs[0].text if refs else None)
                     rows.append(replace(row, source_regions=[region]))
-                terminal_y = anchor.bottom if finished else 0
                 if credit_only:
-                    # An unreadable debit may not have produced a money box.
-                    # Check the printed column itself up to the cash closing.
-                    if bounded(boundary[0], terminal_y, boundary[1], header_bottom - 1):
-                        _fail()
-                if any(id(box) not in used_references and box.bottom > terminal_y for box in references):
+                    # Unparsed glyphs in the debit column cannot prove absence.
+                    # Exclude only observed debits and the explanatory footnote.
+                    footnotes = _boxes(tp, text, re.compile(r"Se sua empresa", re.I))
+                    floor = max((b.top for b in footnotes if cutoff < b.top < terminal_y), default=cutoff)
+                    for char in characters:
+                        y = (char.bottom+char.top)/2
+                        if (floor < y < header_bottom-1 and boundary[0] <= (char.left+char.right)/2 < boundary[1]
+                                and not char.text.isspace() and not any(b.bottom-2 <= y <= b.top+2 for b in debit_rows)):
+                            _fail()
+                if any(id(box) not in used_references and (santander or box.bottom > terminal_y) for box in references):
                     _fail()
     if not rows or opening is None:
         _fail()
@@ -537,8 +580,10 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
         return VerifiedStatement(rows, kind, opening, None, partial=True,
             candidate_rows=len(rows), balance_bounds_unavailable=True), tuple(source_pages)
     running = opening
-    for row in rows:
+    for index, row in enumerate(rows, 1):
         running += Decimal(str(row.transaction.amount))
+        if index in cash_positions and cash_positions[index] != running:
+            financial_mismatch(_MESSAGE)
         if row.running_balance is not None:
             if Decimal(str(row.running_balance)) != running:
                 financial_mismatch(_MESSAGE)
@@ -546,9 +591,9 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     totals = (sum((Decimal(str(row.transaction.amount)) for row in rows if row.transaction.amount > 0), Decimal(0)),
               sum((-Decimal(str(row.transaction.amount)) for row in rows if row.transaction.amount < 0), Decimal(0)))
     if credit_only:
-        if any(row.transaction.amount <= 0 for row in rows):
+        if any(row.transaction.amount <= 0 for row in rows) and not debit_after_position:
             _fail()
-        if totals[0] != controls["credit"]:
+        if debit_after_position or totals[0] != controls["credit"]:
             financial_mismatch(_MESSAGE)
     if printed_totals is not None and totals != printed_totals:
         rows[0] = replace(rows[0], warnings=[*rows[0].warnings, "printed_totals_differ_from_extracted_movements"])
