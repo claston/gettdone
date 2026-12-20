@@ -686,7 +686,9 @@ def _parse_pdf_transactions_strict(
                     balance_checkpoints={0: float(monthly.opening)},
                 ),
                 native_cash_opening_balance=float(monthly.opening), native_cash_closing_balance=float(monthly.closing),
-                posting_currency="BRL",  # _columns requires both entradas R$ and saídas R$.
+                posting_currency=monthly.posting_currency,
+                document_start=monthly.period[0] if monthly.period else None,
+                document_end=monthly.period[1] if monthly.period else None,
                 statement_validation_failed=int(monthly.validation_failed),
                 extraction_provider="native_pdfium_text", native_text_detected=1, textract_attempted=0,
             )

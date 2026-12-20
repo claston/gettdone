@@ -9,7 +9,6 @@ from app.application.errors import InvalidFileContentError, PdfFinancialValidati
 from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.empty_statement import CAIXA_PERSONAL_INACTIVE_LAYOUT
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES, extract_wise_metadata
-from app.application.parsers.pdf.native_itau_monthly import LAYOUT as ITAU_MONTHLY
 from app.application.parsers.pdf.statement_blocks import document_period
 from app.application.pdf_document_segmentation import _statement_header, _statement_identity
 from app.application.statement_currency import declared_unit
@@ -100,13 +99,6 @@ def _header_facts(texts, layout, *, scoped):
         if "PERIODO" in header or "EXTRATO MENSAL" in header or "MOVIMENTACOES DE" in header:
             if period := document_period(header):
                 candidates["period"].add(period)
-            if layout == ITAU_MONTHLY:
-                # Some titles put the account between "Extrato mensal" and
-                # the month. Balance dates do not define the statement month.
-                month = re.match(r"^EXTRATO MENSAL (?:ITAU )?AG \d{3,5} CC [\d-]+ ([A-Z]{3} 20\d{2}) "
-                                 r"\d{3}\|\d{3}\b", header)
-                if month and (period := document_period(month[1])):
-                    candidates["period"].add(period)
     if layout in WISE_CURRENCIES:
         try:
             wise = extract_wise_metadata("\n".join(texts))

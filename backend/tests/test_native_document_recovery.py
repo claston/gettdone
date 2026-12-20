@@ -110,6 +110,31 @@ def test_no_currency_by_bank_alone():
     assert "currencies" not in block
 
 
+@pytest.mark.parametrize("raw", [monthly_pdf(), monthly_pdf(cash_only=True), positioned_pdf([account_page()])],
+                         ids=["automatic", "cash", "consolidated"])
+def test_existing_export_identity_scope_is_unchanged(raw, tmp_path):
+    data = analyze(raw)
+    text = save(tmp_path, data)
+    assert fields(text, "FITID")
+    assert not fields(text, "CURDEF")
+    if data.bank_code == "341":
+        assert not fields(text, "DTSTART")
+
+
+def test_new_recent_ledger_does_not_hide_a_later_table():
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.append(BytesIO(bradesco()))
+    writer.append(BytesIO(bradesco()))
+    output = BytesIO()
+    writer.write(output)
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(output.getvalue())
+
+
 @pytest.mark.parametrize("credit", ["49,99", "50,01"])
 def test_santander_conflicting_credit_still_requires_review(credit):
     metrics = parse_pdf_transactions(santander(credit=credit)).parse_metrics

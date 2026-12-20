@@ -11,6 +11,7 @@ from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction
 from app.application.parsers.pdf.models import _ParsedTransaction
 from app.application.parsers.pdf.native_unicred_grid import _PDFIUM_LOCK, _find_boxes, _TextBox
+from app.application.parsers.pdf.statement_blocks import document_period
 from app.application.source_regions import SourceRegion
 
 LAYOUT = "itau_empresas_extrato_mensal_conta_corrente_aplicacoes_automaticas_v1"
@@ -98,6 +99,8 @@ class NativeMonthlyLedger:
     opening: Decimal
     closing: Decimal
     validation_failed: bool = False
+    posting_currency: str | None = None
+    period: tuple[str, str] | None = None
 
 
 def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthlyLedger | None:
@@ -267,4 +270,17 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
     if (cash != printed_closing or investment + cash != summary[3]
             or (incoming, outgoing) != summary[4:] or (automatic_in, automatic_out) != automatic_totals):
         validation_failed = True
-    return NativeMonthlyLedger(rows, tuple(source_pages), opening, printed_closing, validation_failed)
+    ledger = NativeMonthlyLedger(rows, tuple(source_pages), opening, printed_closing, validation_failed)
+    if rows[0].transaction.date == summary[0].isoformat():
+        # Only the newly supported inclusive ledger gets new identity facts.
+        # _columns verified R$ on both posting columns. A period requires a
+        # monthly title, independently of the dates on the two positions.
+        ledger.posting_currency = "BRL"
+        months = {m[1] for text in source_pages if (m := re.match(
+            r"^EXTRATO MENSAL (?:ITAU )?AG \d{3,5} CC [\d-]+ ([A-Z]{3} 20\d{2}) \d{3}\|\d{3}\b",
+            normalize_upper_text(text)))}
+        if len(months) > 1:
+            _fail()
+        if months:
+            ledger.period = document_period(months.pop())
+    return ledger

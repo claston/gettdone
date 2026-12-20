@@ -294,7 +294,9 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     latest_started = True
                 columns = _columns(tp, text, santander, below=latest_top if recent_section else None)
                 if finished:
-                    if columns is not None and kind != BRADESCO_MONTHLY:
+                    if columns is not None and (kind != BRADESCO_MONTHLY or _section == "recent_only"):
+                        _fail()
+                    if _section == "recent_only" and (_DATE.search(text) and _MONEY.search(text)):
                         _fail()
                     continue
                 cutoff = max((box.top for box in latest_boxes), default=0) if not recent_section and not inherited_kind else 0
@@ -311,7 +313,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 if page.get_rotation():
                     _fail()
                 date_col, history, reference, credit, debit, balance = columns
-                if not continued_monthly and (santander or _section == "recent_only"):
+                if not continued_monthly and (credit_only or _section == "recent_only"):
                     brl_headers.append(_brl_columns(tp, columns, santander))
                 if kind == BRADESCO_MONTHLY and opening is None:
                     # A sequential text PDF may print the same header without
@@ -404,6 +406,11 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     terminal = (label == "SALDO EM " + end.strftime("%d/%m") if santander
                                 else label in {"TOTAL", "TOTAL DA MOVIMENTACAO"})
                     if terminal:
+                        if _section == "recent_only" and any(
+                            (box.left + box.right) / 2 < boundary[1]
+                            for group in groups[index+1:] for box in group
+                        ):
+                            _fail()
                         expected_roles = {"balance"} if santander else {"credit", "debit", "balance"}
                         if set(amounts) != expected_roles:
                             _fail()
