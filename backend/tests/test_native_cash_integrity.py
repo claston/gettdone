@@ -131,12 +131,39 @@ def test_itau_and_santander_tail_with_contradictory_totals(bank, split):
     assert result.parse_metrics["financial_controls_validated"] == 0
 
 
+def test_bradesco_investment_after_total():
+    annex = [(25, 405, "Saldos Invest Fácil / Plus"), (25, 375, "Data Histórico Valor (R$)"),
+             (25, 350, "03/09/2026"), (80, 350, "SALDO INVEST FÁCIL"), (540, 350, "900,00")]
+    result = parse_pdf_transactions(positioned_pdf([bradesco() + annex]))
+    assert [r.amount for r in result.transactions] == [50]
+    assert result.parse_metrics["financial_controls_validated"] == 1
+
+
 def test_bradesco_tail():
     pages = [bradesco(), [(25, 710, "Atendimento ao cliente")]]
     assert len(parse_pdf_transactions(positioned_pdf(pages)).transactions) == 1
     pages[1] = [(85, 735, "Folha 2/2"), *pair(bradesco, 7, "03/09/2026")[1:]]
     with pytest.raises(PdfFinancialValidationError):
         parse_pdf_transactions(positioned_pdf(pages))
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_bradesco_tail_with_new_day(split):
+    first = bradesco()
+    tail = pair(bradesco, 7, "03/09/2026")
+    result = parse_pdf_transactions(positioned_pdf([first, tail] if split else [first + tail]))
+    assert projection(result)[1:] == [("2026-09-03", 7, "PIX AZUL", "0027", 1 + split),
+                                      ("2026-09-03", -7, "PIX VERDE", "0028", 1 + split)]
+    assert result.parse_metrics["export_recommendation"] == "review_recommended"
+
+
+def test_subtotal_label_does_not_remove_currency_or_change_fitid(tmp_path):
+    original = positioned_pdf([santander()])
+    variant = positioned_pdf([santander() + [(25, 635, "Total Débitos"), (400, 635, "9,91")]])
+    _, a = convert(tmp_path / "a", original)
+    _, b = convert(tmp_path / "b", variant)
+    for tag in ("CURDEF", "FITID"):
+        assert fields(a.read_text(encoding="cp1252"), tag) == fields(b.read_text(encoding="cp1252"), tag)
 
 
 def split_bradesco(header, *extra):
@@ -187,6 +214,8 @@ def test_itau_opening_conflict(title):
         cells[10] = (30, 610, "31/08")
     result = parse_pdf_transactions(positioned_pdf([cells]))
     assert result.parse_metrics["export_recommendation"] == "review_recommended"
+    assert result.parse_metrics["document_period_unavailable"] == 1
+    assert not result.parse_metrics["statement_validation_failed"]
 
 
 @pytest.mark.parametrize("label,value", [("Total Débitos", "9,91"), ("Total de Débito", "9,91"),

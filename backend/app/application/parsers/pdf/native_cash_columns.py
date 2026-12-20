@@ -297,11 +297,15 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     santander = kind == SANTANDER_OCR_LAYOUT
     start = end = None
     controls = None
-    credit_only = False
+    credit_only = read_posting_unit = False
     if santander:
         summary_text = "\n".join(read_layout_native_pdf_page_texts(raw))
         start, end, controls = _summary(summary_text)
-        credit_only = controls["debit"] is None and "EXTRATO_PJ_A4_BASICO" not in upper(summary_text)
+        intelligent = "EXTRATO_PJ_A4_BASICO" not in upper(summary_text)
+        credit_only = intelligent and controls["debit"] is None
+        # Preserve the original OFX currency scope independently of whether
+        # a non-standard subtotal was recovered for validation.
+        read_posting_unit = intelligent and "TOTAL DE DEBITOS" not in upper(summary_text)
     elif kind != BRADESCO_MONTHLY:
         period = re.search(r"PERIODO\s+(\d{2}/\d{2}/\d{4})\s+A\s+(\d{2}/\d{2}/\d{4})", upper("\n".join(page_texts)))
         start, end = optional_document_period(period, parse_date=lambda value: _date(value, None))
@@ -340,18 +344,28 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         continue
                     latest_started = True
                 columns = _columns(tp, text, santander, below=latest_top if recent_section else None)
+                investments = (_boxes(tp, text, re.compile(r"Saldos\s+Invest\s+F[aá]cil\b", re.I))
+                               if recent_section else [])
+                investment_top = max((box.top for box in investments), default=0)
                 if finished and not (santander and columns):
-                    if columns is not None and (kind != BRADESCO_MONTHLY or _section == "recent_only"):
-                        _fail()
-                    if recent_section and previous_columns:
-                        # A total ends the date group. Even an undated, headerless
-                        # sheet can still contain amounts in the posting columns.
-                        _, _, ref, _, debit, balance = previous_columns
-                        if any(ref.right < box.left and (box.left+box.right)/2 < (debit.right+balance.left)/2
-                               for box in _cash_boxes(tp, text)):
+                    if recent_section:
+                        if latest_boxes or "SALDO ANTERIOR" in normalized:
                             _fail()
-                    continue
+                        # Reuse column positions, never a day from before Total.
+                        _, _, ref, _, debit, balance = columns or previous_columns
+                        if not any(box.bottom > investment_top and ref.right < box.left
+                                   and (box.left+box.right)/2 < (debit.right+balance.left)/2
+                                   for box in _cash_boxes(tp, text)):
+                            if columns or not investments and _DATE.search(text) and _MONEY.search(text):
+                                _fail()
+                            continue
+                    elif columns is not None and kind != BRADESCO_MONTHLY:
+                        _fail()
+                    else:
+                        continue
                 cutoff = max((box.top for box in latest_boxes), default=0) if not recent_section and not inherited_kind else 0
+                if recent_section:
+                    cutoff = investment_top
                 if santander and columns:
                     sections = _boxes(tp, text, re.compile(r"Saldos\s+por\s+Per[ií]odo", re.I))
                     cutoff = max((box.top for box in sections if box.top < columns[0].bottom), default=0)
@@ -368,7 +382,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 if page.get_rotation():
                     _fail()
                 date_col, history, reference, credit, debit, balance = columns
-                if not continued_monthly and (credit_only or _section == "recent_only"):
+                if not continued_monthly and (read_posting_unit or _section == "recent_only"):
                     brl_headers.append(_brl_columns(tp, columns, santander))
                 if kind == BRADESCO_MONTHLY and opening is None:
                     # A sequential text PDF may print the same header without
@@ -472,11 +486,6 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     terminal = (label == "SALDO EM " + end.strftime("%d/%m") if santander
                                 else label in {"TOTAL", "TOTAL DA MOVIMENTACAO"})
                     if terminal:
-                        if _section == "recent_only" and any(
-                            (box.left + box.right) / 2 < boundary[1]
-                            for group in groups[index+1:] for box in group
-                        ):
-                            _fail()
                         expected_roles = {"balance"} if santander else {"credit", "debit", "balance"}
                         if set(amounts) != expected_roles:
                             _fail()
@@ -488,7 +497,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                             printed_totals = (amounts["credit"], abs(amounts["debit"]))
                         finished = True
                         terminal_y = anchor.bottom
-                        if santander:
+                        if santander or recent_section:
                             if len(rows) in cash_positions and cash_positions[len(rows)] != printed_closing:
                                 financial_mismatch(_MESSAGE)
                             cash_positions[len(rows)] = printed_closing
@@ -567,7 +576,8 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         if (floor < y < header_bottom-1 and boundary[0] <= (char.left+char.right)/2 < boundary[1]
                                 and not char.text.isspace() and not any(b.bottom-2 <= y <= b.top+2 for b in debit_rows)):
                             _fail()
-                if any(id(box) not in used_references and (santander or box.bottom > terminal_y) for box in references):
+                if any(id(box) not in used_references and (santander or recent_section or box.bottom > terminal_y)
+                       for box in references):
                     _fail()
     if not rows or opening is None:
         _fail()
@@ -600,7 +610,12 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     if (running != printed_closing or printed_totals is not None and totals != printed_totals
             or santander and controls["closing"] is not None and running != controls["closing"]):
         financial_mismatch(_MESSAGE)
-    return VerifiedStatement(rows, kind, opening, running, printed_balance_checks=checks, candidate_rows=len(rows),
+    # A local total before the last posting cannot certify a global closing.
+    residual = recent_section and max(cash_positions, default=0) < len(rows)
+    if residual:
+        financial_mismatch(_MESSAGE)
+    return VerifiedStatement(rows, kind, opening, None if residual else running,
+                             balance_bounds_unavailable=residual, printed_balance_checks=checks, candidate_rows=len(rows),
                              posting_currency="BRL" if brl_headers and all(brl_headers) else None,
                              document_period=(start.isoformat(), end.isoformat()) if start and end else None,
                              closing_date=end.isoformat() if santander and running == printed_closing else None), tuple(source_pages)
