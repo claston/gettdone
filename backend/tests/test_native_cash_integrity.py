@@ -95,7 +95,13 @@ def test_pair(bank, amount, split, tmp_path):
     assert after.total_inflows == before.total_inflows + amount
     assert abs(after.total_outflows) == abs(before.total_outflows) + amount
     assert before.net_total == after.net_total == before.closing_balance == after.closing_balance == 50
-    assert after.pdf_processing_metrics["financial_controls_validated"] == 1
+    assert after.pdf_processing_metrics["export_recommendation"] == "safe_to_export"
+    if bank == itau:
+        metrics = parse_pdf_transactions(transformed(bank, amount, split)).parse_metrics
+        assert metrics["statement_validation_failed"] == 0
+        assert metrics["native_cash_closing_balance"] == 50
+    else:
+        assert after.pdf_processing_metrics["financial_controls_validated"] == 1
     assert (before.bank_code, before.account_number) == (after.bank_code, after.account_number)
     first = "2026-09-02" if bank == bradesco else "2026-09-01"
     day = first if bank == bradesco else "2026-09-08" if split else "2026-09-06"
@@ -187,8 +193,12 @@ def test_itau_opening_conflict(title):
                                           ("Total de Déb?tos", "9,91"), ("", "9,91"), ("Total Déb", "")])
 def test_subtotal(label, value):
     extra = ([(25, 635, label)] if label else []) + ([(400, 635, value)] if value else [])
-    with pytest.raises(PdfFinancialValidationError):
-        parse_pdf_transactions(positioned_pdf([santander() + extra]))
+    raw = positioned_pdf([santander() + extra])
+    if label in {"Total Débitos", "Total de Débito"}:
+        assert parse_pdf_transactions(raw).parse_metrics["export_recommendation"] == "review_recommended"
+    else:
+        with pytest.raises(PdfFinancialValidationError):
+            parse_pdf_transactions(raw)
 
 
 @pytest.mark.parametrize("x", [25, 80])
