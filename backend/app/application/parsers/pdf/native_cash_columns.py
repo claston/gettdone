@@ -198,6 +198,24 @@ def _monthly_period_boxes(tp, text, columns):
     return periods
 
 
+def _empty_monthly_query(tp, text, latest):
+    """Only the printed band between the query and the recent ledger can attest inactivity."""
+    headers = _boxes(tp, text, re.compile(r"Extrato\s+de\s*:", re.I))
+    if len(headers) != 1 or headers[0].bottom <= latest.top:
+        return False
+    band = upper(tp.get_text_bounded(bottom=latest.top + 1, top=headers[0].bottom - 2))
+    # PDF text objects can put the timestamp before the notice.
+    band = re.sub(r"OS DADOS ACIMA TEM COMO BASE \d{2}/\d{2}/\d{4} AS \d{2}H\d{2}"
+                  r" E ESTAO SUJEITOS A [A-Z]+\.?", "", band).strip()
+    return bool(re.fullmatch(r"NAO HA LANCAMENTOS PARA ESTE TIPO DE EXTRATO\.?(?: \([A-Z.]+\d+\))?", band))
+
+
+def _history_boundary(first, second):
+    # _read_history selects character centres. Use the same coordinate
+    # for both money rows so a wrapped line stays with the closest one.
+    return (first.top + first.bottom + second.top + second.bottom) / 4
+
+
 def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=None):
     kind = _kind(page_texts) or inherited_kind
     if kind is None:
@@ -216,6 +234,10 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 _fail()
             statement, pages = primary
             other, _ = recent
+            if not statement.rows:
+                if other.partial:
+                    _fail()
+                return recent
             return replace(statement, blocks=[(statement, None), (other, None)]), pages
     inactive = parse_santander_inactive_cash(page_texts)
     if inactive is not None:
@@ -250,6 +272,9 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     _fail()
                 latest_boxes = _boxes(tp, text, re.compile(r"[ÚUuú]ltimos\s+Lan[cç]amentos", re.I)) if kind == BRADESCO_MONTHLY else []
                 latest_top = max((box.top for box in latest_boxes), default=None)
+                if (_section == "main" and page_index == 0 and len(latest_boxes) == 1
+                        and _empty_monthly_query(tp, text, latest_boxes[0])):
+                    return VerifiedStatement([], kind, None, None), tuple(source_pages)
                 if _section == "latest" and not latest_started:
                     if latest_top is None:
                         continue
@@ -403,8 +428,9 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     if kind == BRADESCO_MONTHLY:
                         # A wrapped history can start above or continue below
                         # the amount baseline; use adjacent monetary row bands.
-                        top = (groups[index-1][0].bottom+anchor.bottom)/2 if index else header_bottom-1
-                        bottom = (groups[index+1][0].bottom+anchor.bottom)/2 if index+1 < len(groups) else max(0, anchor.bottom-12)
+                        top = _history_boundary(groups[index-1][0], anchor) if index else header_bottom-1
+                        bottom = (_history_boundary(anchor, groups[index+1][0]) if index+1 < len(groups)
+                                  else max(0, anchor.bottom-12))
                     else:
                         top = anchor.top+1
                         bottom = groups[index+1][0].top+1 if index+1 < len(groups) else max(0, anchor.bottom-12)

@@ -3,7 +3,9 @@ import pytest
 
 from app.application.errors import PdfFinancialValidationError
 from app.application.pdf_parser import parse_pdf_transactions
+from app.application.parsers.pdf.ofx_evidence import _header_facts
 from tests.fixtures.positioned_cash_statements import grid, positioned_pdf
+from tests.test_grouped_balance_controls import analyze
 from tests.test_itau_monthly_native_controls import monthly_pdf
 from tests.test_statement_account_blocks import account_page
 
@@ -14,7 +16,7 @@ def offline(monkeypatch):
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
 
 
-def bradesco(*, empty=True, conflict=False, truncated=False, split=False, extra=False):
+def bradesco(*, empty=True, conflict=False, truncated=False, split=False, extra=False, tight=False, currency=False):
     header = [(25, 780, "Bradesco Net Empresa Extrato Mensal / Por Período"),
               (25, 755, "Extrato de: Agência: 1234 Conta: 12345-6 Entre 01/07/2025 e 31/07/2025")]
     if empty:
@@ -28,6 +30,11 @@ def bradesco(*, empty=True, conflict=False, truncated=False, split=False, extra=
              (270, 600, "0021"), (365, 600, "12,34"), (540, 600, "12,34")]
     rest = [(25, 550, "05/07/2025"), (80, 550, "TARIFA"), (270, 550, "0021"),
             (445, 550, "-12,34"), (540, 550, "0,00")]
+    if tight:
+        first = [c for c in first if c[1] != 590]
+        rest = [(x, 581, text) for x, _, text in rest] + [(80, 589, "TED DEBITO")]
+    if currency:
+        first = [(x, y, text + " (R$)" if text in {"Crédito", "Débito"} else text) for x, y, text in first]
     if not truncated:
         rest += [(25, 525, "Total"), (365, 525, "12,34"), (445, 525, "-12,34"), (540, 525, "0,00")]
     if extra:
@@ -65,6 +72,29 @@ def test_santander_credit_only():
     result = parse_pdf_transactions(santander())
     assert projection(result) == [("2026-09-01", 50, "PIX RECEBIDO", "1001", 1)]
     assert result.parse_metrics["financial_controls_validated"] == 1
+
+
+def test_bradesco_tight_two_line_debit():
+    rows = parse_pdf_transactions(bradesco(tight=True)).transactions
+    assert [r.description for r in rows] == ["PIX RECEBIDO", "TED DEBITO TARIFA"]
+
+
+def test_investment_column_cannot_replace_issuer():
+    appendix = "Aplicações Valor Rendimento bruto Rendimento líquido Saldo de aplicação"
+    assert "bank_code" not in _header_facts([appendix], None, scoped=False)
+    assert _header_facts(["Banco Rendimento", appendix], None, scoped=False)["bank_code"] == "633"
+
+
+@pytest.mark.parametrize("raw", [bradesco(currency=True), santander(), monthly_pdf(first_day="31/08")],
+                         ids=["bradesco", "santander", "itau"])
+def test_currency_of_posting_columns(raw):
+    block, = analyze(raw).ofx_evidence["blocks"].values()
+    assert block["currencies"] == ["BRL"]
+
+
+def test_no_currency_by_bank_alone():
+    block, = analyze(bradesco()).ofx_evidence["blocks"].values()
+    assert "currencies" not in block
 
 
 def test_itau_first_day_inclusive():
