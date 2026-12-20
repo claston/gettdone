@@ -8,7 +8,7 @@ from app.application.default_conversion_pipeline import build_default_conversion
 from app.application.pdf_parser import parse_pdf_transactions
 
 
-def monthly_pdf(*, wrong_balance=False, wrong_total=False, missing_row=False, shuffled=False,
+def monthly_pdf(*, wrong_balance=False, wrong_total=False, missing_row=False, shuffled=False, first_day="01/09",
                 cash_only=False, appendix=False, missing_auto_totals=False):
     writer = PdfWriter()
     font = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Font"),
@@ -31,7 +31,8 @@ def monthly_pdf(*, wrong_balance=False, wrong_total=False, missing_row=False, sh
     cell(30, 630, "31/08")
     cell(95, 630, "Saldo anterior")
     cell(510, 630, "1.000,00")
-    cell(30, 610, "01/09")
+    if first_day:
+        cell(30, 610, first_day)
     cell(95, 610, "PIX RECEBIDO CLIENTE")
     cell(330, 610, "200,00")
     if cash_only:
