@@ -12,37 +12,72 @@ from app.application.parsers.pdf.verified_statements import VerifiedStatement, _
 
 LAYOUT = "banco_do_brasil_extrato_conta_corrente_lancamentos_v1"
 MESSAGE = "Não foi possível separar uma data, um valor ou seu sinal no extrato Banco do Brasil. Confira o documento original."
+_COLUMNS = ("DIA", "LOTE", "DOCUMENTO", "HISTORICO", "VALOR")
+_DATE = re.compile(r"(\d{2}/\d{2}/(?:\d{4}|20\d))(?:\s+(SALDO\s*ANTERIOR))?")
+_SIGN = re.compile(r"\(\s*[+-]\s*\)")
+_DATED_AMOUNT = re.compile(r"^\s*\d{2}/\d{2}(?:/\d{2,4})?\s+.+\d[,.]\d{2}\b")
+
+
+def _ledger_cells(page, columns):
+    lines = sorted((line for line in page.lines if line.bbox), key=lambda line: (line.bbox["top"], line.bbox["left"]))
+    # Never let a repeated header move the start below an earlier entry.
+    first = next((line.bbox["top"] for line in lines if _DATE.fullmatch(upper(line.text))
+                  or _SIGN.search(line.text)), 1)
+    headers = [line for line in lines if upper(line.text) in _COLUMNS
+               and abs(line.bbox["left"] - columns[upper(line.text)]) < .02]
+    top = max((line.bbox["top"] for line in headers if line.bbox["top"] < first), default=0)
+    lines = [line for line in lines if line not in headers and line.bbox["top"] > top + .005]
+    value_left = (columns["HISTORICO"] + columns["VALOR"]) / 2
+    dates = [line for line in lines if line.bbox["left"] < columns["LOTE"] - .02
+             and _DATE.fullmatch(upper(line.text))]
+    amounts = [line for line in lines if line.bbox["left"] >= value_left and re.search(r"\d[,.]\d", line.text)
+               and (_SIGN.search(line.text) or not re.search(r"[A-Za-z]", line.text))]
+    # An unplaced signed cell is financial evidence even without a legible date.
+    signed = {line.id for line in page.lines if _SIGN.search(line.text) and re.search(r"\d[,.]\d", line.text)}
+    if signed.difference(line.id for line in amounts) or any(_DATED_AMOUNT.match(line.text) for line in page.lines):
+        raise OcrFinancialAmbiguityError(MESSAGE)
+    if not dates and not signed and not (amounts and headers):
+        return None  # Blank page or non-ledger material.
+    if not dates or not amounts:
+        raise OcrFinancialAmbiguityError(MESSAGE)
+    return lines, dates, amounts, value_left, top
+
+
+def _block(rows, opening, closing, closing_date, checks, mismatch):
+    if not rows:
+        fail(MESSAGE)
+    bounds_unavailable = opening is None or closing is None
+    if bounds_unavailable:
+        rows[0] = replace(rows[0], warnings=list(dict.fromkeys([
+            *rows[0].warnings, "manual_review_recommended", "balance_bounds_unavailable",
+        ])))
+    return VerifiedStatement(rows, LAYOUT, opening, closing, printed_balance_checks=checks,
+                             balance_bounds_unavailable=bounds_unavailable, closing_date=closing_date,
+                             validation_failed=mismatch)
 
 
 def parse_bb_signed_ocr(extraction):
     joined = upper(" ".join(line.text for page in extraction.pages for line in page.lines))
     if "EXTRATO DE CONTA CORRENTE" not in joined or not re.search(r"\([+-]\)", joined):
         return None
-    columns = _headers(extraction.pages[0], ("DIA", "LOTE", "DOCUMENTO", "HISTORICO", "VALOR"))
+    columns = _headers(extraction.pages[0], _COLUMNS)
     if not columns:
         return None
     years = set(re.findall(r"\b\d{2}/\d{2}/(20\d{2})\b", joined))
     opening = running = closing = current = None
     closing_date = None
     checks = 0
+    mismatch = False
+    blocks = []
     rows = []
     base = columns
     for page in extraction.pages:
-        if closing is not None:
-            break
-        columns = _headers(page, ("DIA", "LOTE", "DOCUMENTO", "HISTORICO", "VALOR")) or base
-        lines = sorted((line for line in page.lines if line.bbox), key=lambda line: (line.bbox["top"], line.bbox["left"]))
-        header = [line.bbox["top"] for line in lines if upper(line.text) in {"DIA", "HISTORICO", "VALOR"}]
-        top = max(header, default=0)
-        value_left = (columns["HISTORICO"] + columns["VALOR"]) / 2
-        amounts = [line for line in lines if line.bbox["top"] > top + .005
-                   and line.bbox["left"] >= value_left and re.search(r"\d[,.]\d", line.text)]
-        dates = [line for line in lines if line.bbox["top"] > top + .005
-                 and line.bbox["left"] < columns["LOTE"] - .02
-                 and re.fullmatch(r"\d{2}/\d{2}/(?:\d{4}|20\d)", line.text.strip())]
+        columns = _headers(page, _COLUMNS) or base
+        ledger = _ledger_cells(page, columns)
+        if ledger is None:
+            continue
+        lines, dates, amounts, value_left, top = ledger
         used_dates = set()
-        if not amounts:
-            raise OcrFinancialAmbiguityError(MESSAGE)
         for index, value in enumerate(amounts):
             amount = parse_parenthesized_signed_money(value.text)
             if amount is None:
@@ -59,12 +94,15 @@ def parse_bb_signed_ocr(extraction):
             anchor = anchors[0]
             used_dates.add(anchor.id)
             history = [line for line in cells if columns["HISTORICO"] - .02 <= line.bbox["left"] < value_left]
+            date_text, inline = _DATE.fullmatch(upper(anchor.text)).groups()
             label = " ".join(line.text.strip() for line in history)
+            if inline:
+                label = f"{inline} {label}".strip()
             compact = upper(label).replace(" ", "")
             if any(word.id in value.word_ids and word.text_type == "HANDWRITING" for word in page.words):
                 raise OcrFinancialAmbiguityError(MESSAGE)
             is_control = "SALDOANTERIOR" in compact or "SALDODODIA" in compact or compact in {"SALDO", "SALDOATUAL"}
-            date_text = anchor.text.strip()
+            original_date = date_text
             if re.fullmatch(r"\d{2}/\d{2}/20\d", date_text):
                 if len(years) != 1 or not next(iter(years)).startswith(date_text[-3:]):
                     raise OcrFinancialAmbiguityError(MESSAGE)
@@ -75,7 +113,11 @@ def parse_bb_signed_ocr(extraction):
             else:
                 current = day(date_text)
             if "SALDOANTERIOR" in compact:
-                if opening is not None or rows:
+                if rows:
+                    blocks.append((_block(rows, opening, closing, closing_date, checks, mismatch), None))
+                    rows, checks, mismatch = [], 0, False
+                    closing = closing_date = None
+                elif opening is not None:
                     fail(MESSAGE)
                 opening = running = amount
                 continue
@@ -85,6 +127,7 @@ def parse_bb_signed_ocr(extraction):
                 if running is not None:
                     if running != amount:
                         financial_mismatch()
+                        mismatch = True
                     checks += 1
                 else:
                     # The first printed checkpoint anchors subsequent movements;
@@ -94,10 +137,10 @@ def parse_bb_signed_ocr(extraction):
                     source_line_refs=(*rows[-1].source_line_refs, (page.page_number, value.line_index)))
                 if compact in {"SALDO", "SALDOATUAL"}:
                     closing = amount
-                    if date_text == anchor.text.strip() and date_text != "00/00/0000":
-                        closing_date = current
-                    break
+                    closing_date = current if date_text == original_date and date_text != "00/00/0000" else None
                 continue
+            # Without a new opening the prior close is only a checkpoint.
+            closing = closing_date = None
             if not label or rows and current < rows[-1].transaction.date:
                 fail(MESSAGE)
             references = [line.text.strip() for line in cells
@@ -109,16 +152,12 @@ def parse_bb_signed_ocr(extraction):
                 running += amount
             rows.append(_source(_row(page.page_number, anchor.line_index, current, label, amount,
                                      reference=references[0] if references else None), page, cells))
-            if date_text != anchor.text.strip():
+            if date_text != original_date:
                 rows[-1] = replace(rows[-1], warnings=["manual_review_recommended", "ocr_date_year_completed"])
-        if closing is None and any(line.id not in used_dates for line in dates):
+        if any(line.id not in used_dates for line in dates):
             raise OcrFinancialAmbiguityError(MESSAGE)
-    if not rows:
-        fail(MESSAGE)
-    bounds_unavailable = opening is None or closing is None
-    if bounds_unavailable:
-        rows[0] = replace(rows[0], warnings=list(dict.fromkeys([
-            *rows[0].warnings, "manual_review_recommended", "balance_bounds_unavailable",
-        ])))
-    return VerifiedStatement(rows, LAYOUT, opening, closing, printed_balance_checks=checks,
-                             balance_bounds_unavailable=bounds_unavailable, closing_date=closing_date)
+    last = _block(rows, opening, closing, closing_date, checks, mismatch)
+    if not blocks:
+        return last
+    blocks.append((last, None))
+    return VerifiedStatement([], LAYOUT, None, None, blocks=blocks)

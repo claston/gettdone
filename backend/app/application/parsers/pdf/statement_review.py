@@ -88,7 +88,10 @@ def apply_statement_review(result, *, validation_failed=False):
     warnings = ["manual_review_recommended"]
     if partial:
         warnings.append("partial_statement")
-    if validation_failed:
+    # A block-local mismatch already has a source. Moving it to the first
+    # posting of another block would reject that block's independent control.
+    if validation_failed and not (result.block_evidence and any(
+            "financial_validation_failed" in row.warnings for row in result.canonical_transactions or [])):
         warnings.append("financial_validation_failed")
     if period_missing:
         warnings.append("document_period_unavailable")

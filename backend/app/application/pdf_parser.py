@@ -196,18 +196,7 @@ def _with_parse_observability(
     for key, value in values.items():
         if value is not None:
             parse_metrics[key] = _normalize_parse_observability_value(value)
-    return PdfParseResult(
-        transactions=result.transactions,
-        canonical_transactions=result.canonical_transactions,
-        layout=result.layout,
-        extracted_text=result.extracted_text,
-        parse_metrics=parse_metrics,
-        source_page_texts=result.source_page_texts,
-        source_layout_lines=result.source_layout_lines,
-        source_extraction=result.source_extraction,
-        document_parts=result.document_parts,
-        financial_document=result.financial_document,
-    )
+    return replace(result, parse_metrics=parse_metrics)
 
 
 def _attach_parse_observability(exc: Exception, **values: object) -> Exception:
@@ -1066,17 +1055,13 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
         text_mode_metrics["page_count"] = len(extraction.pages)
         for key, value in gateway_metrics.items():
             text_mode_metrics[str(key)] = value
-        return PdfParseResult(
-            transactions=text_mode_result.transactions,
-            canonical_transactions=text_mode_result.canonical_transactions,
-            layout=text_mode_result.layout,
-            extracted_text=text_mode_result.extracted_text,
+        return replace(
+            text_mode_result,
             parse_metrics=text_mode_metrics,
             source_page_texts=_textract_page_texts(extraction),
             source_layout_lines=tuple(tuple(page.lines) for page in extraction.pages),
             source_extraction=extraction,
-            document_parts=include_control_evidence(segmentation.parts, text_mode_result),
-            financial_document=text_mode_result.financial_document,
+            document_parts=_ocr_parts(segmentation.parts, text_mode_result),
         )
     try:
         result = parse_with_ocr_separator_recovery(statement_extraction, lambda current: _parse_textract_tables(current, gateway_metrics))
@@ -1230,13 +1215,16 @@ def _parse_scanned_pdf_with_textract_text_pages_strict(extraction) -> PdfParseRe
             page for page in extraction.pages if segmentation.page_texts[page.page_number - 1]
         ])
     result = parse_with_ocr_separator_recovery(statement_extraction, _parse_textract_text_pages)
-    parts = include_control_evidence(segmentation.parts, result)
-    if result.parse_metrics.get("statement_blocks_count"):
-        parts = (result.document_parts or []) + [part for part in segmentation.parts or [] if not part.get("included_in_statement")]
     return replace(result, source_page_texts=segmentation.source_page_texts,
                    source_extraction=extraction, source_layout_lines=tuple(tuple(page.lines) for page in extraction.pages),
                    parse_metrics={**result.parse_metrics, "page_count": len(segmentation.source_page_texts)},
-                   document_parts=parts)
+                   document_parts=_ocr_parts(segmentation.parts, result))
+
+
+def _ocr_parts(parts, result):
+    if result.parse_metrics.get("statement_blocks_count"):
+        return (result.document_parts or []) + [part for part in parts or [] if not part.get("included_in_statement")]
+    return include_control_evidence(parts, result)
 
 
 def _parse_textract_text_pages(extraction) -> PdfParseResult:
@@ -1600,6 +1588,10 @@ def _build_verified_statement_result(statement, pages):
         statement.rows[0] = replace(statement.rows[0], warnings=[*statement.rows[0].warnings, "scheduled_transactions_excluded"])
     if statement.opening_ambiguity_reason:
         statement.rows[0] = replace(statement.rows[0], warnings=[*statement.rows[0].warnings, "opening_balance_ambiguous"])
+    if statement.validation_failed:
+        statement.rows[0] = replace(statement.rows[0], warnings=list(dict.fromkeys([
+            *statement.rows[0].warnings, "manual_review_recommended", "financial_validation_failed",
+        ])))
     inferred = f"opening_inferred_from_{statement.opening_inferred_from}" if statement.opening_inferred_from else None
     result = _build_pdf_parse_result(
         parsed_rows=statement.rows, layout=PdfLayoutInference(statement.layout, .99, False),
@@ -1638,7 +1630,9 @@ def _build_verified_statement_result(statement, pages):
             "confidence_band": "low"}
            if inferred and statement.opening is not None else {}),
         **({"balance_bounds_unavailable": 1} if statement.balance_bounds_unavailable else {}),
-        financial_controls_validated=int(bool(controls) and not inferred and not statement.opening_ambiguity_reason),
+        **({"statement_validation_failed": 1} if statement.validation_failed else {}),
+        financial_controls_validated=int(bool(controls) and not inferred and not statement.opening_ambiguity_reason
+                                         and not statement.validation_failed),
         opening_balance_ambiguous=int(bool(statement.opening_ambiguity_reason)),
         opening_balance_ambiguity_reason=statement.opening_ambiguity_reason,
         balance_validation_status=(inferred if inferred

@@ -144,6 +144,10 @@ def _pdf_controls(d, content, part, facts, rows, multiple):
     if rejected:
         d.warnings.add("rejected_control")
     allowed = facts.get("validated") if multiple else not metrics.get("balance_bounds_unavailable")
+    # The last posting cannot establish a separate ledger date for each
+    # undated summary, whether the PDF was read as native text or OCR.
+    if multiple and not d.value("ledger_asof"):
+        allowed = False
     d.ledger_eligible = bool(allowed and not rejected and d.fields["closing_balance"].origin == "document")
 
 
