@@ -71,7 +71,8 @@ def test_itau_first_day_inclusive():
     result = parse_pdf_transactions(monthly_pdf(first_day="31/08"))
     assert [(r.date, r.amount) for r in result.transactions] == [
         ("2026-08-31", 200), ("2026-08-31", -200), ("2026-09-02", -50), ("2026-09-02", 50)]
-    assert result.parse_metrics["financial_controls_validated"] == 1
+    assert result.parse_metrics["statement_validation_failed"] == 0
+    assert result.parse_metrics["native_cash_closing_balance"] == 10
 
 
 @pytest.mark.parametrize("raw", [
@@ -100,4 +101,5 @@ def test_reserved_santander_repetition_and_optional_zero():
 def test_reserved_itau_cash_only_reordered():
     result = parse_pdf_transactions(monthly_pdf(first_day="31/08", cash_only=True, appendix=True, shuffled=True))
     assert [(r.date, r.amount) for r in result.transactions] == [("2026-08-31", 200), ("2026-09-02", -50)]
-    assert result.parse_metrics["financial_controls_validated"] == 1
+    assert result.parse_metrics["statement_validation_failed"] == 0
+    assert result.parse_metrics["native_cash_closing_balance"] == 1150

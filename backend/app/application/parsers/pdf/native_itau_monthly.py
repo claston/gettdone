@@ -182,6 +182,8 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
                     if label.startswith("SALDO ANTERIOR"):
                         if set(amounts) != {"balance"} or amounts["balance"] != summary[2]:
                             _fail()
+                        # The position's date cannot date an undated first posting.
+                        dates = [box for box in dates if box.bottom < anchor.bottom - 2]
                         continue
                     if label.startswith(("SALDO APLIC AUT MAIS", "POUP AUT - APLICACOES A PARTIR DE")):
                         investment_checks.append((len(rows), amounts.get("balance")))
@@ -207,7 +209,7 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
                             current_day = datetime.strptime(raw_day + f"/{year}", "%d/%m/%Y").date()
                         except ValueError as exc:
                             raise PdfFinancialValidationError(_MESSAGE) from exc
-                    if current_day is None or not summary[0] < current_day <= summary[1]:
+                    if current_day is None or not summary[0] <= current_day <= summary[1]:
                         _fail()
                     if "credit" in amounts and amounts["credit"] < 0:
                         _fail()
