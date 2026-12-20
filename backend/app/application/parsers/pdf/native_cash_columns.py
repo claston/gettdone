@@ -216,6 +216,16 @@ def _history_boundary(first, second):
     return (first.top + first.bottom + second.top + second.bottom) / 4
 
 
+def _brl_columns(tp, columns, santander):
+    _, _, reference, credit, debit, balance = columns
+    # Restrict the unit to the posting headers, never the available balance.
+    label = upper(tp.get_text_bounded(reference.right, min(credit.bottom, debit.bottom) - 2,
+                                      balance.left - 1, max(credit.top, reference.top) + 2))
+    if santander:
+        return bool(re.search(r"\bMOVIMENTOS\s*\(R\$\)", label))
+    return all(re.search(word + r"S?\s*\(R\$\)", label) for word in ("CREDITO", "DEBITO"))
+
+
 def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=None):
     kind = _kind(page_texts) or inherited_kind
     if kind is None:
@@ -260,6 +270,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     finished = False
     checks = 0
     previous_columns = None
+    brl_headers = []
     latest_started = False
     with _PDFIUM_LOCK, pdfium.PdfDocument(raw) as document:
         for page_index in range(len(document)):
@@ -298,6 +309,8 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 if page.get_rotation():
                     _fail()
                 date_col, history, reference, credit, debit, balance = columns
+                if not continued_monthly and (santander or kind == BRADESCO_MONTHLY):
+                    brl_headers.append(_brl_columns(tp, columns, santander))
                 if kind == BRADESCO_MONTHLY and opening is None:
                     # A sequential text PDF may print the same header without
                     # placing its values in those columns. Preserve the existing
@@ -493,5 +506,6 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
             or santander and controls["closing"] is not None and running != controls["closing"]):
         financial_mismatch(_MESSAGE)
     return VerifiedStatement(rows, kind, opening, running, printed_balance_checks=checks, candidate_rows=len(rows),
+                             posting_currency="BRL" if brl_headers and all(brl_headers) else None,
                              document_period=(start.isoformat(), end.isoformat()) if start and end else None,
                              closing_date=end.isoformat() if santander and running == printed_closing else None), tuple(source_pages)
