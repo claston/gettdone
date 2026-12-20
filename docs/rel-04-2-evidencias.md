@@ -77,7 +77,7 @@ A primeira revisão C/D recusava o resumo de limite e CET de D05 mesmo na sonda 
 
 ## Qualificação REL-03.6
 
-Foram 48 observações offline com os instrumentos da [REL-03.6](rel-03-6-reproducao.md), 39 controles e nove arquivos sintéticos do serviço. O SHA-256 do CSV local desta execução foi `2e0ad19196b91e9a30687c81a8a6474ec197d4639a0c335b89092485fbfbc81d`. Os bytes incluem a data técnica de geração, que varia em outra execução.
+Foram 48 observações offline com os instrumentos da [REL-03.6](rel-03-6-reproducao.md), 39 controles e nove arquivos sintéticos do serviço. O SHA-256 do CSV local desta execução foi `96929d01dd4fd1ccde58db888e3ea22636dbe4eade4fd50ba3ddd172ff4d41fe`. Os bytes incluem a data técnica de geração, que varia em outra execução.
 
 | Artefato | Resultado financeiro e estrutural |
 | --- | --- |
@@ -101,10 +101,10 @@ Uma rodada intermediária sinalizou 18 diferenças no caso `bb_pending_marker_mi
 | Referência de FROZEN_BASELINE | `26d1b7b231daa09d69d68ee0fcfed515cef8ec4b` |
 | Árvore congelada de backend/app | `b9ae7c48c668dafa2be4a77765db97c79335acf5` |
 | SHA-256 do arquivo congelado | `b2cbaa28f64f3ee575fca43a394ea0d0d6e550061dac1722261549c488c01f25` |
-| Commit da aplicação medido | `44f2d4a7ecb419d320196e2235df1e26eddef4f2` |
-| Árvore de backend/app na primeira rodada aprovada pelos guardiões | `b866b8b526b3c6123dc0e9d45159fcd7a05e8c8a` |
-| SHA-256 da aplicação no comparador de revisão | `5f67f16fb7d256aa2f8fcb1c0ca55b875ef66c1fe6f2e43cafd4a15b1ba9ea33` |
-| SHA-256 do corpus gerado na rodada de 90 PDFs | `354c5092b65b915fa7907562101d8bd9e6c1ac53e664ae50c7b885631c27df81` |
+| Commit da aplicação medido | `7d855759c93de782eaaf3b4279efdc2478836e94` |
+| Árvore definitiva de backend/app | `046712c141c2b305e8c6fef88926214ed9a6481f` |
+| SHA-256 da aplicação no comparador de revisão | `db05128379bc2bb967018c14d2e33ef235dfcce6b44141c1635e0f8b81efcc71` |
+| SHA-256 do corpus gerado na rodada de 90 PDFs | `0ed261300310870fe5fed97f3ab068ed3ee5ac25b77d0e12b0b7681f6caa7158` |
 | SHA-256 de cada lista vazia de diferenças diretas | `4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945` |
 | SHA-256 das 119 diferenças congeladas herdadas | `97c3dd72490c33b9529c8135b3a83d0b2acaaf8af06658160ffff1972ec3a8c5` |
 
@@ -115,3 +115,13 @@ $py = 'backend\venv\Scripts\python.exe'
 & $py scripts/check_pdf_compatibility.py --base-ref 9ee4c2003bce460544b416c5b7c75f19ff556b81 --approvals docs/transaction-document-approvals.json
 & $py scripts/check_review_compatibility.py --base-ref 9ee4c2003bce460544b416c5b7c75f19ff556b81 --approvals docs/transaction-document-approvals.json
 ```
+
+## Contraprovas em outros bancos e validação local
+
+O primeiro ciclo completo encontrou três regressões que não apareceram nos comparadores. Com a recuperação das evidências de cada bloco, passaram a ser publicados fechamentos sem data própria no Mercado Pago por OCR de texto e de tabela e no Banrisul textual com lacuna. A última movimentação não comprova a data do saldo. A elegibilidade de um fechamento entre vários blocos de PDF sem conta individualizada agora exige data local, além de validação. Permanecem os lançamentos, a partição e os controles datados elegíveis. A regra não modifica o tratamento de conta individualizada, OFX de origem ou extrato com bloco único. A regeneração de arquivos com evidências antigas de vários blocos sem data pode deixar de publicar esses saldos.
+
+As contraprovas HTTP de `test_multi_period_statements_http.py` e `test_recovery_first_layout_batch_http.py` passaram com os casos de evidência e BB em um grupo de 82 testes. A prévia por nome não encontrou correspondência direta para os leitores BB, `verified_statements.py` e os três documentos. A seleção foi ampliada por comportamento para 67 módulos, incluindo HTTP, revisão, validação, exportação, FITID V2, bancos relacionados e PostgreSQL. Foram 1.065 aprovações sem omissões com `scripts/test_backend.py --impacted --workers 1` e caminhos adicionais.
+
+No serviço HTTP local, `POST /convert` e a leitura do relatório retornaram 200 e o relatório inexistente retornou 404. A rota antiga `POST /analyze` retornou 405, como previsto na aplicação. No Free, os testes de navegador cobriram revisão, restauração e downloads, com editor em 320, 390, 768, 1.024 e 1.440 pixels. No PRO, 521 testes em 74 arquivos passaram com Node 24, além da sessão administrativa, lint e verificação de tipos. Ruff, navegação, UTF-8 e varredura de caracteres corrompidos passaram.
+
+A suíte sem filtros, `scripts/test_backend.py --workers 1`, usou PostgreSQL 16 local descartável. Resultado em 23 min 11 s, com 6.856 aprovações, 5 testes pulados, 2 falhas esperadas e 3 avisos de depreciação. O módulo novo teve 31 aprovações. Dois testes pulados passaram em execução separada com o executável do Tesseract no PATH e o DSN específico da migração PRO. Três dependem do servidor PRO compilado e ficaram fora da execução local. As falhas esperadas já estavam descritas no corpus sintético de texto nativo, para datas ISO em linha e inferência de coluna de débito zerada. Nenhuma tolerância ou marcação foi alterada.
