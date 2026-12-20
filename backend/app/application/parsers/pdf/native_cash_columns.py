@@ -115,7 +115,7 @@ def _summary(text):
         if basic and key in {"opening", "closing"}:
             label = label.replace("SALDO DE", "SALDO DISPONIVEL DE")
         values = {_value(m[1]) for m in re.finditer(re.escape(label)+rf"\s+([+-]?{NUMBER}-?)(?![\d,.])", upper(text))}
-        if basic and not values:
+        if (basic or key == "debit") and not values:
             if label in text:
                 _fail()
             result[key] = None
@@ -225,8 +225,11 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     santander = kind == SANTANDER_OCR_LAYOUT
     start = end = None
     controls = None
+    credit_only = False
     if santander:
-        start, end, controls = _summary("\n".join(read_layout_native_pdf_page_texts(raw)))
+        summary_text = "\n".join(read_layout_native_pdf_page_texts(raw))
+        start, end, controls = _summary(summary_text)
+        credit_only = controls["debit"] is None and "EXTRATO_PJ_A4_BASICO" not in upper(summary_text)
     elif kind != BRADESCO_MONTHLY:
         period = re.search(r"PERIODO\s+(\d{2}/\d{2}/\d{4})\s+A\s+(\d{2}/\d{2}/\d{4})", upper("\n".join(page_texts)))
         start, end = optional_document_period(period, parse_date=lambda value: _date(value, None))
@@ -427,6 +430,11 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                                refs[0].text if refs else None)
                     rows.append(replace(row, source_regions=[region]))
                 terminal_y = anchor.bottom if finished else 0
+                if credit_only:
+                    # An unreadable debit may not have produced a money box.
+                    # Check the printed column itself up to the cash closing.
+                    if bounded(boundary[0], terminal_y, boundary[1], header_bottom - 1):
+                        _fail()
                 if any(id(box) not in used_references and box.bottom > terminal_y for box in references):
                     _fail()
     if not rows or opening is None:
@@ -448,6 +456,11 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
             checks += 1
     totals = (sum((Decimal(str(row.transaction.amount)) for row in rows if row.transaction.amount > 0), Decimal(0)),
               sum((-Decimal(str(row.transaction.amount)) for row in rows if row.transaction.amount < 0), Decimal(0)))
+    if credit_only:
+        if any(row.transaction.amount <= 0 for row in rows):
+            _fail()
+        if totals[0] != controls["credit"]:
+            financial_mismatch(_MESSAGE)
     if printed_totals is not None and totals != printed_totals:
         rows[0] = replace(rows[0], warnings=[*rows[0].warnings, "printed_totals_differ_from_extracted_movements"])
     if (running != printed_closing or printed_totals is not None and totals != printed_totals
