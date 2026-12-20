@@ -181,14 +181,18 @@ def test_manual_same_value_uses_latest_active_day_without_changing_printed_date(
         assert reopen()["document_parts"][0]["balance_controls"][-1]["date"] == "2026-11-30"
 
 
-@pytest.mark.parametrize("raw", [variant(closing=None), variant(replace={"SALDO FINAL": "SALDO FINAL DISPONÍVEL"})],
-                         ids=["missing", "available"])
-def test_only_eligible_ledger_controls_can_supply_a_closing(tmp_path, raw):
+@pytest.mark.parametrize("available", [False, True], ids=["missing", "available"])
+def test_only_eligible_ledger_controls_can_supply_a_closing(tmp_path, available):
+    raw = variant(replace={"SALDO FINAL": "SALDO FINAL DISPONÍVEL"}) if available else variant(closing=None)
     with review(tmp_path, raw, False) as (a, save, export, reopen):
         saved = save([change(a["preview_transactions"][0])])
         assert saved["closing_balance"] is saved["statement_balance_check"] is None
         assert reopen()["document_parts"][0]["calculated_closing_balance"] == 1336
-        assert export("ofx")["BALAMT"] == []
+        assert export("ofx")["BALAMT"] == (["1335.00"] if available else [])
+        text = (tmp_path / "analyses" / a["analysis_id"] / "converted.ofx").read_text("cp1252")
+        assert "<LEDGERBAL>" not in text
+        assert ("<AVAILBAL>" in text) is available
+        assert export("ofx")["DTASOF"] == (["20261130000000[-3:BRT]"] if available else [])
 
 
 def test_printed_position_is_evidence_even_when_a_row_is_deleted_then_restored(tmp_path):

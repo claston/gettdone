@@ -249,7 +249,7 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
     if contiguous:
         contiguous = all(date.fromisoformat(right.period[0]) == date.fromisoformat(left.period[1]) + timedelta(days=1)
             and balances[i][1] == balances[i+1][0] for i, (left, right) in enumerate(zip(blocks, blocks[1:])))
-    for key in ("ledger_date", "ledger_amount",
+    for key in ("ledger_date", "ledger_amount", "document_start", "document_end",
                 "verified_opening_balance", "verified_closing_balance", "printed_opening_balance", "printed_closing_balance",
                 "derived_opening_balance", "opening_inferred_from", "native_cash_opening_balance", "native_cash_closing_balance"):
         metrics.pop(key, None)
@@ -285,6 +285,8 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
     # observations. Counts refer to unfiltered transactions, never edited rows.
     evidence = tuple({
         "count": len(result.transactions),
+        "document_start": result.parse_metrics.get("document_start"),
+        "document_end": result.parse_metrics.get("document_end"),
         "validated": bool(result.parse_metrics.get("financial_controls_validated")
                           and not result.parse_metrics.get("statement_validation_failed")),
         "ledger_date": result.parse_metrics.get("ledger_date"),

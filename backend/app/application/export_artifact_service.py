@@ -16,6 +16,7 @@ from app.application.normalization.balance import opening_from_posting
 from app.application.ofx_text import export_description, write_ofx_file
 from app.application.ofx_writer import build_ofx_statement
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
+from app.application.pdf_statement_export import build_pdf_statement, pdf_export_blocks
 from app.application.spreadsheet_safety import force_text_cells, safe_csv_value, workbook_text_supported
 from app.application.statement_account_export import statement_scopes
 
@@ -60,6 +61,9 @@ def statement_export_options(review, closing_balance):
             options["bank_conflict"] = True
         if identity.get("account_type") == "SAVINGS":
             options["savings"] = True
+    blocks = pdf_export_blocks(review)
+    if blocks is not None:
+        options["pdf_blocks"] = blocks
     if review.get("source_descriptions"):
         options["source_descriptions"] = review["source_descriptions"]
     if review.get("_review_balance_source"):
@@ -71,7 +75,7 @@ def statement_export_options(review, closing_balance):
     for part in parts or []:
         if "opening_origin" in part and part.get("balance_controls"):
             return {**options, "grouped_statement": part}
-    period = statement_period_from_parts(parts) if (metrics or {}).get('statement_no_activity') else None
+    period = statement_period_from_parts(parts) if blocks is None and (metrics or {}).get('statement_no_activity') else None
     return {**options, "statement_period": period} if period else options
 
 
@@ -133,6 +137,7 @@ class ExportArtifactService:
         savings: bool = False,
         statement_period: dict[str, str] | None = None,
         grouped_statement: dict | None = None,
+        pdf_blocks: dict | None = None,
         reviewed_balances: dict | None = None,
         source_descriptions: dict[str, str] | None = None,
     ) -> str | None:
@@ -149,7 +154,7 @@ class ExportArtifactService:
             return write_account_artifacts(
                 output_dir, report_rows, format_sheet=self._format_sheet, layout_name=layout_inference_name,
                 format_date=self._format_convert_date, scopes=statement_accounts, generated_at=generated_at,
-                source_descriptions=source_descriptions,
+                source_descriptions=source_descriptions, pdf_blocks=pdf_blocks,
             )
         ofx_rows = [item for item in active_rows if not self._is_opening_balance_row(item)]
         normalized_transactions = [
@@ -168,8 +173,11 @@ class ExportArtifactService:
             bank_code_override=bank_code,
             layout_inference_name=layout_inference_name if allow_layout_bank_fallback else None,
         )
+        projection = ({"blocks": pdf_blocks, "row_ids": [row.transaction_id for row in ofx_rows]}
+                      if pdf_blocks is not None else {"currency": WISE_CURRENCIES.get(layout_inference_name),
+                                                      "statement_period": statement_period})
         issue = write_ofx_file(
-            output_dir, build_ofx_statement, normalized_transactions,
+            output_dir, build_pdf_statement if pdf_blocks is not None else build_ofx_statement, normalized_transactions,
             generated_at=generated_at,
             account_type="savings" if savings else ofx_account_type,
             bank_conflict=bank_conflict,
@@ -178,8 +186,7 @@ class ExportArtifactService:
             bank_branch=bank_branch,
             account_number=account_number,
             bank_id=resolved_bank_code,
-            currency=WISE_CURRENCIES.get(layout_inference_name),
-            statement_period=statement_period,
+            **projection,
         )
 
         csv_buffer = StringIO()

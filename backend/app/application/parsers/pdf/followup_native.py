@@ -80,7 +80,7 @@ def _portal(pages, kind):
     if not rows or len(rows) != candidates or not checked or rows[-1].running_balance is None:
         fail()
     return VerifiedStatement(rows, kind, seed, running, printed_balance_checks=checked, candidate_rows=candidates,
-                             scheduled_entries_excluded=scheduled)
+                             scheduled_entries_excluded=scheduled, document_period=(start, end) if start else None)
 
 
 def _signed_report(pages, kind):

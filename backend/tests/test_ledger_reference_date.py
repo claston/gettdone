@@ -60,14 +60,15 @@ def test_sumup_preserves_dated_closing_with_inferred_opening(tmp_path):
 
 
 @pytest.mark.parametrize("second", [2, 3])
-def test_bb_global_closing_belongs_only_to_last_contiguous_block(tmp_path, second):
+def test_bb_closings_remain_local_even_when_global_balance_is_unavailable(tmp_path, second):
     pages = bb_month(1) + bb_month(second, opening=1030)
     ofx = convert(tmp_path, *(page.splitlines() for page in pages))
     assert ofx.count("<STMTTRN>") == 4
-    if second == 2:
-        assert "<BALAMT>1060.00" in ofx and "<DTASOF>20250228" in ofx
-    else:
-        assert "<LEDGERBAL>" not in ofx
+    assert ofx.count("<LEDGERBAL>") == ofx.count("<STMTRS>") == 2
+    first, last = ofx.split("<STMTRS>")[1:]
+    assert "<BALAMT>1030.00" in first and "<DTASOF>20250131" in first
+    assert "<BALAMT>1060.00" in last
+    assert ("<DTASOF>20250228" if second == 2 else "<DTASOF>20250331") in last
 
 
 def test_bb_explicit_closing_is_distinct_from_period_end(tmp_path):
@@ -77,12 +78,12 @@ def test_bb_explicit_closing_is_distinct_from_period_end(tmp_path):
 
 
 def test_no_activity_never_deduces_balance_date_from_clock_or_period():
-    period = {"start_date": "2026-11-01", "end_date": "2026-11-30"}
+    period = {"start_date": "2026-11-01", "end_date": "2026-11-30", "basis": "document_metadata"}
     for window in (None, period):
         ofx = build_ofx_statement([], closing_balance=0, statement_period=window)
         assert "<LEDGERBAL>" not in ofx
     ofx = build_ofx_statement([], closing_balance=-1, closing_date="2026-11-29", statement_period=period)
-    assert "<DTEND>20261130" in ofx and "<DTASOF>20261129" in ofx and "<BALAMT>-1.00" in ofx
+    assert "<DTEND>20261201000000[-3:BRT]" in ofx and "<DTASOF>20261129" in ofx and "<BALAMT>-1.00" in ofx
 
 
 @pytest.mark.parametrize("dated", [False, True])

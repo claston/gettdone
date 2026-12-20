@@ -123,7 +123,8 @@ def _matrix(lines):
             or "debits" in summaries and debits != summaries["debits"]
             or "credits" in summaries and credits != summaries["credits"]):
         financial_mismatch()
-    return rows
+    return rows, {"document_start": start, "document_end": end,
+                  "printed_opening_balance": float(opening), "printed_closing_balance": float(summaries["closing"])}
 
 
 def _html(lines):
@@ -212,8 +213,9 @@ class SicrediColumnLayoutParser:
     def parse(self, *, layout_name: str, lines: list[_PdfLine], context: LayoutSpecificParseContext) -> LayoutSpecificParseResult | None:
         if not context.is_native_text:
             return None
-        rows = _matrix(lines) if layout_name == MATRIX_LAYOUT else _html(lines)
-        if rows is None:
+        result = _matrix(lines) if layout_name == MATRIX_LAYOUT else _html(lines)
+        if result is None:
             return None
+        rows, metrics = result if layout_name == MATRIX_LAYOUT else (result, {})
         return LayoutSpecificParseResult(rows, MATRIX_PARSER if layout_name == MATRIX_LAYOUT else HTML_PARSER,
-                                        "sicredi_native_columns_and_printed_financial_controls_validated")
+                                        "sicredi_native_columns_and_printed_financial_controls_validated", metrics)

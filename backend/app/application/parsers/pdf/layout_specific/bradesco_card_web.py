@@ -124,4 +124,6 @@ class BradescoCardWebLayoutParser:
         return LayoutSpecificParseResult(
             rows=rows, selected_parser=BRADESCO_CARD_WEB_PARSER,
             selection_reason="layout_specific_bradesco_card_currency_totals_validated",
+            # Both labelled columns and their separate totals were checked.
+            metrics={"posting_currency": "BRL"},
         )

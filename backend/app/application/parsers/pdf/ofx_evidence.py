@@ -5,12 +5,13 @@ from decimal import Decimal
 
 from app.application.bank_catalog import load_bank_catalog, resolve_bank_code_from_name
 from app.application.bank_identity import resolve_statement_issuer
-from app.application.errors import PdfFinancialValidationError
+from app.application.errors import InvalidFileContentError, PdfFinancialValidationError
 from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.empty_statement import CAIXA_PERSONAL_INACTIVE_LAYOUT
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES, extract_wise_metadata
 from app.application.parsers.pdf.statement_blocks import document_period
 from app.application.pdf_document_segmentation import _statement_header, _statement_identity
+from app.application.statement_currency import declared_unit
 
 # Only labelled identifiers before the first posting. In particular, retain
 # the exact case and punctuation of an opaque identifier, even when the
@@ -41,10 +42,21 @@ def _legal_footer(text, layout):
     return None
 
 
+def _labelled_units(text, header):
+    # Keep line boundaries: "cotação da moeda USD" and original purchase
+    # amounts are not declarations of the statement's accounting unit.
+    lines = [normalize_upper_text(line) for line in text.splitlines() if line.strip()]
+    for index, line in enumerate(lines):
+        if re.fullmatch(r"MOEDA(?: DE CONTABILIZACAO)?\s*:?", line) and index + 1 < len(lines):
+            line += " " + lines[index + 1]
+        match = re.fullmatch(r"MOEDA(?: DE CONTABILIZACAO)?(?:\s*:\s*|\s+)([A-Z]{3})", line)
+        if match and line in header:
+            yield match[1]
+
+
 def _header_facts(texts, layout, *, scoped):
     headers = [_statement_header(text) for text in texts]
-    currencies = {code for header in headers for code in re.findall(
-        r"\bMOEDA(?: DE CONTABILIZACAO)?(?:\s*:\s*|\s+)([A-Z]{3})\b", header)}
+    currencies = {code for text, header in zip(texts, headers, strict=True) for code in _labelled_units(text, header)}
     facts = {}
     if currencies:
         facts["currencies"] = sorted(currencies)
@@ -95,10 +107,14 @@ def _header_facts(texts, layout, *, scoped):
         else:
             candidates["account_number"].add(wise.account_number)
             facts["currencies"] = sorted(currencies | {wise.currency})
+            if wise.balance_zone:
+                facts["ledger_zone"] = wise.balance_zone
             if wise.start and wise.end:
                 candidates["period"].add((wise.start.isoformat(), wise.end.isoformat()))
                 if wise.period_zones:
                     facts["zones"] = [zone[1:-1] for zone in wise.period_zones]
+                else:
+                    facts.setdefault("conflicts", []).append("period")
     for key, values in candidates.items():
         if len(values) == 1:
             facts[key] = next(iter(values))
@@ -107,17 +123,44 @@ def _header_facts(texts, layout, *, scoped):
     return facts
 
 
-def capture_pdf_evidence(data, parsed, kept_indices):
+def statement_headers(parsed):
+    """Bind declarations before any cross-block totals or reconciliation."""
     pages = parsed.source_page_texts or (parsed.extracted_text or "",)
+    parts = [p for p in parsed.document_parts or [] if p.get("included_in_statement")] or [{"id": "statement-1"}]
+    owners = defaultdict(set)
+    for part in parts:
+        for page in part.get("pages") or []:
+            owners[page].add(part["id"])
+    headers = {}
+    for part in parts:
+        numbers = part.get("pages") or (range(1, len(pages) + 1) if len(parts) == 1 else [])
+        texts = [pages[n - 1] for n in numbers if 1 <= n <= len(pages)]
+        facts = _header_facts(texts, parsed.layout_inference_name, scoped=bool(part.get("statement_account")))
+        if any(len(owners[n]) > 1 for n in numbers):
+            # A shared physical page does not establish the owner of a heading.
+            facts.pop("currencies", None)
+            facts.pop("period", None)
+        if len(parts) == 1 and (unit := (parsed.parse_metrics or {}).get("posting_currency")):
+            facts["currencies"] = sorted(set(facts.get("currencies", [])) | {unit})
+            facts["currency_source"] = "reader.posting_column"
+        headers[part["id"]] = facts
+    units = {unit for facts in headers.values() if (unit := declared_unit(facts))}
+    if len(units) > 1:
+        raise InvalidFileContentError(
+            "Este extrato contém movimentações em moedas diferentes. "
+            "Para garantir que os valores estejam corretos, envie um extrato separado para cada moeda."
+        )
+    return headers
+
+
+def capture_pdf_evidence(data, parsed, kept_indices, headers):
     parts = [p for p in data.document_parts if p.get("included_in_statement")] or [{"id": "statement-1"}]
     blocks = {}
     offset = 0
     rows = dict(zip(kept_indices, data.report_transactions, strict=True))
     for index, part in enumerate(parts):
         scoped = bool(part.get("statement_account"))
-        numbers = part.get("pages") or (range(1, len(pages) + 1) if len(parts) == 1 else [])
-        texts = [pages[n - 1] for n in numbers if 1 <= n <= len(pages)]
-        facts = _header_facts(texts, parsed.layout_inference_name, scoped=scoped)
+        facts = headers[part["id"]]
         if not scoped and parsed.layout_inference_name == CAIXA_PERSONAL_INACTIVE_LAYOUT:
             # The validated reader already split branch / operation / account.
             # The whole labelled string is not an opaque account number.
@@ -142,10 +185,24 @@ def capture_pdf_evidence(data, parsed, kept_indices):
             if metrics.get("statement_validation_failed") or any(
                     "financial_validation_failed" in row.warning_types for row in data.report_transactions):
                 facts["rejected"] = True
+        # These bounds were parsed by the reader before flattening the table.
+        reader = (parsed.parse_metrics or {}) if len(parts) == 1 else {}
+        if not scoped and len(parts) == len(parsed.block_evidence):
+            reader = parsed.block_evidence[index]
+        if reader.get("document_start") and reader.get("document_end"):
+            bounds = reader["document_start"], reader["document_end"]
+            if facts.setdefault("period", bounds) != bounds:
+                facts.setdefault("conflicts", []).append("period")
+            else:
+                facts["period_source"] = "reader"
         if part.get("period") and part["period"].get("basis") == "document_metadata" and "period" in facts:
             if facts.pop("period") != (part["period"]["start_date"], part["period"]["end_date"]):
                 facts.setdefault("conflicts", []).append("period")
         if facts:
-            facts["representation"] = "ocr" if (parsed.parse_metrics or {}).get("textract_used") else "pdf"
+            facts["representation"] = "ocr" if parsed.source_extraction or (parsed.parse_metrics or {}).get("textract_used") else "pdf"
             blocks[part["id"]] = facts
-    return {"version": 1, "blocks": blocks} if blocks else None
+    # Old captures were diagnostic only. Never reinterpret a stored analysis
+    # (including its canonical default currency) when regenerating artifacts.
+    if blocks or any(p.get("period") or p.get("statement_account") or p.get("balance_controls") for p in parts):
+        return {"version": 1, "capture_revision": 2, "blocks": blocks}
+    return None

@@ -172,7 +172,7 @@ def test_bb_empty_http_keeps_bank_period_and_balance_in_exports(tmp_path):
             assert exported.status_code == 200, exported.text
             if fmt == 'ofx':
                 assert '<STMTTRN>' not in exported.text and '<BALAMT>-150.00' in exported.text
-                assert '<DTSTART>20260201000000' in exported.text and '<DTEND>20260228000000' in exported.text
+                assert '<DTSTART>20260201000000' in exported.text and '<DTEND>20260301000000[-3:BRT]' in exported.text
                 assert '<DTASOF>20260228000000' in exported.text
         valid = client.post('/convert', data=owner, files={
             'file': ('cash.csv', b'date,description,amount\n2026-10-01,Entrada,10\n', 'text/csv')})

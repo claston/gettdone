@@ -22,6 +22,7 @@ from app.application.canonical_identity import accounts_for_rows
 from app.application.canonical_movements import CanonicalRollout, MovementScope, exact_amount
 from app.application.errors import AnalysisAccessDeniedError, AnalysisEditConflictError, AnalysisNotFoundError
 from app.application.review_commands import ReviewCommandService
+from app.application.statement_currency import declared_units
 
 _ROWS = {"preview_transactions", "report_transactions", "edit_operations"}
 _TYPED = {"transaction_id", "date", "amount", "description", "is_deleted"}
@@ -131,10 +132,13 @@ class PostgresMovementRepository:
         return {key: value for key, value in content.items()
                 if key not in _ROWS | {"authority", "version", "movement_versions", "movement_ids", "movement_review_states"}}
 
-    def read(self, scope: MovementScope):
+    def read(self, scope: MovementScope, *, for_export=False):
         with self._connect() as conn:
             analysis, _ = self._analysis(conn, scope, for_read=True)
             content = self._snapshot(conn, analysis)
+            if for_export:
+                # Transient, under the same read lock. Never written to metadata or a public response.
+                content["_canonical_currency"] = analysis["currency"]
             self._unexpired(conn, scope)
             return content
 
@@ -194,6 +198,8 @@ class PostgresMovementRepository:
             raise ValueError("Canonical ingestion requires an identified bank statement")
         if not re.fullmatch(r"[A-Z]{3}", currency):
             raise ValueError("An explicit currency is required")
+        if any(unit and unit != currency for unit in declared_units(content).values()):
+            raise AnalysisEditConflictError
         if content.get("authority") or (content.get("edit_operations") and not legacy_snapshot):
             raise ValueError("Active legacy migration is not supported")
         rows = content.get("report_transactions", [])

@@ -108,7 +108,7 @@ def _bb_zero(pages, kind):
     rows, opening, running, closing = [], None, None, None
     pending, pending_date, pending_refs = [], None, []
     checks = 0
-    opening_date = None
+    opening_date = closing_date = None
     blocked = 0
     for page, line, raw, extra_refs in _bb_lines(pages):
         normalized = upper(raw)
@@ -151,6 +151,7 @@ def _bb_zero(pages, kind):
             if value != running or date < rows[-1].transaction.date:
                 fail()
             closing = value
+            closing_date = date
             rows[-1] = replace(rows[-1], running_balance=float(value), source_line_refs=(*rows[-1].source_line_refs, (page, line)))
             checks += 1
             continue
@@ -186,7 +187,8 @@ def _bb_zero(pages, kind):
             pending, pending_refs = [], []
     if pending or not rows or closing is None or not checks:
         fail()
-    return VerifiedStatement(rows, kind, opening, closing, printed_balance_checks=checks, non_cash_entries=blocked)
+    return VerifiedStatement(rows, kind, opening, closing, printed_balance_checks=checks, non_cash_entries=blocked,
+                             closing_date=closing_date)
 
 
 def _invoice_currency(text):

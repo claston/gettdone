@@ -287,6 +287,12 @@ class ConversionPipeline:
             if idx < len(canonical_transactions)
         ]
 
+        headers = None
+        if extension == "pdf" and not is_payables_report:
+            from app.application.parsers.pdf.ofx_evidence import statement_headers
+
+            headers = statement_headers(parsed_document)
+
         reconcile_start = perf_counter()
         account_scopes = [row.statement_account for row in selected_canonical_transactions]
         if any(account_scopes):
@@ -489,11 +495,11 @@ class ConversionPipeline:
             document_parts=document_parts,
         )
 
-        if extension == "pdf" and not is_payables_report:
+        if headers is not None:
             from app.application.bank_association import bind_pdf_identity
             from app.application.parsers.pdf.ofx_evidence import capture_pdf_evidence
 
-            analysis_data.ofx_evidence = capture_pdf_evidence(analysis_data, parsed_document, kept_indices)
+            analysis_data.ofx_evidence = capture_pdf_evidence(analysis_data, parsed_document, kept_indices, headers)
             bind_pdf_identity(analysis_data)
 
         return ProcessingResult(

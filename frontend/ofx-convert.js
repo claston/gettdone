@@ -523,7 +523,10 @@
 
   function formatCurrency(value) {
     const scope = state.analysisSnapshot?.document_parts?.[0]?.statement_account;
-    const currency = scope?.ofx_native && /^[A-Z]{3}$/.test(scope.currency) ? scope.currency : "BRL";
+    const currency = scope?.ofx_native && /^[A-Z]{3}$/.test(scope.currency) ? scope.currency : null;
+    if (!currency) {
+      return Number(value || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
     return new Intl.NumberFormat("pt-BR", {
       style: "currency", currency, currencyDisplay: currency === "BRL" ? "symbol" : "code",
       minimumFractionDigits: 2, maximumFractionDigits: 2,

@@ -58,6 +58,8 @@ def transaction_currency(block, default):
         raise InvalidFileContentError(CURRENCY_ERROR)
     key = "original_currency" if match[1].upper() == "ORIGCURRENCY" else "currency"
     evidence[key] = symbol
+    if key == "currency":
+        evidence["explicit_currency"] = symbol
     if rate:
         evidence["currate"] = rate
     return evidence

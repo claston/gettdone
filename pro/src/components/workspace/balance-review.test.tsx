@@ -231,6 +231,7 @@ it("mostra no topo o motivo e a conta que não fecha", () => {
   expect(screen.getByText(/1 lançamento com saldo divergente/)).toBeVisible();
   expect(screen.getByText(/Saldo final não confere/)).toBeVisible();
   expect(screen.getByText(/Saldo registrado/)).toHaveTextContent("880,00");
+  expect(screen.getByText(/Saldo registrado/)).not.toHaveTextContent("R$");
   expect(screen.getByText(/Saldo esperado/)).toHaveTextContent("900,00");
   expect(screen.getByText(/Diferença/)).toHaveTextContent("20,00");
 });

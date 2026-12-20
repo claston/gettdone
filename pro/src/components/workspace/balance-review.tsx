@@ -5,7 +5,7 @@ import {
   reviewWarningText,
 } from "@/domain/review-warnings";
 
-const money = (value: number) => `R$ ${formatCurrency(value)}`;
+const money = formatCurrency;
 const difference = (value: number) =>
   `${value > 0 ? "+" : value < 0 ? "−" : ""}${money(Math.abs(value))}`;
 

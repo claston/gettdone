@@ -100,6 +100,8 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 ## CF-10 LEDGERBAL
 
+**Controles por bloco** — Na [REL-03.5.5](rel-03-5-5-evidencias.md), mantenha abertura, fechamento contábil e disponível em observações separadas. O OFX não tem saldo inicial equivalente. Para o disponível use apenas a posição datada elegível em `AVAILBAL`. Em um PDF com vários meses, o vínculo das linhas vem da origem. A janela de uma resposta nunca cobre a lacuna entre duas delas.
+
 **Hoje** — Um saldo retornado por [`ConversionPipeline.run_parsed_document`](../backend/app/application/conversion_pipeline.py) não basta para publicação. Em [`get_convert_report`](../backend/app/routers/report.py), [`ReviewCommandService.prepare_export`](../backend/app/application/review_commands.py) verifica o vínculo de CF-09 antes de considerar ajustes. Para o mesmo destino, não herda saldos se `balance_bounds_unavailable` estiver ativo. Caso contrário, aceita controles validados ou extrato elegível sem `financial_validation_failed` nas linhas. Ajustes explícitos têm precedência. [`build_ofx_statement`](../backend/app/application/ofx_writer.py) publica o fechamento recebido, inclusive zero, quando há uma data de referência conforme CF-11.
 
 **Teste que revelou a regressão da REL-02.3** — [`test_printed_image_upload_and_reports_over_real_http`](../backend/tests/test_image_statement_print_wrapper.py), OCR simulado e identificação no download. Com abertura correta, publica 130,00. Com `mismatched_opening=True`, exige `financial_controls_validated=0`, revisão, dois movimentos e nenhum `LEDGERBAL`, apesar dos 130,00 na análise.
@@ -114,9 +116,11 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 ## CF-11 Formatos e paridade
 
+**Moeda e período** — Confira a [auditoria da EXP-033](rel-03-5-5-auditoria.md) e [os testes de propagação](../backend/tests/test_financial_evidence_export.py). A declaração de moeda pertence ao bloco. O padrão de gravação não comprova BRL. Em PDF, se dois blocos independentes comprovarem moedas de contabilização distintas, recuse antes de somar. Valores originais, câmbio informativo e compras contabilizadas na mesma unidade não caracterizam mistura. Preserve a autoridade já gravada. No OFX, publique apenas a janela civil completa e aplicável, com fim exclusivo no dia seguinte. Limites de OFX nativo continuam sob a regra de CF-10.
+
 **Identidade publicada** — Use o par agência e conta do mesmo bloco. Preserve zeros e identificadores opacos. No PDF comum, o OFX une o DV numérico simples e conserva o valor de origem na análise. A [regressão de associação](../backend/tests/test_bank_association.py) cobre a restauração, conflitos e colisões entre contas. Confira a [auditoria de FITID e reimportação](rel-03-5-4-auditoria.md) antes de integrar.
 
-**Diagnóstico interno** — Na [REL-03.5.1](rel-03-5-evidencia-ofx.md), consulte `diagnose_ofx` sobre a versão autorizada. Para análises canônicas, use o método do repositório que compara a moeda da análise na mesma transação. O resultado não determina os formatos disponíveis, a publicação ou a identidade V2. Confira CF-03 a CF-10 para a diferença entre controle, elegibilidade e revisão.
+**Diagnóstico interno** — Na [REL-03.5.1](rel-03-5-evidencia-ofx.md), consulte `diagnose_ofx` sobre a versão autorizada. Para análises canônicas, use o método do repositório que compara a moeda da análise na mesma transação. O diagnóstico permanece passivo. Para novas capturas de PDF, a [projeção por bloco](../backend/app/application/pdf_statement_export.py) consulta o diagnóstico para filtrar períodos e controles elegíveis. Um campo ausente não bloqueia o download. O V2 usa o escopo publicado. Confira CF-03 a CF-10 para a diferença entre controle, elegibilidade e revisão.
 
 **Produto** — Free e PRO compartilham as regras financeiras e os avisos. Preserve os mesmos movimentos em OFX, CSV e XLSX.
 

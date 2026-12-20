@@ -94,6 +94,33 @@ def edit(repository, scope, *, version=1, operation="edit", amount=2.75):
                             expected_version=version, operation_id=operation, channel="pro")
 
 
+def test_new_documentary_currency_is_atomic_across_rows_and_artifacts(database, tmp_path):
+    from app.adapters.conversion.canonical_artifacts import LocalCanonicalObjects
+    from app.application.canonical_artifacts import CanonicalArtifactService
+    from app.application.statement_account_export import statement_currency
+
+    repository, scope, content, schema, *_ = database
+    content["ofx_evidence"] = {"version": 1, "capture_revision": 2, "blocks": {
+        "statement-1": {"currencies": ["EUR"], "period": ["2026-04-01", "2026-04-30"]}}}
+    with pytest.raises(AnalysisEditConflictError):
+        enroll(database)
+    unit = statement_currency(content)
+    assert unit == "EUR"
+    for _ in range(2):
+        repository.ingest(scope, content, currency=unit, product="pro", new_analysis=True,
+                          rollout=CanonicalRollout(True, frozenset({scope.organization_id})))
+    service = CanonicalArtifactService(repository, LocalCanonicalObjects(tmp_path / "objects"))
+    for version in (1, 2):
+        if version == 2:
+            edit(repository, scope)
+        raw = service.download(scope, "converted.ofx")
+        assert b"<CURDEF>EUR" in raw and b"<DTEND>20260501000000[-3:BRT]" in raw
+        assert repository.read(scope)["version"] == version
+        with psycopg.connect(DSN) as conn:
+            for table in ("canonical_analyses", "bank_movements"):
+                assert conn.execute(f'SELECT DISTINCT currency FROM "{schema}".{table}').fetchall() == [("EUR",)]
+
+
 def test_canonical_ofx_evidence_survives_review_without_relabelling(database):
     repository, scope, content, schema, *_ = database
     evidence = {"version": 1, "blocks": {"statement-1": {"currencies": ["EUR"]}}}

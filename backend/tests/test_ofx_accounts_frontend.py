@@ -52,6 +52,10 @@ for (const currency of ['USD', 'EUR', 'BRL']) {
   assert.equal(kpis.innerHTML.includes('R$'), currency === 'BRL');
   if (currency !== 'BRL') assert.ok(formatCurrency(-9.9).includes(currency));
 }
+state.analysisSnapshot = {file_type: "pdf", layout_inference_name: "wise_extrato_usd_v1"};
+assert.equal(formatCurrency(9.9), "9,90");
+state.analysisSnapshot = {file_type: "ofx", document_parts: [{statement_account: {ofx_native: true}}]};
+assert.equal(formatCurrency(9.9), "9,90");
 const pdf = {bank_branch: "0017", account_number: "12345-6", block_id: "A", closing_balance: 130};
 state.analysisSnapshot = {document_parts: [{statement_account: pdf, opening_balance: 100, closing_balance: 130}]};
 state.previewRows = [{amount: 60, statement_account: {...pdf, account_review: {

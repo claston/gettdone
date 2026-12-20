@@ -21,18 +21,9 @@ from app.application.parsers.ofx_statements import ofx_instant
 from app.application.parsers.pdf.layout_specific.santander_ocr import SANTANDER_OCR_LAYOUT
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
 from app.application.statement_account_export import account_groups, account_ledger_balance, statement_scopes
+from app.application.statement_currency import CURRENCIES
 from app.application.statement_period_history import statement_period_from_parts
 
-# SIX, ISO 4217 List One, 2026-09-17. Units with defined minor digits.
-# Recognition alone does not validate a posting or permit rounding.
-_CURRENCIES = frozenset("""
-AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF CHE CHF CHW CNY
-COP COU CRC CUP CVE CZK DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GTQ GYD HKD HNL HTG HUF IDR ILS
-INR IRR JMD KES KGS KHR KPW KYD KZT LAK LBP LKR LRD LSL MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR
-MZN NAD NGN NIO NOK NPR NZD PAB PEN PGK PHP PKR PLN QAR RON RSD RUB SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP
-STN SVC SYP SZL THB TJS TMT TOP TRY TTD TWD TZS UAH USD USN UYU UZS VED VES WST XAD XCD XCG YER ZAR ZMW ZWG
-BHD IQD JOD KWD LYD OMR TND BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF CLF UYW
-""".split())
 _LIMITS = {"bank_code": 9, "bank_branch": 22, "account_number": 22, "account_key": 22, "fid": 32, "org": 32}
 _BANK_FIELDS = ("bank_code", "bank_branch", "account_type")
 _CONTROLS = ("opening_balance", "closing_balance", "ledger_asof", "available_balance", "available_asof",
@@ -177,7 +168,7 @@ def _pdf(d, content, part, facts, rows, multiple):
         d.record("ofx_kind", "CCACCTFROM", "layout", "inferred")
     currencies = facts.get("currencies", [])
     if len(currencies) == 1:
-        d.record("currency", currencies[0], header)
+        d.record("currency", currencies[0], facts.get("currency_source", header))
     elif currencies:
         d.blocked.add("currency_conflict")
     elif not multiple:
@@ -188,8 +179,9 @@ def _pdf(d, content, part, facts, rows, multiple):
         d.record("period_start", period["start_date"], "part.period")
         d.record("period_end", period["end_date"], "part.period")
     elif bounds := facts.get("period"):
-        d.record("period_start", bounds[0], header)
-        d.record("period_end", bounds[1], header)
+        source = "reader.period" if facts.get("period_source") == "reader" else header
+        d.record("period_start", bounds[0], source)
+        d.record("period_end", bounds[1], source)
     if zones := facts.get("zones"):
         d.record("start_zone", zones[0], "wise.period")
         d.record("end_zone", zones[1], "wise.period")
@@ -235,7 +227,7 @@ def _identity(d, *, native, multiple):
         d.blocked.add("card_issuer_unconfirmed")
     d.missing.update(k for k in required if d.fields[k].origin not in {"document", "manual"})
     if currency := d.value("currency"):
-        if currency not in _CURRENCIES:
+        if currency not in CURRENCIES:
             d.blocked.add("unknown_currency")
     else:
         d.defaults["currency"] = Evidence("BRL", "default", "statement_currency")
@@ -296,7 +288,7 @@ def _postings(d, rows):
                 valid = rate.is_finite() and rate > 0
             except InvalidOperation:
                 valid = False
-            if not valid or original not in _CURRENCIES:
+            if not valid or original not in CURRENCIES:
                 d.warnings.add("incomplete_original_currency")
 
 

@@ -454,4 +454,5 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
             or santander and controls["closing"] is not None and running != controls["closing"]):
         financial_mismatch(_MESSAGE)
     return VerifiedStatement(rows, kind, opening, running, printed_balance_checks=checks, candidate_rows=len(rows),
+                             document_period=(start.isoformat(), end.isoformat()) if start and end else None,
                              closing_date=end.isoformat() if santander and running == printed_closing else None), tuple(source_pages)
