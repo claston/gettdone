@@ -27,6 +27,8 @@ Testes planejados em `backend/tests/test_bb_document_coverage.py` e nas suítes 
 
 ## Contraprovas
 
+**Adendo v1.1, antes da segunda intervenção.** A sonda com `bb_source()` identificou o mesmo defeito no autoatendimento BB com colunas C/D. Cada página isolada entrega um débito de 20. Juntas, o leitor interrompe a construção das grades no primeiro 999 SALDO e só retorna o débito de julho e a posição 80, considerados seguros. CD-01 a CD-09 também se aplicam a esse leitor posicional compartilhado entre OCR e PDF nativo. Em `test_cash_columns`, exigir dois débitos, posições 80 e 60 nos respectivos blocos, páginas 1 e 2 e revisão sem períodos declarados. Testar continuação, apêndice e linha ambígua. Não mudar a política de C/D nem o tratamento monetário. A inatividade explícita continua coberta em `test_review_recovery_lot.py`.
+
 M1 redistribui linhas entre páginas. M2 divide o rótulo. M3 intercala páginas sem movimentos. M4 repete títulos e rodapés. M5 muda quebras de linha. M6 reúne blocos em uma página. M7 acrescenta movimentos legíveis ou um trecho ambíguo após um fechamento. Confrontar valores esperados independentes com a projeção e ajustar apenas a origem física esperada.
 
 O avaliador deve detectar página perdida, lançamento perdido, repetição perdida, centavo, inversão de sinal, troca do fechamento, término no primeiro saldo e classificação segura indevida. Sem evidência residual, só uma referência externa permite detectar uma exclusão. A conformidade estrutural do OFX não atesta integridade financeira.
