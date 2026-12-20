@@ -203,6 +203,15 @@ def is_bb_cash_ocr(text):
     )
 
 
+def _limit_summary(lines):
+    """A credit-cost schedule has prices and a due date outside the book column."""
+    labels = [upper(line.text) for line in lines]
+    return (any(re.search(r"\bLIMITE\b", label) for label in labels)
+            and any(re.search(r"\b(?:CET|CUSTO EFETIVO TOTAL)\b", label) for label in labels)
+            and not any(re.match(rf"(?:{DATE}\s+|\d{{3}}\s+[A-Z])", label)
+                        or "SALDO ANTERIOR" in label or "BALANCETE" in label for label in labels))
+
+
 def parse_bb_cash_ocr(extraction):
     closing_date = None
     columns = _columns(extraction.pages[0])
@@ -237,7 +246,8 @@ def parse_bb_cash_ocr(extraction):
             # An insert can be blank or institutional. A financial cell
             # without its book date still goes through the ambiguity guard.
             if not any(_MONEY.fullmatch(item.text.strip()) or _PENDING_AMOUNT.fullmatch(item.text.strip())
-                       or re.match(rf"\s*{DATE}\s+.*{NUMBER}", item.text) for item in page.lines):
+                       or re.match(rf"\s*{DATE}\s+.*{NUMBER}", item.text) for item in page.lines) or (
+                    frames and _limit_summary(page.lines)):
                 continue
             fail()
         date_x = median(item.bbox["left"] for item in dates)

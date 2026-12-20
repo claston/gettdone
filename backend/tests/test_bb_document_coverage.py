@@ -321,3 +321,13 @@ def test_cash_columns_continuation_and_ambiguity():
     assert result.parse_metrics["verified_closing_balance"] == 60
     with pytest.raises(InvalidFileContentError):
         parse(first, [(t if t != "20,00 D" else "ilegível", x, y) for t, x, y in second])
+
+
+def test_cash_limit_summary_is_not_a_ledger_or_a_page_exemption():
+    first, second = cash_pages()
+    costs = [("Limite de crédito", .09, .5), ("900,00 C", .87, .5), ("CET ao mês", .09, .55),
+             ("25,00", .87, .55), ("Data de vencimento", .09, .6), ("01/09/2026", .85, .6)]
+    assert parse(first, costs).parse_metrics["export_recommendation"] == "safe_to_export"
+    with pytest.raises(InvalidFileContentError):
+        parse(first, costs + [("144 PIX ENVIADO", .35, .25), ("20,00 D", .75, .25)])
+    assert len(parse(first, second + costs).transactions) == 2

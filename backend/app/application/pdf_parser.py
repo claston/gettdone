@@ -1580,10 +1580,6 @@ def _build_verified_statement_result(statement, pages):
             "verified_opening_balance": float(statement.opening), "verified_closing_balance": float(statement.closing),
             "printed_balance_checks": statement.printed_balance_checks,
         })
-    if statement.validation_failed:
-        statement.rows[0] = replace(statement.rows[0], warnings=list(dict.fromkeys([
-            *statement.rows[0].warnings, "manual_review_recommended", "financial_validation_failed",
-        ])))
     if statement.partial:
         statement.rows[0] = replace(statement.rows[0], warnings=[*statement.rows[0].warnings, "partial_statement"])
     if statement.non_cash_entries:
@@ -1592,6 +1588,10 @@ def _build_verified_statement_result(statement, pages):
         statement.rows[0] = replace(statement.rows[0], warnings=[*statement.rows[0].warnings, "scheduled_transactions_excluded"])
     if statement.opening_ambiguity_reason:
         statement.rows[0] = replace(statement.rows[0], warnings=[*statement.rows[0].warnings, "opening_balance_ambiguous"])
+    if statement.validation_failed:
+        statement.rows[0] = replace(statement.rows[0], warnings=list(dict.fromkeys([
+            *statement.rows[0].warnings, "manual_review_recommended", "financial_validation_failed",
+        ])))
     inferred = f"opening_inferred_from_{statement.opening_inferred_from}" if statement.opening_inferred_from else None
     result = _build_pdf_parse_result(
         parsed_rows=statement.rows, layout=PdfLayoutInference(statement.layout, .99, False),
