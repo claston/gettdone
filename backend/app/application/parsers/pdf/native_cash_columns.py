@@ -14,6 +14,7 @@ from app.application.parsers.pdf.native_unicred_grid import _PDFIUM_LOCK, _read_
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.text_extraction import read_layout_native_pdf_page_texts
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _row, fail, money
+from app.application.pdf_document_segmentation import _statement_identity
 from app.application.source_regions import SourceRegion
 
 BRADESCO_UNIFIED = "bradesco_extrato_unificado_conta_corrente_native_v1"
@@ -216,6 +217,31 @@ def _history_boundary(first, second):
     return (first.top + first.bottom + second.top + second.bottom) / 4
 
 
+def _last_history_bottom(characters, history, reference, anchor):
+    """Follow aligned continuation lines until a footer or a break in the text."""
+    height = anchor.top - anchor.bottom
+    previous = (anchor.top + anchor.bottom) / 2
+    lines = []
+    for char in sorted(characters, key=lambda c: -c.bottom):
+        if char.text.isspace() or (char.top + char.bottom) / 2 >= previous - height / 2:
+            continue
+        if not lines or abs(lines[-1][0].bottom - char.bottom) > 2:
+            lines.append([])
+        lines[-1].append(char)
+    for line in lines:
+        center = (line[0].top + line[0].bottom) / 2
+        if previous - center > 4 * height:
+            break
+        text = upper("".join(c.text for c in sorted(line, key=lambda c: c.left)))
+        if text.startswith(("ATENDIMENTO", "CENTRALDE", "SAC", "OUVIDORIA", "FOLHA", "PAGINA",
+                            "OSDADOSACIMA", "ACESSE", "CONHECA", "FALECONOSCO", "BRADESCO")):
+            break
+        if abs(min(c.left for c in line) - history.left) > height or max(c.right for c in line) >= reference.left:
+            _fail()
+        previous = center
+    return max(0, previous - height / 2)
+
+
 def _brl_columns(tp, columns, santander):
     _, _, reference, credit, debit, balance = columns
     # Restrict the unit to the posting headers, never the available balance.
@@ -280,7 +306,13 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 text = "".join(chr(pdfium.raw.FPDFText_GetUnicode(tp, i)) for i in range(tp.count_chars()))
                 source_pages.append(text)
                 normalized = upper(text)
-                accounts.update(re.findall(r"AGENCIA:\s*(\d{3,5})\s+CONTA:\s*([\d.-]+)", normalized))
+                if kind == BRADESCO_MONTHLY:
+                    identity = _statement_identity(text) or _statement_identity(page_texts[page_index])
+                    if identity:
+                        agency, account, _ = identity.split("|")
+                        accounts.add((agency, account.replace(".", "")))
+                else:
+                    accounts.update(re.findall(r"AGENCIA:\s*(\d{3,5})\s+CONTA:\s*([\d.-]+)", normalized))
                 if len(accounts) > 1:
                     _fail()
                 latest_boxes = _boxes(tp, text, re.compile(r"[ÚUuú]ltimos\s+Lan[cç]amentos", re.I)) if kind == BRADESCO_MONTHLY else []
@@ -296,8 +328,13 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 if finished:
                     if columns is not None and (kind != BRADESCO_MONTHLY or _section == "recent_only"):
                         _fail()
-                    if _section == "recent_only" and (_DATE.search(text) and _MONEY.search(text)):
-                        _fail()
+                    if recent_section and previous_columns:
+                        # A total ends the date group. Even an undated, headerless
+                        # sheet can still contain amounts in the posting columns.
+                        _, _, ref, _, debit, balance = previous_columns
+                        if any(ref.right < box.left and (box.left+box.right)/2 < (debit.right+balance.left)/2
+                               for box in _cash_boxes(tp, text)):
+                            _fail()
                     continue
                 cutoff = max((box.top for box in latest_boxes), default=0) if not recent_section and not inherited_kind else 0
                 if cutoff and columns is not None and columns[0].top < cutoff:
@@ -400,6 +437,8 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         if not santander and current is None and kind != BRADESCO_MONTHLY:
                             _fail()
                         opening_date = start-timedelta(days=1) if santander else current
+                        dates = [box for box in dates if box.bottom < anchor.bottom-2]
+                        current = None
                         if start and opening_date is not None and opening_date >= start and not recent_section:
                             _fail()
                         continue
@@ -450,7 +489,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     if _section == "recent_only":
                         top = _history_boundary(groups[index-1][0], anchor) if index else header_bottom-1
                         bottom = (_history_boundary(anchor, groups[index+1][0]) if index+1 < len(groups)
-                                  else max(0, anchor.bottom-12))
+                                  else _last_history_bottom(characters, history, reference, anchor))
                     elif kind == BRADESCO_MONTHLY:
                         # Preserve the source regions of existing monthly statements.
                         top = (groups[index-1][0].bottom+anchor.bottom)/2 if index else header_bottom-1
