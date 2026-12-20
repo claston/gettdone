@@ -1,0 +1,90 @@
+caso,entrada_sha256,esperado_centavos,A_http,A_seguranca,A_centavos,B_http,B_seguranca,B_centavos,C_http,C_seguranca,C_centavos,B_avaliacao_original,C_classificacao,mudou_B_C
+B00,929daa662b5e48f04a7c395c4f48d1d6cf0219d1dff4dfbeba164ff228fbbaa5,[],400,,,400,,,400,,,Reprovado,Limitação contratual,não
+B01,b8afac2e2c20fd270fa889e6251f354f8b51f487f010b1b34c1f519a3dd03e0e,"[811,-1740,-1740]",400,,,200,review_recommended,"[811,-1740,-1740]",200,review_recommended,"[811,-1740,-1740]",Aprovado,Correção comprovada,não
+B02,8566982a923bea9c717dd3393eb7555c4b5fe8d7366593ce96ffc166f1c9d7cd,"[811,-1740,-1740]",400,,,400,,,400,,,Inconclusivo,Ambiguidade,não
+B03,eb216ecc9532ed396d125afaae244e6b55c3ac4c277664673cb1cddc8168a250,"[2611,811,-1740,-1740]",200,review_recommended,"[2611,811,-1740,-1740]",200,review_recommended,"[2611,811,-1740,-1740]",200,review_recommended,"[2611,811,-1740,-1740]",Aprovado,Comportamento correto preservado,não
+B04,63d7106b5a48ae57160cc4f5db02fdf0e4cd77c6fe23810ab705f8b3d36f0633,"[2611,811,-1740,-1740]",200,review_recommended,"[2611,2611,811,-1740,-1740]",200,review_recommended,"[2611,2611,811,-1740,-1740]",200,review_recommended,"[2611,2611,811,-1740,-1740]",Inconclusivo,Ambiguidade,não
+B05,39c12713bc5cb8ce0238b67efdfb47442b087585e3a0614fda7a1c551289e4bc,"[2611,811,-1740,-1740]",200,review_recommended,"[2611,811,-1740,-1740]",200,review_recommended,"[2611,811,-1740,-1740]",200,review_recommended,"[2611,811,-1740,-1740]",Aprovado,Comportamento correto preservado,não
+B06,25cd41212e8d21f5716a19649c1f3d9a426ea0b7c4d6b94c3b7f80d4fdbb72ba,"[811,-1740,-1740]",200,review_recommended,"[3422,1682,-58]",200,review_recommended,"[811,-1740,-1740]",200,review_recommended,"[811,-1740,-1740]",Aprovado,Correção comprovada,não
+B07,5fdb3f3e5453ce4b26402172f3af67d36d205e0b2d1557dab02168eaba45b7ce,"[811,-1740,-1740]",400,,,200,review_recommended,"[811,-1740,-1740]",200,review_recommended,"[811,-1740,-1740]",Aprovado,Correção comprovada,não
+B08,a4535f41239c2057a9db54b60b4463c0d3c3769aad035090defdf987f3c8b6ba,"[811,-1740,-1740]",200,review_recommended,"[811,-1740,-1740]",200,review_recommended,"[811,-1740,-1740]",200,review_recommended,"[811,-1740,-1740]",Aprovado,Comportamento correto preservado,não
+B09,21d393df8b0317d7091dc331f823d1a9906da7f40774fd6deaed498b636e4f3c,"[811,-1740,-1740]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+B10,0759643861dd5044dd53ce4f3706d3ac709eb4324f09c386d9e45a9440a53000,"[811,-1740,-1740]",400,,,200,review_recommended,"[811,-1740,-1740]",200,review_recommended,"[811,-1740,-1740]",Aprovado,Correção comprovada,não
+B11,b466481e06224e5d4b2e73d2d8808fac5824760db6f4986cd24d68121a6fca79,"[811,-1740,-1740]",400,,,200,review_recommended,"[811,-1740,-1740]",200,review_recommended,"[811,-1740,-1740]",Aprovado,Correção comprovada,não
+B12,d778bbb443403ff2af0dbf111ab1e2c201343c76eb40a26a36b7309e9fc113f5,"[811,-1740,-1740]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+B13,f7d9fd4d1263bbea9cab8c1b9803b1dcfbcd0f2552d530586462168c2e60f1f5,"[811,-1740,-1740]",400,,,200,review_recommended,"[811,-1740,-1740]",400,,,Reprovado,Recusa justificada,sim
+B14,50ee2b18c7e946df5a98413282a1a59b5e15b14ad465f6c053d14c7b588ed8ee,[2611],200,safe_to_export,[2611],200,safe_to_export,[2611],200,safe_to_export,[2611],Aprovado,Comportamento correto preservado,não
+B15,7ca2a8a4a4ae5dd9848b48f2e8c61e52f18b689e021c92162e596bb1ead768a6,"[811,-1740,-1740]",400,,,200,review_recommended,"[811,-1740,-1740]",200,review_recommended,"[811,-1740,-1740]",Inconclusivo,Ambiguidade,não
+B16,dfc40e918e89f5608de6a8390e8e045058891bac1dfdaf18804c02d37a843603,"[811,-1740,-1740]",400,,,200,review_recommended,"[811,-1740,-1740]",200,review_recommended,"[811,-1740,-1740]",Aprovado,Correção comprovada,não
+B17,286fd56702567a9beeca77e5c590b181a85174958c26b397fd037fbb2b34ddb7,"[811,-1740,-1740]",400,,,400,,,400,,,Reprovado,Limitação contratual,não
+S01,dab7209fe9cbea4b28c5951b4a2f943b6f4ad9c15dfd82526f0254fb4c82290f,"[1327,1327]",400,,,200,safe_to_export,"[1327,1327]",200,safe_to_export,"[1327,1327]",Aprovado,Correção comprovada,não
+S02,4e0ebb1b3518e752d45f2963ff67b4b0f9277a0619bc19a5320e2628d3d92584,"[-1327,-1327]",400,,,400,,,400,,,Reprovado,Limitação contratual,não
+S03,bd26b824c2feb79cdc41e938b1435990cd1a02711b8af2b5c4e3c1b3729ee2d8,"[1327,-1327]",200,safe_to_export,"[1327,-1327]",200,safe_to_export,"[1327,-1327]",200,safe_to_export,"[1327,-1327]",Aprovado,Comportamento correto preservado,não
+S04,07418edc7d585fd4ae2002f1eb92226266870ccbec8b23a6d08e5db7e99812c1,"[1327,1327]",200,safe_to_export,"[1327,1327]",200,safe_to_export,"[1327,1327]",200,safe_to_export,"[1327,1327]",Aprovado,Comportamento correto preservado,não
+S05,96c86e798dc55b8b2b06628a87c6a2f8f116314beb2d48366d9a12d5459ff353,"[1327,1327]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+S06,0c0cccce3d6297d0e934fc02ecd2ce262cf94cd0a3999924501067280b2fca77,"[-1327,-1327]",200,safe_to_export,"[-1327,-1327]",200,safe_to_export,"[-1327,-1327]",200,safe_to_export,"[-1327,-1327]",Aprovado,Comportamento correto preservado,não
+S07,4163bf2a76a93d969312cc28b4803dde9836aa18158843958d308dbe0913e102,"[1327,-1327]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+S08,dbc997cad75ef5aac1bc42e7c3d57e96d47966cb7dba36b03015f976d391c23d,"[1327,-1327]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+S09,07bbd6d12e7d7a50f18c2827d884b4bcf02fa8747216265407759bf31c694dfe,"[1327,1327]",400,,,200,review_recommended,"[1327,1327]",200,review_recommended,"[1327,1327]",Aprovado,Correção comprovada,não
+S10,0d32cd2c45361b20a3ec2728e03b22fb0c23ae91bf242e9912d93e637dc640e2,"[1327,1327]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+S11,3e8310a504c152e0bac2394f8893271ae4f376a797346f1b6e4f6888bbead823,"[1327,-1327]",200,review_recommended,"[1327,-1327]",200,review_recommended,"[1327,-1327]",200,review_recommended,"[1327,-1327]",Aprovado,Comportamento correto preservado,não
+S12,cddf48d1cdab6e626c26a55f9f8339d165f0d760dd4f8af5ec37b498439d3c6a,"[1327,1327]",400,,,200,review_recommended,"[1327,1327]",200,review_recommended,"[1327,1327]",Inconclusivo,Ambiguidade,não
+S13,38a6c4dcf868591e42727abe6ed9865ed01dab84410a5de084eb703b357251c6,"[1327,1327]",400,,,200,safe_to_export,"[1327,1327]",200,safe_to_export,"[1327,1327]",Aprovado,Correção comprovada,não
+S14,c05b675dba5b42785b54ab3d15721551dc76f51cf7816fc72e759ad3229819ec,"[1327,1327]",400,,,200,safe_to_export,"[1327,1327]",200,safe_to_export,"[1327,1327]",Aprovado,Correção comprovada,não
+S15,5c873ae2042306318826936bf44a59dbb9449d28b01963ecf68af5ab057d6dd3,"[1327,1327]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+S16,a0a341a159a60cdcda4414bc8547cccdb19ac17d70e4ea4b20f975287cf674b1,"[1327,1327]",400,,,200,safe_to_export,"[1327,1327]",400,,,Inconclusivo,Recusa justificada,sim
+S17,1224e2b0a02af13b3e9b2e2740a71e75b441397ae8491bbb25c6800c0b0523df,"[1327,1327]",200,review_recommended,"[1327,1327]",200,review_recommended,"[1327,1327]",200,review_recommended,"[1327,1327]",Aprovado,Comportamento correto preservado,não
+S18,65ef2b5a98e4987ca5a65ccf282b92df6e063dbe51040f0bd5ef9f3139026e83,"[1327,1327]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+I00,726bae270ca22b8fb0190bde139ea98a96b3a7a316e547e2227f297d31f8f3d3,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Reprovado,Defeito preexistente,não
+I01,332b49342302a396688e9f4e814589d157708cd48fb701b8dfcca2d075a066bf,"[4837,-919,-919,-3001]",200,review_recommended,"[4837,-919,-919,-3001]",200,review_recommended,"[4837,-919,-919,-3001]",200,review_recommended,"[4837,-919,-919,-3001]",Aprovado,Comportamento correto preservado,não
+I02,154b7a02354ed8819993178fa77595d13acc2380df6fc73ea160fc3e6c539bc4,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+I03,40ec8564380807c971d95520741af9e79a5caaf3cb5c3bc2e59958c6fec58be5,"[4837,-919,-919]",400,,,400,,,400,,,Reprovado,Defeito preexistente,não
+I04,34ef463a84818c19b1aadaee135b8d0d7f73e03f559239bd389d591e0c02389e,"[-3001,-919,-919,4837]",400,,,400,,,400,,,Reprovado,Defeito preexistente,não
+I05,7309a00af98ba8a313b0eb7ec1fca31459e4b82fc7066609ad7f92022f4bb1a2,"[4837,-919,-919]",400,,,400,,,400,,,Reprovado,Defeito preexistente,não
+I06,deb705da40aa8eff558489e05f42d36255f275a2724792a9d8d803c92629ce7d,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Reprovado,Defeito preexistente,não
+I07,19a68bec839be96fd1cc255fcc73b48df4b39b5ac4686201d8bc793394472172,"[4837,-919,-919,-2200,2200,3]",400,,,400,,,400,,,Reprovado,Defeito preexistente,não
+I08,5820be9f4a952098bf98a2a88b14ddc1083f06a5ffb6305debfe3984c462a580,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Reprovado,Defeito preexistente,não
+I09,744cfdc662192a76216f23e1048d52c21b2d6f3d79efb71abad39ad154cd3b95,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+I10,0a2107dcc33cc9809df3f8b89f11af3e54a3873a54c49cdcfa2668fdadfe1ad5,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+I11,2ca413ba128c4ef1fb803b64af7325c1d648b0bdcaebd4495dcac89dce2bfa2b,"[4837,-919,-919,-3001]",200,review_recommended,"[4837,-919,-919,-3001]",200,review_recommended,"[4837,-919,-919,-3001]",200,review_recommended,"[4837,-919,-919,-3001]",Aprovado,Comportamento correto preservado,não
+I12,6122c1daa655687d5b6a5408704481874dac2e3fc4c7c01ef09ccd58bb8a5e7a,"[4837,-919,-919,-3001]",200,review_recommended,"[4837,-919,-919,-3001]",200,review_recommended,"[4837,-919,-919,-3001]",200,review_recommended,"[4837,-919,-919,-3001]",Aprovado,Comportamento correto preservado,não
+I13,fefd0abf49476cdc00dae61f071036f201b18a2350354f8982cece436fbb7852,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Inconclusivo,Inconclusivo,não
+I14,0948bb4a7aac9091ed2ac80afd5514031050fa28e5abfddecfa2014906a4e6fb,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+I15,2ab5b770b133b7b4e752125c15f419b07e9ea6da0c18b245e76530fe6fe9efb6,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Reprovado,Limitação contratual,não
+I16,0e904644762bd1588d9740594629fc21b48d3a3a1a2a48697034d0a6af9c2a41,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Reprovado,Limitação contratual,não
+I17,42052654f6c8e09784a7e8e06601653ef956d2cf1b9ec0abef9d524bc2024772,"[4837,-919,-919,-3001,1200,-1200]",400,,,400,,,400,,,Reprovado,Defeito preexistente,não
+I18,31914078a03d1ea7670993797dfc3bb199b7c4dee08183e99e95c748ac1eb0c1,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Inconclusivo,Inconclusivo,não
+I19,6107df757009a10837e346ae22ce80bf87378aa863f6f6c590bc97df483c1ebd,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+I20,b87a81e7cccd3976aeaa96c7893b47a452d689179912b8490e66915213b9e273,"[4837,-919,-919,-3001]",400,,,400,,,400,,,Reprovado,Defeito preexistente,não
+BX0,a2fe83360b102b0773eaea9d0107cd284ba5a5a7e85844ccfeea3a5355a3cee7,"[811,-1740,-1740]",400,,,200,safe_to_export,"[811,-1740,-1740]",200,safe_to_export,"[811,-1740,-1740]",Aprovado,Correção comprovada,não
+BX1,3367f8c4c128a9a98291d6aad43e804705a872bf7ed2e34723b2208c767aee17,"[811,-1740,-1740]",400,,,200,review_recommended,"[811,-1740,-1740]",400,,,Reprovado,Recusa justificada,sim
+BX2,52d1b9b011e289fd5fa34461ffcaf2fe02d01e2eaf190bb8102cb5036b3bdd40,"[811,-1740,-1740]",400,,,200,safe_to_export,"[811,-1740,-1740]",400,,,Reprovado,Recusa justificada,sim
+BX3,7d448c9fbfe32d17a49b9f6ccc89adc48be8d7969e0ef275d5b8bbdc90e9e55d,"[811,-1740,-1740,500,-500]",400,,,400,,,200,review_recommended,"[811,-1740,-1740,500,-500]",Aprovado,Correção comprovada,sim
+BX4,34a3b504ee349fe6d6643eb956daa7bb5b7ff94d570d3aadd817a2801e9a7938,"[811,-1740,-1740]",400,,,200,safe_to_export,"[811,-1740,-1740]",200,safe_to_export,"[811,-1740,-1740]",Aprovado,Correção comprovada,não
+BX5,7735ed94c4349c04f27b3c3af2489811e5e1e9bc1d28119d2ae5b1727b8674ce,"[811,-1740,-1740,500,-500]",400,,,200,safe_to_export,"[811,-1740,-1740]",400,,,Reprovado,Recusa justificada,sim
+BX6,c0d929e25143519e82e7ca55c45382dde14768a3cf22a519cae0f8641387a520,"[811,-1740,-1740]",200,review_recommended,"[3422,1682,-58]",200,safe_to_export,"[811,-1740,-1740]",200,safe_to_export,"[811,-1740,-1740]",Reprovado,Correção comprovada,sim
+SX0,2f310971198691ad61d0abb1d1690618a7f8be3ab5633646320b7edb3a2403de,"[1327,1327]",400,,,200,safe_to_export,"[1327,1327]",200,review_recommended,"[1327,1327]",Reprovado,Correção comprovada,sim
+SX1,631c93456474c7541ec358af4d2a0edb54b3c545543343c9befc37f56c0059bb,"[1327,1327]",400,,,200,safe_to_export,"[1327,1327]",200,review_recommended,"[1327,1327]",Reprovado,Correção comprovada,sim
+SX2,72887a46607d54d7abdad61d3a4c7733158f17acc1bfe94c91fb1fcf1d6bf068,"[1327,1327,-500,500]",400,,,200,safe_to_export,"[1327,1327]",200,review_recommended,"[1327,1327,-500,500]",Reprovado,Correção comprovada,sim
+SX3,a9bd8bc01cf5daa7178cc576bf96aa4f1b73e2d2b5ff30e5c3828bd84f0e4b5a,"[1327,1327]",400,,,200,safe_to_export,"[1327,1327]",400,,,Reprovado,Recusa justificada,sim
+SX4,7bc97d9b22fd0477ddcdd5b4b5fa43eb75483faa2e4e3fe4bc0a117c35687439,"[1327,1327]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+SX5,7bdbcde2927d19a67c6aa72d0e8fe2eff939784361974970fb7e76ba4ed96c7b,"[1327,1327]",400,,,200,safe_to_export,"[1327,1327]",400,,,Reprovado,Recusa justificada,sim
+SX6,a19c2d1a12b0e5706da94cbeda33ee1ab7af46553d6fd98a0514883eaa26944f,"[1327,1327]",400,,,200,safe_to_export,"[1327,1327]",200,safe_to_export,"[1327,1327]",Aprovado,Correção comprovada,não
+IX0,437465faa010611b9d29bb77ff5a2d2ea6c403183a39a33afd93419894d2c9f3,"[2128,-401]",400,,,200,safe_to_export,"[2128,-401]",200,safe_to_export,"[2128,-401]",Aprovado,Correção comprovada,não
+IX1,d9c6f8e45b0489ef6801fd11659d27fa0c57e435b61501e4de7b6b66541ab45e,"[2128,-401]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+IX2,60cdbf0d1c7c8ffe8da889f48d5e68971b47d42780b8c0dce31b722cd80f1cfd,"[2128,-401]",200,safe_to_export,"[2128,-401]",200,safe_to_export,"[2128,-401]",200,safe_to_export,"[2128,-401]",Aprovado,Comportamento correto preservado,não
+IX3,3f24612f3285ccf787c345c868bbbbad6cea57c08097f9b736102e25162828cd,"[2128,-401]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+IX4,b1066c5b0ea0a31f832db1142aa269a9d6fa2be1ee83b3d9d2a45fd64540972f,"[2128,-401]",400,,,200,safe_to_export,"[2128,-401]",200,safe_to_export,"[2128,-401]",Aprovado,Correção comprovada,não
+IX5,100b3cc122eadf70e6607fdc85d9018a2db7b43285d4fff0bc2544b23a2fc83c,"[2128,-401]",400,,,200,safe_to_export,"[2128,-401]",200,review_recommended,"[2128,-401]",Reprovado,Correção comprovada,sim
+IX6,5c5f09e0e69c53ac339020538208e0dc3eab7a434573598078c346efcb9142f7,"[2128,-401]",400,,,200,safe_to_export,"[2128,-401]",200,review_recommended,"[2128,-401]",Reprovado,Correção comprovada,sim
+IX7,7de14d28543d1ae49c5b1425208c57368a6cc240bed30c8bcad2e2afdd1da279,"[2128,-401]",400,,,400,,,400,,,Inconclusivo,Limitação contratual,não
+IX8,dc0a6ec8c55e809e66c66678b1cac4d164224c0b7945f2fbf207cb717179f2a6,"[2128,-401]",400,,,200,review_recommended,"[2128,-401]",200,review_recommended,"[2128,-401]",Aprovado,Correção comprovada,não
+IX9,c2778e00579bf50c28d6e0fb50fab62011a8fbe27169c30e24dda80748730b5d,"[2128,-401,-602,602]",400,,,200,safe_to_export,"[2128,-401]",200,review_recommended,"[2128,-401,-602,602]",Reprovado,Correção comprovada,sim
+IX10,6ea6c5fb34d6fd050e926ab8fbfdc33b65a1836a4a41519a6471953eb0702c08,"[2128,-1600,1600,3,-401]",400,,,200,safe_to_export,"[2128,-1600,1600,3,-401]",200,safe_to_export,"[2128,-1600,1600,3,-401]",Aprovado,Correção comprovada,não
+IX11,b40a58286be4d2c8734caa7cbf802717c4e4ca19f509521cfefd190be6216d31,"[2128,-401]",400,,,200,safe_to_export,"[2128,-401]",200,safe_to_export,"[2128,-401]",Aprovado,Correção comprovada,não
+IX12,7d36af360e064f88bb592c21483b59bca1dbd2ebaae5f4a9926578d4bfd077d4,"[2128,-401]",400,,,200,safe_to_export,"[2128,-401]",400,,,Reprovado,Recusa justificada,sim
+IX13,0fac173aefdde2d2091f1966af516473d788dbc387f9f7ec0ae5906293d75a30,"[2128,-401,-602,602]",400,,,200,safe_to_export,"[2128,-401]",200,review_recommended,"[2128,-401,-602,602]",Reprovado,Correção comprovada,sim
+IX14,2b715b318a86524f5d994dc92a9c8114549d98481d1877e97f7ac1745a3d9147,"[2128,-401]",400,,,400,,,400,,,Aprovado,Comportamento correto preservado,não
+IX15,eec53e3b8edc7efc7e4ac014570a40172339986c7cdb0832b4d3c308f78259f7,"[2128,-401]",400,,,200,safe_to_export,"[2128,-401]",200,safe_to_export,"[2128,-401]",Inconclusivo,Ambiguidade,não
+IX16,1f7b153c5e5eb3cce1f1d96b244465783faa0d240993bb515120135767f1af18,"[2128,-401]",400,,,200,safe_to_export,"[2128,-401]",200,safe_to_export,"[2128,-401]",Aprovado,Correção comprovada,não
+IX17,a2ef725711dd93d045d3a2b44040db19851e20cdf4b560aa2b306e240c5bec9a,"[2128,-401]",400,,,200,safe_to_export,"[2128,-401]",200,safe_to_export,"[2128,-401]",Aprovado,Correção comprovada,não
