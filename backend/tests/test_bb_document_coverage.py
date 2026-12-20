@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 
 from app.application import pdf_parser
 from app.application.errors import InvalidFileContentError
+from tests.fixtures.recovery_acceptance import grid_pdf
 from tests.ocr_conversion_http_helpers import configure_ocr, public_client, worker_case
 from tests.ofx_qualification import inspect_profile, snapshot_difference
 from tests.ofx_response_helpers import response_tree
@@ -17,6 +18,7 @@ from tests.test_oct20_followup_ocr import ocr
 from tests.test_ofx_accounts import analyze as reimport
 from tests.test_ofx_accounts import fields
 from tests.test_postdeploy_ocr_columns import bb_signed
+from tests.test_recovery_case_ocr import bb_source
 from tests.test_statement_review_parity import convert
 
 FIRST = [(line.text, line.bbox["left"], line.bbox["top"]) for line in bb_signed().pages[0].lines]
@@ -287,3 +289,35 @@ def test_source_mutation_is_detected_by_printed_checks(token):
     assert len(result.transactions) == 4
     assert result.parse_metrics["statement_validation_failed"] == 1
     assert result.parse_metrics["export_recommendation"] == "review_recommended"
+
+
+def cash_pages():
+    first = [(line.text, line.bbox["left"], line.bbox["top"]) for line in bb_source().pages[0].lines]
+    following = {"30/06/2026": "31/07/2026", "01/07/2026": "01/08/2026", "31/07/2026": "31/08/2026",
+                 "100,00 C": "80,00 C", "80,00 C": "60,00 C", "123.001": "123.002"}
+    return first, [(following.get(t, t), x, y) for t, x, y in first]
+
+
+@pytest.mark.parametrize("mode", ["ocr", "native"])
+def test_cash_columns(mode, monkeypatch, tmp_path):
+    monkeypatch.setenv("TEXTRACT_ENABLED", "false")
+    monkeypatch.setenv("PDF_OCR_ENABLED", "false")
+    pages = cash_pages()
+    raw = grid_pdf(pages) if mode == "native" else configure_ocr(monkeypatch, ocr(pages))
+    data, path = convert(tmp_path, raw)
+    assert [(row.date, row.amount, row.source_page) for row in data.report_transactions] == [
+        ("2026-07-01", -20, 1), ("2026-08-01", -20, 2)]
+    assert data.pdf_processing_metrics["export_recommendation"] == "review_recommended"
+    text = path.read_text(encoding="cp1252")
+    assert fields(text, "BALAMT") == ["80.00", "60.00"]
+    assert [value[:8] for value in fields(text, "DTASOF")] == ["20260731", "20260831"]
+
+
+def test_cash_columns_continuation_and_ambiguity():
+    first, second = cash_pages()
+    assert parse(first, AD).parse_metrics["export_recommendation"] == "safe_to_export"
+    result = parse(first, [], second[8:])
+    assert [r.amount for r in result.transactions] == [-20, -20]
+    assert result.parse_metrics["verified_closing_balance"] == 60
+    with pytest.raises(InvalidFileContentError):
+        parse(first, [(t if t != "20,00 D" else "ilegível", x, y) for t, x, y in second])

@@ -1580,6 +1580,10 @@ def _build_verified_statement_result(statement, pages):
             "verified_opening_balance": float(statement.opening), "verified_closing_balance": float(statement.closing),
             "printed_balance_checks": statement.printed_balance_checks,
         })
+    if statement.validation_failed:
+        statement.rows[0] = replace(statement.rows[0], warnings=list(dict.fromkeys([
+            *statement.rows[0].warnings, "manual_review_recommended", "financial_validation_failed",
+        ])))
     if statement.partial:
         statement.rows[0] = replace(statement.rows[0], warnings=[*statement.rows[0].warnings, "partial_statement"])
     if statement.non_cash_entries:

@@ -46,10 +46,6 @@ def _ledger_cells(page, columns):
 def _block(rows, opening, closing, closing_date, checks, mismatch):
     if not rows:
         fail(MESSAGE)
-    if mismatch:
-        rows[0] = replace(rows[0], warnings=list(dict.fromkeys([
-            *rows[0].warnings, "manual_review_recommended", "financial_validation_failed",
-        ])))
     bounds_unavailable = opening is None or closing is None
     if bounds_unavailable:
         rows[0] = replace(rows[0], warnings=list(dict.fromkeys([

@@ -11,6 +11,7 @@ from app.application.parsers.pdf.bb_cash_controls import is_pending_deposit
 from app.application.parsers.pdf.followup_ocr import _headers, _source
 from app.application.parsers.pdf.page_financial_fragments import preceding_page_amounts
 from app.application.parsers.pdf.row_geometry import local_row_slopes, nearest_row, row_slope
+from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money, optional_control_day
 
@@ -233,6 +234,11 @@ def parse_bb_cash_ocr(extraction):
                     joined_movement_dates[page.page_number, item.id] = match[2]
         dates.sort(key=lambda item: item.bbox['top'])
         if not dates:
+            # An insert can be blank or institutional. A financial cell
+            # without its book date still goes through the ambiguity guard.
+            if not any(_MONEY.fullmatch(item.text.strip()) or _PENDING_AMOUNT.fullmatch(item.text.strip())
+                       or re.match(rf"\s*{DATE}\s+.*{NUMBER}", item.text) for item in page.lines):
+                continue
             fail()
         date_x = median(item.bbox["left"] for item in dates)
         if first_date_x is None:
@@ -281,11 +287,6 @@ def parse_bb_cash_ocr(extraction):
         financial = [item for item in lines if item.bbox["left"] > financial_left
                      and (_MONEY.fullmatch(item.text.strip()) or _PENDING_AMOUNT.fullmatch(item.text.strip()))]
         frames.append((page, columns, dates, lines, slope, financial))
-        if any((re.fullmatch(r"(?:0{5})?999SALDO", upper(item.text).replace(" ", ""))
-                or upper(item.text).replace(" ", "") == "SALDO"
-                and columns["HISTORICO"] - .02 <= item.bbox["left"] < columns["DOCUMENTO"] - .07
-                and any(abs(item.bbox["top"] - anchor.bbox["top"]) < .006 for anchor in dates)) for item in lines):
-            break
     amount_cells = [(page.page_number + item.bbox["top"], page, item)
                     for page, columns, _, _, _, financial in frames for item in financial
                     if item.id.endswith(":amount") or not item.id.endswith(":balance")
@@ -296,6 +297,19 @@ def parse_bb_cash_ocr(extraction):
         [(page.page_number + item.bbox["top"], page, item) for page, _, _, lines, _, _ in frames for item in lines])
     rows, opening, running, closing, checks = [], None, None, None, 0
     non_cash = 0
+    blocks = []
+    mismatch = continued = False
+    partial = validate_statement_completeness(["\n".join(line.text for line in page.lines) for page in extraction.pages])
+
+    def finish_block():
+        incomplete = partial or (closing is None and (continued or bool(blocks)))
+        if (not rows or closing is None and not incomplete or not checks
+                or any(a.transaction.date > b.transaction.date for a, b in zip(rows, rows[1:]))):
+            fail()
+        return VerifiedStatement(rows, LAYOUT, opening, closing, printed_balance_checks=checks, non_cash_entries=non_cash,
+                                 partial=incomplete, balance_bounds_unavailable=incomplete, balances_are_printed=True,
+                                 closing_date=closing_date, validation_failed=mismatch)
+
     for page, columns, dates, lines, slope, financial in frames:
         slopes = page_slopes.get(page.page_number)
 
@@ -307,8 +321,6 @@ def parse_bb_cash_ocr(extraction):
             nearest = min(dates, key=lambda anchor: abs(anchor.bbox["top"]-item.bbox["top"]))
             return (item.bbox["top"] - slopes[nearest.id]*(item.bbox["left"]-nearest.bbox["left"])
                     if slopes and nearest is not None else item.bbox["top"])
-        if closing is not None:
-            break
         outgoing = {item.amount.id for item in fragments if item.origin_page.page_number == page.page_number}
         incoming = [item for item in fragments if item.target_page.page_number == page.page_number]
         lines = [item for item in lines if item.id not in outgoing]
@@ -317,7 +329,7 @@ def parse_bb_cash_ocr(extraction):
         for fragment in incoming:
             financial.append(fragment.amount)
             assigned[fragment.amount.id] = fragment.anchor
-        if rows and dates[0].bbox["top"] < .15:
+        if rows and closing is None and dates[0].bbox["top"] < .15:
             first_y = dates[0].bbox["top"]
             continuation = [line for line in lines if columns["HISTORICO"]-.02 <= line.bbox["left"] < columns["DOCUMENTO"]-.07
                             and first_y-.05 <= line.bbox["top"] < first_y-.006]
@@ -423,10 +435,16 @@ def parse_bb_cash_ocr(extraction):
                 if balances:
                     if value(balances[0]) != running:
                         financial_mismatch("O saldo impresso junto ao depósito pendente BB diverge do caixa disponível.")
+                        mismatch = True
                     checks += 1
                 non_cash += 1
                 continue
             if "SALDO ANTERIOR" in label:
+                if rows and closing is not None:
+                    blocks.append((finish_block(), None))
+                    rows, checks, non_cash = [], 0, 0
+                    opening = closing = closing_date = None
+                    mismatch = continued = False
                 if (rows or opening is not None or not re.fullmatch(r"(?:\d+\s+)?SALDO ANTERIOR", label)
                         or not values or len(amounts) > 1 or len(balances) > 1):
                     fail()
@@ -442,10 +460,14 @@ def parse_bb_cash_ocr(extraction):
                 closing_date = optional_control_day(anchor.text)
                 if running != closing:
                     financial_mismatch("Os valores do Banco do Brasil não fecham com o saldo impresso. Confira o documento original.")
+                    mismatch = True
                 checks += 1
-                break
+                continue
             if opening is None or len(amounts) != 1 or len(balances) > 1 or not history:
                 fail()
+            if closing is not None:
+                continued = True
+                closing = closing_date = None
             amount = value(amounts[0])
             running += amount
             unreadable_balance_sign = bool(
@@ -466,6 +488,7 @@ def parse_bb_cash_ocr(extraction):
             if balance is not None:
                 if balance != running:
                     financial_mismatch("Os valores do Banco do Brasil não fecham com o saldo impresso. Confira o documento original.")
+                    mismatch = True
                 checks += 1
             refs = [
                 item
@@ -509,12 +532,8 @@ def parse_bb_cash_ocr(extraction):
             if any((page.page_number, item.id) in separator_repairs for item in values):
                 row = replace(row, warnings=[*row.warnings, "manual_review_recommended", "ocr_decimal_separator_recovered"])
             rows.append(row)
-    from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
-
-    partial = validate_statement_completeness(["\n".join(line.text for line in page.lines) for page in extraction.pages])
-    if (not rows or closing is None and not partial or not checks
-            or any(a.transaction.date > b.transaction.date for a, b in zip(rows, rows[1:]))):
-        fail()
-    return VerifiedStatement(rows, LAYOUT, opening, closing, printed_balance_checks=checks, non_cash_entries=non_cash,
-                             partial=partial, balance_bounds_unavailable=partial, balances_are_printed=True,
-                             closing_date=closing_date)
+    last = finish_block()
+    if not blocks:
+        return last
+    blocks.append((last, None))
+    return VerifiedStatement([], LAYOUT, None, None, blocks=blocks)
