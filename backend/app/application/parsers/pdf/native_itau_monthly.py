@@ -116,6 +116,9 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
     printed_closing = None
     automatic_totals = None
     finished = False
+    cash_checks = []
+    consolidated_checks = []
+    scope_conflict = False
     with _PDFIUM_LOCK, pdfium.PdfDocument(raw) as document:
         for page_index in range(len(document)):
             with closing(document[page_index]) as page, closing(page.get_textpage()) as tp:
@@ -127,8 +130,15 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
                 if len(accounts) > 1:
                     _fail()
                 columns = _columns(tp)
-                if finished:
-                    continue  # Printed appendices repeat movements; only the original cash ledger is authoritative.
+                if finished and columns is None:
+                    # Investment schedules have their own dates and amounts.
+                    # An untyped sheet with posting evidence cannot be dropped.
+                    annex = normalize_upper_text(characters)
+                    if (not re.search(r"INVESTIMENTOS|APLICACOES|DEBITOS AUTOMATICOS|RENDIMENTO BRUTO", annex)
+                            and _MONEY.search(characters) and (_DATE.search(characters)
+                            or re.search(r"\b(?:PIX|TED|PAGAMENTO|TARIFA)\b", annex))):
+                        _fail()
+                    continue
                 if columns is None:
                     # Some monthly editions put the consolidated cover before
                     # the cash table. Its category totals are not movements.
@@ -145,7 +155,9 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
                 dates = [box for box in _boxes(tp, characters, _DATE)
                          if day_col.left - 2 <= box.left and box.right < history.left and box.top < day_col.bottom]
                 totalizers = _boxes(tp, characters, re.compile(r"totalizador de aplicações automáticas", re.IGNORECASE))
-                limits = [box.top for box in totalizers]
+                appendices = _boxes(tp, characters, re.compile(
+                    r"Conta Corrente\s*\|\s*D[eé]bitos autom[aá]ticos|(?:\d+\.\s*)?Investimentos\s*\|", re.I))
+                limits = [box.top for box in totalizers + appendices if box.top < day_col.bottom]
                 if totalizers:
                     label = max(totalizers, key=lambda box: box.bottom)
                     totals = sorted((box for box in money if label.bottom - 35 < box.bottom < label.bottom),
@@ -169,8 +181,6 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
                     else:
                         groups.append([box])
                 for cells in groups:
-                    if finished:
-                        break  # Same-page debit summaries/investment appendices repeat ledger values.
                     anchor = cells[0]
                     description = " ".join(tp.get_text_bounded(history.left - 1, anchor.bottom - 2,
                         credit.left - 2, anchor.top + 2).split())
@@ -183,9 +193,18 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
                             _fail()
                         amounts[role] = _money(box.text)
                     if label.startswith("SALDO ANTERIOR"):
-                        if set(amounts) != {"balance"} or amounts["balance"] != summary[2]:
+                        if set(amounts) != {"balance"}:
                             _fail()
+                        if not rows and amounts["balance"] != summary[2]:
+                            _fail()
+                        position_days = [box.text for box in dates if abs(box.bottom-anchor.bottom) < 3]
+                        if not rows and position_days and position_days != [summary[0].strftime("%d/%m")]:
+                            scope_conflict = True
+                        if rows:
+                            consolidated_checks.append((len(rows), amounts["balance"]))
+                            scope_conflict = True
                         # The position's date cannot date an undated first posting.
+                        current_day = None
                         dates = [box for box in dates if box.bottom < anchor.bottom - 2]
                         continue
                     if label.startswith(("SALDO APLIC AUT MAIS", "POUP AUT - APLICACOES A PARTIR DE")):
@@ -194,14 +213,20 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
                     if label.startswith(("(-) SALDO A LIBERAR", "SALDO FINAL DISPONIVEL", "SALDO FINAL DEVEDOR")):
                         continue
                     if label.startswith("SALDO EM C/C"):
-                        printed_closing = amounts.get("balance")
+                        if set(amounts) != {"balance"}:
+                            _fail()
+                        printed_closing = amounts["balance"]
+                        cash_checks.append((len(rows), printed_closing))
                         continue
                     if label == "SALDO FINAL":
-                        if amounts.get("balance") != summary[3]:
+                        if set(amounts) != {"balance"}:
                             _fail()
+                        consolidated_checks.append((len(rows), amounts["balance"]))
                         finished = True
+                        current_day = None
+                        dates = [box for box in dates if box.bottom < anchor.bottom - 2]
                         continue
-                    if finished or not label or len(set(amounts) & {"credit", "debit"}) != 1:
+                    if not label or len(set(amounts) & {"credit", "debit"}) != 1:
                         _fail()
                     eligible = [box for box in dates if box.bottom >= anchor.bottom - 2]
                     if eligible:
@@ -233,7 +258,7 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
     if first is None:
         _fail()
     opening = Decimal(str(rows[first].running_balance)) - sum((Decimal(str(row.transaction.amount)) for row in rows[:first + 1]))
-    validation_failed = summary[2] + summary[4] - summary[5] != summary[3]
+    validation_failed = scope_conflict or summary[2] + summary[4] - summary[5] != summary[3]
     if automatic_totals is None:
         # Cash-only editions omit the automatic-investment section entirely.
         # Its absence is valid only when no such movement/position is inferred.
@@ -251,6 +276,8 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
         checks[index] = value
     if 0 in checks and checks[0] != investment:
         validation_failed = True
+    cash_by_row = [cash]
+    consolidated_by_row = [cash + investment]
     for index, row in enumerate(rows, 1):
         amount = Decimal(str(row.transaction.amount))
         cash += amount
@@ -263,24 +290,37 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
         else:
             incoming += max(amount, Decimal(0))
             outgoing += max(-amount, Decimal(0))
+        cash_by_row.append(cash)
+        consolidated_by_row.append(cash + investment)
         if row.running_balance is not None and Decimal(str(row.running_balance)) != cash:
             validation_failed = True
         if index in checks and checks[index] != investment:
             validation_failed = True
+    if (any(cash_by_row[i] != value for i, value in cash_checks)
+            or any(consolidated_by_row[i] != value for i, value in consolidated_checks)):
+        validation_failed = True
+    if cash_checks[-1][0] < len(rows):
+        # A previous position cannot stand in for the last posting.
+        if rows[-1].running_balance is None:
+            _fail()
+        printed_closing = Decimal(str(rows[-1].running_balance))
     if (cash != printed_closing or investment + cash != summary[3]
             or (incoming, outgoing) != summary[4:] or (automatic_in, automatic_out) != automatic_totals):
         validation_failed = True
     ledger = NativeMonthlyLedger(rows, tuple(source_pages), opening, printed_closing, validation_failed)
+    months = {m[1] for text in source_pages if (m := re.match(
+        r"^EXTRATO MENSAL (?:ITAU )?AG \d{3,5} CC [\d-]+ ([A-Z]{3} 20\d{2}) \d{3}\|\d{3}\b",
+        normalize_upper_text(text)))}
+    if len(months) > 1:
+        _fail()
+    period = document_period(months.pop()) if months else None
+    if period and not period[0] <= summary[1].isoformat() <= period[1]:
+        ledger.validation_failed = True
+        period = None
     if rows[0].transaction.date == summary[0].isoformat():
         # Only the newly supported inclusive ledger gets new identity facts.
         # _columns verified R$ on both posting columns. A period requires a
         # monthly title, independently of the dates on the two positions.
         ledger.posting_currency = "BRL"
-        months = {m[1] for text in source_pages if (m := re.match(
-            r"^EXTRATO MENSAL (?:ITAU )?AG \d{3,5} CC [\d-]+ ([A-Z]{3} 20\d{2}) \d{3}\|\d{3}\b",
-            normalize_upper_text(text)))}
-        if len(months) > 1:
-            _fail()
-        if months:
-            ledger.period = document_period(months.pop())
+        ledger.period = period
     return ledger
