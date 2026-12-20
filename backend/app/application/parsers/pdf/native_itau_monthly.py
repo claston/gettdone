@@ -12,6 +12,7 @@ from app.application.parsers.pdf.layout_specific.shared import build_parsed_tran
 from app.application.parsers.pdf.models import _ParsedTransaction
 from app.application.parsers.pdf.native_unicred_grid import _PDFIUM_LOCK, _find_boxes, _TextBox
 from app.application.parsers.pdf.statement_blocks import document_period
+from app.application.parsers.pdf.statement_review import document_period_unavailable
 from app.application.source_regions import SourceRegion
 
 LAYOUT = "itau_empresas_extrato_mensal_conta_corrente_aplicacoes_automaticas_v1"
@@ -258,7 +259,7 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
     if first is None:
         _fail()
     opening = Decimal(str(rows[first].running_balance)) - sum((Decimal(str(row.transaction.amount)) for row in rows[:first + 1]))
-    validation_failed = scope_conflict or summary[2] + summary[4] - summary[5] != summary[3]
+    validation_failed = summary[2] + summary[4] - summary[5] != summary[3]
     if automatic_totals is None:
         # Cash-only editions omit the automatic-investment section entirely.
         # Its absence is valid only when no such movement/position is inferred.
@@ -314,8 +315,8 @@ def parse_native_itau_monthly(raw: bytes, page_texts: list[str]) -> NativeMonthl
     if len(months) > 1:
         _fail()
     period = document_period(months.pop()) if months else None
-    if period and not period[0] <= summary[1].isoformat() <= period[1]:
-        ledger.validation_failed = True
+    if scope_conflict or period and not period[0] <= summary[1].isoformat() <= period[1]:
+        document_period_unavailable()
         period = None
     if rows[0].transaction.date == summary[0].isoformat():
         # Only the newly supported inclusive ledger gets new identity facts.
