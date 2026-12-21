@@ -75,6 +75,19 @@ def normalize_header(value: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+def evidence_columns(fieldnames: list[str]) -> tuple[str | None, str | None]:
+    # Do not widen the amount resolver or expose auxiliary columns in its mapping.
+    def unique(names):
+        matches = [h for h in fieldnames if h and normalize_header(h) in names]
+        if len(matches) > 1:
+            raise InvalidFileContentError(
+                "Há mais de uma coluna de operação ou saldo. Confira qual delas corresponde aos lançamentos."
+            )
+        return matches[0] if matches else None
+
+    return unique({"operacao", "operation"}), unique({"saldo", "balance", "running balance"})
+
+
 def resolve_sheet_field_map(fieldnames: list[str]) -> dict[str, str]:
     candidates: dict[str, list[tuple[int, str]]] = {}
     for canonical, aliases in FIELD_ALIASES.items():

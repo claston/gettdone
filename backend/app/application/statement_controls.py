@@ -30,6 +30,7 @@ class Control:
     role: str
     amount: float
     coverage_gap: bool = False
+    mismatch: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +64,7 @@ def _label(row: Candidate) -> tuple[str, bool] | None:
         return None
     label = normalize_upper_text(text).removesuffix(":").removesuffix(".").strip()
     total = _TOTAL.fullmatch(label)
-    if total and not row.reference and not row.explicit_type:
+    if total and (not row.reference and not row.explicit_type or row.evidence and row.evidence.nature == "aggregate"):
         return (total[3] or total[1], False)
     if label == "ABERTURA DO MES":
         return "opening", True
@@ -112,6 +113,76 @@ def _label(row: Candidate) -> tuple[str, bool] | None:
     return kind, True
 
 
+_AGGREGATES = {"TOTAL", "SUBTOTAL", "SOMA", "CREDITOS", "DEBITOS", "DAY"}
+_POSITIONS = {"opening", "closing", "daily"}
+
+
+def admissible_control(row: Candidate, decision: Control | None) -> bool:
+    """Check the source independently of the selected set, including omitted controls."""
+    nature = row.evidence.nature if row.evidence else None
+    if decision is None:
+        return nature in {None, "posting"}
+    if nature in {"posting", "conflict"}:
+        return False
+    if decision.role == "legacy":
+        return True
+    if decision.amount != row.amount:
+        return False
+    label = _label(row)
+    kind = label[0] if label else None
+    if decision.role == "aggregate":
+        return nature == "aggregate" or (nature is None and kind in _AGGREGATES)
+    if nature == "aggregate":
+        return False
+    if decision.role == "checkpoint":
+        return nature in _POSITIONS or nature == "position" or kind in _POSITIONS
+    return decision.role in {"opening", "closing"} and decision.role == (nature if nature in _POSITIONS else kind)
+
+
+def _dispute(row: Candidate):
+    raise InvalidFileContentError(
+        f"No registro {row.sequence}, não foi possível distinguir um lançamento de um saldo ou total. "
+        "Confira a operação e os valores desse registro no extrato antes de converter."
+    )
+
+
+def _supported_label(row: Candidate, previous: Candidate | None) -> tuple[str, bool] | None:
+    label = _label(row)
+    cells = row.evidence
+    if not cells:
+        return label
+    nature = cells.nature
+    if nature == "conflict":
+        _dispute(row)
+    if not label and not nature:
+        return None
+    kind = label[0] if label else None
+    # Adjacent printed positions can distinguish a posting from an unchanged
+    # control. Never use an inferred balance or the candidate itself as predecessor.
+    before = previous.evidence if previous else None
+    if before and before.balance is not None and cells.balance is not None and row.amount:
+        delta = Decimal(str(cells.balance)) - Decimal(str(before.balance))
+        if delta == Decimal(str(row.amount)):
+            if nature and nature != "posting":
+                _dispute(row)
+            return None
+        if not delta and label and nature == "posting":
+            _dispute(row)
+    if nature == "posting":
+        return None
+    if nature == "aggregate":
+        if kind in _POSITIONS:
+            _dispute(row)
+        return label or ("TOTAL", True)
+    if nature in {"opening", "closing", "position"}:
+        if kind in _AGGREGATES:
+            _dispute(row)
+        if nature == "position":
+            return label or ("daily", True)
+        return nature, True
+    return label
+
+
 def _ambiguous(row: Candidate):
     raise InvalidFileContentError(
         f"No registro {row.sequence}, não foi possível distinguir saldo de movimentação. "
@@ -134,6 +205,7 @@ class _Period:
     subtotal: Decimal = Decimal(0)
     count: int = 0
     section_count: int = 0
+    daily: Decimal = Decimal(0)
 
     def post(self, amount: Decimal):
         if amount > 0:
@@ -141,12 +213,15 @@ class _Period:
         else:
             self.debit += amount
         self.subtotal += amount
+        self.daily += amount
         self.count += 1
         self.section_count += 1
 
     def matches(self, kind: str, amount: Decimal) -> bool:
         if not self.count:
             return False
+        if kind == "DAY":
+            return amount == self.daily
         if kind == "SUBTOTAL":
             if not self.section_count or amount != self.subtotal:
                 return False
@@ -165,7 +240,13 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
         order = order[::-1]
     # Sparse by design. Most spreadsheets have no controls. No per-row search
     # backwards or forwards, even for thousands of repeated checkpoints.
-    labels = {i: label for i in order if (label := _label(rows[i]))}
+    labels = {}
+    previous = None
+    for i in order:
+        label = _supported_label(rows[i], previous)
+        if label:
+            labels[i] = label
+        previous = rows[i]
     if not labels:
         return ()
     first, last = rows[order[0]], rows[order[-1]]
@@ -201,14 +282,21 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
         following = rows[order[offset + 1]] if offset + 1 < len(order) else None
         if previous and day != row.date:
             prior_month, day = previous.date[:7], row.date
+            period.daily = Decimal(0)
         role = labels.get(index)
         if role and previous and previous.date <= row.date and (not following or row.date <= following.date):
             kind, qualified = role
-            if kind in {"TOTAL", "SUBTOTAL", "SOMA", "CREDITOS", "DEBITOS"}:
+            if kind in _AGGREGATES:
+                declared = row.evidence and row.evidence.nature == "aggregate"
+                if normalize_upper_text(row.description).endswith(" DO DIA"):
+                    kind = "DAY"
                 grand_total = (kind == "TOTAL" and normalize_upper_text(row.description) == "TOTAL GERAL"
                                and period.count and amount == prior_net + period.credit + period.debit)
-                if grand_total or period.matches(kind, amount):
-                    decisions.append(Control(index, "aggregate", row.amount))
+                matches = grand_total or period.matches(kind, amount)
+                if matches or declared:
+                    if kind == "SUBTOTAL" and not matches:
+                        period.subtotal, period.section_count = Decimal(0), 0
+                    decisions.append(Control(index, "aggregate", row.amount, mismatch=not matches))
                     continue
             elif kind == "closing" and not following and (paired or serial):
                 if row.explicit_type:

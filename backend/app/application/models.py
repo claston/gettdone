@@ -8,6 +8,7 @@ from app.application.source_regions import SourceRegion
 
 if TYPE_CHECKING:
     from app.application.structured_conversion import StructuredConversionResult
+    from app.application.tabular_evidence import TabularEvidence
 
 
 @dataclass
@@ -43,6 +44,7 @@ class NormalizedTransaction:
     document_reference_type: str | None = None
     # A mapped direction and a direction inferred from the sign carry different evidence.
     explicit_type: bool = field(default=False, compare=False, kw_only=True)
+    evidence: TabularEvidence | None = field(default=None, compare=False, kw_only=True, repr=False)
     # Provenance is independent of the normalized financial value.
     statement_account: dict[str, object] | None = field(default=None, compare=False)
 

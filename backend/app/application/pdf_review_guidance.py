@@ -22,6 +22,14 @@ def review_metrics(analysis):
 
 def build_pdf_review_guidance(analysis):
     if _get(analysis, "file_type") in {"csv", "xlsx"} and any(
+            _get(part, "control_mismatch") for part in _get(analysis, "document_parts", []) or []):
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira os valores do extrato",
+            "message": "Um saldo ou total informado diverge dos lançamentos. "
+                       "Confira os valores no extrato antes de usar o resultado.",
+        }
+    if _get(analysis, "file_type") in {"csv", "xlsx"} and any(
             _get(part, "coverage_gap") for part in _get(analysis, "document_parts", []) or []):
         return {
             "category": "validation_incomplete",

@@ -7,7 +7,8 @@ from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
 from app.application.normalization.amount import parse_amount
 from app.application.normalization.transaction_normalizer import _type_hint
-from app.application.parsers.column_mapping import FIELD_ALIASES, REQUIRED_FIELDS, normalize_header
+from app.application.parsers.column_mapping import FIELD_ALIASES, REQUIRED_FIELDS, evidence_columns, normalize_header
+from app.application.tabular_evidence import tabular_evidence
 
 DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y")
 
@@ -38,11 +39,13 @@ def parse_csv_transactions_with_mapping(
         raise InvalidFileContentError(f"CSV is missing required columns: {sorted(missing)}.")
 
     transactions: list[NormalizedTransaction] = []
+    operation, balance = evidence_columns(reader.fieldnames)
     for row in reader:
         date_raw = _require_value(row, field_map["date"], "date")
         description_raw = _require_value(row, field_map["description"], "description")
         type_raw = row.get(field_map["type"], "") if "type" in field_map else ""
 
+        type_raw = type_raw or ""
         amount = resolve_amount(row, field_map)
         hint = _type_hint(normalize_header(type_raw))
         transactions.append(
@@ -51,6 +54,8 @@ def parse_csv_transactions_with_mapping(
                 description=description_raw.strip(),
                 amount=amount,
                 type=hint or ("inflow" if amount >= 0 else "outflow"), explicit_type=bool(hint),
+                evidence=tabular_evidence(type_raw, row.get(operation, "") if operation else "",
+                                          row.get(balance, "") if balance else ""),
                 document_number=(row.get(field_map.get("document_number"), "") or "").strip() or None,
             )
         )

@@ -11,10 +11,12 @@ from app.application.parsers.column_mapping import (
     FIELD_ALIASES,
     REQUIRED_FIELDS,
     _score_header_for_field,
+    evidence_columns,
     normalize_header,
     resolve_sheet_field_map,
 )
 from app.application.parsers.csv import DATE_FORMATS
+from app.application.tabular_evidence import tabular_evidence
 from app.application.xlsx_safety import check_xlsx_deadline, iter_bounded_xlsx_rows, open_bounded_xlsx
 
 _HEADER_SCAN_LIMIT = 20
@@ -40,6 +42,7 @@ def parse_xlsx_transactions_with_mapping(
         preview_cells = list(islice(iterator, _HEADER_SCAN_LIMIT))
         preview = [[cell.value for cell in row] for row in preview_cells]
         header_row_index, fieldnames, field_map = _locate_header_row(preview, field_resolver, required)
+        operation, balance = evidence_columns(fieldnames)
         document_column = fieldnames.index(field_map["document_number"]) if "document_number" in field_map else None
         for cells in chain(preview_cells[header_row_index + 1:], iterator):
             check_xlsx_deadline(deadline)
@@ -54,6 +57,8 @@ def parse_xlsx_transactions_with_mapping(
             document = _document_number(cells[document_column]) if document_column is not None and document_column < len(cells) else None
             transactions.append(NormalizedTransaction(
                 date=_parse_date(date_raw), description=str(description_raw).strip(), amount=amount,
+                evidence=tabular_evidence(type_raw, _get_optional_value(row_values, fieldnames, operation),
+                                          _get_optional_value(row_values, fieldnames, balance)),
                 type=hint or ("inflow" if amount >= 0 else "outflow"), explicit_type=bool(hint), document_number=document,
             ))
 

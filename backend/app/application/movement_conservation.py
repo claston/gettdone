@@ -13,7 +13,8 @@ from app.application.normalization.text import normalize_description_text, norma
 from app.application.normalization.transaction_normalizer import _normalize_date, _type_hint
 from app.application.ofx_text import requires_original_history
 from app.application.source_regions import SourceRegion
-from app.application.statement_controls import Control, Controls
+from app.application.statement_controls import Control, Controls, admissible_control
+from app.application.tabular_evidence import TabularEvidence
 
 if TYPE_CHECKING:
     from app.application.parsers.service import ParsedDocument
@@ -58,6 +59,7 @@ class Candidate(NamedTuple):
     line: int | None
     regions: tuple[SourceRegion, ...]
     account: tuple | None
+    evidence: TabularEvidence | None = None
 
 
 def capture(parsed: ParsedDocument, sequences: dict[int, int], analysis_id: str) -> tuple[Candidate, ...]:
@@ -75,6 +77,7 @@ def capture(parsed: ParsedDocument, sequences: dict[int, int], analysis_id: str)
             row.explicit_type, reference, row.document_reference_type, positions[i] if i < len(positions) else None,
             source.source_page if source else None, source.source_line if source else None,
             tuple(source.source_regions) if source else (), _freeze(source.statement_account) if source else None,
+            row.evidence,
         ))
     return tuple(result)
 
@@ -102,7 +105,10 @@ def authorize_selection(candidates: tuple[Candidate, ...], normalized: list[Norm
                 or original.description != item.description and normalize_description_text(original.description) != item.description
                 or original.amount != item.amount):
             violation("normalization_fields", size, len(normalized))
-        if i in reasons:
+        reason = reasons.get(i)
+        if original.evidence is not None and not confirmed and not admissible_control(original, reason):
+            violation("source_role", size, len(controls.excluded))
+        if reason:
             continue
         memo = original.description if native_memo or (original.description != item.description
                                                        and requires_original_history(original.description)) else item.description

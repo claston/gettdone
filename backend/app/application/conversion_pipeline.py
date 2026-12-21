@@ -411,6 +411,8 @@ class ConversionPipeline:
             opening_balance = closing_balance = None
             bank_name = bank_branch = account_number = inferred_bank_code = None
         document_parts = deepcopy(parsed_document.document_parts or [])
+        if any(item.mismatch for item in decisions):
+            document_parts.append({"kind": "statement", "requires_review": True, "control_mismatch": True})
         if any(item.coverage_gap for item in decisions):
             document_parts.append({"kind": "statement", "requires_review": True, "coverage_gap": True})
         statement_check = None
