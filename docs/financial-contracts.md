@@ -2,6 +2,8 @@
 
 Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acrescente os módulos relevantes à [seleção por impacto](test-runtime.md). Confira os casos ignorados e execute também a suíte completa.
 
+Para investigar perda de uma operação já reconhecida, consulte a [especificação S2](rel-04-4-1-9-especificacao.md) e o [roteiro de manutenção](rel-04-4-1-9-manutencao.md).
+
 | Mudança | Comece por | Confira também |
 | --- | --- | --- |
 | Leitura de linhas ou blocos | [CF-01](#cf-01-movimentos-e-sinais), [CF-02](#cf-02-ordem-e-repetições) | [CF-11](#cf-11-formatos-e-paridade) |
