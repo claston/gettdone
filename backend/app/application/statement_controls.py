@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.application.errors import InvalidFileContentError
+from app.application.normalization.date import FULL_MONTH_PATTERN, FULL_MONTH_TO_NUMBER
 from app.application.normalization.text import normalize_upper_text
 
 if TYPE_CHECKING:
@@ -16,11 +17,11 @@ if TYPE_CHECKING:
 _OPENING = {"SALDO ANTERIOR", "SALDO INICIAL"}
 _DATED_OPENING = re.compile(r"\d{2} \d{2} \d{4} SALDO (?:ANTERIOR|INICIAL) \d+(?: \d{3})* \d{2}")
 _POSITION = re.compile(r"(?:\d+ )*SALDO(?: FINAL)?")
-_LABEL = re.compile(
-    r"SALDO\s+(ANTERIOR|INICIAL|FINAL)"
-    r"(?:(?:\s*[:–-]\s*|\s+)(DO PERIODO(?: SOLICITADO)?|(?:EM )?(\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2}|\d{2}/\d{4})))?"
-    r"\s*[:.]?"
-)
+_LABEL = re.compile(r"SALDO (ANTERIOR|INICIAL|FINAL|DE ABERTURA|DO DIA)(?:(?: *[:–-] *| )(.+))?")
+_MONTH = re.compile(rf"(?:DE )?({FULL_MONTH_PATTERN})(?: DE (\d{{4}}))?")
+_STAMP = re.compile(r"(?:EM |MES )?(\d{2}[./]\d{2}(?:[./]\d{4})?|\d{4}-\d{2}-\d{2}|\d{2}/\d{4})")
+_TOTAL = re.compile(r"(SUBTOTAL|TOTAL|SOMA)(?: (GERAL|DO PERIODO|DO DIA|DE LANCAMENTOS|D[EO]S? (CREDITOS|DEBITOS)))?")
+_PREFIXES = ("SALDO", "ABERTURA", "TOTAL", "SUBTOTAL", "SOMA")
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,81 +44,192 @@ def classify_controls(evidence: tuple[Control, ...]) -> Controls:
                     next((item.amount for item in evidence if item.role == "closing"), None))
 
 
-def _label(row: Candidate) -> tuple[str, bool] | None:
-    # Do not use the ASCII matching key here. It erases counterparties and currency symbols.
-    if row.description.isascii() and not row.description.upper().startswith("SALDO"):
+def closing_from_anchor(rows: tuple[Candidate, ...], decisions: tuple[Control, ...], controls: Controls):
+    """A position inside a fragment only covers postings that follow it."""
+    anchor = next((d for d in reversed(decisions) if d.role == "checkpoint"), None)
+    if anchor is None:
         return None
-    label = normalize_upper_text(row.description)
+    tail = (range(anchor.index - 1, -1, -1) if rows[-1].date < rows[0].date
+            else range(anchor.index + 1, len(rows)))
+    return float(sum((Decimal(str(rows[i].amount)) for i in tail if i not in controls.excluded),
+                     Decimal(str(anchor.amount))))
+
+
+def _label(row: Candidate) -> tuple[str, bool] | None:
+    # Preserve punctuation, symbols and counterparties. A search key would erase them.
+    text = row.description
+    if row.position is not None or (text.isascii() and not text.upper().startswith(_PREFIXES)):
+        return None
+    label = normalize_upper_text(text).removesuffix(":").removesuffix(".").strip()
+    total = _TOTAL.fullmatch(label)
+    if total and not row.reference and not row.explicit_type:
+        return (total[3] or total[1], False)
+    if label == "ABERTURA DO MES":
+        return "opening", True
+    if label.startswith("SALDO EM ") and _STAMP.fullmatch(label[6:]):
+        label = "SALDO ANTERIOR " + label[6:]
     match = _LABEL.fullmatch(label)
     if not match:
         return None
-    if match[3]:
-        stamp = match[3]
-        try:
-            if "/" in stamp:
-                parts = list(map(int, stamp.split("/")))
-                stamp_date = date(*reversed(parts)) if len(parts) == 3 else date(parts[1], parts[0], 1)
+    kind = {"FINAL": "closing", "DO DIA": "daily"}.get(match[1], "opening")
+    qualifier = match[2]
+    if not qualifier:
+        return kind, False
+    if qualifier.startswith("(") and qualifier.endswith(")"):
+        qualifier = qualifier[1:-1].strip()
+    if qualifier in {"DO PERIODO", "DO PERIODO SOLICITADO", "DO MES", "R$"}:
+        return kind, True
+    month = _MONTH.fullmatch(qualifier)
+    stamp = _STAMP.fullmatch(qualifier)
+    if not month and not stamp:
+        return None
+    try:
+        current = date.fromisoformat(row.date)
+        if month:
+            number = FULL_MONTH_TO_NUMBER[month[1]]
+            if number not in (current.month, current.month - 1 or 12):
+                return None
+            if month[2] and int(month[2]) != current.year - int(number > current.month):
+                return None
+        elif stamp:
+            value = stamp[1].replace(".", "/")
+            if "/" in value:
+                parts = list(map(int, value.split("/")))
+                if len(parts) == 3:
+                    observed = date(*reversed(parts))
+                elif len(value) == 7:
+                    observed = date(parts[1], parts[0], 1)
+                else:
+                    # A day/month qualifies a label. It never supplies a posting date.
+                    observed = date(current.year - int(parts[1] > current.month), parts[1], parts[0])
             else:
-                stamp_date = date.fromisoformat(stamp)
-        except ValueError:
-            return None
-        if stamp_date.isoformat() > row.date:
-            return None
-    return ("closing" if match[1] == "FINAL" else "opening", bool(match[2]))
+                observed = date.fromisoformat(value)
+            if observed > current:
+                return None
+    except ValueError:
+        return None
+    return kind, True
 
 
 def _ambiguous(row: Candidate):
     raise InvalidFileContentError(
         f"No registro {row.sequence}, não foi possível distinguir saldo de movimentação. "
-        "Confira os saldos e identifique os lançamentos na coluna Documento antes de converter."
+        "Confira esse registro no extrato e use uma versão que separe saldos e lançamentos."
     )
 
 
+def _serial_pair(row: Candidate, last: Candidate) -> bool:
+    # A single numbered boundary is also a plausible posting. Require two
+    # consecutive, equally formatted serials and continuity at both ends.
+    a, b = row.reference, last.reference
+    return bool(a and b and len(a) == len(b) <= 32 and a.isdecimal() and b.isdecimal()
+                and int(a) + 1 == int(b) and not row.explicit_type and not last.explicit_type)
+
+
 def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
-    # Traverse in accounting order, keep physical indices for both publications.
     order = range(len(rows))
     if rows[-1].date < rows[0].date and all(rows[i - 1].date >= rows[i].date for i in range(1, len(rows))):
         order = order[::-1]
-    first = rows[order[0]]
-    label = _label(first)
-    if not label or label[0] != "opening" or first.reference or first.position is not None:
+    # Sparse by design. Most spreadsheets have no controls. No per-row search
+    # backwards or forwards, even for thousands of repeated checkpoints.
+    labels = {i: label for i in order if (label := _label(rows[i]))}
+    if not labels:
         return ()
-    decisions = [Control(order[0], "opening", first.amount)]
-    last = rows[order[-1]]
-    final_label = _label(last)
-    paired = final_label and final_label[0] == "closing" and not last.reference
-    balance = Decimal(str(first.amount))
-    for offset in range(1, len(order)):
+    first, last = rows[order[0]], rows[order[-1]]
+    initial = labels.get(order[0], (None, False))[0] == "opening" and not first.reference
+    final, qualified_end = labels.get(order[-1], (None, False))
+    paired = final == "closing" and not last.reference
+    decisions = []
+    balance = None
+    if initial:
+        decisions.append(Control(order[0], "opening", first.amount))
+        balance = Decimal(str(first.amount))
+
+    # Only the final uninterrupted run of postings can corroborate the last
+    # candidate before a printed closing. Never solve arbitrary subsets.
+    boundary = None
+    tail = Decimal(0)
+    if final == "closing" and len(order) > 1:
+        for i in order[-2::-1]:
+            if i in labels:
+                boundary = i
+                break
+            tail += Decimal(str(rows[i].amount))
+    serial = False
+    credit = debit = subtotal = Decimal(0)
+    count = section_count = 0
+    prior_month = first.date[:7]
+    day = first.date
+    for offset in range(int(initial), len(order)):
         index = order[offset]
         row = rows[index]
-        role = _label(row)
         amount = Decimal(str(row.amount))
-        if role and row.position is None:
+        previous = rows[order[offset - 1]] if offset else None
+        following = rows[order[offset + 1]] if offset + 1 < len(order) else None
+        if previous and day != row.date:
+            prior_month, day = previous.date[:7], row.date
+        role = labels.get(index)
+        if role and previous and previous.date <= row.date and (not following or row.date <= following.date):
             kind, qualified = role
-            terminal = offset == len(order) - 1
-            previous = rows[order[offset - 1]]
-            following = None if terminal else rows[order[offset + 1]]
-            # A referenced posting is not a control. A qualified boundary with a
-            # serial number additionally needs exact, independent continuity.
-            if not row.reference or (qualified and amount == balance and not row.explicit_type):
-                if kind == "closing" and terminal:
-                    if row.explicit_type and not qualified:
-                        _ambiguous(row)
+            if kind in {"TOTAL", "SUBTOTAL", "SOMA", "CREDITOS", "DEBITOS"}:
+                expected = {"CREDITOS": credit, "DEBITOS": debit, "SUBTOTAL": subtotal}.get(kind, credit + debit)
+                if (section_count if kind == "SUBTOTAL" else count) and amount == expected:
+                    decisions.append(Control(index, "aggregate", row.amount))
+                    if kind == "SUBTOTAL":
+                        subtotal, section_count = Decimal(0), 0
+                    continue
+            elif kind == "closing" and not following and (paired or serial):
+                if row.explicit_type:
+                    _ambiguous(row)
+                if balance is not None or serial or (count >= 2 and previous.date < row.date):
                     decisions.append(Control(index, "closing", row.amount))
                     continue
-                if following and previous.date <= row.date <= following.date:
-                    if kind == "closing":
-                        next_label = _label(following)
-                        boundary = next_label and next_label[0] == "opening"
+            elif kind in {"closing", "daily"} and following and not row.reference and balance is not None:
+                next_kind = labels.get(order[offset + 1], (None, False))[0]
+                if next_kind == "opening" or kind == "daily":
+                    if amount != balance or row.explicit_type:
+                        _ambiguous(row)
+                    decisions.append(Control(index, "checkpoint", row.amount))
+                    continue
+            elif kind == "opening":
+                month_change = prior_month != row.date[:7]
+                limit = month_change or qualified or (paired and not row.explicit_type)
+                if (balance is None and month_change and following and not row.reference and not row.explicit_type
+                        and previous.reference and previous.explicit_type and following.reference and following.explicit_type
+                        and previous.date < row.date < following.date and row.date.endswith("-01")):
+                    balance = amount
+                    decisions.append(Control(index, "checkpoint", row.amount))
+                    continue
+                if limit and balance is not None:
+                    before_end = (index == boundary and final == "closing" and not last.explicit_type)
+                    end = Decimal(str(last.amount))
+                    if row.reference:
+                        if (before_end and qualified and qualified_end and _serial_pair(row, last)
+                                and amount == balance and balance + tail == end):
+                            serial = True
+                            decisions.append(Control(index, "checkpoint", row.amount))
+                            continue
+                        if (month_change and amount == balance and not row.explicit_type
+                                and not (before_end and paired and balance + amount + tail == end)):
+                            _ambiguous(row)
+                    elif (row.explicit_type and before_end and paired and amount != 0
+                          and balance + amount + tail == end):
+                        # A typed posting explains the independent closing. Keep it.
+                        pass
                     else:
-                        boundary = (previous.date[:7] != row.date[:7] or qualified
-                                    or (paired and not row.explicit_type))
-                    if boundary:
                         if amount != balance:
                             _ambiguous(row)
                         decisions.append(Control(index, "checkpoint", row.amount))
                         continue
-        balance += amount
+        if balance is not None:
+            balance += amount
+        if amount > 0:
+            credit += amount
+        else:
+            debit += amount
+        subtotal += amount
+        count += 1
+        section_count += 1
     return tuple(decisions)
 
 

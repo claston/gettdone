@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+
 from app.application.conversion.result_persistence import persist_conversion_result
 from app.application.conversion.uploaded_document import ingest_uploaded_document
 from app.application.default_conversion_pipeline import build_default_conversion_pipeline
@@ -112,6 +113,28 @@ BASE = Statement("base", 4720, (PIX, FEE, CASH), ((0, OPEN),))
 ], ids=lambda c: c.family)
 def test_audit(case, fmt):
     check(case, fmt)
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_mid_statement_anchor_does_not_invent_a_global_opening(fmt):
+    case = replace(BASE, opening=None, observations=((2, NEXT),))
+    data = run(case, fmt)
+    assert observe(data, data.report_transactions) == case.expected()
+    assert data.opening_balance is None and cents(data.closing_balance) == 5541
+
+
+def test_numbered_restart_needs_independent_evidence():
+    case = replace(BASE, observations=((0, OPEN), (2, replace(NEXT, ref="000"))), category="ambiguous")
+    check(case, "csv")
+
+
+@pytest.mark.parametrize("memo", ["SALDO INICIAL MARÇO", "SALDO ANTERIOR - LOJA"])
+def test_unresolved_grouped_opening_does_not_hide_a_dated_amount(memo, monkeypatch):
+    monkeypatch.setenv("PDF_OCR_ENABLED", "false")
+    monkeypatch.setenv("TEXTRACT_ENABLED", "false")
+    raw = generate_native_text_pdf(([*HEADER, "03/11/2026", "PIX", "350,50", "27/11/2026", memo, "-75,40"],))
+    with pytest.raises(InvalidFileContentError, match="página 1.*saldo"):
+        build_default_conversion_pipeline().run(filename="x.pdf", raw_bytes=raw, analysis_id="an_conflict")
 
 
 @pytest.mark.parametrize("relation", range(1, 13), ids=lambda i: f"M{i:02d}")

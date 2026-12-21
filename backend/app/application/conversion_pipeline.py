@@ -21,7 +21,14 @@ from app.application.document_type_classifier import (
 from app.application.errors import InvalidFileContentError
 from app.application.financial_event_projection import event_amount, event_date
 from app.application.models import AnalysisData, BeforeAfterRow, NormalizedTransaction, TransactionRow
-from app.application.movement_conservation import Publication, authorize_selection, capture, verify_publication, violation
+from app.application.movement_conservation import (
+    Publication,
+    authorize_selection,
+    capture,
+    delivery_metadata,
+    verify_publication,
+    violation,
+)
 from app.application.normalization.money import monetary_totals
 from app.application.normalization.transaction_normalizer import normalize_transactions as default_normalize_transactions
 from app.application.ofx_text import requires_original_history
@@ -33,7 +40,7 @@ from app.application.pdf_representation_classifier import classify_pdf_represent
 from app.application.reconciliation import ReconciliationResult
 from app.application.reconciliation import reconcile_transactions as default_reconcile_transactions
 from app.application.source_regions import SourceRegion
-from app.application.statement_controls import classify_controls, control_evidence
+from app.application.statement_controls import classify_controls, closing_from_anchor, control_evidence
 
 OcrProgressCallback = Callable[[int, int], None]
 PdfParser = Callable[..., object]
@@ -380,6 +387,8 @@ class ConversionPipeline:
         )
         if controls.closing is not None:
             closing_balance = controls.closing
+        elif extension in {"csv", "xlsx"} and opening_balance is None and closing_balance is None and decisions:
+            closing_balance = closing_from_anchor(candidates, decisions, controls)
         if parse_metrics and parse_metrics.get("financial_controls_validated") and "verified_closing_balance" in parse_metrics:
             closing_balance = float(parse_metrics["verified_closing_balance"])
         if parse_metrics and "printed_closing_balance" in parse_metrics:
@@ -472,9 +481,6 @@ class ConversionPipeline:
 
         originals = tuple((row.transaction_id, row.description) for row in candidates
                           if (target := expected[row.sequence]) is not None and row.description != target.description)
-        publication = Publication(expected, len(candidates) - len(decisions),
-                                  (total_inflows, total_outflows, net_total), (opening_balance, closing_balance), originals)
-        verify_publication(publication, preview_rows, report_rows)
         analysis_data = AnalysisData(
             analysis_id=analysis_id,
             file_type=extension,
@@ -529,6 +535,11 @@ class ConversionPipeline:
             analysis_data.ofx_evidence = capture_pdf_evidence(analysis_data, parsed_document, selected_ids, headers)
             bind_pdf_identity(analysis_data)
 
+        # PDF identity is authoritative only after binding the per-block headers.
+        publication = Publication(expected, len(candidates) - len(decisions),
+                                  (total_inflows, total_outflows, net_total), (opening_balance, closing_balance),
+                                  originals, delivery_metadata(analysis_data))
+        verify_publication(publication, preview_rows, report_rows)
         publication.check(analysis_data)
         return ProcessingResult(
             publication=publication,

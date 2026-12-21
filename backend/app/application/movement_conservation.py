@@ -88,7 +88,9 @@ def authorize_selection(candidates: tuple[Candidate, ...], normalized: list[Norm
         violation("normalization", size, len(normalized))
     reasons = {item.index: item for item in decisions}
     if ((confirmed and decisions) or len(reasons) != len(decisions)
-            or any(not 0 <= i < size or decision.amount != candidates[i].amount for i, decision in reasons.items())
+            or any(not 0 <= i < size or decision.amount != candidates[i].amount
+                   or decision.role not in {"opening", "closing", "checkpoint", "aggregate", "ofx", "legacy"}
+                   for i, decision in reasons.items())
             or controls.excluded != reasons.keys()
             or {x.role: x.amount for x in decisions if x.role in {"opening", "closing"}}
             != {key: value for key, value in (("opening", controls.opening), ("closing", controls.closing))
@@ -110,6 +112,13 @@ def authorize_selection(candidates: tuple[Candidate, ...], normalized: list[Norm
     return tuple(expected)
 
 
+def delivery_metadata(data: AnalysisData) -> tuple:
+    metrics = data.pdf_processing_metrics or {}
+    return (data.bank_code, data.bank_branch, data.account_number, data.ofx_account_type,
+            metrics.get("export_recommendation"), metrics.get("financial_controls_validated"),
+            metrics.get("balance_validation_status"), metrics.get("export_recommendation_reason"))
+
+
 @dataclass(frozen=True, slots=True)
 class Publication:
     by_sequence: tuple[Candidate | None, ...]
@@ -117,6 +126,7 @@ class Publication:
     totals: tuple[float, float, float]
     bounds: tuple[float | None, float | None]
     originals: tuple[tuple[str, str], ...]
+    metadata: tuple | None = None
 
     def __post_init__(self):
         # Count and gross amounts come from eligible signed occurrences, before
@@ -135,6 +145,8 @@ class Publication:
             violation("totals", count, self.count)
 
     def check(self, data: AnalysisData) -> None:
+        if self.metadata is not None and delivery_metadata(data) != self.metadata:
+            violation("delivery_metadata", self.count, data.transactions_total)
         if (data.transactions_total != self.count
                 or (data.total_inflows, data.total_outflows, data.net_total) != self.totals
                 or (data.opening_balance, data.closing_balance) != self.bounds):
