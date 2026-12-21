@@ -272,3 +272,25 @@ def test_unknown_optional_fields_do_not_authorize_exclusion():
     evidence = result.publication.by_sequence[2].evidence
     assert (evidence.raw_type, evidence.operation, evidence.nature) == ("OUTRO", "INTERNA", None)
     assert result.analysis_data.net_total == -17
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_conflicting_auxiliary_balance_keeps_proven_postings(fmt):
+    for position in (8000, 2000):
+        rows = [(OPEN, 10000, "POSIÇÃO"), (PIX, 8500, "PAGAMENTO"),
+                (Entry("2024-12-31", "TED LOJA", -2500), 6000, "PAGAMENTO"),
+                (Entry(TURN, "SALDO ANTERIOR", 6000, direction="CREDIT"), 12000, "PIX RECEBIDO"),
+                (CASH, position, "SAQUE"), (Entry(CASH.day, "SALDO FINAL", 8000), 8000, "POSIÇÃO")]
+        data = convert(rows, fmt).analysis_data
+        assert (data.transactions_total, data.net_total, data.closing_balance) == (4, -20, 80)
+        assert bool(build_pdf_review_guidance(data)) == (position != 8000)
+
+
+@pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+def test_only_declared_nature_changes_the_role(fmt):
+    head = [(PIX, None, "PAGAMENTO")]
+    total = Entry("2024-12-31", "TOTAL", -1500)
+    purchase = convert(head + [(replace(total, direction="COMPRA CARTÃO"), None, "")], fmt).analysis_data
+    summary = convert(head + [(replace(total, direction="RESUMO"), None, "")], fmt).analysis_data
+    assert purchase.net_total - summary.net_total == -15
+    assert purchase.transactions_total == summary.transactions_total + 1

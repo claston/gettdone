@@ -40,7 +40,7 @@ from app.application.pdf_representation_classifier import classify_pdf_represent
 from app.application.reconciliation import ReconciliationResult
 from app.application.reconciliation import reconcile_transactions as default_reconcile_transactions
 from app.application.source_regions import SourceRegion
-from app.application.statement_controls import classify_controls, closing_from_anchor, control_evidence
+from app.application.statement_controls import auxiliary_mismatch, classify_controls, closing_from_anchor, control_evidence
 
 OcrProgressCallback = Callable[[int, int], None]
 PdfParser = Callable[..., object]
@@ -411,7 +411,8 @@ class ConversionPipeline:
             opening_balance = closing_balance = None
             bank_name = bank_branch = account_number = inferred_bank_code = None
         document_parts = deepcopy(parsed_document.document_parts or [])
-        if any(item.mismatch for item in decisions):
+        if any(item.mismatch for item in decisions) or (
+                extension in {"csv", "xlsx"} and not confirmed and auxiliary_mismatch(candidates, controls)):
             document_parts.append({"kind": "statement", "requires_review": True, "control_mismatch": True})
         if any(item.coverage_gap for item in decisions):
             document_parts.append({"kind": "statement", "requires_review": True, "coverage_gap": True})

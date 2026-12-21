@@ -249,10 +249,31 @@ def _declared_position(row: Candidate) -> bool:
     return bool(row.evidence and row.evidence.nature in {"opening", "position", "closing"})
 
 
-def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
+def _accounting_order(rows: tuple[Candidate, ...]) -> range:
     order = range(len(rows))
-    if rows[-1].date < rows[0].date and all(rows[i - 1].date >= rows[i].date for i in range(1, len(rows))):
-        order = order[::-1]
+    if rows and rows[-1].date < rows[0].date and all(rows[i - 1].date >= rows[i].date for i in range(1, len(rows))):
+        return order[::-1]
+    return order
+
+
+def auxiliary_mismatch(rows: tuple[Candidate, ...], controls: Controls) -> bool:
+    """Check adjacent observations after selection. Never change a posting to repair a position."""
+    previous = None
+    for i in _accounting_order(rows):
+        row = rows[i]
+        cells = row.evidence
+        if (cells and cells.balance is not None and previous and previous.evidence
+                and previous.evidence.balance is not None and previous.account == row.account
+                and previous.date <= row.date and i not in controls.excluded):
+            delta = Decimal(str(cells.balance)) - Decimal(str(previous.evidence.balance))
+            if delta != Decimal(str(row.amount)):
+                return True
+        previous = row
+    return False
+
+
+def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
+    order = _accounting_order(rows)
     # Sparse by design. Most spreadsheets have no controls. No per-row search
     # backwards or forwards, even for thousands of repeated checkpoints.
     labels = {}
