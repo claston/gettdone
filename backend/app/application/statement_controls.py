@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.application.errors import InvalidFileContentError
-from app.application.normalization.date import FULL_MONTH_PATTERN, FULL_MONTH_TO_NUMBER
+from app.application.normalization.date import FULL_MONTH_PATTERN, FULL_MONTH_TO_NUMBER, MONTH_PATTERN, MONTH_TO_NUMBER
 from app.application.normalization.text import normalize_upper_text
 
 if TYPE_CHECKING:
@@ -18,7 +18,7 @@ _OPENING = {"SALDO ANTERIOR", "SALDO INICIAL"}
 _DATED_OPENING = re.compile(r"\d{2} \d{2} \d{4} SALDO (?:ANTERIOR|INICIAL) \d+(?: \d{3})* \d{2}")
 _POSITION = re.compile(r"(?:\d+ )*SALDO(?: FINAL)?")
 _LABEL = re.compile(r"SALDO (ANTERIOR|INICIAL|FINAL|DE ABERTURA|DO DIA)(?:(?: *[:–-] *| )(.+))?")
-_MONTH = re.compile(rf"(?:DE )?({FULL_MONTH_PATTERN})(?: DE (\d{{4}}))?")
+_MONTH = re.compile(rf"(?:DE )?({FULL_MONTH_PATTERN}|{MONTH_PATTERN})\.?(?:(?: DE | *[./-] *| )(\d{{2}}|\d{{4}}))?")
 _STAMP = re.compile(r"(?:EM |MES )?(\d{2}[./]\d{2}(?:[./]\d{4})?|\d{4}-\d{2}-\d{2}|\d{2}/\d{4})")
 _TOTAL = re.compile(r"(SUBTOTAL|TOTAL|SOMA)(?: (GERAL|DO PERIODO|DO DIA|DE LANCAMENTOS|D[EO]S? (CREDITOS|DEBITOS)))?")
 _PREFIXES = ("SALDO", "ABERTURA", "TOTAL", "SUBTOTAL", "SOMA")
@@ -88,10 +88,11 @@ def _label(row: Candidate) -> tuple[str, bool] | None:
     try:
         current = date.fromisoformat(row.date)
         if month:
-            number = FULL_MONTH_TO_NUMBER[month[1]]
+            number = MONTH_TO_NUMBER.get(month[1]) or FULL_MONTH_TO_NUMBER[month[1]]
             if number not in (current.month, current.month - 1 or 12):
                 return None
-            if month[2] and int(month[2]) != current.year - int(number > current.month):
+            year = current.year - int(number > current.month)
+            if month[2] and month[2] != str(year)[-len(month[2]):]:
                 return None
         elif stamp:
             value = stamp[1].replace(".", "/")
@@ -234,6 +235,10 @@ class _Period:
         return amount == self.credit + self.debit
 
 
+def _declared_position(row: Candidate) -> bool:
+    return bool(row.evidence and row.evidence.nature in {"opening", "position", "closing"})
+
+
 def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
     order = range(len(rows))
     if rows[-1].date < rows[0].date and all(rows[i - 1].date >= rows[i].date for i in range(1, len(rows))):
@@ -250,9 +255,10 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
     if not labels:
         return ()
     first, last = rows[order[0]], rows[order[-1]]
-    initial = labels.get(order[0], (None, False))[0] == "opening" and not first.reference
+    initial = labels.get(order[0], (None, False))[0] == "opening" and (
+        not first.reference or _declared_position(first))
     final, qualified_end = labels.get(order[-1], (None, False))
-    paired = final == "closing" and not last.reference
+    paired = final == "closing" and (not last.reference or _declared_position(last))
     decisions = []
     balance = None
     if initial:
@@ -284,8 +290,32 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
             prior_month, day = previous.date[:7], row.date
             period.daily = Decimal(0)
         role = labels.get(index)
+        if role and _declared_position(row):
+            kind = role[0]
+            closing = kind == "closing" and not following
+            gap = bool(kind == "opening" and previous and decisions and decisions[-1].index == order[offset - 1]
+                       and labels.get(order[offset - 1], (None, False))[0] == "closing"
+                       and date.fromisoformat(row.date) - date.fromisoformat(previous.date) > timedelta(days=1))
+            decisions.append(Control(index, "closing" if closing else "checkpoint", row.amount,
+                                     coverage_gap=gap, mismatch=balance is not None and balance != amount))
+            if balance is None:
+                balance = amount
+            if kind == "opening":
+                prior_net += period.credit + period.debit
+                period = _Period()
+            continue
         if role and previous and previous.date <= row.date and (not following or row.date <= following.date):
             kind, qualified = role
+            # A sole parcel and a bare terminal label do not establish an
+            # aggregate or ledger. Either reading would change the sequence.
+            if (not following and balance is None and period.count == 1 and not row.reference
+                    and not row.explicit_type and not (row.evidence and row.evidence.nature)
+                    and not (kind in _AGGREGATES and previous.reference and previous.date < row.date
+                             and not (row.evidence and (row.evidence.operation or row.evidence.raw_type))
+                             and amount == period.credit + period.debit)
+                    and not (row.evidence and previous.evidence and row.evidence.balance is not None
+                             and row.evidence.balance == previous.evidence.balance)):
+                _dispute(row)
             if kind in _AGGREGATES:
                 declared = row.evidence and row.evidence.nature == "aggregate"
                 if normalize_upper_text(row.description).endswith(" DO DIA"):
@@ -316,7 +346,7 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
                 limit = month_change or qualified or (paired and not row.explicit_type)
                 if (balance is None and month_change and following and not row.reference and not row.explicit_type
                         and previous.reference and previous.explicit_type and following.reference and following.explicit_type
-                        and previous.date < row.date < following.date and row.date.endswith("-01")):
+                        and previous.date < row.date <= following.date and row.date.endswith("-01")):
                     balance = amount
                     prior_net += period.credit + period.debit
                     period = _Period()
@@ -326,6 +356,17 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
                     before_end = (index == boundary and final == "closing" and not last.explicit_type)
                     end = Decimal(str(last.amount))
                     if row.reference:
+                        # Compare only this boundary. A preceding closing and
+                        # a separate final position must exclude the posting hypothesis.
+                        if (before_end and paired and month_change and not row.explicit_type
+                                and amount == balance and amount != 0 and balance + tail == end
+                                and decisions and decisions[-1].index == order[offset - 1]
+                                and labels.get(order[offset - 1], (None, False))[0] == "closing"):
+                            gap = date.fromisoformat(row.date) - date.fromisoformat(previous.date) > timedelta(days=1)
+                            decisions.append(Control(index, "checkpoint", row.amount, coverage_gap=gap))
+                            prior_net += period.credit + period.debit
+                            period = _Period()
+                            continue
                         if (before_end and qualified and qualified_end and _serial_pair(row, last)
                                 and amount == balance and balance + tail == end):
                             serial = True

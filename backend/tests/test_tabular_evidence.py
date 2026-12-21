@@ -190,4 +190,6 @@ def test_structural_composition():
             data = convert(rows, fmt).analysis_data
             assert observe(data, data.preview_transactions) == observe(data, data.report_transactions) == expected
             assert (cents(data.opening_balance), cents(data.closing_balance)) == (start, finish)
-            assert not build_pdf_review_guidance(data)
+            gap = any(row.memo == "SALDO FINAL" and op == "POSIÇÃO" and row.day[:7] < max(p[1][:7] for p in expected)
+                      for row, _, op in rows)
+            assert bool(build_pdf_review_guidance(data)) == gap
