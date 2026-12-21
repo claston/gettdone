@@ -193,3 +193,82 @@ def test_structural_composition():
             gap = any(row.memo == "SALDO FINAL" and op == "POSIÇÃO" and row.day[:7] < max(p[1][:7] for p in expected)
                       for row, _, op in rows)
             assert bool(build_pdf_review_guidance(data)) == gap
+
+
+def test_dated_subtotal_after_last_business_day():
+    first = Entry("2026-03-04", "PIX OFICINA", 3721)
+    fee = Entry("2026-03-26", "TARIFA PACOTE", -800)
+    end = "2026-03-31"
+    check(Statement("dated", 2000, (first, fee), (
+        (0, Entry("2026-03-01", "SALDO ANTERIOR", 2000)),
+        (2, Entry(end, "SUBTOTAL DO DIA", 2921)),
+        (2, Entry(end, "SALDO FINAL", 4921)))), "csv")
+
+
+def test_consecutive_monthly_gross_controls_without_reopening():
+    rows = [(OPEN, 10000, "POSIÇÃO"), (PIX, 8500, "PAGAMENTO"),
+            (Entry(FIRST, "TOTAL DE DÉBITOS", 1500, "007"), 8500, "RESUMO"),
+            (CASH, 4500, "SAQUE"), (Entry(CASH.day, "TOTAL DE DÉBITOS", 4000, "008"), 4500, "RESUMO")]
+    data = convert(rows).analysis_data
+    assert data.net_total == -55 and not build_pdf_review_guidance(data)
+
+
+@pytest.mark.parametrize("mode", ["drop_purchase", "post_summary", "promote_purchase"])
+def test_source_veto_survives_wrong_control_decision(monkeypatch, mode):
+    from app.application import conversion_pipeline
+    from app.application.statement_controls import Control
+
+    def faulty(*args, **kwargs):
+        if mode == "post_summary":
+            return ()
+        return (Control(1, "aggregate" if mode == "drop_purchase" else "closing", -15),)
+
+    monkeypatch.setattr(conversion_pipeline, "control_evidence", faulty)
+    op = "RESUMO" if mode == "post_summary" else "COMPRA"
+    with pytest.raises(InvalidFileContentError, match="preservar todos"):
+        convert([(PIX, None, ""), (Entry(TURN, "TOTAL", -1500), None, op)])
+
+
+@pytest.mark.parametrize("change", ["absent", "zero", "divergent"])
+def test_unproven_numbered_boundary_stays_unresolved(change):
+    value = 0 if change == "zero" else 8500
+    controls = [(0, replace(OPEN, cents=value + 1500)), (1, Entry("2024-12-31", "SALDO FINAL", value)),
+                (1, replace(NEXT, cents=value, ref="0012"))]
+    if change != "absent":
+        controls.append((2, Entry(CASH.day, "SALDO FINAL", value - 4000 + int(change == "divergent"))))
+    case = replace(BASE, observations=tuple(controls), category="ambiguous")
+    check(case, "csv")
+
+
+def test_equivalent_column_position_and_compensating_pair():
+    head = [(OPEN, 10000, "POSIÇÃO"), (PIX, 8500, "PAGAMENTO")]
+    same = Entry(FIRST, "SALDO FINAL", 8500)
+    original = convert(head).analysis_data
+    for factor in (1, 2, -1):
+        pair = [(replace(same, cents=8500 * factor), 8500 * (1 + factor), "VENDA"),
+                (replace(same, cents=-8500 * factor), 8500, "COMPRA")]
+        result = convert(head + pair, "xlsx").analysis_data
+        assert result.transactions_total == original.transactions_total + 2
+        assert (result.net_total, result.closing_balance) == (original.net_total, original.closing_balance)
+
+
+@pytest.mark.parametrize("label", ["SALDO FINAL", "SALDO ANTERIOR"])
+def test_two_independent_positions_distinguish_posting_and_limit(label):
+    first = (PIX, 8500, "PAGAMENTO")
+    disputed = Entry(TURN, label, 8500)
+    for auxiliary, expected_count in [(8500, 1), (17000, 2)]:
+        data = convert([first, (disputed, auxiliary, "")]).analysis_data
+        assert data.transactions_total == expected_count
+        assert data.closing_balance == (85 if expected_count == 1 else None)
+
+
+def test_contradictory_declarations_stop_publication():
+    with pytest.raises(InvalidFileContentError, match="registro 2"):
+        convert([(PIX, None, ""), (Entry(TURN, "TOTAL", -1500, direction="RESUMO"), None, "COMPRA")])
+
+
+def test_unknown_optional_fields_do_not_authorize_exclusion():
+    result = convert([(PIX, 8500, ""), (Entry(FIRST, "TARIFA", -200, direction="OUTRO"), None, "INTERNA")])
+    evidence = result.publication.by_sequence[2].evidence
+    assert (evidence.raw_type, evidence.operation, evidence.nature) == ("OUTRO", "INTERNA", None)
+    assert result.analysis_data.net_total == -17

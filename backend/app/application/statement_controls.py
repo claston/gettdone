@@ -161,7 +161,8 @@ def _supported_label(row: Candidate, previous: Candidate | None) -> tuple[str, b
     # Adjacent printed positions can distinguish a posting from an unchanged
     # control. Never use an inferred balance or the candidate itself as predecessor.
     before = previous.evidence if previous else None
-    if before and before.balance is not None and cells.balance is not None and row.amount:
+    if (before and previous.account == row.account and before.balance is not None
+            and cells.balance is not None and row.amount):
         delta = Decimal(str(cells.balance)) - Decimal(str(before.balance))
         if delta == Decimal(str(row.amount)):
             if nature and nature != "posting":
@@ -207,18 +208,22 @@ class _Period:
     count: int = 0
     section_count: int = 0
     daily: Decimal = Decimal(0)
+    monthly_credit: Decimal = Decimal(0)
+    monthly_debit: Decimal = Decimal(0)
 
     def post(self, amount: Decimal):
         if amount > 0:
             self.credit += amount
+            self.monthly_credit += amount
         else:
             self.debit += amount
+            self.monthly_debit += amount
         self.subtotal += amount
         self.daily += amount
         self.count += 1
         self.section_count += 1
 
-    def matches(self, kind: str, amount: Decimal) -> bool:
+    def matches(self, kind: str, amount: Decimal, *, monthly: bool = False) -> bool:
         if not self.count:
             return False
         if kind == "DAY":
@@ -229,10 +234,15 @@ class _Period:
             self.subtotal, self.section_count = Decimal(0), 0
             return True
         if kind == "DEBITOS":
-            return abs(amount) == abs(self.debit)
+            return abs(amount) == abs(self.monthly_debit if monthly else self.debit)
         if kind == "CREDITOS":
-            return amount == self.credit
+            return amount == (self.monthly_credit if monthly else self.credit)
         return amount == self.credit + self.debit
+
+
+def _unchanged_position(row: Candidate, previous: Candidate | None) -> bool:
+    return bool(previous and previous.evidence and row.evidence and row.evidence.balance is not None
+                and row.evidence.balance == previous.evidence.balance and previous.account == row.account)
 
 
 def _declared_position(row: Candidate) -> bool:
@@ -280,6 +290,7 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
     prior_net = Decimal(0)
     prior_month = first.date[:7]
     day = first.date
+    gross_months: dict[str, str] = {}
     for offset in range(int(initial), len(order)):
         index = order[offset]
         row = rows[index]
@@ -289,8 +300,12 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
         if previous and day != row.date:
             prior_month, day = previous.date[:7], row.date
             period.daily = Decimal(0)
+            if prior_month != day[:7]:
+                period.monthly_credit = period.monthly_debit = Decimal(0)
         role = labels.get(index)
-        if role and _declared_position(row):
+        stable = bool(role and _unchanged_position(row, previous))
+        if role and (_declared_position(row) or (stable and role[0] in _POSITIONS
+                                                  and row.evidence.balance == row.amount and row.amount != 0)):
             kind = role[0]
             closing = kind == "closing" and not following
             gap = bool(kind == "opening" and previous and decisions and decisions[-1].index == order[offset - 1]
@@ -313,17 +328,23 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
                     and not (kind in _AGGREGATES and previous.reference and previous.date < row.date
                              and not (row.evidence and (row.evidence.operation or row.evidence.raw_type))
                              and amount == period.credit + period.debit)
-                    and not (row.evidence and previous.evidence and row.evidence.balance is not None
-                             and row.evidence.balance == previous.evidence.balance)):
+                    and not stable):
                 _dispute(row)
             if kind in _AGGREGATES:
                 declared = row.evidence and row.evidence.nature == "aggregate"
-                if normalize_upper_text(row.description).endswith(" DO DIA"):
+                # A dated footer on a day with no postings can summarize the
+                # section (e.g. a month-end subtotal printed after the last posting).
+                if previous.date == row.date and normalize_upper_text(row.description).endswith(" DO DIA"):
                     kind = "DAY"
                 grand_total = (kind == "TOTAL" and normalize_upper_text(row.description) == "TOTAL GERAL"
                                and period.count and amount == prior_net + period.credit + period.debit)
-                matches = grand_total or period.matches(kind, amount)
-                if matches or declared:
+                # Repeated declared gross summaries across months may cover
+                # that month even if no new opening was printed.
+                monthly = kind in gross_months and gross_months[kind] < day[:7]
+                matches = grand_total or period.matches(kind, amount, monthly=monthly)
+                if declared and kind in {"DEBITOS", "CREDITOS"}:
+                    gross_months[kind] = day[:7]
+                if matches or declared or stable:
                     if kind == "SUBTOTAL" and not matches:
                         period.subtotal, period.section_count = Decimal(0), 0
                     decisions.append(Control(index, "aggregate", row.amount, mismatch=not matches))
@@ -331,6 +352,8 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
             elif kind == "closing" and not following and (paired or serial):
                 if row.explicit_type:
                     _ambiguous(row)
+                if stable and row.evidence.balance != row.amount and balance is None:
+                    _dispute(row)
                 if balance is not None or serial or (period.count >= 2 and previous.date < row.date):
                     decisions.append(Control(index, "closing", row.amount))
                     continue
@@ -375,7 +398,7 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
                             decisions.append(Control(index, "checkpoint", row.amount))
                             continue
                         if (month_change and amount == balance and not row.explicit_type
-                                and not (before_end and paired and balance + amount + tail == end)):
+                                and not (before_end and paired and amount != 0 and balance + amount + tail == end)):
                             _ambiguous(row)
                     elif (row.explicit_type and before_end and paired and amount != 0
                           and balance + amount + tail == end):

@@ -21,16 +21,18 @@ def review_metrics(analysis):
 
 
 def build_pdf_review_guidance(analysis):
-    if _get(analysis, "file_type") in {"csv", "xlsx"} and any(
-            _get(part, "control_mismatch") for part in _get(analysis, "document_parts", []) or []):
+    tabular = _get(analysis, "file_type") in {"csv", "xlsx"}
+    parts = _get(analysis, "document_parts", []) or []
+    gap = tabular and any(_get(part, "coverage_gap") for part in parts)
+    if tabular and any(_get(part, "control_mismatch") for part in parts):
+        interval = " Há também um intervalo entre os períodos informados." if gap else ""
         return {
             "category": "validation_incomplete",
             "title": "Confira os valores do extrato",
-            "message": "Um saldo ou total informado diverge dos lançamentos. "
-                       "Confira os valores no extrato antes de usar o resultado.",
+            "message": f"Um saldo ou total informado diverge dos lançamentos.{interval} "
+                       "Confira os valores e os lançamentos no extrato antes de usar o resultado.",
         }
-    if _get(analysis, "file_type") in {"csv", "xlsx"} and any(
-            _get(part, "coverage_gap") for part in _get(analysis, "document_parts", []) or []):
+    if gap:
         return {
             "category": "validation_incomplete",
             "title": "Confira a continuidade do extrato",
