@@ -1,6 +1,7 @@
 """REL-04.4.1.2. Expectations here are independent of the matching text key."""
 import json
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -168,6 +169,46 @@ def test_built_analysis_must_still_match_the_validated_set(monkeypatch, mutation
                                                     analysis_id="an_real_regions")
         else:
             convert(BASE, "csv")
+
+
+def test_pdf_regions_survive_normal_delivery():
+    from tests.test_passive_conversion import FIXTURES
+
+    result = build_default_conversion_pipeline().run(
+        filename="case.pdf", raw_bytes=(FIXTURES / "Extrato-B.pdf").read_bytes(), analysis_id="an_regions")
+    first = result.analysis_data.report_transactions[0]
+    assert first.source_regions
+    assert first.source_regions == result.analysis_data.preview_transactions[0].source_regions
+    assert first.source_regions == result.parsed_document.canonical_transactions[0].source_regions
+
+
+def test_reordered_report_preserves_export_memos_and_statement_membership(monkeypatch):
+    pipeline = build_default_conversion_pipeline()
+    run = pipeline.run_parsed_document
+
+    def with_blocks(**kwargs):
+        parts = [dict(id=key, included_in_statement=True, pages=[i]) for i, key in enumerate(("one", "two"), 1)]
+        evidence = tuple(dict(count=2, validated=True, ledger_date=None) for _ in parts)
+        kwargs["parsed_document"] = replace(kwargs["parsed_document"], document_parts=parts, block_evidence=evidence,
+                                             source_page_texts=("", ""))
+        return run(**kwargs)
+
+    monkeypatch.setattr(pipeline, "run_parsed_document", with_blocks)
+    rows = [(BASE[0][0], "PIX Arco!", *BASE[0][2:]), *BASE[1:]]
+    before = interpreted(rows, pipeline=pipeline)
+    verify = pipeline_module.verify_publication
+
+    def reverse(reference, preview, report):
+        report.reverse()
+        verify(reference, preview, report)
+
+    monkeypatch.setattr(pipeline_module, "verify_publication", reverse)
+    after = interpreted(rows, pipeline=pipeline)
+    assert [r.source_sequence for r in after.report_transactions] == [4, 3, 2, 1]
+    assert after.source_descriptions == before.source_descriptions
+    for key, offset in [("one", 0), ("two", 2)]:
+        ids = [r.transaction_id for r in before.preview_transactions[offset:offset + 2]]
+        assert before.ofx_evidence["blocks"][key]["row_ids"] == after.ofx_evidence["blocks"][key]["row_ids"] == ids
 
 
 def test_totals_must_match_the_source_even_when_net_is_unchanged(monkeypatch):

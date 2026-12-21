@@ -493,11 +493,7 @@ class ConversionPipeline:
             preview_transactions=preview_rows,
             report_transactions=report_rows,
             preview_before_after=preview_before_after,
-            source_descriptions=({
-                row.transaction_id: source.description
-                for row, source in zip(report_rows, parsed_transactions, strict=True)
-                if row.transaction_id and row.description != source.description
-            } or None) if extension in {"pdf", "csv", "xlsx"} else None,
+            source_descriptions=(dict(originals) or None) if extension in {"pdf", "csv", "xlsx"} else None,
             matched_groups=reconciliation_result.matched_groups,
             reversed_entries=reconciliation_result.reversed_entries,
             potential_duplicates=reconciliation_result.potential_duplicates,
@@ -528,7 +524,9 @@ class ConversionPipeline:
             from app.application.bank_association import bind_pdf_identity
             from app.application.parsers.pdf.ofx_evidence import capture_pdf_evidence
 
-            analysis_data.ofx_evidence = capture_pdf_evidence(analysis_data, parsed_document, kept_indices, headers)
+            # The reader's blocks refer to input offsets, independent of report ordering.
+            selected_ids = {i: candidates[i].transaction_id for i in kept_indices}
+            analysis_data.ofx_evidence = capture_pdf_evidence(analysis_data, parsed_document, selected_ids, headers)
             bind_pdf_identity(analysis_data)
 
         publication.check(analysis_data)
