@@ -1,0 +1,39 @@
+id,caso,injecao,fronteira,E,G,ativacao,falhas_111,falhas_novas,oraculo
+M01,I03,Perda unitária,pre,detectada,conservação,,84,83,—
+M02,I03,Par de ±700 ct,pre,detectada,conservação,,58,55,—
+M03,I05,Acrescentar tarifa idêntica,pre,detectada,conservação,,84,83,—
+M04,I08,Inverter sinal na prévia,pre,detectada,conservação,,84,82,—
+M05,I03,Somar 1 ct no relatório,pre,detectada,conservação,,84,83,—
+M06,I03,Transferir 1 ct entre créditos,pre,detectada,conservação,,58,55,—
+M07,I06,Copiar documento da gêmea,pre,detectada,conservação,,20,57,—
+M08,I25,Trocar escopo de conta,pre,detectada,conservação,,20,0,—
+M09,I33,Somar 1 ct após conferir,post,detectada,conservação,,84,83,—
+M10,I33,Excluir índice 0 e manter selo,selection,detectada,conservação,,6,0,—
+M11,I03,Alterar objeto original em 1 ct,norm,detectada,conservação,,84,83,—
+M12,I25,Alterar conta no dicionário compartilhado,norm,detectada,conservação,,20,0,—
+M13,I03,Retirar a chamada final,off,sem efeito financeiro,sem efeito,,1,0,—
+M14,I03,Suprimir exceção após inverter sinal,catch,detectada,conservação,,84,82,—
+M15,I03,Cortar par após construir análise,post,detectada,conservação,,58,55,—
+M16,I06,Reutilizar transaction_id,pre,detectada,conservação,,77,76,—
+M17,I04,Excluir dois pares como controles,selection,detectada,conservação,,21,45,—
+M18,I33,Esvaziar regiões do relatório,pre,detectada,conservação,,1,2,—
+M19,I33,Substituir saldo da primeira linha,pre,detectada,conservação,,84,83,—
+M20,I03,Encurtar lista original in-place,norm,detectada,conservação,,85,89,—
+M21,I33,Transferir 100 ct na origem já validada,norm,detectada,conservação,,6,0,—
+M22,I33,Inverter lista do relatório,pre,sem efeito financeiro,controle,,57,74,—
+U01,I03,Reinterpretar data após captura,capture,detectada,conservação,,84,83,recusa 400
+U02,I06,Justificar exclusão por papel desconhecido,evidence,"sobrevivente, efeito financeiro",conservação,,75,83,recusa 400
+U03,W14,Omitir checkpoint na geração da evidência,evidence,"sobrevivente, efeito financeiro",publicado,,6,42,"prévia, disco, CSV, totais, XLSX, relatório, OFX, recusa volta"
+U04,I03,Classificar par como posições,evidence,"sobrevivente, efeito financeiro",publicado,,62,77,"prévia, disco, CSV, totais, fechamento, XLSX, relatório, OFX, volta"
+U05,I25,Acrescentar subcampo à conta,publication,detectada,conservação,,20,0,recusa 400
+U06,I06,Intercambiar IDs de TED iguais,publication,detectada,conservação,,3,6,recusa 400
+U07,I33,Permutar retângulos de duas linhas,publication,detectada,conservação,,1,2,recusa 400
+U08,I25,Permutar escopos bancários,publication,detectada,conservação,,20,0,recusa 400
+U09,I03,Intercambiar dias e inverter ordem,publication,detectada,conservação,,60,76,recusa 400
+U10,I03,Redistribuir 11 centavos na entrega,handoff,detectada,conservação,,9,0,recusa 400
+U11,I03,Remover par após última guarda,save,"sobrevivente, efeito financeiro",publicado,,6,0,"disco, CSV, XLSX, relatório, OFX, volta"
+U12,I06,Retirar segunda ocorrência ativa,export,"sobrevivente, efeito financeiro",publicado,,7,0,"CSV, XLSX, OFX, volta"
+U13,I03,Inverter sinal da prévia serializada,disk,"sobrevivente, efeito financeiro",publicado,,8,0,"prévia, volta"
+U14,V0,Reutilizar indicação de segurança,handoff,"sobrevivente, efeito financeiro",entrada recusada,I35 · mesma injeção alcançada e recusada antes da gravação,0,0,recusa 400
+U15,W14,Zerar abertura depois das decisões,selection,detectada,conservação,,21,69,recusa 400
+U16,I28,Substituir conta do cabeçalho,handoff,"sobrevivente, metadado",conservação,,2,0,recusa 400
