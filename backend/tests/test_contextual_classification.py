@@ -128,6 +128,36 @@ def test_numbered_restart_needs_independent_evidence():
     check(case, "csv")
 
 
+def test_interrupted_periods_require_review_even_if_balances_agree():
+    from app.application.pdf_review_guidance import build_pdf_review_guidance
+
+    end = Entry("2026-03-31", "SALDO FINAL", 7641)
+    for month, needs_review in [("04", False), ("06", True)]:
+        case = replace(BASE, postings=(PIX, FEE, replace(CASH, day=f"2026-{month}-08")),
+                       observations=((0, OPEN), (2, end), (2, replace(NEXT, day=f"2026-{month}-01"))))
+        data = check(case, "csv")
+        guidance = build_pdf_review_guidance(data)
+        if needs_review:
+            assert guidance["category"] == "validation_incomplete"
+            assert "períodos" in guidance["message"] and data.statement_balance_check is None
+        else:
+            assert guidance is None
+
+
+@pytest.mark.parametrize("memo,amount", [("TOTAL", -2100), ("TOTAL DE DÉBITOS", 2100),
+                                         ("SALDO DO DIA", 5541)])
+def test_period_controls_do_not_sum_previous_periods(memo, amount):
+    case = replace(BASE, observations=((0, OPEN), (2, NEXT), (3, Entry("2026-04-30", memo, amount))))
+    check(case, "csv")
+
+
+def test_two_equal_aggregate_labels_cannot_erase_a_documented_posting():
+    transfer = replace(PIX, memo="TOTAL", day="2026-03-05")
+    case = replace(BASE, postings=(PIX, transfer, FEE),
+                   observations=((0, OPEN), (3, Entry("2026-03-31", "TOTAL", 6642))))
+    check(case, "xlsx")
+
+
 @pytest.mark.parametrize("memo", ["SALDO INICIAL MARÇO", "SALDO ANTERIOR - LOJA"])
 def test_unresolved_grouped_opening_does_not_hide_a_dated_amount(memo, monkeypatch):
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")

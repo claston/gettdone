@@ -411,6 +411,8 @@ class ConversionPipeline:
             opening_balance = closing_balance = None
             bank_name = bank_branch = account_number = inferred_bank_code = None
         document_parts = deepcopy(parsed_document.document_parts or [])
+        if any(item.coverage_gap for item in decisions):
+            document_parts.append({"kind": "statement", "requires_review": True, "coverage_gap": True})
         statement_check = None
         if (parse_metrics and parse_metrics.get("selected_parser") == "grouped" and preview_rows
                 and not is_payables_report and not any(account_scopes) and not parse_metrics.get("statement_blocks_count")

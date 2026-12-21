@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -29,6 +29,7 @@ class Control:
     index: int
     role: str
     amount: float
+    coverage_gap: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +127,38 @@ def _serial_pair(row: Candidate, last: Candidate) -> bool:
                 and int(a) + 1 == int(b) and not row.explicit_type and not last.explicit_type)
 
 
+@dataclass(slots=True)
+class _Period:
+    credit: Decimal = Decimal(0)
+    debit: Decimal = Decimal(0)
+    subtotal: Decimal = Decimal(0)
+    count: int = 0
+    section_count: int = 0
+
+    def post(self, amount: Decimal):
+        if amount > 0:
+            self.credit += amount
+        else:
+            self.debit += amount
+        self.subtotal += amount
+        self.count += 1
+        self.section_count += 1
+
+    def matches(self, kind: str, amount: Decimal) -> bool:
+        if not self.count:
+            return False
+        if kind == "SUBTOTAL":
+            if not self.section_count or amount != self.subtotal:
+                return False
+            self.subtotal, self.section_count = Decimal(0), 0
+            return True
+        if kind == "DEBITOS":
+            return abs(amount) == abs(self.debit)
+        if kind == "CREDITOS":
+            return amount == self.credit
+        return amount == self.credit + self.debit
+
+
 def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
     order = range(len(rows))
     if rows[-1].date < rows[0].date and all(rows[i - 1].date >= rows[i].date for i in range(1, len(rows))):
@@ -156,8 +189,8 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
                 break
             tail += Decimal(str(rows[i].amount))
     serial = False
-    credit = debit = subtotal = Decimal(0)
-    count = section_count = 0
+    period = _Period()
+    prior_net = Decimal(0)
     prior_month = first.date[:7]
     day = first.date
     for offset in range(int(initial), len(order)):
@@ -172,20 +205,19 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
         if role and previous and previous.date <= row.date and (not following or row.date <= following.date):
             kind, qualified = role
             if kind in {"TOTAL", "SUBTOTAL", "SOMA", "CREDITOS", "DEBITOS"}:
-                expected = {"CREDITOS": credit, "DEBITOS": debit, "SUBTOTAL": subtotal}.get(kind, credit + debit)
-                if (section_count if kind == "SUBTOTAL" else count) and amount == expected:
+                grand_total = (kind == "TOTAL" and normalize_upper_text(row.description) == "TOTAL GERAL"
+                               and period.count and amount == prior_net + period.credit + period.debit)
+                if grand_total or period.matches(kind, amount):
                     decisions.append(Control(index, "aggregate", row.amount))
-                    if kind == "SUBTOTAL":
-                        subtotal, section_count = Decimal(0), 0
                     continue
             elif kind == "closing" and not following and (paired or serial):
                 if row.explicit_type:
                     _ambiguous(row)
-                if balance is not None or serial or (count >= 2 and previous.date < row.date):
+                if balance is not None or serial or (period.count >= 2 and previous.date < row.date):
                     decisions.append(Control(index, "closing", row.amount))
                     continue
-            elif kind in {"closing", "daily"} and following and not row.reference and balance is not None:
-                next_kind = labels.get(order[offset + 1], (None, False))[0]
+            elif kind in {"closing", "daily"} and not row.reference and balance is not None:
+                next_kind = labels.get(order[offset + 1], (None, False))[0] if following else None
                 if next_kind == "opening" or kind == "daily":
                     if amount != balance or row.explicit_type:
                         _ambiguous(row)
@@ -198,6 +230,8 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
                         and previous.reference and previous.explicit_type and following.reference and following.explicit_type
                         and previous.date < row.date < following.date and row.date.endswith("-01")):
                     balance = amount
+                    prior_net += period.credit + period.debit
+                    period = _Period()
                     decisions.append(Control(index, "checkpoint", row.amount))
                     continue
                 if limit and balance is not None:
@@ -207,6 +241,8 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
                         if (before_end and qualified and qualified_end and _serial_pair(row, last)
                                 and amount == balance and balance + tail == end):
                             serial = True
+                            prior_net += period.credit + period.debit
+                            period = _Period()
                             decisions.append(Control(index, "checkpoint", row.amount))
                             continue
                         if (month_change and amount == balance and not row.explicit_type
@@ -219,17 +255,18 @@ def _tabular(rows: tuple[Candidate, ...]) -> tuple[Control, ...]:
                     else:
                         if amount != balance:
                             _ambiguous(row)
-                        decisions.append(Control(index, "checkpoint", row.amount))
+                        # A matching amount cannot prove that a missing interval
+                        # between two declared boundaries contained no activity.
+                        gap = (labels.get(order[offset - 1], (None, False))[0] == "closing"
+                               and not previous.reference
+                               and date.fromisoformat(row.date) - date.fromisoformat(previous.date) > timedelta(days=1))
+                        decisions.append(Control(index, "checkpoint", row.amount, coverage_gap=gap))
+                        prior_net += period.credit + period.debit
+                        period = _Period()
                         continue
         if balance is not None:
             balance += amount
-        if amount > 0:
-            credit += amount
-        else:
-            debit += amount
-        subtotal += amount
-        count += 1
-        section_count += 1
+        period.post(amount)
     return tuple(decisions)
 
 

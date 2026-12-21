@@ -21,6 +21,14 @@ def review_metrics(analysis):
 
 
 def build_pdf_review_guidance(analysis):
+    if _get(analysis, "file_type") in {"csv", "xlsx"} and any(
+            _get(part, "coverage_gap") for part in _get(analysis, "document_parts", []) or []):
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira a continuidade do extrato",
+            "message": "Há um intervalo entre os períodos informados. "
+                       "Confira se faltam lançamentos antes de usar os totais.",
+        }
     if _get(analysis, "file_type") != "pdf" or _get(analysis, "financial_document") is not None:
         return None
     metrics = review_metrics(analysis) or {}
