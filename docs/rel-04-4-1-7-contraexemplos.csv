@@ -1,0 +1,11 @@
+id,caso,problema,discriminante,aceite,teste
+RE-01,P26/P27 e L1/L2,queda de um débito,Tipo ou Operação e delta,-3000 e -1500,purchase_and_summary_reach_decision_with_distinct_evidence
+RE-02,P13/L3,débito como fechamento,operação e posição auxiliar,-8000 e nenhum BALAMT,terminal_purchase_is_not_a_ledger_balance
+RE-03a,L8/L9,reabertura como crédito,ano e competência,-5500 e fim 4500,month_qualification_preserves_reopening
+RE-03b,P32/L4,mesmo dia,posição e ordem da linha,-5500 e fim 4500,partial_anchor_same_day
+RE-04,R0561 e seis pares,recusa,fecho anterior e posterior,índices 2 3 6,numbered_reopening_between_independent_positions
+G4a,D6,subtotal após último movimento,seção com parcelas,2921,dated_subtotal_after_last_business_day
+G4b,873523/0,brutos entre meses sem nova abertura,duas declarações mensais,sem aviso indevido,consecutive_monthly_gross_controls_without_reopening
+G4c,zero,equações indistinguíveis,número avulso,interromper,unproven_numbered_boundary_stays_unresolved
+G4d,P22/P23,saldo da linha diverge,fecho externo e operação,-2000 e fim 8000 com aviso,conflicting_auxiliary_balance_keeps_proven_postings
+G4e,posição sem operação,posição ignorada em par,delta observado,uma ou duas ocorrências,two_independent_positions_distinguish_posting_and_limit

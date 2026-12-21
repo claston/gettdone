@@ -4,7 +4,7 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 | Mudança | Comece por | Confira também |
 | --- | --- | --- |
-| Classificação e conservação até a publicação | [REL-04.4.1](rel-04-4-1-especificacao.md), [REL-04.4.1.2](rel-04-4-1-2-especificacao.md) e [REL-04.4.1.4](rel-04-4-1-4-especificacao.md) | [CF-01](#cf-01-movimentos-e-sinais), [CF-02](#cf-02-ordem-e-repetições), [CF-05](#cf-05-independência), [CF-06](#cf-06-divergência-e-revisão) e [CF-11](#cf-11-formatos-e-paridade) |
+| Classificação e conservação até a publicação | [REL-04.4.1](rel-04-4-1-especificacao.md), [REL-04.4.1.2](rel-04-4-1-2-especificacao.md), [REL-04.4.1.4](rel-04-4-1-4-especificacao.md) e [REL-04.4.1.7](rel-04-4-1-7-especificacao.md) | [CF-01](#cf-01-movimentos-e-sinais), [CF-02](#cf-02-ordem-e-repetições), [CF-05](#cf-05-independência), [CF-06](#cf-06-divergência-e-revisão) e [CF-11](#cf-11-formatos-e-paridade) |
 | Leitura de linhas ou blocos | [CF-01](#cf-01-movimentos-e-sinais), [CF-02](#cf-02-ordem-e-repetições) | [CF-11](#cf-11-formatos-e-paridade) |
 | Saldo recuperado do PDF | [CF-03](#cf-03-saldos-impressos), [CF-04](#cf-04-cálculo-e-inferência) | [CF-05](#cf-05-independência), [CF-06](#cf-06-divergência-e-revisão) |
 | Edição ou restauração | [CF-07](#cf-07-valor-e-histórico), [CF-08](#cf-08-restauração) | [CF-06](#cf-06-divergência-e-revisão), [CF-09](#cf-09-consulta-e-saldo-manual), [CF-10](#cf-10-ledgerbal), [CF-11](#cf-11-formatos-e-paridade) |
@@ -122,6 +122,8 @@ O [autoatendimento BB com colunas C/D](../backend/app/application/parsers/pdf/bb
 **OFX nativo** — Sem abertura independente, compare o líquido revisado com o original do bloco. Não deduza uma abertura nem afirme divergência do saldo bancário. Conserve `LEDGERBAL` e `AVAILBAL` com seus próprios `DTASOF`. Se uma data nova ultrapassar o período, avise e omita somente o limite comprometido. Veja [os testes de revisão e restauração](../backend/tests/test_ofx_accounts.py).
 
 ## CF-11 Formatos e paridade
+
+**Evidência em CSV e XLSX** — [PEC](rel-04-4-1-7-especificacao.md) preserva Tipo, Operação e Saldo até a decisão. Uma posição de linha não autoriza emitir fechamento. Em caso de disputa, compare as posições independentes e a ordem contábil. Um controle divergente exige aviso quando os movimentos são inequívocos. Se a dúvida altera a sequência, interrompa a conversão. Consulte [testes](../backend/tests/test_tabular_evidence.py), [geração](rel-04-4-1-7-geracao.md) e [evidências](rel-04-4-1-7-evidencias.md).
 
 **Classificação e conservação após a leitura** — A [classificação dos controles](../backend/app/application/statement_controls.py) usa o texto integral da fonte e o contexto do extrato. Não descarte um lançamento por uma expressão de saldo, nem some uma abertura mensal comprovada. Confira referências, mudanças de competência, períodos sem atividade e as parcelas de totais datados. Uma lacuna entre limites declarados exige revisão mesmo que os valores coincidam. A [conservação](../backend/app/application/movement_conservation.py) captura a ocorrência antes da normalização, confere a seleção e verifica prévia, relatório e versão entregue para gravação. A edição e a restauração de CF-07 e CF-08 criam outra versão elegível.
 

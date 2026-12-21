@@ -1,0 +1,17 @@
+PEC,CCF,ICF,CFM,PC,PE,problema,autoridade,aceite,limite,ensaio
+PEC-01,08,01,02,04,PE09 PE12,Tipo bruto descartado,Leitor retém o texto e resolve direção em separado,"L1/L2, naturezas distintas",Direção sozinha não prova compra,L1/L2
+PEC-02,03,02,03,07,PE05 PE09,Comércio com histórico de controle,Operação documental impede corte por rótulo,"P26/P27, −3000 e −1500",Sem inferir sinal da compra,P26/P27
+PEC-03,01,02,03,07,PE06 PE13,Saldo adjacente perdido,Leitor conserva posição da linha para conferir delta,"P13, −8000 e posição 2000, sem limite",Não imprimir fechamento por essa célula,P13
+PEC-04,09,04,12,06,PE10 PE13,"Campo vazio, desconhecido ou conflito","Preservar pista, confrontar declarações e posições","X, conflito material interrompe",Desconhecido não vota,X0/X1 e Soma0
+PEC-05,11,05,07,05,PE16,Exclusão circular,Conservação confronta corte com origem imutável,Mutação de compra bloqueada,Não prova cobertura anterior,três mutações de seleção
+PEC-06,06,07,03,07,PE07,Falso saldo por coincidência,Comércio ou delta sustentado impede exclusão,"Z7 e F00, manter crédito",Referência isolada não decide,F00 e Z7
+PEC-07,07,03,06,02,PE04 PE05,Dupla contagem ou resumo divergente,"Escopo e parcelas ou declaração de resumo, comparar sem ajustar","I20/I21, 2687. Soma0, aviso",Um valor igual sozinho não decide,I20/I21 e D6
+PEC-08,04,02,03,07,PE03 PE14,Abertura parcial ou terminal,Posição contextual autoriza projeção a partir do limite,"P32, Y11, J4, sequência exata",Sem inventar início global,P32 e Y11
+PEC-09,05,02,05,06,PE02 PE03,Competência e virada de ano,Validar mês/ano impressos com data e ordem,"L8/L9, −5500 e fim 4500",Não completar data do movimento,L8/L9
+PEC-10,06,07,03,07,PE03 PE07,Reabertura numerada,Comparar inclusão e exclusão entre posições externas,"RE-04, 14 arquivos com índices 2,3,6",Sem escolher por resíduo ou subconjuntos,sete RE-04 e zero
+PEC-11,09,04,12,06,PE10,Duas sequências possíveis,Suspender se evidência não discrimina,"U, F sem operação e W06/W09 interrompidos",Sem nova interface,U0–2 e F02–32
+PEC-12,14,06,08,09,PE11 PE15,Restrição de formato ou controle incorreto,"Preservar movimentos inequívocos com aviso, restringir só saída inviável","W13, CSV e XLSX disponíveis",Dúvida sobre a sequência afeta todas,W13 e I01
+PEC-13,11,05,07,05,PE01 PE08,Troca compensatória,"Preservar identidade, ordem física, conta e origem","Conservação, nenhuma troca",FITID não é identidade interna,Q12/Q13/Q16 em J
+PEC-14,15,11,10,08,PE15 PE16,Versão entregue diferente,Conferir prévia e relatório antes da gravação,"Persistência, restauração e OFX iguais à versão",Edição cria versão legítima,Free e reabertura PRO
+PEC-15,13,10,09,10,PE01 PE11,Estruturas repetidas,Variar observações sobre mesma razão e comparar projeções,"PE01–16, dois formatos e ordens",Reserva do implementador,"4617, 762337 e 873523"
+PEC-16,12,09,11,10,PE14 PE15 PE16,Regressão entre produtos,Reutilizar validação e comparar com oráculos congelados,"Histórico, 90 PDFs, 170 revisões e vetores V2",Sem mudar H6 ou leitores da #737,H6 e FITID V2
