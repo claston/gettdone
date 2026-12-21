@@ -14,7 +14,7 @@ from app.application.conversion.uploaded_document import ingest_uploaded_documen
 from app.application.default_conversion_pipeline import build_default_conversion_pipeline
 from app.application.errors import InvalidFileContentError
 from app.application.models import CanonicalTransaction, NormalizedTransaction
-from app.application.movement_conservation import Controls, verify_publication
+from app.application.movement_conservation import verify_publication
 from app.application.normalization.text import normalize_description_text
 from app.application.parsers.service import ParsedDocument
 from tests.ocr_conversion_http_helpers import public_client
@@ -215,13 +215,11 @@ def test_mutations_after_interpretation_are_localized(mutation, caplog):
     raw = document(block("12345", entry("1", "9.90"), entry("2"), entry("3")),
                    block("67890", entry("4", "-15.00")))
     result = build_default_conversion_pipeline().run(filename="test.ofx", raw_bytes=raw, analysis_id="an_scope")
-    parsed = result.parsed_document
     preview = result.analysis_data.preview_transactions
     rows = list(result.analysis_data.report_transactions)
-    sequences = {i: i + 1 for i in range(4)}
 
     def check():
-        verify_publication(parsed, parsed.transactions, sequences, Controls(), preview, rows)
+        verify_publication(result.publication, preview, rows)
 
     rows.reverse()
     check()

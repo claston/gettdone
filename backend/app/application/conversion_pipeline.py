@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from time import perf_counter
 from typing import Callable, Protocol
-from uuid import NAMESPACE_URL, uuid5
 
 from app.application.balance_checks import BalanceCheck, statement_balance_check
 from app.application.conversion.uploaded_document import UploadedDocument, ingest_uploaded_document
@@ -22,7 +21,7 @@ from app.application.document_type_classifier import (
 from app.application.errors import InvalidFileContentError
 from app.application.financial_event_projection import event_amount, event_date
 from app.application.models import AnalysisData, BeforeAfterRow, NormalizedTransaction, TransactionRow
-from app.application.movement_conservation import Controls, classify_controls, verify_publication, violation
+from app.application.movement_conservation import Publication, authorize_selection, capture, verify_publication, violation
 from app.application.normalization.money import monetary_totals
 from app.application.normalization.transaction_normalizer import normalize_transactions as default_normalize_transactions
 from app.application.ofx_text import requires_original_history
@@ -34,6 +33,7 @@ from app.application.pdf_representation_classifier import classify_pdf_represent
 from app.application.reconciliation import ReconciliationResult
 from app.application.reconciliation import reconcile_transactions as default_reconcile_transactions
 from app.application.source_regions import SourceRegion
+from app.application.statement_controls import classify_controls, control_evidence
 
 OcrProgressCallback = Callable[[int, int], None]
 PdfParser = Callable[..., object]
@@ -62,6 +62,7 @@ class ProcessingResult:
     top_expenses_rows: list[NormalizedTransaction]
     parse_ms: float
     document_type_classification: DocumentTypeClassification | None = None
+    publication: Publication | None = None
 
 
 class ConversionPipeline:
@@ -224,10 +225,13 @@ class ConversionPipeline:
         )
         classify_ms = round((perf_counter() - classify_start) * 1000, 3)
 
+        candidates = capture(parsed_document, source_sequences, analysis_id)
+        confirmed = bool(is_payables_report or (parse_metrics or {}).get("financial_controls_validated")
+                         or (parse_metrics or {}).get("export_recommendation") == "safe_to_export")
         normalize_start = perf_counter()
         normalized_transactions = self.normalize_transactions(parsed_transactions)
-        if len(normalized_transactions) != len(parsed_transactions):
-            violation("normalization", len(parsed_transactions), len(normalized_transactions))
+        if len(normalized_transactions) != len(candidates) or len(parsed_transactions) != len(candidates):
+            violation("normalization", len(candidates), len(normalized_transactions))
         if is_payables_report or layout_inference_name == "bradesco_extrato_cartao_web_usd_brl_v1":
             normalized_transactions = [replace(normalized, description=original.description)
                                        for normalized, original in zip(normalized_transactions, parsed_transactions, strict=True)]
@@ -239,9 +243,13 @@ class ConversionPipeline:
             warning_types=transaction_warning_types,
             running_balances=transaction_running_balances,
         )
-        controls = (Controls() if is_payables_report else
-                    classify_controls(parsed_document, metadata_candidate_rows, self.is_balance_metadata_row))
+        decisions = control_evidence(extension, candidates, confirmed=confirmed,
+                                     legacy_classifier=self.is_balance_metadata_row, legacy_rows=metadata_candidate_rows)
+        controls = classify_controls(decisions)
+        expected = authorize_selection(candidates, normalized_transactions, decisions, controls,
+                                       native_memo=extension == "ofx", confirmed=confirmed)
         kept_indices = [idx for idx in range(len(parsed_transactions)) if idx not in controls.excluded]
+        transaction_ids = [candidates[i].transaction_id for i in kept_indices]
         movement_rows = ([metadata_candidate_rows[i] for i in kept_indices] if controls.excluded else metadata_candidate_rows)
         resolved = self.resolve_opening_balance(movement_rows, extracted_text, layout_inference_name)
         opening_balance, from_posting = resolved if isinstance(resolved, tuple) else (resolved, False)
@@ -335,7 +343,7 @@ class ConversionPipeline:
                             for idx in kept_indices],
             balance_checks=[canonical_transactions[idx].balance_check if idx < len(canonical_transactions) else None
                             for idx in kept_indices],
-            analysis_id=analysis_id,
+            transaction_ids=transaction_ids,
         )
         report_rows = _build_transaction_rows(
             transactions=transactions,
@@ -351,7 +359,7 @@ class ConversionPipeline:
                             for idx in kept_indices],
             balance_checks=[canonical_transactions[idx].balance_check if idx < len(canonical_transactions) else None
                             for idx in kept_indices],
-            analysis_id=analysis_id,
+            transaction_ids=transaction_ids,
         )
 
         for index, canonical in enumerate(selected_canonical_transactions):
@@ -403,6 +411,20 @@ class ConversionPipeline:
                 parse_metrics = dict(parse_metrics)
                 opening_balance, closing_balance, statement_check = project_grouped_balances(
                     parts[0], parse_metrics, preview_rows, report_rows, total_inflows, total_outflows)
+                if "calculated_closing_balance" in parts[0] and opening_balance is not None:
+                    # Only grouped statements may fill absent positions, in accounting order.
+                    projected = list(expected)
+                    cursor = opening_balance
+                    order = kept_indices if transactions[0].date <= transactions[-1].date else reversed(kept_indices)
+                    for index in order:
+                        seq = source_sequences[index]
+                        source = expected[seq]
+                        if source is None:
+                            violation("grouped_selection", len(candidates) - len(decisions), len(kept_indices))
+                        cursor = round(cursor + source.amount, 2)
+                        if source.position is None:
+                            projected[seq] = source._replace(position=cursor)
+                    expected = tuple(projected)
         if controls.closing is not None or "printed_net_yield" in (parse_metrics or {}) or any(
                 "printed_summary_balance_mismatch" in row.warnings for row in selected_canonical_transactions):
             statement_check = statement_balance_check(opening_balance, total_inflows, total_outflows,
@@ -448,7 +470,11 @@ class ConversionPipeline:
         }) > 1):
             ofx_account_type = None
 
-        verify_publication(parsed_document, normalized_transactions, source_sequences, controls, preview_rows, report_rows)
+        originals = tuple((row.transaction_id, row.description) for row in candidates
+                          if (target := expected[row.sequence]) is not None and row.description != target.description)
+        publication = Publication(expected, len(candidates) - len(decisions),
+                                  (total_inflows, total_outflows, net_total), (opening_balance, closing_balance), originals)
+        verify_publication(publication, preview_rows, report_rows)
         analysis_data = AnalysisData(
             analysis_id=analysis_id,
             file_type=extension,
@@ -505,7 +531,9 @@ class ConversionPipeline:
             analysis_data.ofx_evidence = capture_pdf_evidence(analysis_data, parsed_document, kept_indices, headers)
             bind_pdf_identity(analysis_data)
 
+        publication.check(analysis_data)
         return ProcessingResult(
+            publication=publication,
             analysis_data=analysis_data,
             document=document,
             parsed_document=parsed_document,
@@ -578,7 +606,7 @@ def _build_transaction_rows(
     source_sequences: list[int] | None = None,
     source_regions: list[list[SourceRegion]] | None = None,
     balance_checks: list[BalanceCheck | None] | None = None,
-    analysis_id: str | None = None,
+    transaction_ids: list[str] | None = None,
 ) -> list[TransactionRow]:
     return [
         TransactionRow(
@@ -596,8 +624,7 @@ def _build_transaction_rows(
             source_sequence=source_sequences[idx] if source_sequences else None,
             source_regions=list(source_regions[idx]) if source_regions else [],
             balance_check=balance_checks[idx] if balance_checks else None,
-            transaction_id=(f"txn_{uuid5(NAMESPACE_URL, f'{analysis_id}:{source_sequences[idx]}').hex}"
-                            if source_sequences else None),
+            transaction_id=transaction_ids[idx] if transaction_ids else None,
         )
         for idx, item in enumerate(transactions)
     ]

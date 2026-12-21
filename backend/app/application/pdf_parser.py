@@ -1831,6 +1831,10 @@ def _parse_statement_page_texts(
         if selected_parser == "tabular"
         else {}
     )
+    if selected_parser == "grouped":
+        from app.application.parsers.pdf.grouped_controls import check_grouped_columns
+
+        check_grouped_columns(lines)
     if selected_parser == "grouped" and grouped_controls:
         balance_checkpoints = grouped_checkpoints(grouped_controls, joined_text, parsed_rows)
     inline_candidates = selection.inline_candidates

@@ -1,6 +1,6 @@
 """REL-04.4.1.2. Expectations here are independent of the matching text key."""
-from collections import Counter
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -77,6 +77,31 @@ def test_grouped_amount_or_position_is_ambiguous(memo, monkeypatch):
         build_default_conversion_pipeline().run(filename="case.pdf", raw_bytes=raw, analysis_id="an_amb")
 
 
+def test_grouped_ambiguity_does_not_depend_on_length_of_previous_memo(monkeypatch):
+    monkeypatch.setenv("PDF_OCR_ENABLED", "false")
+    monkeypatch.setenv("TEXTRACT_ENABLED", "false")
+    raw = generate_native_text_pdf(([*HEADER, "04/07/2028", "PIX", "DO CLIENTE", "10,00",
+                                     "07/07/2028", "TED CONTRATO 11,25", "-1,25"],))
+    with pytest.raises(InvalidFileContentError, match="página 1.*valor.*saldo"):
+        build_default_conversion_pipeline().run(filename="case.pdf", raw_bytes=raw, analysis_id="an_multi")
+
+
+def test_reference_and_delimiter_do_not_prove_a_dated_control():
+    movement = ("2026-11-04", "SALDO FINAL:", -2000, "705")
+    data = convert([OPEN, PAY, movement], "csv")
+    assert [r.source_sequence for r in data.report_transactions] == [2, 3]
+    assert data.closing_balance == -40
+
+
+def test_typed_opening_at_month_boundary_cannot_inflate_balance():
+    raw = ("Data;Historico;Valor;Tipo\n2027-08-01;SALDO ANTERIOR;30,00;CREDIT\n"
+           "2027-08-02;PIX;5,00;CREDIT\n2027-09-01;SALDO ANTERIOR;35,00;CREDIT\n"
+           "2027-09-11;TED;-3,00;DEBIT\n").encode()
+    data = build_default_conversion_pipeline().run(filename="m.csv", raw_bytes=raw, analysis_id="an_m").analysis_data
+    assert (data.closing_balance, data.net_total) == (32, 2)
+    assert [r.source_sequence for r in data.report_transactions] == [2, 4]
+
+
 @pytest.mark.parametrize("validated", [True, False])
 def test_selection_cannot_silently_authorize_a_loss(monkeypatch, validated):
     monkeypatch.setattr(pipeline_module, "classify_controls", lambda *a, **kw: Controls(frozenset({1, 2})))
@@ -143,6 +168,22 @@ def test_built_analysis_must_still_match_the_validated_set(monkeypatch, mutation
                                                     analysis_id="an_real_regions")
         else:
             convert(BASE, "csv")
+
+
+def test_totals_must_match_the_source_even_when_net_is_unchanged(monkeypatch):
+    monkeypatch.setattr(pipeline_module, "monetary_totals", lambda rows: (80.17, -14.67, 65.5))
+    with pytest.raises(InvalidFileContentError, match=ERROR):
+        interpreted(BASE)
+
+
+def test_export_memo_is_bound_even_when_search_key_is_unchanged(tmp_path):
+    data = [("2027-11-09", "TED €", -300, "087")]
+    result = build_default_conversion_pipeline().run(filename="x.csv", raw_bytes=encode(data, "csv"), analysis_id="an_raw")
+    row = result.analysis_data.report_transactions[0]
+    assert result.analysis_data.source_descriptions[row.transaction_id] == "TED €"
+    result.analysis_data.source_descriptions[row.transaction_id] = "TED £"
+    with pytest.raises(InvalidFileContentError, match=ERROR):
+        persist_conversion_result(storage=TempAnalysisStorage(root_dir=tmp_path), pipeline_result=result)
 
 
 @pytest.mark.parametrize("action", ["amount", "id", "bounds", "both"])

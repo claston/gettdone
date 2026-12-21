@@ -4,14 +4,54 @@ from dataclasses import replace
 from datetime import date, timedelta
 
 from app.application.balance_checks import statement_balance_check
+from app.application.errors import InvalidFileContentError
 from app.application.normalization.balance import calculate_running_balances, opening_from_posting
-from app.application.normalization.pdf_amount_tokens import parse_pdf_amount
-from app.application.normalization.pdf_row_match_rules import is_amount_only_row
+from app.application.normalization.pdf_amount_tokens import find_amount_tokens, has_explicit_amount_sign, parse_pdf_amount
+from app.application.normalization.pdf_row_match_rules import is_amount_only_row, is_date_only_row
+from app.application.normalization.statement_balance_columns import has_opening_label
 from app.application.normalization.text import normalize_upper_text
 from app.application.statement_period_history import statement_period_from_text
 
 _LABEL = re.compile(r"SALDO (ANTERIOR|INICIAL|FINAL)(?: (DISPONIVEL|BLOQUEADO|APLICADO|TOTAL))?")
 _NATURE = {"DISPONIVEL": "available", "BLOQUEADO": "blocked", "APLICADO": "investment", "TOTAL": "aggregate"}
+
+
+def check_grouped_columns(lines):
+    """A free-text amount and a signed line compete for the same value column.
+
+    Limit this check to a change of structure after a dated, detached amount.
+    A printed opening, a pair with a proven position or an inline table does
+    not by itself have this ambiguity.
+    """
+    detached = False
+    date_line = None
+    for i, source in enumerate(lines):
+        if is_date_only_row(source.text):
+            date_line = source
+            continue
+        if date_line is None or source.page_number != date_line.page_number:
+            continue
+        if is_amount_only_row(source.text):
+            detached = True
+            date_line = None
+            continue
+        tokens = find_amount_tokens(source.text)
+        if not tokens:
+            continue
+        following = lines[i + 1] if i + 1 < len(lines) else None
+        if (not detached or not following or following.page_number != source.page_number
+                or not is_amount_only_row(following.text) or not has_explicit_amount_sign(following.text)
+                or len(tokens) != 1 or has_explicit_amount_sign(tokens[0].value)
+                or source.text[tokens[0].end:].strip() or not source.text[:tokens[0].start].strip()):
+            date_line = None
+            continue
+        if has_opening_label(normalize_upper_text(source.text)):
+            continue
+        raise InvalidFileContentError(
+            f"Na página {source.page_number}, junto à data {date_line.text.strip()}, "
+            "não foi possível distinguir o valor do lançamento do saldo. "
+            "Confira as duas quantias no extrato e use uma versão com as colunas separadas."
+        )
 
 
 def detached_control(lines, index, label, current_date):

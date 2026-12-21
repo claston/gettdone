@@ -6,6 +6,7 @@ from itertools import chain, islice
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
 from app.application.normalization.amount import parse_amount
+from app.application.normalization.transaction_normalizer import _type_hint
 from app.application.parsers.column_mapping import (
     FIELD_ALIASES,
     REQUIRED_FIELDS,
@@ -49,10 +50,11 @@ def parse_xlsx_transactions_with_mapping(
             description_raw = _require_value(row_values, fieldnames, field_map["description"], "description")
             type_raw = _get_optional_value(row_values, fieldnames, field_map.get("type"))
             amount = resolve_amount(row_values, fieldnames, field_map)
+            hint = _type_hint(normalize_header(type_raw))
             document = _document_number(cells[document_column]) if document_column is not None and document_column < len(cells) else None
             transactions.append(NormalizedTransaction(
                 date=_parse_date(date_raw), description=str(description_raw).strip(), amount=amount,
-                type=_normalize_type(type_raw, amount), document_number=document,
+                type=hint or ("inflow" if amount >= 0 else "outflow"), explicit_type=bool(hint), document_number=document,
             ))
 
     if not transactions:
@@ -166,12 +168,3 @@ def _parse_date(raw: object) -> str:
         except ValueError:
             pass
     raise InvalidFileContentError(f"Invalid date value: {raw!r}.")
-
-
-def _normalize_type(raw_type: str, amount: float) -> str:
-    value = normalize_header(raw_type)
-    if value in {"inflow", "credit", "entrada", "credito"}:
-        return "inflow"
-    if value in {"outflow", "debit", "saida", "debito"}:
-        return "outflow"
-    return "inflow" if amount >= 0 else "outflow"
