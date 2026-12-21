@@ -1,0 +1,27 @@
+[
+  {"id": "R1", "net": 0, "rows": [
+    ["2027-12-31", "Saldo inicial do investimento", -8721, "0004"],
+    ["2028-01-02", "Crédito  SALDO   ANTERIOR", 8721, "0005"]
+  ]},
+  {"id": "R2", "net": -2, "rows": [
+    ["2025-02-08", "TED crédito saldo anterior", -1, ""],
+    ["2025-02-08", "TED crédito saldo anterior", -1, ""]
+  ]},
+  {"id": "R3", "net": 17559, "rows": [
+    ["2028-03-30", "Saldo final", 17301, "0070"],
+    ["2028-02-29", "RENDIMENTOS\nSaldo inicial 29/02 12,30", 258, ""],
+    ["2028-01-09", "Posição de investimentos", 0, ""]
+  ]},
+  {"id": "R4", "net": 358, "rows": [
+    ["2026-11-27", "Sáldo    INICIAL", 358, "158"]
+  ]},
+  {"id": "R5", "bank": "033", "account": "110088", "net": 105, "rows": [
+    ["2025-03-12", "TED SALDO ANTERIOR", -1099, ""],
+    ["2025-04-02", "TED SALDO INICIAL", 1204, ""]
+  ]},
+  {"id": "R6", "bank": "341", "account": "998877", "net": -311, "rows": [
+    ["2027-05-28", "DÉBITO SALDO FINAL", -311, ""],
+    ["2027-05-20", "PIX SALDO ANTERIOR", 311, ""],
+    ["2027-05-20", "PIX SALDO ANTERIOR", -311, ""]
+  ]}
+]
