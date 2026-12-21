@@ -8,7 +8,7 @@ from app.application.bank_resolver import DEFAULT_BANK_CODE
 from app.application.conversion_pipeline import ConversionPipeline
 from app.application.models import TransactionRow
 from app.application.normalization.balance import opening_from_posting, resolve_descending_running_balance
-from app.application.normalization.statement_balance_columns import opening_balance_from_columns
+from app.application.normalization.statement_balance_columns import has_opening_label, opening_balance_from_columns
 from app.application.parsers.pdf.layout_specific.bradesco_card_web import BRADESCO_CARD_WEB_LAYOUT
 from app.application.parsers.pdf.layout_specific.bradesco_daily_order import (
     resolve_bradesco_period_closing,
@@ -40,7 +40,6 @@ def build_default_conversion_pipeline(
     return ConversionPipeline(
         parser=parser or ParsingService(),
         resolve_opening_balance=_opening_with_origin,
-        is_balance_metadata_row=_is_balance_metadata_row,
         resolve_closing_balance=lambda rows, opening_balance, layout_inference_name: _resolve_closing_balance(
             rows,
             opening_balance=opening_balance,
@@ -117,25 +116,11 @@ def _read_opening_balance(rows, extracted_text, layout_name) -> float | None:
     if labeled_balance is not None:
         return labeled_balance
 
-    for row in rows:
-        normalized_description = _normalize_text_for_profile(row.description)
-        if _is_opening_balance_description(normalized_description):
-            return round(float(row.amount), 2)
-
     amount_pattern = r"([\-+]?(?:\.?\d{1,3}(?:[.\s]\d{3})*|\d+),\d{2})"
-    opening_label_pattern = re.compile(
-        r"S\s*A\s*L\s*D\s*O\s+(?:A\s*N\s*T\s*E\s*R\s*I\s*O\s*R|I\s*N\s*I\s*C\s*I\s*A\s*L)",
-        flags=re.IGNORECASE,
-    )
     extracted_lines = (extracted_text or "").splitlines()
     for line_index, raw_line in enumerate(extracted_lines):
         normalized_line = _normalize_text_for_profile(raw_line)
-        if (
-            "SALDO ANTERIOR" not in normalized_line
-            and "SALDO INICIAL" not in normalized_line
-            and re.search(r"\bSALDO ANT\b", normalized_line) is None
-            and not opening_label_pattern.search(raw_line)
-        ):
+        if not has_opening_label(normalized_line):
             continue
         candidate_lines = [raw_line]
         if (
@@ -198,11 +183,7 @@ def _resolve_closing_balance(
         return round(last_running_balance + trailing_amount, 2)
 
     if opening_balance is not None:
-        transaction_total = sum(
-            float(row.amount)
-            for row in rows
-            if not _is_opening_balance_description(row.description)
-        )
+        transaction_total = sum(float(row.amount) for row in rows)
         return round(float(opening_balance) + transaction_total, 2)
     return None
 
@@ -250,7 +231,7 @@ def _extract_labeled_balance(
     lines = extracted_text.splitlines()
     for index, raw_line in enumerate(lines):
         normalized_line = _normalize_text_for_profile(raw_line)
-        if not any(label in normalized_line for label in labels):
+        if normalized_line not in labels:
             continue
         for candidate in lines[index + 1 : index + 4]:
             match = amount_pattern.match(candidate.strip())
@@ -262,33 +243,6 @@ def _extract_labeled_balance(
             except ValueError:
                 continue
     return None
-
-
-def _is_opening_balance_description(description: str) -> bool:
-    normalized = _normalize_text_for_profile(description)
-    return "SALDO ANTERIOR" in normalized or "SALDO INICIAL" in normalized
-
-
-def _is_balance_metadata_row(rows: list[TransactionRow], index: int) -> bool:
-    row = rows[index]
-    if _is_opening_balance_description(row.description):
-        return True
-
-    normalized = _normalize_text_for_profile(row.description)
-    if "SALDO" not in normalized:
-        return False
-    if row.running_balance is not None:
-        return False
-    if index == 0:
-        return False
-
-    previous_balance = rows[index - 1].running_balance
-    if previous_balance is None:
-        return False
-    if abs(float(row.amount) - float(previous_balance)) > 0.05:
-        return False
-
-    return True
 
 
 def _build_pdf_processing_metrics(

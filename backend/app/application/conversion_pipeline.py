@@ -22,6 +22,7 @@ from app.application.document_type_classifier import (
 from app.application.errors import InvalidFileContentError
 from app.application.financial_event_projection import event_amount, event_date
 from app.application.models import AnalysisData, BeforeAfterRow, NormalizedTransaction, TransactionRow
+from app.application.movement_conservation import Controls, classify_controls, verify_publication, violation
 from app.application.normalization.money import monetary_totals
 from app.application.normalization.transaction_normalizer import normalize_transactions as default_normalize_transactions
 from app.application.ofx_text import requires_original_history
@@ -89,7 +90,7 @@ class ConversionPipeline:
         self.classifier = classifier
         self.document_type_classifier = document_type_classifier
         self.resolve_opening_balance = resolve_opening_balance or _default_resolve_opening_balance
-        self.is_balance_metadata_row = is_balance_metadata_row or _default_is_balance_metadata_row
+        self.is_balance_metadata_row = is_balance_metadata_row
         self.resolve_closing_balance = resolve_closing_balance or _default_resolve_closing_balance
         self.build_pdf_processing_metrics = build_pdf_processing_metrics or _default_build_pdf_processing_metrics
         self.resolve_bank_name = resolve_bank_name or _default_resolve_bank_name
@@ -225,6 +226,8 @@ class ConversionPipeline:
 
         normalize_start = perf_counter()
         normalized_transactions = self.normalize_transactions(parsed_transactions)
+        if len(normalized_transactions) != len(parsed_transactions):
+            violation("normalization", len(parsed_transactions), len(normalized_transactions))
         if is_payables_report or layout_inference_name == "bradesco_extrato_cartao_web_usd_brl_v1":
             normalized_transactions = [replace(normalized, description=original.description)
                                        for normalized, original in zip(normalized_transactions, parsed_transactions, strict=True)]
@@ -236,12 +239,14 @@ class ConversionPipeline:
             warning_types=transaction_warning_types,
             running_balances=transaction_running_balances,
         )
-        resolved = self.resolve_opening_balance(
-            metadata_candidate_rows,
-            extracted_text,
-            layout_inference_name,
-        )
+        controls = (Controls() if is_payables_report else
+                    classify_controls(parsed_document, metadata_candidate_rows, self.is_balance_metadata_row))
+        kept_indices = [idx for idx in range(len(parsed_transactions)) if idx not in controls.excluded]
+        movement_rows = ([metadata_candidate_rows[i] for i in kept_indices] if controls.excluded else metadata_candidate_rows)
+        resolved = self.resolve_opening_balance(movement_rows, extracted_text, layout_inference_name)
         opening_balance, from_posting = resolved if isinstance(resolved, tuple) else (resolved, False)
+        if controls.opening is not None:
+            opening_balance, from_posting = controls.opening, False
         if parse_metrics and parse_metrics.get("selected_parser") == "layout_specific_itau_monthly_native":
             # Its cover balance includes automatic investments; the native parser
             # independently validates and exposes the current-account balances.
@@ -256,11 +261,6 @@ class ConversionPipeline:
             opening_balance = float(parse_metrics["printed_opening_balance"])
         if is_payables_report or (parse_metrics and parse_metrics.get("opening_balance_ambiguous")):
             opening_balance = None
-        kept_indices = [
-            idx
-            for idx, _row in enumerate(metadata_candidate_rows)
-            if is_payables_report or not self.is_balance_metadata_row(metadata_candidate_rows, idx)
-        ]
         if extension == "ofx" and canonical_transactions:
             # A balance-like memo must never silently consume a replacement.
             excluded = set(range(len(canonical_transactions))).difference(kept_indices)
@@ -370,6 +370,8 @@ class ConversionPipeline:
             opening_balance,
             layout_inference_name,
         )
+        if controls.closing is not None:
+            closing_balance = controls.closing
         if parse_metrics and parse_metrics.get("financial_controls_validated") and "verified_closing_balance" in parse_metrics:
             closing_balance = float(parse_metrics["verified_closing_balance"])
         if parse_metrics and "printed_closing_balance" in parse_metrics:
@@ -401,7 +403,7 @@ class ConversionPipeline:
                 parse_metrics = dict(parse_metrics)
                 opening_balance, closing_balance, statement_check = project_grouped_balances(
                     parts[0], parse_metrics, preview_rows, report_rows, total_inflows, total_outflows)
-        if "printed_net_yield" in (parse_metrics or {}) or any(
+        if controls.closing is not None or "printed_net_yield" in (parse_metrics or {}) or any(
                 "printed_summary_balance_mismatch" in row.warnings for row in selected_canonical_transactions):
             statement_check = statement_balance_check(opening_balance, total_inflows, total_outflows,
                 closing_balance, len(transactions), net_yield=(parse_metrics or {}).get("printed_net_yield"))
@@ -446,6 +448,7 @@ class ConversionPipeline:
         }) > 1):
             ofx_account_type = None
 
+        verify_publication(parsed_document, normalized_transactions, source_sequences, controls, preview_rows, report_rows)
         analysis_data = AnalysisData(
             analysis_id=analysis_id,
             file_type=extension,
@@ -606,10 +609,6 @@ def _default_resolve_opening_balance(
     _layout_inference_name: str | None,
 ) -> float | None:
     return None
-
-
-def _default_is_balance_metadata_row(_rows: list[TransactionRow], _index: int) -> bool:
-    return False
 
 
 def _default_resolve_closing_balance(

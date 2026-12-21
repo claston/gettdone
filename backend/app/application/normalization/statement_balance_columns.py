@@ -4,6 +4,15 @@ import re
 from app.application.normalization.pdf_amount_tokens import find_amount_tokens, parse_pdf_amount
 from app.application.normalization.text import normalize_upper_text
 
+_OPENING_LABEL = re.compile(
+    r"^(?:ATE )?[^A-Z]*S\s*A\s*L\s*D\s*O\s+(?:A\s*N\s*T\s*E\s*R\s*I\s*O\s*R|I\s*N\s*I\s*C\s*I\s*A\s*L|ANT)\b"
+    r"(?: DO PERIODO| EM \d{2}/\d{2}(?:/\d{4})?)?\s*(?:R\$)?\s*(?=$|[0-9.,:+-])"
+)
+
+
+def has_opening_label(normalized: str) -> bool:
+    return bool(_OPENING_LABEL.match(normalized))
+
 
 def opening_balance_from_columns(text):
     balance_last = False
@@ -12,7 +21,7 @@ def opening_balance_from_columns(text):
         if re.search(r"\b(?:VALOR|DEBITO|CREDITO)\b.*\bSALDO\s*(?:\(R\$\))?$", normalized):
             balance_last = True
             continue
-        if balance_last and re.search(r"\bSALDO (?:ANTERIOR|INICIAL)\b", normalized):
+        if balance_last and has_opening_label(normalized):
             tokens = find_amount_tokens(line)
             if len(tokens) >= 2 and not line[tokens[-1].end:].strip():
                 return parse_pdf_amount(tokens[-1].value)

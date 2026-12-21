@@ -12,6 +12,7 @@ from app.application.bank_association import common_identity
 from app.application.bank_resolver import resolve_bank_code
 from app.application.financial_document_export import write_financial_artifacts, write_financial_workbook
 from app.application.models import AnalysisData, NormalizedTransaction, TransactionRow
+from app.application.movement_conservation import legacy_opening
 from app.application.normalization.balance import opening_from_posting
 from app.application.ofx_text import export_description, write_ofx_file
 from app.application.ofx_writer import build_ofx_statement
@@ -156,7 +157,7 @@ class ExportArtifactService:
                 format_date=self._format_convert_date, scopes=statement_accounts, generated_at=generated_at,
                 source_descriptions=source_descriptions, pdf_blocks=pdf_blocks,
             )
-        ofx_rows = [item for item in active_rows if not self._is_opening_balance_row(item)]
+        ofx_rows = [item for item in active_rows if not legacy_opening(item)]
         normalized_transactions = [
             NormalizedTransaction(
                 date=item.date,
@@ -318,7 +319,7 @@ class ExportArtifactService:
         opening_balance = self._coerce_balance_value(opening_balance_hint)
         if opening_balance is None:
             for item in rows:
-                if self._is_opening_balance_row(item):
+                if legacy_opening(item):
                     opening_balance = round(float(item.amount), 2)
                     break
             if opening_balance is None:
@@ -340,7 +341,7 @@ class ExportArtifactService:
             return opening_balance, round(closing_balance + trailing_amount, 2)
 
         if opening_balance is not None:
-            transaction_amounts = sum(float(item.amount) for item in rows if not self._is_opening_balance_row(item))
+            transaction_amounts = sum(float(item.amount) for item in rows if not legacy_opening(item))
             return opening_balance, round(opening_balance + transaction_amounts, 2)
 
         return None, None
@@ -352,7 +353,3 @@ class ExportArtifactService:
             return round(float(value), 2)
         except (TypeError, ValueError):
             return None
-
-    def _is_opening_balance_row(self, row: TransactionRow) -> bool:
-        normalized = " ".join(str(row.description or "").strip().upper().split())
-        return normalized in {"SALDO ANTERIOR", "SALDO INICIAL"}
