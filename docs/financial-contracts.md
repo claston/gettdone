@@ -4,6 +4,7 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 | Mudança | Comece por | Confira também |
 | --- | --- | --- |
+| Seleção entre leitura e publicação | [REL-04.4.1](rel-04-4-1-especificacao.md) | [CF-01](#cf-01-movimentos-e-sinais), [CF-02](#cf-02-ordem-e-repetições), [CF-06](#cf-06-divergência-e-revisão) e [CF-11](#cf-11-formatos-e-paridade) |
 | Leitura de linhas ou blocos | [CF-01](#cf-01-movimentos-e-sinais), [CF-02](#cf-02-ordem-e-repetições) | [CF-11](#cf-11-formatos-e-paridade) |
 | Saldo recuperado do PDF | [CF-03](#cf-03-saldos-impressos), [CF-04](#cf-04-cálculo-e-inferência) | [CF-05](#cf-05-independência), [CF-06](#cf-06-divergência-e-revisão) |
 | Edição ou restauração | [CF-07](#cf-07-valor-e-histórico), [CF-08](#cf-08-restauração) | [CF-06](#cf-06-divergência-e-revisão), [CF-09](#cf-09-consulta-e-saldo-manual), [CF-10](#cf-10-ledgerbal), [CF-11](#cf-11-formatos-e-paridade) |
@@ -121,6 +122,8 @@ O [autoatendimento BB com colunas C/D](../backend/app/application/parsers/pdf/bb
 **OFX nativo** — Sem abertura independente, compare o líquido revisado com o original do bloco. Não deduza uma abertura nem afirme divergência do saldo bancário. Conserve `LEDGERBAL` e `AVAILBAL` com seus próprios `DTASOF`. Se uma data nova ultrapassar o período, avise e omita somente o limite comprometido. Veja [os testes de revisão e restauração](../backend/tests/test_ofx_accounts.py).
 
 ## CF-11 Formatos e paridade
+
+**Conservação após a leitura** — A [política compartilhada](../backend/app/application/movement_conservation.py) separa controles ainda misturados aos candidatos. Histórico composto não autoriza retirar uma ocorrência nem usar seu valor como abertura. Confira a origem física de cada linha na prévia e no relatório antes de reutilizar a validação. A edição e a restauração de CF-07 e CF-08 criam outra versão elegível. Os [testes de conservação](../backend/tests/test_movement_conservation.py) distinguem perdas compensadas, controles verdadeiros, projeções e erros anteriores à interpretação. Consulte as [evidências e limites](rel-04-4-1-evidencias.md).
 
 **Moeda e período** — Confira a [auditoria da EXP-033](rel-03-5-5-auditoria.md) e [os testes de propagação](../backend/tests/test_financial_evidence_export.py). A declaração de moeda pertence ao bloco. O padrão de gravação não comprova BRL. Em PDF, se dois blocos independentes comprovarem moedas de contabilização distintas, recuse antes de somar. Valores originais, câmbio informativo e compras contabilizadas na mesma unidade não caracterizam mistura. Preserve a autoridade já gravada. No OFX, publique apenas a janela civil completa e aplicável, com fim exclusivo no dia seguinte. Limites de OFX nativo continuam sob a regra de CF-10.
 
