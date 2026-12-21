@@ -6,6 +6,7 @@ from dataclasses import asdict
 
 from app.application.balance_checks import parse_balance_check
 from app.application.models import AnalysisData, BeforeAfterRow, TransactionRow
+from app.application.movement_conservation import legacy_opening
 from app.application.normalization.balance import calculate_running_balances, opening_from_posting
 from app.application.normalization.money import money_float
 from app.application.review_balances import batch_balance_projection
@@ -300,7 +301,7 @@ class LegacyAnalysisState:
         opening_balance = self._coerce_balance_value(opening_balance_hint)
         if opening_balance is None:
             for item in rows:
-                if self._is_opening_balance_row(item):
+                if legacy_opening(item):
                     opening_balance = round(float(item.amount), 2)
                     break
             if opening_balance is None:
@@ -322,7 +323,7 @@ class LegacyAnalysisState:
             return opening_balance, round(closing_balance + trailing_amount, 2)
 
         if opening_balance is not None:
-            transaction_amounts = sum(float(item.amount) for item in rows if not self._is_opening_balance_row(item))
+            transaction_amounts = sum(float(item.amount) for item in rows if not legacy_opening(item))
             return opening_balance, round(opening_balance + transaction_amounts, 2)
 
         return None, None
@@ -374,7 +375,7 @@ class LegacyAnalysisState:
         if not has_balance_context:
             return
 
-        calculate_running_balances(preview_rows, report_rows, opening_balance, is_opening=self._is_opening_balance_row)
+        calculate_running_balances(preview_rows, report_rows, opening_balance, is_opening=legacy_opening)
 
 
     def _coerce_balance_value(self, value: float | str | None) -> float | None:
@@ -384,11 +385,6 @@ class LegacyAnalysisState:
             return round(float(value), 2)
         except (TypeError, ValueError):
             return None
-
-
-    def _is_opening_balance_row(self, row: TransactionRow) -> bool:
-        normalized = " ".join(str(row.description or "").strip().upper().split())
-        return normalized in {"SALDO ANTERIOR", "SALDO INICIAL"}
 
 
     @staticmethod

@@ -11,6 +11,8 @@ def persist_conversion_result(
 ) -> PersistedConversionResult:
     analysis_data = pipeline_result.analysis_data
     analysis_data.structured_result = build_structured_conversion_result_from_analysis_data(analysis_data)
+    if pipeline_result.publication is not None:
+        pipeline_result.publication.check(analysis_data)
     expires_at = storage.save_analysis(analysis_data)
     return PersistedConversionResult(
         analysis_data=analysis_data,
