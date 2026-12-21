@@ -1615,7 +1615,7 @@ def _build_verified_statement_result(statement, pages):
     )
     # VerifiedStatement.rows contains postings only. The independent ledger
     # check can still require review without changing any of their roles.
-    for posting in result.canonical_transactions:
+    for posting in result.transactions:
         posting.confirmed_posting = True
     controls = (dict(verified_opening_balance=float(statement.opening), verified_closing_balance=float(statement.closing))
                 if statement.opening is not None and statement.closing is not None else {})

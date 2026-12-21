@@ -43,6 +43,8 @@ class NormalizedTransaction:
     document_reference_type: str | None = None
     # Provenance is independent of the normalized financial value.
     statement_account: dict[str, object] | None = field(default=None, compare=False)
+    # A reader that already separated controls owns the role, even under review.
+    confirmed_posting: bool = field(default=False, compare=False, repr=False)
 
 
 @dataclass
@@ -66,8 +68,6 @@ class CanonicalTransaction:
     source_line_refs: tuple[tuple[int, int], ...] = ()
     balance_check: BalanceCheck | None = None
     statement_account: dict[str, object] | None = None
-    # A reader that already separated controls owns the role, even under review.
-    confirmed_posting: bool = False
 
 
 @dataclass

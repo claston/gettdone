@@ -62,6 +62,9 @@ class Candidate(NamedTuple):
 def capture(parsed: ParsedDocument, sequences: dict[int, int], analysis_id: str) -> tuple[Candidate, ...]:
     sources = parsed.canonical_transactions or ()
     positions = parsed.running_balances or ()
+    # An independently validated statement also covers readers predating
+    # the per-posting flag. A global export recommendation is insufficient.
+    validated = parsed.file_type == "pdf" and bool((parsed.parse_metrics or {}).get("financial_controls_validated"))
     result = []
     for i, row in enumerate(parsed.transactions):
         seq = sequences[i]
@@ -71,7 +74,8 @@ def capture(parsed: ParsedDocument, sequences: dict[int, int], analysis_id: str)
         amount = abs(row.amount) if hint == "inflow" else -abs(row.amount) if hint == "outflow" else row.amount
         result.append(Candidate(
             seq, f"txn_{uuid5(NAMESPACE_URL, f'{analysis_id}:{seq}').hex}", row.date, row.description, amount,
-            bool(source and source.confirmed_posting), reference, row.document_reference_type, positions[i] if i < len(positions) else None,
+            validated or row.confirmed_posting, reference, row.document_reference_type,
+            positions[i] if i < len(positions) else None,
             source.source_page if source else None, source.source_line if source else None,
             tuple(source.source_regions) if source else (), _freeze(source.statement_account) if source else None,
         ))
@@ -155,6 +159,12 @@ def _check_structured(data: AnalysisData) -> None:
     result = data.structured_result
     rows = data.report_transactions or []
     summary = result.summary
+    if data.file_type == "pdf":
+        metrics = data.pdf_processing_metrics or {}
+        code = metrics.get("export_recommendation") or None
+        if (result.export.recommendation_code != code or result.export.recommended_review != (code == "review_recommended")
+                or result.export.recommendation_reason != (metrics.get("export_recommendation_reason") or None)):
+            violation("structured_review", len(rows), len(result.transactions))
     if (len(result.transactions) != len(rows) or summary.transactions_total != len(rows)
             or (summary.total_inflows, summary.total_outflows, summary.net_total)
             != (data.total_inflows, data.total_outflows, data.net_total)
@@ -180,7 +190,7 @@ def verify_publication(reference: Publication, preview: list[TransactionRow], re
         seen = bytearray(len(expected))
         for row in rows:
             seq = row.source_sequence
-            if seq is None or not 0 < seq < len(expected) or seen[seq] or row.is_deleted:
+            if type(seq) is not int or not 0 < seq < len(expected) or seen[seq] or row.is_deleted:
                 violation(stage + "_occurrence", count, len(rows))
             seen[seq] = 1
             source = expected[seq]
