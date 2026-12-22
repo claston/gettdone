@@ -279,13 +279,15 @@ it("keeps the queue visible during processing and recommends the newly imported 
     ],
     total: 2,
   };
-  let showProcessing!: (page: typeof processing) => void;
-  let finishPoll!: (page: typeof processing) => void;
+  let showProcessing: (page: typeof processing) => void;
+  let finishPoll: (page: typeof processing) => void;
+  const autoPoll = vi.fn().mockResolvedValue(processing);
   mocks.request
     .mockResolvedValueOnce(previous)
     .mockImplementationOnce(
       () => new Promise((resolve) => (showProcessing = resolve)),
     )
+    .mockImplementationOnce(autoPoll)
     .mockImplementationOnce(
       () => new Promise((resolve) => (finishPoll = resolve)),
     );
@@ -300,8 +302,26 @@ it("keeps the queue visible during processing and recommends the newly imported 
   });
   fireEvent.click(within(dialog).getByRole("button", { name: "Importar" }));
   expect(await screen.findByText("Preparando documentos…")).toBeVisible();
+  expect(mocks.upload).toHaveBeenCalledWith(
+    [expect.objectContaining({ name: "Novo.pdf" })],
+    { purpose: "financial_import" },
+  );
   expect(screen.getByLabelText("Fila de documentos")).toBeInTheDocument();
-  await act(async () => showProcessing(processing));
+  // Progress can render before the queue effect starts its request.
+  await waitFor(() => expect(showProcessing).toBeTypeOf("function"));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => showProcessing(processing));
+    const queue = screen.getByLabelText("Fila de documentos");
+    expect(within(queue).getByText("Novo.pdf")).toBeVisible();
+    expect(autoPoll).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(autoPoll).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
   await screen.findByText("Novo.pdf");
   expect(screen.getByText("Preparando documentos…")).toBeVisible();
   expect(
@@ -312,6 +332,7 @@ it("keeps the queue visible during processing and recommends the newly imported 
   expect(screen.getByLabelText("Fila de documentos")).toBeInTheDocument();
   expect(screen.queryByText("Carregando documentos…")).toBeNull();
 
+  await waitFor(() => expect(finishPoll).toBeTypeOf("function"));
   await act(async () =>
     finishPoll({
       ...processing,
