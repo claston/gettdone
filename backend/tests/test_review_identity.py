@@ -104,6 +104,31 @@ def test_legacy_position_requires_the_same_pre_edit_evidence():
             assert [r["source_line"] for r in old[side] if not r["is_deleted"]] == [1, 3]
 
 
+def test_repeated_delete_restore_preserves_other_copies_and_rejects_id_only_swap():
+    content = repeated()
+    service = ReviewCommandService()
+    delete = {"row_id": "second", "action": "delete"}
+    for side in (PREVIEW, REPORT):
+        for row in content[side]:
+            row.pop("source_sequence")
+    swapped = deepcopy(content)
+    swapped[REPORT][0]["transaction_id"], swapped[REPORT][1]["transaction_id"] = "second", "first"
+    refused(swapped, [delete])
+    service.apply(content, [delete])
+    for side in (PREVIEW, REPORT):
+        assert [r["transaction_id"] for r in content[side] if not r["is_deleted"]] == ["first", "third"]
+    service.apply(content, [{"row_id": "second", "action": "restore", "date": "2026-04-01",
+                             "description": "Original", "credit": 10}])
+    for side in (PREVIEW, REPORT):
+        assert [r["transaction_id"] for r in content[side] if not r["is_deleted"]] == ["first", "second", "third"]
+
+
+def test_invalid_preview_cannot_supply_a_position():
+    content = repeated()
+    content[PREVIEW] = None
+    refused(content, [{"row_id": "first", **CHANGE}])
+
+
 def test_insert_then_edit_uses_the_new_positions_in_the_same_batch():
     content = repeated()
     ReviewCommandService().apply(content, [
