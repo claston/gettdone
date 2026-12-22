@@ -85,7 +85,7 @@ _COLUMNS = ("DATA", "HORA", "TIPO DE TRANSACAO", "NOME", "DETALHE", "VALOR (R$)"
 _CONTROL = re.compile(r"\b(?:SALDO|RESUMO|SUBTOTAL|TOTAL|ENTRADAS|SAIDAS)\b")
 _OTHER_REPORT = re.compile(r"\b(?:VENDAS?|AGENDA\w*|RECEBIVEIS|A RECEBER|PREVIST[AO]S?|PENDENTE|CANCELAD[AO])\b")
 _MONEY_TEXT = re.compile(rf"(?<!\d){NUMBER}(?!\d)")
-_ACCOUNT_LABEL = re.compile(r"\b(?:AGENCIA|CONTA|AG|CC|C/C)\b")
+_ACCOUNT_LABEL = re.compile(r"\b(?:AGENCIA|CONTA|AG|CC|C/C|CPF|CNPJ)\b")
 _PAGE_NUMBER = re.compile(r"PAGINA\s+\d+(?:\s*(?:DE|/)\s*\d+)?")
 
 
@@ -99,7 +99,7 @@ def _check_posting(row, lines, columns):
         fail()
     kind = types[0]
     credit = row.transaction.amount > 0
-    if kind == "PIX" and details in ("TRANSFERENCIA", "RECEBIDO" if credit else "ENVIADO"):
+    if kind == "PIX" and details in ("TRANSFERENCIA", "DEVOLVIDO", "RECEBIDO" if credit else "ENVIADO"):
         return
     if credit and kind == "DEPOSITO DE VENDAS" and details == "DEPOSITO INFINITEPAY":
         return
@@ -108,16 +108,38 @@ def _check_posting(row, lines, columns):
     fail("Não foi possível confirmar se todas as operações movimentaram a conta InfinitePay. Confira o extrato da conta.")
 
 
-def _grid_header(lines, labels):
-    headers = {text: lines[index] for index, text in labels.items() if text in _COLUMNS}
-    if len(headers) != len(_COLUMNS):
+def _grid_headers(lines, labels, rows, *, dated_groups):
+    """Each repeated heading must cover postings under the same column roles."""
+    cells = [lines[i] for i, text in labels.items() if text in _COLUMNS]
+    cells.sort(key=lambda cell: cell.bbox["top"])
+    if not cells or len(cells) % len(_COLUMNS):
         fail()
-    columns = {key: headers[key].bbox["left"] for key in _COLUMNS}
-    top = headers["HORA"].bbox["top"]
-    if (list(columns.values()) != sorted(set(columns.values()))
-            or any(abs(cell.bbox["top"] - top) > .008 for cell in headers.values())):
-        fail()
-    return columns, top
+    columns = {}
+    tops = []
+    for start in range(0, len(cells), len(_COLUMNS)):
+        group = sorted(cells[start:start + len(_COLUMNS)], key=lambda cell: cell.bbox["left"])
+        if tuple(labels[cell.line_index] for cell in group) != _COLUMNS:
+            fail()
+        top = group[1].bbox["top"]
+        for key, cell in zip(_COLUMNS, group, strict=True):
+            left = cell.bbox["left"]
+            if abs(cell.bbox["top"] - top) > .008 or abs(columns.setdefault(key, left) - left) > .02:
+                fail()
+        tops.append(top)
+    index = 0
+    for top, stop in zip(tops, [*tops[1:], 1], strict=True):
+        if index == len(rows) or not top < lines[rows[index].source_line].bbox["top"] < stop:
+            fail()
+        # In reports grouped by date, a new table must not inherit the
+        # previous group's day if its own date was lost in extraction.
+        if dated_groups and not any(
+            _DATE.fullmatch(labels[i]) and top < lines[i].bbox["top"] < stop
+            for _, i in rows[index].source_line_refs
+        ):
+            fail("Falta a data de um grupo de lançamentos InfinitePay. Confira a data no extrato.")
+        while index < len(rows) and lines[rows[index].source_line].bbox["top"] < stop:
+            index += 1
+    return columns, tops[0]
 
 
 def _check_preamble(texts):
@@ -143,6 +165,7 @@ def _without_controls(source):
     by_page = {}
     for row in statement.rows:
         by_page.setdefault(row.source_page, []).append(row)
+    dated_groups = any(sum(upper(line.text) == "HORA" for line in page.lines) > 1 for page in source.pages)
     identities = set()
     movement_report = False
     period = None
@@ -152,7 +175,7 @@ def _without_controls(source):
             fail()
         lines = {line.line_index: line for line in page.lines}
         labels = {index: upper(line.text) for index, line in lines.items()}
-        columns, top = _grid_header(lines, labels)
+        columns, top = _grid_headers(lines, labels, rows, dated_groups=dated_groups)
         used = set()
         for row in rows:
             _check_posting(row, lines, columns)
@@ -170,9 +193,10 @@ def _without_controls(source):
                         and (_CONTROL.search(text) or _MONEY_TEXT.search(text)
                              or _OTHER_REPORT.search(text) and text != "DEPOSITO DE VENDAS")):
                     fail()
-            elif text in _COLUMNS and abs(box["top"] - top) <= .008:
+            elif text in _COLUMNS:
                 continue
-            elif _PAGE_NUMBER.fullmatch(text) or (text.startswith("CENTRAL DE AJUDA") and not _MONEY_TEXT.search(text)):
+            elif _PAGE_NUMBER.fullmatch(text) or ("CENTRAL DE AJUDA" in text and "INFINITEPAY.IO" in text
+                                                  and not _MONEY_TEXT.search(text)):
                 continue
             else:
                 fail("Há informações na tabela InfinitePay que não puderam ser associadas aos lançamentos. Confira o extrato.")
@@ -182,7 +206,7 @@ def _without_controls(source):
             movement_report |= "MOVIMENTACOES" in text
             # The grid reader already checked uniqueness, order and inclusion.
             # Only a printed range in the header can supply export bounds.
-            dates = re.split(r"\s*[-–]\s*", text)
+            dates = re.split(r"\s*[-–]\s*", text.removeprefix("PERIODO SELECIONADO:").strip())
             if len(dates) == 2 and all(_DATE.fullmatch(value) for value in dates):
                 period = (_date(dates[0]), _date(dates[1]))
     if not movement_report:

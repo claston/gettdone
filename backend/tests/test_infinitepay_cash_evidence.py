@@ -115,3 +115,65 @@ def test_only_an_explicit_report_window_reaches_the_ofx(tmp_path, printed):
     else:
         assert "<DTSTART>" not in text and "<DTEND>" not in text
     assert "<LEDGERBAL>" not in text and "<CURDEF>" not in text
+
+
+def grouped_report():
+    # Each date starts a new table under the same printed statement scope.
+    page = pages_for([*PAIR, (2, 517, 103), (3, 243, 104)])[0]
+    header = [(text, x) for text, x, y in page if y == .27]
+    cells = []
+    for text, x, y in page:
+        if text == "Central de ajuda ajuda@infinitepay.io":
+            text = "Acesse a Central de ajuda pelo site infinitepay.io"
+        elif text.startswith("01 Out, 2026 -"):
+            text = "Período selecionado: " + text
+        elif text in ("02 Out, 2026", "03 Out, 2026"):
+            cells.extend((label, left, y - .026) for label, left in header)
+        elif text == "Recebido" and y > .4:
+            text = "Devolvido"
+        cells.append((text, x, y))
+    return cells
+
+
+def test_repeated_headings_and_signed_pix_return_keep_all_cash_effects():
+    result = parse([grouped_report()])
+    assert postings(result) == [
+        ("2026-10-01", -1753, "PIX LOJA 101 ENVIADO"),
+        ("2026-10-01", 1753, "PIX LOJA 102 RECEBIDO"),
+        ("2026-10-02", 517, "PIX LOJA 103 DEVOLVIDO"),
+        ("2026-10-03", 243, "PIX LOJA 104 DEVOLVIDO"),
+    ]
+    assert result.parse_metrics["document_end"] == "2026-10-31"
+    assert result.parse_metrics["export_recommendation"] == "review_recommended"
+
+
+@pytest.mark.parametrize("damage", ["last_row", "currency", "partial_header", "future", "orphan", "header_shift",
+                                    "missing_group_date"])
+def test_repeated_headers_cannot_hide_damage_or_change_the_schema(damage):
+    cells = []
+    for text, x, y in grouped_report():
+        if damage == "missing_group_date" and text == "02 Out, 2026":
+            continue
+        if damage == "last_row" and y > .48 and y < .9:
+            continue
+        if damage == "currency" and text == "Valor (R$)" and y > .4:
+            text = "Valor (USD)"
+        if damage == "partial_header" and text == "Nome" and y > .4:
+            continue
+        if damage == "future" and text == "Devolvido":
+            text = "Devolução pendente"
+        if damage == "header_shift" and text == "Detalhe" and y > .4:
+            x = .43
+        cells.append((text, x, y))
+    if damage == "orphan":
+        cells.append(("+ 47,00", .91, .96))
+    with pytest.raises(PdfFinancialValidationError):
+        parse([cells])
+
+
+def test_different_holders_between_pages_cannot_supply_one_cash_ledger():
+    pages = pages_for(BASE, size=2)
+    for i, page in enumerate(pages):
+        page.append((f"TITULAR FICTÍCIO - CNPJ: 00.000.00{i}/0000-00", .42, .07))
+    with pytest.raises(PdfFinancialValidationError):
+        parse(pages)
