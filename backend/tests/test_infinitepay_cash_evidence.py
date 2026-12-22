@@ -177,3 +177,21 @@ def test_different_holders_between_pages_cannot_supply_one_cash_ledger():
         page.append((f"TITULAR FICTÍCIO - CNPJ: 00.000.00{i}/0000-00", .42, .07))
     with pytest.raises(PdfFinancialValidationError):
         parse(pages)
+
+
+@pytest.mark.parametrize("domain", ["infinitepay.io.example.org", "notinfinitepay.io", "other.infinitepay.io"])
+def test_unrelated_help_domain_cannot_hide_residue_after_the_last_posting(domain):
+    # The first page already identifies the issuer. Each later footer still
+    # needs its own complete domain before it can be ignored as boilerplate.
+    pages = pages_for(BASE, size=2)
+    pages[-1] = [(f"Central de ajuda {domain}" if "Central de ajuda" in t else t, x, y)
+                 for t, x, y in pages[-1]]
+    with pytest.raises(PdfFinancialValidationError):
+        parse(pages)
+
+
+@pytest.mark.parametrize("domain", ["infinitepay.io", "ajuda@infinitepay.io", "https://www.infinitepay.io/ajuda"])
+def test_complete_help_domain_does_not_change_the_postings(domain):
+    page = [(f"Central de ajuda {domain}" if "Central de ajuda" in t else t, x, y)
+            for t, x, y in pages_for(BASE)[0]]
+    assert postings(parse([page])) == postings(parse(pages_for(BASE)))

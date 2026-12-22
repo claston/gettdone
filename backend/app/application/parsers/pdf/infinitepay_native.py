@@ -10,6 +10,7 @@ from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import NUMBER, fail, money
 from app.application.source_regions import evidence_regions
 from app.application.statement_currency import CURRENCIES
+from app.application.sweep_statement_detection import INFINITEPAY_DOMAIN
 
 _SIGNED = re.compile(rf"([+-])\s*({NUMBER})")
 
@@ -195,7 +196,7 @@ def _without_controls(source):
                     fail()
             elif text in _COLUMNS:
                 continue
-            elif _PAGE_NUMBER.fullmatch(text) or ("CENTRAL DE AJUDA" in text and "INFINITEPAY.IO" in text
+            elif _PAGE_NUMBER.fullmatch(text) or ("CENTRAL DE AJUDA" in text and INFINITEPAY_DOMAIN.search(text)
                                                   and not _MONEY_TEXT.search(text)):
                 continue
             else:
