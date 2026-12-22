@@ -214,7 +214,8 @@ def _opening_balance(textpage, boxes: list[_TextBox], columns: dict[str, _TextBo
     return None
 
 
-def _read_history(characters: list[_TextBox], left: float, bottom: float, right: float, top: float) -> str:
+def _read_history(characters: list[_TextBox], left: float, bottom: float, right: float, top: float,
+                  *, word_gap: float | None = None) -> str:
     selected = [char for char in characters if left <= (char.left + char.right) / 2 < right
                 and bottom <= (char.bottom + char.top) / 2 <= top]
     lines: list[list[_TextBox]] = []
@@ -222,4 +223,12 @@ def _read_history(characters: list[_TextBox], left: float, bottom: float, right:
         if not lines or abs(lines[-1][0].bottom - char.bottom) > 2:
             lines.append([])
         lines[-1].append(char)
-    return "\n".join("".join(char.text for char in sorted(line, key=lambda c: c.left)).strip() for line in lines)
+    result = []
+    for line in lines:
+        ordered = sorted(line, key=lambda c: c.left)
+        # Separate PDF text objects may have no intervening space in stream order.
+        result.append("".join(
+            (" " if word_gap is not None and i and char.left - ordered[i-1].right > word_gap else "") + char.text
+            for i, char in enumerate(ordered)
+        ).strip())
+    return "\n".join(result)

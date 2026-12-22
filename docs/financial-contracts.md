@@ -16,6 +16,8 @@ Para investigar perda de uma operação já reconhecida, consulte a [especifica�
 
 ## CF-01 Movimentos e sinais
 
+**Bradesco mensal** — Confira a [associação de históricos multilinha](rel-04-4-1-13-associacao-bradesco.md) antes de alterar a posição de datas, quantias ou fragmentos. Um fechamento correto pode coexistir com uma descrição atribuída a outro lançamento.
+
 **Produto** — Preserve data, histórico, centavos, sinal e origem. Não invente campos ilegíveis nem importe avisos como movimentos.
 
 **Precisão monetária (REL-03.2)** — Antes de converter o texto em número, confira se o valor é finito e representa centavos exatos. `100,100` equivale a `100,10` nos formatos com vírgula decimal. Uma fração de centavo diferente de zero impede a conversão, mesmo quando o arredondamento daria zero. A [validação monetária](../backend/app/application/normalization/money.py) reutiliza [o contrato decimal](../backend/app/application/canonical_movements.py) e verifica a representação numérica, as duas casas do OFX e a célula numérica do XLSX. Entradas, saídas e líquido são somados em decimal e verificados antes da publicação.
