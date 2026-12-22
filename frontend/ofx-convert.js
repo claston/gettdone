@@ -1464,7 +1464,7 @@
     const pagesConverted = resolveConvertedPages(analysis);
     const openingBalance = optionalBalance(state.openingBalanceOverride);
     const closingBalance = optionalBalance(state.closingBalanceOverride);
-    const reviewWarningsMarkup = buildReviewWarningsMarkup(analysis);
+    const reviewWarningsMarkup = buildStatementScopeMarkup(analysis) + buildReviewWarningsMarkup(analysis);
 
     const inflows = formatCurrency(derived.totalInflows);
     const outflows = formatCurrency(derived.totalOutflows);
@@ -1642,6 +1642,19 @@
       Number(analysis.pdf_processing_metrics.statement_no_activity) === 1);
   }
 
+  function buildStatementScopeMarkup(analysis) {
+    const parts = analysis?.document_parts || [];
+    if (!parts.some((part) => part.document_type === "additional_entries" && !part.included_in_statement)) return "";
+    const included = parts.filter((part) => part.included_in_statement);
+    const period = included.length === 1 && included[0].period;
+    const range = period && period.start_date && period.end_date
+      ? `de ${formatDate(period.start_date)} a ${formatDate(period.end_date)}`
+      : "dos períodos indicados no extrato";
+    return `<section class="review-warning-card" data-review-category="information" role="note">
+      <p>Os arquivos incluem os lançamentos ${escapeAttr(range)}. Os lançamentos das seções adicionais ficaram de fora.</p>
+    </section>`;
+  }
+
   function buildReviewWarningsMarkup(analysis) {
     const warnings = collectReviewWarnings(analysis);
     if (!warnings.length && isNoActivityStatement(analysis) && state.previewRows.length === 0) {
@@ -1709,7 +1722,7 @@
     let documentRequiresReview = false;
     const documentLabels = { fiscal_invoice: "notas fiscais", bank_receipt: "comprovantes", unknown: "documentos não identificados", mixed: "conteúdo misturado na mesma página" };
     for (const part of parts) {
-      if (!part || part.included_in_statement || !Array.isArray(part.pages)) {
+      if (!part || part.included_in_statement || part.document_type === "additional_entries" || !Array.isArray(part.pages)) {
         continue;
       }
       const label = documentLabels[part.document_type] || "outros documentos";

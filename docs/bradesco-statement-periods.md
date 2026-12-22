@@ -1,0 +1,26 @@
+# Extrato mensal Bradesco por período
+
+A leitura nativa distingue o intervalo solicitado da emissão. O objetivo é entregar os movimentos efetivados do intervalo declarado, com os mesmos critérios no Free e no PRO. A seleção ocorre antes da captura de conservação. Confirmação de datas adicionais, exportação de anexos e classificação de outras famílias ficam fora deste contrato.
+
+|Requisito e motivação|Componente e aceitação observável|Prova sintética e limite|
+|---|---|---|
+|EP-01 Finalidade da consulta|Grade mensal reconhece intervalo e tabela adicional com identidade compatível|MS-01/02, título isolado não basta|
+|EP-02 Objetos separados|Geometria recompõe algarismos, separadores e sinal pela linha impressa|MS-08, sem juntar colunas ou completar dígitos|
+|EP-03 Vínculos indivisíveis|Faixas de histórico usam referências, recuo, linha de base e estrutura visual|MS-09/16, empate sem prova suspende a leitura|
+|EP-04 Continuação de página|Leitor procura fechamento e transição documentada até o fim|MS-04/11, palavra no histórico não delimita|
+|EP-05 Independência de datas|Abertura não fornece dia de lançamento e emissão não determina janela|MS-01/03/05, data inicial necessária no principal|
+|EP-06 Destino de cada fluxo|Confrontar linhas monetárias com lançamentos e posições|MS-10, líquido sozinho não prova cobertura|
+|EP-07 Fechamento próprio|Conferir brutos e posições do período selecionado|MS-06, controle divergente impede qualificação plena|
+|EP-08 Autoridade da moeda|Colunas monetárias concordantes comprovam a unidade local no OFX|MS-12/14, sem inferir por banco ou por anexo|
+|EP-09 Disponibilidade|Excluir tabela independente mesmo sem dia inicial confirmado|MS-03/07, sem atribuir data por aproximação|
+|EP-10 Risco de corte|Verificar fluxos posteriores a cada total e manter continuações|MS-10/15, rejeitar fronteira insegura|
+|EP-11 Perda após seleção|Conservação mantém sequência, multiplicidade e atributos até a publicação|test_movement_conservation, não comprova a leitura física|
+|EP-12 Operação sobre a linha correta|Revisão alinha IDs de prévia e relatório inclusive na restauração|test_review_identity, FITID não é ID de edição|
+|EP-13 Coerência na entrega|Reabrir e comparar prévia, relatório, OFX, CSV e XLSX|MS-13/14, planilhas usam a normalização contratual|
+|EP-14 Compreensão do escopo|Free e PRO distinguem período exportado de lançamentos adicionais|MS-13, sem solicitar confirmação ou revisão por esse motivo|
+|EP-15 Compatibilidade|Manter leitores sequenciais, outras famílias e proteção histórica|Comparadores de conversão e revisão, mudanças protegidas exigem decisão|
+|EP-16 Variação de layout|Repetir o modelo em escalas, espaçamentos e ordens distintas|MS-08/09/16, somente grade nativa identificada|
+|EP-17 Completude local|Aplicar as verificações do principal mesmo diante de anexo independente|MS-15, saldo ou total isolado não comprova completude|
+|EP-18 Explicação da exclusão|Partes da análise registram motivo, papel e origem das linhas excluídas|MS-02/13, não transforma evidência em lançamento exportável|
+
+As relações MS estão nos testes de períodos e históricos Bradesco. Os [contratos financeiros](financial-contracts.md) regem sinais, revisão, identificação e publicação. O fim civil do período é inclusivo na análise e exclusivo no OFX. A data técnica de geração não é a data observada de um saldo.

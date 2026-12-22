@@ -108,7 +108,12 @@ function publicFailureMessage(job: ApiJob): string | undefined {
 
 export interface ApiAnalysis {
   closing_balance?: number | null;
-  document_parts?: { terminal_comparison?: string }[];
+  document_parts?: {
+    terminal_comparison?: string;
+    document_type?: string;
+    included_in_statement?: boolean;
+    period?: { start_date: string; end_date: string };
+  }[];
   document_type?: string;
   document_type_history?: Conversion["documentTypeHistory"];
   review_guidance?: Conversion["reviewGuidance"];
@@ -1018,6 +1023,15 @@ function mapConversion({
       !transaction.isDeleted &&
       Object.values(transaction.fieldStates).includes("SUSPECTED"),
   ).length;
+  const parts = analysis?.document_parts ?? [];
+  const scoped = parts.some(
+    (part) => part.document_type === "additional_entries" && !part.included_in_statement,
+  );
+  const included = parts.filter((part) => part.included_in_statement);
+  const window = scoped && included.length === 1 && included[0].period;
+  const range = window
+    ? `${toBrazilianDate(window.start_date)} a ${toBrazilianDate(window.end_date)}`
+    : undefined;
   const partialStatement =
     analysis?.pdf_processing_metrics?.partial_statement === 1 ||
     (analysis?.preview_transactions ?? []).some((row) =>
@@ -1058,7 +1072,10 @@ function mapConversion({
           ? "Nota fiscal"
           : analysis?.bank_name?.trim() || "Instituição não identificada",
     bankCode: analysis?.bank_code?.trim() || undefined,
-    period: resolveTransactionPeriod(transactions),
+    period: range ?? resolveTransactionPeriod(transactions),
+    statementScope: scoped
+      ? `Os arquivos incluem os lançamentos ${range ? "de " + range : "dos períodos indicados no extrato"}. Os lançamentos das seções adicionais ficaram de fora.`
+      : undefined,
     status,
     errorCode: job.error_code,
     ocrMode: job.ocr_mode === "pro" ? "pro" : "standard",

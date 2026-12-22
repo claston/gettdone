@@ -15,7 +15,7 @@ def test_conversion_edit_render_and_download_keep_unavailable_balances_unknown()
     source = (Path(__file__).resolve().parents[2] / "frontend" / "ofx-convert.js").read_text(encoding="utf-8")
     names = ["escapeAttr", "isNoActivityStatement", "renderKpis", "applyConversionPayload", "buildDisplayedRunningBalances",
              "buildDerivedSummaryFromRows", "syncBalancesFromPayload", "hasUnavailableBalanceBounds", "optionalBalance",
-             "ensureReviewSession", "runDownloadReport"]
+             "ensureReviewSession", "runDownloadReport", "buildStatementScopeMarkup", "formatDate"]
     functions = []
     for name in names:
         match = re.search(r"(?m)^  (?:async )?function " + name + r"\(", source)
@@ -58,6 +58,12 @@ const analysis = { analysis_id: 'an_test', opening_balance: null, closing_balanc
   pdf_processing_metrics: { balance_bounds_unavailable: 1 } };
 (async () => {
   context.applyConversionPayload({ analysis });
+  assert.doesNotMatch(context.kpis.innerHTML, /seções adicionais/);
+  context.renderKpis({ ...analysis, document_parts: [
+    { included_in_statement: true, period: { start_date: "2030-12-24", end_date: "2031-01-08" } },
+    { included_in_statement: false, document_type: "additional_entries" },
+  ] });
+  assert.match(context.kpis.innerHTML, /role="note"[^>]*>\s*<p>[^<]*24-12-2030 a 08-01-2031[^<]*seções adicionais/);
   assert.equal(state.openingBalanceOverride, null);
   assert.equal(state.closingBalanceOverride, null);
   assert.match(context.kpis.innerHTML, /id="opening-balance-input"[^>]*value=""/);

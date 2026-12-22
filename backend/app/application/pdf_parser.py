@@ -1567,6 +1567,8 @@ def _build_verified_statement_result(statement, pages):
         return combine_verified_blocks(statement, pages, _build_verified_statement_result)
     ledger = ({"ledger_date": statement.closing_date, "ledger_amount": str(statement.closing)}
               if statement.closing_date and statement.closing is not None else {})
+    if statement.posting_currency:
+        ledger["posting_currency"] = statement.posting_currency
     if statement.document_period:
         start, end = statement.document_period
         ledger.update(document_start=start, document_end=end)
@@ -1613,6 +1615,8 @@ def _build_verified_statement_result(statement, pages):
         balance_checkpoints=(statement.balance_checkpoints if statement.balance_checkpoints is not None
                              else {0: float(statement.opening)} if statement.opening is not None and not inferred else {}),
     )
+    if statement.document_parts:
+        result = replace(result, document_parts=statement.document_parts)
     # VerifiedStatement.rows contains postings only. The independent ledger
     # check can still require review without changing any of their roles.
     for posting in result.transactions:

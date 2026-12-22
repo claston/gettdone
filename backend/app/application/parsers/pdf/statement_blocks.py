@@ -149,6 +149,20 @@ def parse_native_blocks(raw, pages, parse):
     from app.application.parsers.pdf.native_cash_columns import BRADESCO_MONTHLY, _kind, parse_native_cash_columns
 
     inherited_kind = _kind(pages)
+    if inherited_kind == BRADESCO_MONTHLY:
+        from app.application.parsers.pdf.bradesco_monthly import section_transition
+
+        # Do not split a title from its own opening before the grid can
+        # distinguish an independent section from a continuation.
+        grouped = [blocks[0]]
+        for block in blocks[1:]:
+            if section_transition(pages[block.start - 1], pages[block.start]):
+                grouped[-1] = replace(grouped[-1], stop=block.stop)
+            else:
+                grouped.append(block)
+        if len(grouped) == 1:
+            return None
+        blocks = grouped
     results = []
     for block in blocks:
         writer = PdfWriter()

@@ -740,6 +740,9 @@ export function WorkspaceScreen({
             </button>
           </div>
         )}
+        {activeConversion?.statementScope && (
+          <div role="note">{activeConversion.statementScope}</div>
+        )}
         {activeConversion && canReview && controller.changeDocumentType && (
           <DocumentTypeControl
             key={activeConversion.id}
