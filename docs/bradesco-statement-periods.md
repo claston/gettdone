@@ -24,3 +24,11 @@ A leitura nativa distingue o intervalo solicitado da emissão. O objetivo é ent
 |EP-18 Explicação da exclusão|Partes da análise registram motivo, papel e origem das linhas excluídas|MS-02/13, não transforma evidência em lançamento exportável|
 
 As relações MS estão nos testes de períodos e históricos Bradesco. Os [contratos financeiros](financial-contracts.md) regem sinais, revisão, identificação e publicação. O fim civil do período é inclusivo na análise e exclusivo no OFX. A data técnica de geração não é a data observada de um saldo.
+
+## Aceite H6
+
+O responsável pelo produto autorizou exclusivamente as dez substituições de FITID em quatro OFXs sintéticos da grade mensal Bradesco. Em cada ocorrência, as colunas monetárias comprovam a unidade BRL. A inclusão de `CURDEF` fornece essa moeda ao algoritmo FITID V2 existente. O recálculo com e sem a unidade reproduz cada par de identificadores. Valores, sinais, datas, históricos, ordem, multiplicidade, contas e saldos permaneceram iguais em relação à base direta.
+
+A autorização vale apenas para a árvore `042f058f1ad975b1b4b4ee76adaa6b64f7d3b3a8` de `backend/app`. O [manifesto](transaction-document-approvals.json) contém os quatro pares de artefatos exatos para a referência direta `c63d17d70c335837430108dc3c69fdba1eb3977c` e os quatro correspondentes para a referência congelada `26d1b7b231daa09d69d68ee0fcfed515cef8ec4b`. Os dois registros cobrem as mesmas ocorrências. As diferenças históricas já aprovadas conservam sua própria validação.
+
+Um importador que identifica movimentos pela conta e pelo FITID pode duplicá-los ao receber novamente um intervalo convertido antes sem moeda. Confira os períodos já importados antes de repetir a operação.
