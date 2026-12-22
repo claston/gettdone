@@ -119,7 +119,7 @@ def _read_opening_balance(rows, extracted_text, layout_name) -> float | None:
 
     for row in rows:
         normalized_description = _normalize_text_for_profile(row.description)
-        if _is_opening_balance_description(normalized_description):
+        if row.transaction_id is None and _is_opening_balance_description(normalized_description):
             return round(float(row.amount), 2)
 
     amount_pattern = r"([\-+]?(?:\.?\d{1,3}(?:[.\s]\d{3})*|\d+),\d{2})"
@@ -198,11 +198,8 @@ def _resolve_closing_balance(
         return round(last_running_balance + trailing_amount, 2)
 
     if opening_balance is not None:
-        transaction_total = sum(
-            float(row.amount)
-            for row in rows
-            if not _is_opening_balance_description(row.description)
-        )
+        # This list has already passed selection.
+        transaction_total = sum(float(row.amount) for row in rows)
         return round(float(opening_balance) + transaction_total, 2)
     return None
 

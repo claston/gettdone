@@ -153,11 +153,10 @@ def statement_headers(parsed):
     return headers
 
 
-def capture_pdf_evidence(data, parsed, kept_indices, headers):
+def capture_pdf_evidence(data, parsed, selected_ids: dict[int, str], headers):
     parts = [p for p in data.document_parts if p.get("included_in_statement")] or [{"id": "statement-1"}]
     blocks = {}
     offset = 0
-    rows = dict(zip(kept_indices, data.report_transactions, strict=True))
     for index, part in enumerate(parts):
         scoped = bool(part.get("statement_account"))
         facts = headers[part["id"]]
@@ -168,7 +167,7 @@ def capture_pdf_evidence(data, parsed, kept_indices, headers):
         if not scoped and len(parts) == len(parsed.block_evidence):
             local = parsed.block_evidence[index]
             stop = offset + local["count"]
-            facts["row_ids"] = [rows[i].transaction_id for i in range(offset, stop) if i in rows]
+            facts["row_ids"] = [selected_ids[i] for i in range(offset, stop) if i in selected_ids]
             offset = stop
             facts["validated"] = local["validated"]
             if (local["ledger_date"] and local["ledger_amount"] is not None and part.get("closing_balance") is not None

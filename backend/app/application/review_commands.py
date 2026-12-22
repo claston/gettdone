@@ -41,6 +41,50 @@ if TYPE_CHECKING:
     from app.application.conversion.contracts.batches import ConversionBatchRepository
 
 
+def _occurrence(row: TransactionRow) -> tuple:
+    # Compare the pre-edit evidence, excluding derived balances and review status.
+    return (row.transaction_id, row.source_sequence, row.source_subsequence,
+            row.source_page, row.source_line, tuple(row.source_regions), row.statement_account,
+            row.document_number, row.document_reference_type, row.date, row.amount, row.description, row.is_deleted)
+
+
+def _identity_error() -> InvalidFileContentError:
+    return InvalidFileContentError(
+        "Não foi possível identificar o lançamento com segurança. "
+        "Nenhuma alteração foi salva. Entre em contato com o suporte."
+    )
+
+
+def _review_index(content: dict, preview: list[TransactionRow], report: list[TransactionRow]) -> dict[str, int]:
+    """Both editing and balance projection reuse preview positions in the report."""
+    original = content.get("preview_transactions", [])
+    stored = content.get("report_transactions")
+    # A missing legacy report uses the preview itself. An explicit partial
+    # report or a skipped malformed row cannot establish positional identity.
+    if (not isinstance(original, list) or len(preview) != len(original) or len(preview) != len(report)
+            or (stored is not None and (not isinstance(stored, list) or len(stored) != len(report)))):
+        raise _identity_error()
+    indices: dict[str, int] = {}
+    legacy: set[str] = set()
+    for index, (left, right) in enumerate(zip(preview, report, strict=True)):
+        evidence = _occurrence(left)
+        if evidence != _occurrence(right):
+            raise _identity_error()
+        key = left.transaction_id
+        if key is not None:
+            if not key.strip() or key in indices:
+                raise _identity_error()
+            indices[key] = index
+        elif stored is not None:
+            # Old positional rows have no ID. Never pair indistinguishable
+            # copies across two independently stored projections.
+            signature = json.dumps(evidence, sort_keys=True, default=asdict)
+            if signature in legacy:
+                raise _identity_error()
+            legacy.add(signature)
+    return indices
+
+
 @dataclass
 class ReviewCommandResult:
     publish_artifacts: bool = False
@@ -130,10 +174,11 @@ class ReviewCommandService(LegacyAnalysisState):
                                  bank_branch=bank_branch, account_number=account_number, bank_code=bank_code,
                                  statement_accounts=scopes)
 
-        if (len(preview_rows) == 0 or len(report_rows) == 0) and not _is_confirmed_empty_statement(content):
-            raise AnalysisNotFoundError
         if expected_updated_at and current_updated_at and expected_updated_at != current_updated_at:
             raise AnalysisEditConflictError
+        indices = _review_index(content, preview_rows, report_rows) if edits else {}
+        if (len(preview_rows) == 0 or len(report_rows) == 0) and not _is_confirmed_empty_statement(content):
+            raise AnalysisNotFoundError
 
         edited_account_blocks = set()
         recalculate = opening_balance is not None
@@ -170,7 +215,7 @@ class ReviewCommandService(LegacyAnalysisState):
                     review_regions=review_regions or [],
                 )
                 anchor_id = edit.get("anchor_transaction_id")
-                anchor = next((row for row in preview_rows if row.transaction_id == anchor_id), None) if anchor_id else None
+                anchor = preview_rows[indices[anchor_id]] if anchor_id in indices else None
                 identified_rows = any(row.transaction_id or row.statement_account for row in preview_rows)
                 if identified_rows and anchor_id and (anchor is None or anchor.is_deleted):
                     raise ValueError("Escolha um lançamento ativo como referência para a inclusão.")
@@ -186,7 +231,7 @@ class ReviewCommandService(LegacyAnalysisState):
                 # validation even when source ordering is unavailable.
                 if identified_rows or all(row.source_sequence is not None for row in preview_rows):
                     new_row.transaction_id = str(edit.get("transaction_id") or f"txn_{uuid4().hex}")
-                    if any(row.transaction_id == new_row.transaction_id for row in preview_rows):
+                    if new_row.transaction_id in indices:
                         raise ValueError("Transaction ID already exists.")
                 if all(row.source_sequence is not None for row in preview_rows):
                     new_row.source_sequence = anchor.source_sequence if anchor else 0
@@ -195,12 +240,18 @@ class ReviewCommandService(LegacyAnalysisState):
                     )
                 preview_rows.insert(insert_position, new_row)
                 report_rows.insert(insert_position, TransactionRow(**asdict(new_row)))
+                for index in range(insert_position, len(preview_rows)):
+                    key = preview_rows[index].transaction_id
+                    if key is not None:
+                        indices[key] = index
                 continue
 
             row_id_raw = edit.get("row_id")
-            stable_index = next((idx for idx, row in enumerate(preview_rows)
-                                 if row.transaction_id is not None and row.transaction_id == row_id_raw), None)
-            row_index = stable_index if stable_index is not None else self._resolve_row_index(row_id_raw, max_index=len(preview_rows))
+            row_index = indices.get(row_id_raw)
+            if row_index is None:
+                row_index = self._resolve_row_index(row_id_raw, max_index=len(preview_rows))
+            elif row_id_raw.startswith("row_") and row_id_raw[4:].isdigit() and row_id_raw != f"row_{row_index + 1}":
+                raise _identity_error()
 
             if review_regions is not None:
                 rows_changed |= preview_rows[row_index].review_regions != list(review_regions)
@@ -218,8 +269,6 @@ class ReviewCommandService(LegacyAnalysisState):
                 recalculate |= not preview_rows[row_index].is_deleted
                 if preview_rows[row_index].statement_account:
                     edited_account_blocks.add(preview_rows[row_index].statement_account.get("block_id"))
-                if row_index >= len(report_rows):
-                    raise ValueError("row_id out of bounds.")
                 preview_rows[row_index].is_deleted = True
                 report_rows[row_index].is_deleted = True
                 continue

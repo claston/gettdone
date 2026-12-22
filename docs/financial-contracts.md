@@ -2,6 +2,8 @@
 
 Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acrescente os módulos relevantes à [seleção por impacto](test-runtime.md). Confira os casos ignorados e execute também a suíte completa.
 
+Para investigar perda de uma operação já reconhecida, consulte a [especificação S2](rel-04-4-1-9-especificacao.md) e o [roteiro de manutenção](rel-04-4-1-9-manutencao.md).
+
 | Mudança | Comece por | Confira também |
 | --- | --- | --- |
 | Leitura de linhas ou blocos | [CF-01](#cf-01-movimentos-e-sinais), [CF-02](#cf-02-ordem-e-repetições) | [CF-11](#cf-11-formatos-e-paridade) |
@@ -75,6 +77,8 @@ O [autoatendimento BB com colunas C/D](../backend/app/application/parsers/pdf/bb
 **Testes** — [Agrupado](../backend/tests/test_grouped_balance_controls.py) cobre igualdade e um centavo de diferença em `test_independent_bounds`, incompatibilidade em `test_control_outside_printed_period_is_preserved_without_comparison` e conflito local em `test_conflicting_individual_position_is_not_overwritten_by_a_matching_summary`. Para OCR, siga CF-10.
 
 ## CF-07 Valor e histórico
+
+Antes de editar, confira a [identidade de cada ocorrência](rel-04-4-1-11-identidade.md) entre a prévia e o relatório, inclusive nas linhas excluídas. A equivalência de conjuntos da conversão permite ordens que o editor posicional não pode usar. Veja [permutação, contas, reabertura e falha atômica](../backend/tests/test_review_identity.py).
 
 **Precisão na revisão** — Free e PRO conferem os valores originais de crédito, débito e saldos manuais antes de salvar. Uma edição inexata preserva a versão anterior e seus arquivos. A restauração recupera o valor assinado sem arredondá-lo. Os [testes HTTP](../backend/tests/test_ofx_corrections_http.py) comparam a edição de um centavo e a restauração em OFX, CSV e XLSX. Em CF-10, saldos datados nulos e saldos iguais a zero continuam distintos. Em CF-11, a projeção validada precede o cálculo do FITID V2.
 

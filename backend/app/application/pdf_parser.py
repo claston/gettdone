@@ -1613,6 +1613,10 @@ def _build_verified_statement_result(statement, pages):
         balance_checkpoints=(statement.balance_checkpoints if statement.balance_checkpoints is not None
                              else {0: float(statement.opening)} if statement.opening is not None and not inferred else {}),
     )
+    # VerifiedStatement.rows contains postings only. The independent ledger
+    # check can still require review without changing any of their roles.
+    for posting in result.transactions:
+        posting.confirmed_posting = True
     controls = (dict(verified_opening_balance=float(statement.opening), verified_closing_balance=float(statement.closing))
                 if statement.opening is not None and statement.closing is not None else {})
     if controls and statement.balances_are_printed and not inferred and not statement.opening_ambiguity_reason:
