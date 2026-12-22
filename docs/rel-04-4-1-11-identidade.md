@@ -1,0 +1,30 @@
+# REL-04.4.1.11 · Identidade de ocorrência na revisão
+
+Especificação incremental de 21/12/2026 para [CF-02, CF-07 e CF-08](financial-contracts.md) e [CS2-02/04/08/09/10/12](rel-04-4-1-9-especificacao.md). O contrato começa com a versão que o usuário pode revisar. A cobertura de páginas e a classificação inicial precedem a conservação S2. A validação de saldos e a publicação dos arquivos usam a versão autorizada pela revisão.
+
+## Decisão
+
+A conservação permite permutar as projeções sem perder ocorrências. O editor resolve a linha na prévia e usa a mesma posição para o relatório, inclusive na conciliação por conta e nas posições recalculadas. Na reprodução J01, inverter apenas o relatório permitiu excluir em outra conta um lançamento de mesmo valor e histórico. Resolver só o alvo nas duas listas deixaria os cálculos posicionais vulneráveis. Antes do primeiro comando de linha, exigir correspondência ordenada da versão inteira que ele vai transformar. Não reordenar por similaridade. Manter a conferência de conjuntos na conversão, a consulta passiva e o download sem comandos independentes dessa restrição.
+
+A análise e a sequência de origem determinam o identificador interno dos lançamentos extraídos. Inserções podem ter identificador próprio e compartilhar a sequência da âncora com outra subsequência. A versão atual inclui os excluídos. O comando de restauração informa os dados a repor. O contrato posicional antigo usa `row_N` na ordem da versão, com as evidências disponíveis. Uma representação antiga sem relatório independente usa a própria prévia. Sem identificadores ou proveniência, não se pode reconstruir a história de duas cópias indistinguíveis.
+
+## Critérios anteriores à implementação
+
+As provas permanentes em [test_review_identity.py](../backend/tests/test_review_identity.py) partem de lançamentos sintéticos conhecidos. As relações MI especificam o que deve permanecer invariável ao transformar essa entrada.
+
+| Requisito | Decisão e prova esperada | Limite |
+|---|---|---|
+| IR-01 | Resolver o ID único na versão carregada. MI-07 altera só o alvo | Escopo da análise |
+| IR-02 | MI-01 aceita permutação conjunta. MI-02 recusa permutação unilateral antes da edição | Vale onde a posição é compartilhada |
+| IR-03 | MI-03 acrescenta cópias iguais com IDs distintos e exclui só uma. Recusar IDs duplicados | Sem deduplicação financeira |
+| IR-04 | MI-04 usa duas contas com o mesmo lançamento. A outra conta preserva valores, ID e vínculo | Conta original precisa estar disponível |
+| IR-05 | MI-07 compara data, valor, texto e estado antes da mudança. Aceitar os novos dados autorizados | As demais validações de edição continuam vigentes |
+| IR-06 | MI-02 recusa divergência de conta, sequência, subsequência, página, linha, região ou referência | Não inventar evidência ausente |
+| IR-07 | MI-08 recusa correspondência incompleta ou ambígua com erro de domínio antes de escrever | Sem recuperação por aproximação |
+| IR-08 | MI-08 compara versão, recibos e arquivos byte a byte após recusar o lote | Não cobre falha de disco durante publicação aceita |
+| IR-09 | MI-05 exclui e restaura. MI-07 edita depois de inserir, excluir e reabrir | Recalcular totais e posições conforme CF-07 |
+| IR-10 | MI-06 reabre a versão persistida. Exercitar posição legada e ausência de relatório independente | Sem reparar versões antigas incorretas |
+| IR-11 | MI-04 repete o FITID recebido em contas independentes. Usar identidade interna | FITID V2 pode mudar após edição |
+| IR-12 | MI-06 usa os comandos atuais Free e PRO. Manter versão, repetição idempotente e recusa de versão obsoleta | Sem etapa ou campo adicional |
+
+A versão é lida sob a proteção do adaptador. O armazenamento local mantém o bloqueio existente. O PostgreSQL já exige projeções iguais na entrada, forma ambas a partir das mesmas linhas e controla versões na transação. O worker produz a análise que o PRO reabre. Uma recusa da nova verificação deve anteceder recibos, alterações de metadados e arquivos. Não há autorização para corrigir retroativamente análises nem para voltar a importar arquivos já entregues.

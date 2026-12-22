@@ -78,6 +78,8 @@ O [autoatendimento BB com colunas C/D](../backend/app/application/parsers/pdf/bb
 
 ## CF-07 Valor e histórico
 
+Antes de editar, confira a [identidade de cada ocorrência](rel-04-4-1-11-identidade.md) entre a prévia e o relatório, inclusive nas linhas excluídas. A equivalência de conjuntos da conversão permite ordens que o editor posicional não pode usar. Veja [permutação, contas, reabertura e falha atômica](../backend/tests/test_review_identity.py).
+
 **Precisão na revisão** — Free e PRO conferem os valores originais de crédito, débito e saldos manuais antes de salvar. Uma edição inexata preserva a versão anterior e seus arquivos. A restauração recupera o valor assinado sem arredondá-lo. Os [testes HTTP](../backend/tests/test_ofx_corrections_http.py) comparam a edição de um centavo e a restauração em OFX, CSV e XLSX. Em CF-10, saldos datados nulos e saldos iguais a zero continuam distintos. Em CF-11, a projeção validada precede o cálculo do FITID V2.
 
 **Hoje** — [`ReviewCommandService.apply`](../backend/app/application/review_commands.py) atualiza totais das linhas ativas. Em extratos elegíveis, [`review_statement_balances`](../backend/app/application/review_balances.py) preserva os controles originais, refaz as posições em ordem contábil quando há base e exige revisão após mudança financeira. Alterar só o histórico preserva saldos e divergências. Veja os [comandos compartilhados](review-command-service-ofx68.md).
