@@ -203,18 +203,22 @@ def _monthly_period_boxes(tp, text, columns):
 
 def _monthly_history_boundary(anchor, adjacent, balance_left, history_centers):
     other = adjacent[0]
+    original = (anchor.bottom + other.bottom) / 2
     # A balance or a total is not a competing posting. Keep its original cutoff.
     if sum((box.left + box.right) / 2 < balance_left for box in adjacent) != 1:
-        return (anchor.bottom + other.bottom) / 2
+        return original
 
     # _read_history selects glyph centres. Compare against monetary centres too,
     # without changing the baselines used for dates, references or signs.
     midpoint = (anchor.top + anchor.bottom + other.top + other.bottom) / 4
     # At the midpoint both rows would include the text. If the distances differ
-    # by less than one row resolution, geometry cannot establish ownership.
+    # by at most one row resolution, geometry cannot establish ownership.
     index = bisect_left(history_centers, midpoint - _ROW_TOLERANCE / 2)
     if index < len(history_centers) and history_centers[index] <= midpoint + _ROW_TOLERANCE / 2:
         _fail()
+    # Preserve the source highlight if the two cuts differ only in whitespace.
+    if bisect_left(history_centers, original) == bisect_left(history_centers, midpoint):
+        return original
     return midpoint
 
 
