@@ -1,9 +1,11 @@
 """Native Bradesco/Santander cash ledgers, delimited by their printed controls."""
 import re
+from bisect import bisect_left
 from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from statistics import median
 
 from app.application.errors import OcrFinancialAmbiguityError
 from app.application.normalization.text import normalize_upper_text as upper
@@ -21,6 +23,7 @@ BRADESCO_MOVEMENTS = "bradesco_extrato_movimentacao_periodo_native_v1"
 BRADESCO_MONTHLY = "bradesco_net_empresa_extrato_mensal_por_periodo_v1"
 _MONEY = re.compile(rf"(?<![\w.,])[+-]?{NUMBER}-?(?![\d,.])")
 _DATE = re.compile(r"(?<!\d)\d{2}/\d{2}(?:/\d{2}(?:\d{2})?)?(?!\d)")
+_ROW_TOLERANCE = 2
 _MESSAGE = "Não foi possível conferir todas as colunas, os lançamentos e os totais da conta corrente. Envie o extrato original completo."
 
 
@@ -198,6 +201,27 @@ def _monthly_period_boxes(tp, text, columns):
     return periods
 
 
+def _monthly_history_boundary(anchor, adjacent, balance_left, history_centers):
+    other = adjacent[0]
+    original = (anchor.bottom + other.bottom) / 2
+    # A balance or a total is not a competing posting. Keep its original cutoff.
+    if sum((box.left + box.right) / 2 < balance_left for box in adjacent) != 1:
+        return original
+
+    # _read_history selects glyph centres. Compare against monetary centres too,
+    # without changing the baselines used for dates, references or signs.
+    midpoint = (anchor.top + anchor.bottom + other.top + other.bottom) / 4
+    # At the midpoint both rows would include the text. If the distances differ
+    # by at most one row resolution, geometry cannot establish ownership.
+    index = bisect_left(history_centers, midpoint - _ROW_TOLERANCE / 2)
+    if index < len(history_centers) and history_centers[index] <= midpoint + _ROW_TOLERANCE / 2:
+        _fail()
+    # Preserve the source highlight if the two cuts differ only in whitespace.
+    if bisect_left(history_centers, original) == bisect_left(history_centers, midpoint):
+        return original
+    return midpoint
+
+
 def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=None):
     kind = _kind(page_texts) or inherited_kind
     if kind is None:
@@ -290,8 +314,8 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 characters = [_TextBox(char, *tp.get_charbox(i, loose=True)) for i, char in enumerate(text)
                               if char not in {"\r", "\n", "\x00"}]
 
-                def bounded(left, bottom, right, top):
-                    return " ".join(_read_history(characters, left, bottom, right, top).split())
+                def bounded(left, bottom, right, top, *, word_gap=None):
+                    return " ".join(_read_history(characters, left, bottom, right, top, word_gap=word_gap).split())
 
                 header_bottom = page.get_height() if continued_monthly else min(box.bottom for box in columns)
                 if continued_monthly:
@@ -313,10 +337,18 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     history_left = max(history_left, max(box.right for box in dates)+3)
                 groups = []
                 for box in sorted(values, key=lambda item: -item.bottom):
-                    if groups and abs(groups[-1][0].bottom-box.bottom) < 2:
+                    if groups and abs(groups[-1][0].bottom-box.bottom) < _ROW_TOLERANCE:
                         groups[-1].append(box)
                     else:
                         groups.append([box])
+                word_gap = None
+                if kind == BRADESCO_MONTHLY:
+                    glyphs = [c for c in characters if not c.text.isspace()
+                              and history_left <= (c.left + c.right) / 2 < reference.left-3]
+                    history_centers = sorted((c.bottom + c.top) / 2 for c in glyphs)
+                    # Same relative spacing convention as native_horizontal_text.
+                    widths = [c.right - c.left for c in glyphs if c.right > c.left]
+                    word_gap = median(widths) / 2 if widths else None
                 references = [box for box in _boxes(tp, text, re.compile(r"(?<!\w)\d{1,12}(?!\w)"))
                               if reference.left-8 <= box.left and box.right < credit.left-3
                               and box.top < header_bottom-1 and box.bottom > cutoff]
@@ -357,6 +389,10 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         opening_date = start-timedelta(days=1) if santander else current
                         if start and opening_date is not None and opening_date >= start and _section != "latest":
                             _fail()
+                        if kind == BRADESCO_MONTHLY:
+                            # A dated opening is a position, not a posting day.
+                            current = None
+                            dates = [box for box in dates if box not in available_dates]
                         continue
                     terminal = (label == "SALDO EM " + end.strftime("%d/%m") if santander
                                 else label in {"TOTAL", "TOTAL DA MOVIMENTACAO"})
@@ -398,14 +434,14 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         else:
                             _fail()
                     if kind == BRADESCO_MONTHLY:
-                        # A wrapped history can start above or continue below
-                        # the amount baseline; use adjacent monetary row bands.
-                        top = (groups[index-1][0].bottom+anchor.bottom)/2 if index else header_bottom-1
-                        bottom = (groups[index+1][0].bottom+anchor.bottom)/2 if index+1 < len(groups) else max(0, anchor.bottom-12)
+                        top = (_monthly_history_boundary(anchor, groups[index-1], boundary[1], history_centers)
+                               if index else header_bottom-1)
+                        bottom = (_monthly_history_boundary(anchor, groups[index+1], boundary[1], history_centers)
+                                  if index+1 < len(groups) else max(0, anchor.bottom-12))
                     else:
                         top = anchor.top+1
                         bottom = groups[index+1][0].top+1 if index+1 < len(groups) else max(0, anchor.bottom-12)
-                    description = bounded(history_left, bottom, reference.left-3, top)
+                    description = bounded(history_left, bottom, reference.left-3, top, word_gap=word_gap)
                     same_line = bounded(history_left, anchor.bottom-1, reference.left-3, anchor.top+1)
                     if not description or "SALDO" in upper(description[:6]):
                         _fail()
