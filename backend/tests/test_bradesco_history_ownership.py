@@ -1,0 +1,93 @@
+"""A change in indentation cannot move a documented continuation across postings."""
+import re
+
+import pytest
+
+from app.application.default_conversion_pipeline import build_default_conversion_pipeline
+from app.application.errors import PdfFinancialValidationError
+from app.application.pdf_parser import parse_pdf_transactions
+from app.application.storage_service import TempAnalysisStorage
+from tests.test_bradesco_statement_periods import MODEL, statement
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    monkeypatch.setenv("TEXTRACT_ENABLED", "false")
+    monkeypatch.setenv("PDF_OCR_ENABLED", "false")
+
+
+@pytest.mark.parametrize("refs", [("9101", "9102"), ("0031", "00310"), ("1234", "234")])
+@pytest.mark.parametrize("owner", [0, 1])
+def test_document_owner(refs, owner):
+    model = tuple((*row[:3], ref) for row, ref in zip(MODEL, refs, strict=True))
+    detail = "REM RUBI DOC " + refs[owner]
+    histories = ["TAXA NORTE " + detail, "RECEBIMENTO"] if owner == 0 else [
+        "TAXA NORTE", detail + " RECEBIMENTO"]
+    for indent, wrap in [(17, 14), (-6, 14), (0, 12), (0, 14), (3, 10), (5, 12)]:
+        result = parse_pdf_transactions(statement(model, detail=detail, indent=indent, wrap=wrap))
+        rows = result.canonical_transactions
+        assert [(t.description, t.external_reference_id, round(t.amount * 100), t.date) for t in rows] == [
+            (histories[i], ref, cents, "-".join(reversed(day.split("/"))))
+            for i, (day, _, cents, ref) in enumerate(model)]
+        assert result.parse_metrics["export_recommendation"] == "safe_to_export"
+        region = rows[owner].source_regions[0]
+        assert rows[owner].source_page == 1 and rows[owner].source_line_refs
+        assert region.top <= (150 + wrap) / 800 <= region.top + region.height
+
+
+@pytest.mark.parametrize("detail", ["DOC 0047 DOC 0048", "DOC 00470", "DOC 047", "DOC 9000"])
+def test_conflicting_or_unmatched_document_is_not_assigned_by_distance(detail):
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(statement(detail=detail, wrap=14, indent=0))
+
+
+def test_shared_reference_cannot_resolve_a_tie():
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(statement((MODEL[0], (*MODEL[1][:3], "0047")), detail="DOC 0047", wrap=12))
+
+
+def test_reference_cannot_override_a_printed_row_boundary():
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(statement(detail="DOC 0048", wrap=12, indent=0, shade=True))
+
+
+@pytest.mark.parametrize("crossed", [False, True])
+def test_consecutive_details_must_admit_a_single_cut(monkeypatch, crossed):
+    from tests import test_bradesco_statement_periods as grid
+
+    render = grid.positioned_pdf
+    labels = ["DOC 0047", "DOC 0048"]
+    if crossed:
+        labels.reverse()
+
+    def add_details(pages):
+        pages[0].extend([(99, 642, labels[0]), (99, 634, labels[1])])
+        return render(pages)
+
+    monkeypatch.setattr(grid, "positioned_pdf", add_details)
+    if crossed:
+        with pytest.raises(PdfFinancialValidationError):
+            parse_pdf_transactions(statement())
+    else:
+        rows = parse_pdf_transactions(statement()).canonical_transactions
+        assert [r.description for r in rows] == ["TAXA NORTE DOC 0047", "DOC 0048 RECEBIMENTO"]
+
+
+@pytest.mark.parametrize("detail", ["AG 0047", "0047", "DOC 0047A", "ADOC 0047", "DOC 0047/01"])
+def test_other_numbers_do_not_override_structure(detail):
+    rows = parse_pdf_transactions(statement(detail=detail, wrap=14, indent=0)).canonical_transactions
+    assert [r.description for r in rows] == ["TAXA NORTE", detail + " RECEBIMENTO"]
+
+
+def test_indent_preserves_both_exported_identities(tmp_path):
+    pipeline = build_default_conversion_pipeline()
+    storage = TempAnalysisStorage(tmp_path)
+    ids = []
+    for indent in (0, 17):
+        raw = statement(detail="REM DOC 0047", wrap=14, indent=indent)
+        data = pipeline.run(filename="grid.pdf", raw_bytes=raw, analysis_id=f"an_{indent}").analysis_data
+        storage.save_analysis(data)
+        text = storage.get_convert_report_path(data.analysis_id, "ofx").read_text("cp1252")
+        assert re.findall(r"<MEMO>([^\n<]+)", text) == ["TAXA NORTE REM DOC 0047", "RECEBIMENTO"]
+        ids.append(re.findall(r"<FITID>([^\n<]+)", text))
+    assert len(set(ids[0])) == 2 and ids[0] == ids[1]

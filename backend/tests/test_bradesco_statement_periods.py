@@ -17,7 +17,7 @@ PERIOD = ("2030-12-24", "2031-01-08")
 def statement(model=MODEL, *, issued="08/01/2031", section="", dated=True, other=1200,
               continuation=False, fragment=False, seed=0, unit="R$", extra_unit="R$",
               after=False, before=False, account=False, separate=False, wrap=0, detail="",
-              interval="24/12/2030 e 08/01/2031", error=0, orphan=False, shade=False):
+              interval="24/12/2030 e 08/01/2031", error=0, orphan=False, shade=False, indent=17):
     def line(y, *items):
         return [(x, y, text) for x, text in zip((24, 99, 264, 351, 433, 524), items) if text]
 
@@ -42,7 +42,7 @@ def statement(model=MODEL, *, issued="08/01/2031", section="", dated=True, other
         if not i and before:
             pages[-1] += [(99, y + 5, "TAXA"), (99, y - 5, "NORTE")]
         if not i and detail:
-            pages[-1].append((116, y - wrap, detail))
+            pages[-1].append((99 + indent, y - wrap, detail))
     cr = sum(max(t[2], 0) for t in model)
     db = sum(min(t[2], 0) for t in model)
     pages[-1] += line(520, "", "Total", "", value(cr + error), value(db), value(balance))

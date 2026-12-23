@@ -2,6 +2,10 @@
 
 A leitura nativa distingue o intervalo solicitado da emissão. O objetivo é entregar os movimentos efetivados do intervalo declarado, com os mesmos critérios no Free e no PRO. A seleção ocorre antes da captura de conservação. Confirmação de datas adicionais, exportação de anexos e classificação de outras famílias ficam fora deste contrato.
 
+Na coluna de histórico, uma linha separada entre dois lançamentos pode indicar o documento do anterior ou do seguinte. O leitor compara o número completo após a marca DOC com as duas referências da grade, preservando zeros iniciais. A margem não decide esse vínculo. Números soltos e fragmentos de outros identificadores não têm essa autoridade. Sem marca documental, continuam valendo os critérios visuais. Referências incompatíveis, fronteira impressa contraditória ou linhas que exigiriam inverter a ordem impedem a separação automática.
+
+Os [testes de associação](../backend/tests/test_bradesco_history_ownership.py) comparam os dois históricos, as referências e os identificadores exportados. A conferência de saldo e a conservação posterior à leitura, sozinhas, não detectam uma troca de complementos.
+
 |Requisito e motivação|Componente e aceitação observável|Prova sintética e limite|
 |---|---|---|
 |EP-01 Finalidade da consulta|Grade mensal reconhece intervalo e tabela adicional com identidade compatível|MS-01/02, título isolado não basta|

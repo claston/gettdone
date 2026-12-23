@@ -1,5 +1,6 @@
 """Physical rows and scope evidence for the native monthly cash grid."""
 import re
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime
 from statistics import median
@@ -229,9 +230,57 @@ def _center(box):
     return (box.bottom + box.top) / 2
 
 
+_DOCUMENT = re.compile(r"\bDOC\.?\s*(\d+)\b(?![.,/-]\d)", re.I)
+
+
+def _document_cut(lines, y1, y2, references, em, bands):
+    """Only detached lines between two postings can constrain their shared cut."""
+    start = bisect_right(lines, -y1 + em / 3, key=lambda line: -line[0])
+    end = bisect_left(lines, -y2 - em / 3, key=lambda line: -line[0])
+    between = [(y, _DOCUMENT.findall(text)) for y, _, text in lines[start:end]]
+    if not any(docs for _, docs in between):
+        return None
+
+    def reference(axis):
+        lo = bisect_right(references, axis - em / 3, key=_center)
+        hi = bisect_left(references, axis + em / 3, key=_center)
+        if hi - lo != 1:
+            ambiguous()
+        return references[lo].text
+
+    first, second = reference(y1), reference(y2)
+    if first == second:
+        ambiguous()
+    # PDF y decreases down the page. A cut must leave all documented
+    # continuations on their owner's side without reordering any lines.
+    above, below = y1, y2
+    for y, docs in between:
+        for doc in docs:
+            if doc == first:
+                above = min(above, y)
+            elif doc == second:
+                below = max(below, y)
+            else:
+                ambiguous()
+    if above <= below or any(y2 < low < below and high > y1 or low < y2 and above < high < y1
+                             for low, high in bands):
+        ambiguous()
+    mid = (y1 + y2) / 2
+    for y, docs in between:
+        if not docs and below < y < above:
+            if abs(y - mid) <= em / 8:
+                ambiguous()
+            if y > mid:
+                above = y
+            else:
+                below = y
+    return (above + below) / 2
+
+
 def history_cuts(groups, characters, left, right, balance_left, references, bands, em):
     """Resolve a shared cut once, so a line cannot be claimed by both rows."""
-    glyphs = [c for c in characters if left <= (c.left + c.right) / 2 < right and not c.text.isspace()]
+    # Keep the visual spaces from MonthlyPage so a suffix like ADOC is not a label.
+    glyphs = [c for c in characters if left <= (c.left + c.right) / 2 < right]
     levels = []
     for c in sorted(glyphs, key=lambda c: -_center(c)):
         if not levels or _center(levels[-1][0]) - _center(c) > em / 5:
@@ -239,6 +288,8 @@ def history_cuts(groups, characters, left, right, balance_left, references, band
         levels[-1].append(c)
     lines = [(_center(line[0]), min(c.left for c in line), "".join(c.text for c in sorted(line, key=lambda c: c.left)))
              for line in levels]
+    references = sorted(references, key=_center)
+    row_bands = [(low, high) for x0, low, x1, high in bands if x0 < left and x1 > right]
     cuts = []
     for prev, following in zip(groups, groups[1:]):
         a, b = prev[0], following[0]
@@ -250,13 +301,16 @@ def history_cuts(groups, characters, left, right, balance_left, references, band
         nearby = [(y, x, s) for y, x, s in lines if abs(y - mid) <= em / 2]
         first = [x for y, x, _ in lines if abs(y - y1) < em / 3]
         second = [x for y, x, _ in lines if abs(y - y2) < em / 3]
+        if posting:
+            cut = _document_cut(lines, y1, y2, references, em, row_bands)
+            if cut is not None:
+                cuts.append(cut)
+                continue
         if posting and second and len(nearby) == 1:
             y, x, text = nearby[0]
             paragraph = [(h, edge) for h, edge, _ in lines if y <= h <= 2 * y1 - y + em / 6]
             if x > paragraph[0][1] + em / 2:
-                docs = re.findall(r"DOC\.?(\d+)", upper(text))
-                refs = [[r.text for r in references if abs(_center(r) - axis) < em / 3] for axis in (y1, y2)]
-                shaded = any(x0 < left and x1 > right and y2 < low < y and high > y1 for x0, low, x1, high in bands)
+                shaded = any(y2 < low < y and high > y1 for low, high in row_bands)
                 # A centred multiline paragraph has an internal cadence and
                 # a wider break before the next posting.
                 paragraph = [h for h, _ in paragraph]
@@ -267,9 +321,9 @@ def history_cuts(groups, characters, left, right, balance_left, references, band
                 # the inset continuation inside the original row, barring a tie.
                 inset = (first and abs(first[0] - second[0]) < em / 3 and x > first[0] + em / 2
                          and y > old and abs(y - mid) > em / 8)
-                if re.search(r"\d", text) and (not docs or docs != refs[0] or refs[0] == refs[1] or not refs[1]):
+                if re.search(r"\d", text):
                     ambiguous()
-                if docs or shaded or centered or inset:
+                if shaded or centered or inset:
                     cuts.append((y + y2) / 2)
                     continue
         if posting and any(abs(y - mid) <= em / 8 for y, _, _ in nearby):
