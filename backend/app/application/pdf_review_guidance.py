@@ -3,6 +3,7 @@ import re
 from math import isfinite
 
 from app.application.conversion_quality import assess_conversion_quality
+from app.application.parsers.pdf.sales_sections import VERIFIED_CASH_SECTION
 from app.application.parsers.pdf.statement_review import BALANCE_DEPENDENCIES, INFERRED_AMOUNTS
 
 
@@ -21,6 +22,16 @@ def review_metrics(analysis):
 
 
 def build_pdf_review_guidance(analysis):
+    guidance = _statement_guidance(analysis)
+    if _get(review_metrics(analysis), "parser_selection_reason") != VERIFIED_CASH_SECTION:
+        return guidance
+    note = "Os valores da tabela de vendas ficaram fora da conversão. Confira os depósitos no extrato."
+    if guidance and guidance["category"] != "information":
+        return {**guidance, "message": note + " " + guidance["message"]}
+    return {"category": "validation_incomplete", "title": "Confira os depósitos", "message": note}
+
+
+def _statement_guidance(analysis):
     if _get(analysis, "file_type") != "pdf" or _get(analysis, "financial_document") is not None:
         return None
     metrics = review_metrics(analysis) or {}
