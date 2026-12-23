@@ -206,3 +206,18 @@ def test_ocr_sale_cells_followed_by_a_separate_bank_table():
 
 def test_sales_in_a_bank_column_name_do_not_prove_a_commercial_grid():
     assert postings(parse(BANK.replace("Histórico", "Histórico de vendas"))) == postings(parse(BANK))
+
+
+@pytest.mark.parametrize("operation,amount", [("Transferência", -95), ("Saque", -95), ("Depósito de vendas", 95),
+                                              ("Estorno de venda", -95), ("Venda", None)])
+def test_referenced_operations_need_a_posting_type(operation, amount):
+    text = f"""PagBank Extrato de transações Período 01/02/2026 a 28/02/2026
+Data da transação Data de liberação Código da transação Tipo da transação
+Nome Status NSU Parcelas Bandeira Valor bruto (R$) Taxa (R$) Valor líquido (R$)
+04/02/2026 08:09 - ABCDEF12-3456-7890-ABCD-123456789012 {operation}
+LOJA Aprovada - - - 100,00 5,00 95,00"""
+    if amount is None:
+        assert outcome(parse, text) == "rejected"
+    else:
+        assert postings(parse(text)) == [("2026-02-04", operation + " LOJA", amount, None)]
+        assert outcome(parse, text + "\n" + SALE) == "rejected"

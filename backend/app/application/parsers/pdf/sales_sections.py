@@ -79,7 +79,7 @@ def _headers(lines):
                        and i < len(lines) and re.fullmatch(rf"{AMOUNT_VALUE_TOKEN}(?: {AMOUNT_VALUE_TOKEN})?",
                                                             normalize_upper_text(lines[i])))
             if columns and not history:
-                yield start, i, columns, "SALDO" in heading.split()
+                yield start, i, columns, heading
                 bank_heading = False
             fragments = []
         if cash:
@@ -104,17 +104,35 @@ def _sale_end(page, start, columns, dated):
     raise PdfFinancialValidationError(SALES_MESSAGE)
 
 
+def _operation_section(pages, lines):
+    # A typed operation can have a gross/fee/net breakdown of its own. Only
+    # the dedicated reader can establish the reference and type of each row.
+    starts = []
+    amounts = 0
+    for p, page in enumerate(lines, 1):
+        for i, raw in enumerate(page, 1):
+            if re.match(r"^\s*\d{1,2}/\d{1,2}/\d{4}\s+\d{1,2}:\d{2}", raw):
+                starts.append((p, i))
+            if find_amount_tokens(raw):
+                amounts += 1
+    if not starts or len(starts) != amounts:
+        raise PdfFinancialValidationError(SALES_MESSAGE)
+    return CashSection(pages, 0, starts)
+
+
 def separate_sales(pages: list[str]) -> CashSection | None:
     """Only exclude rows we can positively attribute to an independent sales grid.
 
     Preserve physical line offsets. Never drop a tail of unknown extent or let
     an undelimited continuation inherit the sales date as a posting date.
     """
-    headers = {(p, start): (end, columns, conflict) for p, page in enumerate(pages) if _may_contain_sales(page)
-               for start, end, columns, conflict in _headers(page.splitlines())}
+    headers = {(p, start): (end, columns, heading) for p, page in enumerate(pages) if _may_contain_sales(page)
+               for start, end, columns, heading in _headers(page.splitlines())}
     if not headers:
         return None
     lines = [page.splitlines() for page in pages]
+    if all("CODIGO DA TRANSACAO" in h and "TIPO DA TRANSACAO" in h for _, _, h in headers.values()):
+        return _operation_section(pages, lines)
     excluded, postings = 0, []
     in_sales = in_cash = dated = False
     for p, page in enumerate(lines):
@@ -122,8 +140,8 @@ def separate_sales(pages: list[str]) -> CashSection | None:
             if not raw.strip():
                 continue
             if (p, i) in headers:
-                end, columns, conflict = headers[p, i]
-                if conflict:
+                end, columns, heading = headers[p, i]
+                if "SALDO" in heading.split():
                     raise PdfFinancialValidationError(SALES_MESSAGE)
                 page[i:end] = [""] * (end - i)
                 in_sales, in_cash, dated = True, False, False
@@ -151,6 +169,14 @@ def separate_sales(pages: list[str]) -> CashSection | None:
 def verify_cash_section(section: CashSection, result: PdfParseResult) -> PdfParseResult:
     if [(t.source_page, t.source_line) for t in result.canonical_transactions or ()] != section.posting_lines:
         raise PdfFinancialValidationError(SALES_MESSAGE)
+    if not section.excluded:
+        for t in result.canonical_transactions:
+            if not t.external_reference_id or not re.match(
+                r"^(?:SAQUE|TRANSFERENCIA|PAGAMENTO|ESTORNO DE VENDA|DEPOSITO|CREDITO EM CONTA)\b",
+                normalize_upper_text(t.description),
+            ):
+                raise PdfFinancialValidationError(SALES_MESSAGE)
+        return result
     return replace(result, parse_metrics={
         **result.parse_metrics,
         "non_cash_entries_excluded": result.parse_metrics.get("non_cash_entries_excluded", 0) + section.excluded,
