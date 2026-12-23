@@ -110,7 +110,6 @@ class PdfProcessingMetrics(BaseModel):
     partial_statement: int = 0
     document_period_unavailable: int = 0
     non_cash_entries_excluded: int = 0
-    sales_rows_excluded_count: int = 0
     financial_controls_validated: int = 0
     printed_balance_checks: int = 0
     printed_opening_balance: float | None = None

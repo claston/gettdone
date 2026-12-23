@@ -34,6 +34,7 @@ def test_no_preview_report_or_persisted_cash_for_a_sale(mode, tmp_path, monkeypa
 def check_outputs(client, analysis, owner, storage, review=None):
     identifier = analysis["analysis_id"]
     assert analysis["pdf_processing_metrics"]["export_recommendation"] == "review_recommended"
+    assert analysis["pdf_processing_metrics"]["non_cash_entries_excluded"] == 1
     assert "vendas" in analysis["review_guidance"]["message"]
     persisted = json.loads((storage / identifier / "analysis.json").read_text("utf8"))
     if review is not None:

@@ -7,6 +7,7 @@ from app.application.normalization.pdf_amount_tokens import AMOUNT_VALUE_TOKEN, 
 from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.models import PdfParseResult
 
+VERIFIED_CASH_SECTION = "verified_cash_section_after_sales_exclusion"
 SALES_MESSAGE = (
     "Não foi possível distinguir os valores de vendas das movimentações confirmadas em conta. "
     "Para conferir os créditos, consulte o extrato bancário."
@@ -181,5 +182,6 @@ def verify_cash_section(section: CashSection, result: PdfParseResult) -> PdfPars
         **result.parse_metrics,
         "non_cash_entries_excluded": result.parse_metrics.get("non_cash_entries_excluded", 0) + section.excluded,
         "sales_rows_excluded_count": section.excluded,
+        "parser_selection_reason": VERIFIED_CASH_SECTION,
         "export_recommendation": "review_recommended",
     })

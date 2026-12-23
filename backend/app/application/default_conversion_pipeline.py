@@ -348,7 +348,6 @@ def _build_pdf_processing_metrics(
         "financial_controls_validated": int(parse_metrics.get("financial_controls_validated", 0)),
         "printed_balance_checks": int(parse_metrics.get("printed_balance_checks", 0)),
         **{key: parse_metrics[key] for key in (
-            "sales_rows_excluded_count",
             "printed_opening_balance", "printed_closing_balance", "printed_net_yield",
             "statement_period_start", "statement_period_end",
             "first_failed_control_date", "first_failed_control_page",
