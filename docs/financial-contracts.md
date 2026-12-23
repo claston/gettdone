@@ -16,6 +16,10 @@ Para investigar perda de uma operação já reconhecida, consulte a [especifica�
 
 ## CF-01 Movimentos e sinais
 
+**Efetivação em CSV e XLSX** — A [política tabular](../backend/app/application/parsers/operation_status.py) compara as células de situação financeira da mesma linha antes de criar o movimento. Uma operação explicitamente sem efeito fica fora da revisão. Uma situação financeira ilegível, parcial ou contraditória impede a exportação. “Estornada” sozinha não documenta um segundo lançamento. Preserve a compra e o estorno quando ambos tiverem ocorrências efetivadas. Situação de conciliação e histórico livre não decidem a liquidação.
+
+Em tabelas com situação financeira, confira a linha física inicial do registro e a referência após as exclusões. Sem essa coluna, permanece a seleção anterior de movimentos e saldos. Veja [permutação, multiplicidade e origem](../backend/tests/test_structured_operation_status.py) e [revisão e regeneração em HTTP e Worker](../backend/tests/test_structured_operation_status_http.py) para CF-02, CF-07, CF-08 e CF-11.
+
 **Produto** — Preserve data, histórico, centavos, sinal e origem. Não invente campos ilegíveis nem importe avisos como movimentos.
 
 **Precisão monetária (REL-03.2)** — Antes de converter o texto em número, confira se o valor é finito e representa centavos exatos. `100,100` equivale a `100,10` nos formatos com vírgula decimal. Uma fração de centavo diferente de zero impede a conversão, mesmo quando o arredondamento daria zero. A [validação monetária](../backend/app/application/normalization/money.py) reutiliza [o contrato decimal](../backend/app/application/canonical_movements.py) e verifica a representação numérica, as duas casas do OFX e a célula numérica do XLSX. Entradas, saídas e líquido são somados em decimal e verificados antes da publicação.

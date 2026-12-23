@@ -153,3 +153,83 @@ def test_bank_and_split_column_operational_readers(ext):
              [CREDIT[0], "PIX", None, 100, "Liquidado"], [VOID[0], "PIX", 30, None, "Cancelado"]]
     sheet = parse_operational_sheet_rows("sheet." + ext, encode(split, ext))
     assert [r.amount for r in sheet.rows] == [100]
+
+
+@FORMATS
+@pytest.mark.parametrize("label", ["Status da operação (banco)", "Status do PIX", "Status (liquidação financeira)",
+                                   "Situação da transação (financeira)", "Status do lançamento (atual)"])
+def test_qualified_headers_do_not_hide_cancelled_operations(ext, label):
+    table = [[*HEADER[:-1], label], CREDIT, VOID, FEE]
+    assert facts(convert(table, ext)) == facts(convert([HEADER, CREDIT, FEE], ext))
+
+
+@FORMATS
+def test_status_punctuation_does_not_remove_uncertainty(ext):
+    with pytest.raises(InvalidFileContentError, match="situação"):
+        convert([HEADER, CREDIT, [*FEE[:-1], "Efetivada?"]], ext)
+
+
+@FORMATS
+def test_opening_control_without_status_is_not_a_posting(ext):
+    opening = ["01/03/2026", "SALDO ANTERIOR", 25, None, None]
+    data = convert([HEADER, opening, CREDIT, VOID, FEE], ext)
+    assert (data.opening_balance, data.closing_balance) == (25, 120)
+    assert [r.amount for r in data.report_transactions] == [100, -5]
+
+
+@FORMATS
+def test_commercial_completion_does_not_prove_deposit(ext):
+    table = [[*HEADER[:-1], "Produto", "Status da venda"], [*CREDIT[:-1], "Livro", "Concluída"]]
+    with pytest.raises(InvalidFileContentError, match="extrato"):
+        convert(table, ext)
+    # A commercial attribute does not override a separate payment column.
+    assert facts(convert([HEADER + ["Status da venda"], CREDIT + ["Cancelada"]], ext)) == facts(convert([HEADER, CREDIT], ext))
+
+
+@pytest.mark.parametrize("title", ["Operações canceladas", "Simulação sem efeito financeiro", "Pagamentos pendentes",
+                                   "Relatório de vendas"])
+def test_xlsx_explicit_scope_cannot_be_overridden_by_a_row(title):
+    with pytest.raises(InvalidFileContentError, match="extrato"):
+        convert([[title], ["Consulte o extrato da conta"], HEADER, CREDIT], "xlsx")
+
+
+def test_csv_extra_cell_cannot_shift_a_negative_state_out_of_the_table():
+    with pytest.raises(InvalidFileContentError, match="situação"):
+        convert([HEADER, CREDIT, [*VOID[:-1], "Efetivado", "Cancelado"]], "csv")
+
+
+@FORMATS
+def test_non_financial_state_column_and_financial_status_can_coexist(ext):
+    table = [HEADER + ["Estado"], CREDIT + ["SP"], VOID + ["RJ"]]
+    assert facts(convert(table, ext)) == facts(convert([HEADER, CREDIT], ext))
+
+
+def test_xlsx_stronger_repeated_header_cannot_hide_earlier_rows():
+    aliases = ["Data Pgto", "Histórico Lanc.", "Valor Líquido (R$)", "Documento", "Status"]
+    data = convert([aliases, CREDIT, VOID, HEADER, FEE], "xlsx")
+    assert [(r.amount, r.source_line) for r in data.report_transactions] == [(100, 2), (-5, 5)]
+
+
+@FORMATS
+def test_document_status_must_not_become_a_reference(ext):
+    data = convert([["Data", "Histórico", "Valor", "Status do documento"], [*CREDIT[:3], "Pendente"]], ext)
+    assert facts(data) == [("2026-03-01", "PIX RECEBIDO", 100, None)]
+
+
+def test_xlsx_labelled_scope_has_authority_over_balanced_rows():
+    with pytest.raises(InvalidFileContentError, match="extrato"):
+        convert([["Situação das operações", "Não efetivadas"], HEADER, CREDIT, FEE], "xlsx")
+
+
+@FORMATS
+def test_generic_order_status_is_not_a_bank_posting(ext):
+    with pytest.raises(InvalidFileContentError, match="extrato"):
+        convert([HEADER + ["Pedido", "Produto"], CREDIT[:-1] + ["Concluído", "008", "Livro"]], ext)
+
+
+@FORMATS
+def test_posted_memo_cannot_turn_into_opening_balance(ext):
+    row = [FEE[0], "TARIFA SOBRE SALDO ANTERIOR", *FEE[2:]]
+    data = convert([HEADER, row, VOID], ext)
+    assert facts(data) == [("2026-03-03", row[1], -5, "003")]
+    assert data.opening_balance is data.closing_balance is None

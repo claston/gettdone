@@ -67,6 +67,6 @@ def test_no_artifacts_for_conflicting_status_or_only_void_rows(tmp_path, ext):
         with public_client(tmp_path) as client:
             response = client.post("/convert", data=owner, files={"file": (filename, raw)})
             assert response.status_code == 400 and reason in response.json()["detail"]
-        with worker_case(tmp_path, raw, filename=filename, expected_status="failed") as (_, job):
+        with worker_case(tmp_path / reason, raw, filename=filename, expected_status="failed") as (_, job):
             assert reason in job["error_message"] and not job["result"]
         assert not list(tmp_path.rglob("converted.*"))
