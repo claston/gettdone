@@ -12,6 +12,7 @@ MERCADO_PAGO = "mercado_pago_extrato_periodo_al_v1"
 CAIXA = "caixa_web_data_efetiva_signed_v1"
 INFINITEPAY = "infinitepay_movimentacoes_data_hora_ocr_v1"
 PAGBANK = "pagbank_extrato_financeiro_disponivel_ocr_v1"
+INFINITEPAY_DOMAIN = re.compile(r"(?<![A-Z0-9.-])(?:WWW\.)?INFINITEPAY\.IO(?![A-Z0-9.-])")
 
 
 def identify_sweep_statement(text):
@@ -44,7 +45,7 @@ def identify_sweep_statement(text):
         )
     ):
         return CAIXA
-    if re.search(r"(?<![A-Z0-9.-])(?:WWW\.)?INFINITEPAY\.IO(?![A-Z0-9.-])", normalized) and all(
+    if INFINITEPAY_DOMAIN.search(normalized) and all(
         marker in normalized for marker in ("TIPO DE TRANSACAO", "DETALHE", "VALOR (R$)")
     ):
         return INFINITEPAY
