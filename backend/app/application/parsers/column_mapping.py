@@ -76,6 +76,9 @@ def normalize_header(value: str) -> str:
 
 
 def resolve_sheet_field_map(fieldnames: list[str]) -> dict[str, str]:
+    # A status qualifier can contain "documento", "valor" or "lançamento".
+    # It must not supply the field it describes through fuzzy matching.
+    fieldnames = [h for h in fieldnames if not normalize_header(h or "").startswith(("status ", "situacao ", "estado "))]
     candidates: dict[str, list[tuple[int, str]]] = {}
     for canonical, aliases in FIELD_ALIASES.items():
         matches: list[tuple[int, str]] = []

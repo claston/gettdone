@@ -14,6 +14,7 @@ from app.application.parsers.column_mapping import (
     resolve_sheet_field_map,
 )
 from app.application.parsers.csv import DATE_FORMATS
+from app.application.parsers.operation_status import NO_POSTINGS, OperationStatus, check_statement_preamble, has_financial_status
 from app.application.xlsx_safety import check_xlsx_deadline, iter_bounded_xlsx_rows, open_bounded_xlsx
 
 _HEADER_SCAN_LIMIT = 20
@@ -40,10 +41,15 @@ def parse_xlsx_transactions_with_mapping(
         preview = [[cell.value for cell in row] for row in preview_cells]
         header_row_index, fieldnames, field_map = _locate_header_row(preview, field_resolver, required)
         document_column = fieldnames.index(field_map["document_number"]) if "document_number" in field_map else None
-        for cells in chain(preview_cells[header_row_index + 1:], iterator):
+        check_statement_preamble(preview[:header_row_index])
+        status = OperationStatus(fieldnames, field_map)
+        for line, cells in enumerate(chain(preview_cells[header_row_index + 1:], iterator), header_row_index + 2):
             check_xlsx_deadline(deadline)
             row_values = [cell.value for cell in cells]
             if not row_values or all(item is None or str(item).strip() == "" for item in row_values):
+                continue
+            posted = status.effect(row_values, line)
+            if posted is False:
                 continue
             date_raw = _require_value(row_values, fieldnames, field_map["date"], "date")
             description_raw = _require_value(row_values, fieldnames, field_map["description"], "description")
@@ -53,9 +59,12 @@ def parse_xlsx_transactions_with_mapping(
             transactions.append(NormalizedTransaction(
                 date=_parse_date(date_raw), description=str(description_raw).strip(), amount=amount,
                 type=_normalize_type(type_raw, amount), document_number=document,
+                confirmed_posting=posted is True, source_line=line if status.indices else None,
             ))
 
     if not transactions:
+        if status.indices:
+            raise InvalidFileContentError(NO_POSTINGS)
         raise InvalidFileContentError("XLSX does not contain transaction rows.")
     return transactions, field_map
 
@@ -97,6 +106,11 @@ def _locate_header_row(
 
         score = _score_header_row(field_map)
         candidate = (row_index, fieldnames, field_map, score)
+        # A later, higher-scoring header must not discard an earlier status table.
+        if has_financial_status(fieldnames):
+            if best_candidate is None:
+                best_candidate = candidate
+            break
         if best_candidate is None or score > best_candidate[3]:
             best_candidate = candidate
 

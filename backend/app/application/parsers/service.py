@@ -47,18 +47,20 @@ class ParsingService:
         max_ocr_pages: int | None = None,
         pdf_parser: PdfParser | None = None,
     ) -> ParsedDocument:
-        if document.file_type == "csv":
+        if document.file_type in {"csv", "xlsx"}:
+            reader = parse_csv_transactions if document.file_type == "csv" else parse_xlsx_transactions
+            transactions = reader(document.raw_bytes)
             return self._with_transaction_metadata(
                 ParsedDocument(
                     file_type=document.file_type,
-                    transactions=parse_csv_transactions(document.raw_bytes),
-                )
-            )
-        if document.file_type == "xlsx":
-            return self._with_transaction_metadata(
-                ParsedDocument(
-                    file_type=document.file_type,
-                    transactions=parse_xlsx_transactions(document.raw_bytes),
+                    transactions=transactions,
+                    canonical_transactions=[
+                        CanonicalTransaction(
+                            date=row.date, description=row.description, amount=row.amount, type=row.type,
+                            source_line=row.source_line, source_parser=document.file_type,
+                        )
+                        for row in transactions
+                    ] if transactions and transactions[0].source_line is not None else None,
                 )
             )
         if document.file_type == "ofx":

@@ -7,6 +7,7 @@ from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
 from app.application.normalization.amount import parse_amount
 from app.application.parsers.column_mapping import FIELD_ALIASES, REQUIRED_FIELDS, normalize_header
+from app.application.parsers.operation_status import NO_POSTINGS, OperationStatus
 
 DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y")
 
@@ -27,17 +28,27 @@ def parse_csv_transactions_with_mapping(
     resolve_amount = amount_resolver or _resolve_amount_from_amount_column
     text = _decode_csv_bytes(raw_bytes)
     delimiter = _detect_delimiter(text)
-    reader = csv.DictReader(StringIO(text), delimiter=delimiter)
-    if not reader.fieldnames:
+    reader = csv.reader(StringIO(text), delimiter=delimiter)
+    headers = next(reader, None)
+    if not headers:
         raise InvalidFileContentError("CSV does not contain headers.")
 
-    field_map = field_resolver(reader.fieldnames)
+    field_map = field_resolver(headers)
     missing = required - set(field_map)
     if missing:
         raise InvalidFileContentError(f"CSV is missing required columns: {sorted(missing)}.")
 
     transactions: list[NormalizedTransaction] = []
-    for row in reader:
+    status = OperationStatus(headers, field_map)
+    next_line = reader.line_num + 1
+    for values in reader:
+        line, next_line = next_line, reader.line_num + 1
+        if not any(v.strip() for v in values):
+            continue
+        posted = status.effect(values, line)
+        if posted is False:
+            continue
+        row = dict(zip(headers, values, strict=False))
         date_raw = _require_value(row, field_map["date"], "date")
         description_raw = _require_value(row, field_map["description"], "description")
         type_raw = row.get(field_map["type"], "") if "type" in field_map else ""
@@ -50,11 +61,15 @@ def parse_csv_transactions_with_mapping(
                 description=description_raw.strip(),
                 amount=amount,
                 type=txn_type,
+                confirmed_posting=posted is True,
+                source_line=line if status.indices else None,
                 document_number=(row.get(field_map.get("document_number"), "") or "").strip() or None,
             )
         )
 
     if not transactions:
+        if status.indices:
+            raise InvalidFileContentError(NO_POSTINGS)
         raise InvalidFileContentError("CSV does not contain transaction rows.")
     return transactions, field_map
 
