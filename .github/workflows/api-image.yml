@@ -52,6 +52,7 @@ jobs:
           cache-to: type=gha,mode=min,scope=api-runtime
       - name: Verify runtime inventory, native libraries and Textract isolation
         run: |
+          set -o pipefail
           mkdir -p artifacts
           docker image inspect "$API_IMAGE" > artifacts/image-inspect.json
           docker run --rm --network none --entrypoint python \
@@ -60,6 +61,7 @@ jobs:
             "$API_IMAGE" /checks/check_api_image.py | tee artifacts/runtime.json
       - name: Validate production startup and real HTTP on a nondefault port
         run: |
+          set -o pipefail
           python -m pip install httpx==0.28.1
           docker run -d --name api-image-http -p 127.0.0.1:18080:8080 \
             -e PORT=8080 -e APP_ENV=production \

@@ -100,7 +100,8 @@ def check_api_image() -> list[str]:
     with sqlite3.connect(":memory:") as connection:
         if connection.execute("select 40 - 40").fetchone() != (0,):
             raise RuntimeError("API SQLite runtime is unavailable.")
-    if not any(getattr(route, "path", None) == "/convert" for route in app.routes):
+    # Included routers can be nested, so resolve the route through FastAPI.
+    if app.url_path_for("convert") != "/convert":
         raise RuntimeError("Conversion route was not loaded.")
     with patch.dict(os.environ, MARKETING_SENDER_COMPANY="Synthetic sender", MARKETING_SENDER_CNPJ="00.000.000/0000-00"):
         _, text, html = render_organization_email(name="Test", unsubscribe_url="https://example.com/marketing/unsubscribe?token=test")

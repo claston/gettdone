@@ -120,6 +120,7 @@ jobs:
             > artifacts/python-packages.json
       - name: Verify Textract without local OCR packages
         run: |
+          set -o pipefail
           docker run --rm --network none --entrypoint /usr/local/bin/python3.12 \
             -e AWS_EC2_METADATA_DISABLED=true \
             -v "$PWD/scripts/check_api_image.py:/checks/check_api_image.py:ro" \
