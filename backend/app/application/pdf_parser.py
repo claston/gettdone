@@ -1615,6 +1615,10 @@ def _build_verified_statement_result(statement, pages):
     )
     # VerifiedStatement.rows contains postings only. The independent ledger
     # check can still require review without changing any of their roles.
+    if statement.statement_owner is not None:
+        result = replace(result, statement_owner=statement.statement_owner)
+    if statement.unsettled_dates:
+        ledger["unsettled_entries_excluded"] = len(statement.unsettled_dates)
     for posting in result.transactions:
         posting.confirmed_posting = True
     controls = (dict(verified_opening_balance=float(statement.opening), verified_closing_balance=float(statement.closing))

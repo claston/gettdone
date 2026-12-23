@@ -4,7 +4,16 @@ import re
 from dataclasses import replace
 
 from app.application.normalization.text import normalize_upper_text as upper
+from app.application.parsers.pdf.infinitepay_scope import (
+    OWNER_ERROR,
+    ROW,
+    STATUS_ERROR,
+    check_unpositioned,
+    grid_scope,
+    posting_effect,
+)
 from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
+from app.application.parsers.pdf.statement_owner import StatementOwner
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _row, day, fail, money
 from app.application.source_regions import evidence_regions
 from app.application.sweep_statement_detection import INFINITEPAY
@@ -21,12 +30,79 @@ def _date(text):
     return day(f"{match[1]}/{_MONTHS[match[2]]:02}/{match[3]}")
 
 
+def _append_continuation(rows, page, cell):
+    row = rows[-1]
+    rows[-1] = replace(
+        row, transaction=replace(row.transaction, description=f"{row.transaction.description} {cell.text}"),
+        source_line_refs=(*row.source_line_refs, (page.page_number, cell.line_index)),
+        source_regions=[*row.source_regions, *evidence_regions(page.page_number, [cell], words=page.words)],
+    )
+
+
+def _groups(lines, times, dates, boundaries, ignored, *, texts, time_x, value_x, name_x, table_top, footer, status_x):
+    """Partition once in physical order. An anchor owns its baseline and following wraps."""
+    boundary, posting, detail, end = range(4)
+    events = [(c.bbox["top"] - ROW, posting, c) for c in times]
+    time_ids = {c.id for c in times}
+    for cell in lines:
+        x, y = cell.bbox["left"], cell.bbox["top"]
+        if cell.id in time_ids or not table_top + ROW <= y < footer:
+            continue
+        text = texts[cell.id]
+        in_name = name_x is not None and abs(x - name_x) < .04
+        if cell.id in dates or cell.id in boundaries or (
+                not in_name and text in {"SALDO DO DIA", "SUBTOTAL", "TOTAL", "HORA"}):
+            events.append((y - ROW, boundary, cell))
+        elif cell.id not in ignored and (
+            time_x + .045 < x < value_x - .05 or (status_x is not None and abs(x - status_x) < .04)
+        ) and (in_name or text not in {"TIPO DE TRANSACAO", "NOME", "DETALHE", "VALOR (R$)"}):
+            events.append((y, detail, cell))
+    events.append((footer, end, None))
+    anchor, cells, date, prefix = None, [], None, []
+    for _, kind, cell in sorted(events, key=lambda event: event[:2]):
+        if kind == detail:
+            if anchor is None:
+                prefix.append(cell)
+            else:
+                cells.append(cell)
+            continue
+        if anchor is not None:
+            if kind == posting and name_x is not None:
+                names = [c for c in cells if abs(c.bbox["left"] - name_x) < .04]
+                if len(names) > 1 and not any(abs(c.bbox["left"] - name_x) < .04
+                                             and abs(c.bbox["top"] - cell.bbox["top"]) < ROW for c in lines):
+                    fail(OWNER_ERROR)
+            if prefix:
+                # A leading name requires a new date, one empty name slot, and no competing text.
+                if (date is None or name_x is None or len(prefix) != 1
+                        or abs(prefix[0].bbox["left"] - name_x) >= .04
+                        or any(abs(c.bbox["left"] - name_x) < .04 for c in cells)):
+                    fail(OWNER_ERROR)
+                cells.insert(next((i for i, c in enumerate(cells) if c.bbox["left"] > name_x), len(cells)), prefix[0])
+            yield anchor, cells
+            anchor, cells, date, prefix = None, [], None, []
+        if kind == end:
+            if prefix:
+                fail(OWNER_ERROR)
+            return
+        if kind == boundary:
+            if prefix:
+                fail(OWNER_ERROR)
+            date = dates.get(cell.id)
+            yield cell, None
+        else:
+            anchor = cell
+
+
 def parse_infinitepay(extraction):
     rows, current = [], None
+    account = StatementOwner()
+    section, can_continue, excluded = None, False, []
     periods = set()
-    for page in extraction.pages:
-        for line in page.lines:
-            matches = list(_DATE.finditer(upper(line.text)))
+    normalized = [{c.id: upper(c.text) for c in page.lines} for page in extraction.pages]
+    for texts in normalized:
+        for text in texts.values():
+            matches = list(_DATE.finditer(text))
             if len(matches) == 2:
                 periods.add(tuple(_date(match[0]) for match in matches))
     if len(periods) > 1:
@@ -34,43 +110,40 @@ def parse_infinitepay(extraction):
     bounds = next(iter(periods), None)
     if bounds and bounds[0] > bounds[1]:
         fail()
-    for page in extraction.pages:
+    for page, texts in zip(extraction.pages, normalized, strict=True):
         original = {line.id: line for line in page.lines}
-        labels = {upper(line.text): line for line in page.lines if line.bbox}
+        labels = {texts[line.id]: line for line in page.lines if line.bbox}
         if "HORA" not in labels or "VALOR (R$)" not in labels:
             fail()
         rotated = abs(labels["HORA"].bbox["top"] - labels["VALOR (R$)"].bbox["top"]) > 0.1
         lines = []
         for line in page.lines:
             if not line.bbox:
+                check_unpositioned(texts[line.id])
                 if _MONEY.fullmatch(line.text.strip()):
                     fail()
                 continue
             b = line.bbox
             box = {"left": 1 - b["top"] - b["height"], "top": b["left"], "width": b["height"], "height": b["width"]} if rotated else b
-            lines.append(replace(line, bbox=box))
-        labels = {upper(line.text): line for line in lines}
+            lines.append(replace(line, bbox=box) if rotated else line)
+        lines.sort(key=lambda c: (c.bbox["top"], c.bbox["left"]))
+        labels = {texts[line.id]: line for line in reversed(lines)}
         time_x, value_x = labels["HORA"].bbox["left"], labels["VALOR (R$)"].bbox["left"]
-        table_top = min(item.bbox["top"] for item in lines if upper(item.text) == "HORA")
+        table_top = min(item.bbox["top"] for item in lines if texts[item.id] == "HORA")
         if not 0.03 < time_x < value_x - 0.2:
             fail()
         footer = min(
-            (item.bbox["top"] for item in lines if "CENTRAL DE AJUDA" in upper(item.text) or "PAGINA " in upper(item.text)), default=1
+            (item.bbox["top"] for item in lines if texts[item.id].startswith("CENTRAL DE AJUDA")
+             or re.match(r"^PAGINA \d+\b", texts[item.id])), default=1
         )
-        times = sorted(
-            [
-                item
-                for item in lines
-                if re.fullmatch(r"\d{2}:\d{2}", item.text.strip()) and abs(item.bbox["left"] - time_x) < 0.04 and item.bbox["top"] < footer
-            ],
-            key=lambda item: item.bbox["top"],
-        )
-        dates = [item for item in lines if _DATE.fullmatch(upper(item.text)) and item.bbox["left"] < time_x - 0.02]
+        times = [c for c in lines if re.fullmatch(r"\d{2}:\d{2}", texts[c.id])
+                 and abs(c.bbox["left"] - time_x) < .04 and c.bbox["top"] < footer]
+        dates = {item.id: item for item in lines if _DATE.fullmatch(texts[item.id]) and item.bbox["left"] < time_x - 0.02}
         if any(
             item.bbox["left"] < time_x - 0.02
             and table_top < item.bbox["top"] < footer
-            and re.match(r"^\d{1,2}\s+[A-Z]{3}", upper(item.text))
-            and _DATE.fullmatch(upper(item.text)) is None
+            and re.match(r"^\d{1,2}\s+[A-Z]{3}", texts[item.id])
+            and _DATE.fullmatch(texts[item.id]) is None
             for item in lines
         ):
             fail("Uma data InfinitePay está ilegível. Não foi possível confirmar a data dos lançamentos desse grupo.")
@@ -81,19 +154,48 @@ def parse_infinitepay(extraction):
         ]
         if len(times) != len(financial):
             fail("Um valor InfinitePay está sem horário associado. Envie o trecho completo e legível.")
+        status_x, boundaries, ignored, declared = grid_scope(lines, texts, time_x, account)
+        if section is False and declared is None and times:
+            # A fresh table may continue the excluded section or start a new one.
+            if not any(c.id in boundaries and boundaries[c.id] is not None
+                       and c.bbox["top"] < times[0].bbox["top"] for c in lines):
+                fail(STATUS_ERROR)
+        section = declared
+        name_x = labels["NOME"].bbox["left"] if "NOME" in labels else None
+        type_x = labels["TIPO DE TRANSACAO"].bbox["left"] if "TIPO DE TRANSACAO" in labels else None
+        if can_continue:
+            first = min((c.bbox["top"] for c in lines if c.bbox["top"] > table_top and (
+                c.id in dates or c.id in boundaries or texts[c.id] in {"SALDO DO DIA", "SUBTOTAL", "TOTAL"}
+            )), default=footer)
+            if times:
+                first = min(first, times[0].bbox["top"])
+            for cell in lines:
+                if (table_top < cell.bbox["top"] < first - ROW
+                        and re.match(r"^CONTINUACAO:\s*\S", texts[cell.id])):
+                    _append_continuation(rows, page, original[cell.id])
+                    ignored.add(cell.id)
         used = set()
-        for index, anchor in enumerate(times):
+        date_cell = None
+        for anchor, cells in _groups(lines, times, dates, boundaries, ignored, texts=texts, time_x=time_x, value_x=value_x,
+                                     name_x=name_x, table_top=table_top, footer=footer, status_x=status_x):
+            if cells is None:
+                can_continue = False
+                if anchor.id in dates:
+                    date_cell = anchor
+                    current = _date(anchor.text)
+                elif anchor.id in boundaries:
+                    section = boundaries[anchor.id]
+                    if section is None:
+                        current, date_cell = None, None
+                continue
             if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", anchor.text.strip()):
                 fail("Um horário InfinitePay está inválido. Confira a qualidade do documento.")
             top = anchor.bbox["top"]
-            eligible_dates = [item for item in dates if item.bbox["top"] <= top + 0.008]
-            if eligible_dates:
-                current = _date(max(eligible_dates, key=lambda item: item.bbox["top"]).text)
             if current is None:
                 fail()
             if bounds and not bounds[0] <= current <= bounds[1]:
                 fail("Uma data InfinitePay está fora do período impresso. Confira o documento original.")
-            matches = [item for item in financial if abs(item.bbox["top"] - top) < 0.008]
+            matches = [item for item in financial if abs(item.bbox["top"] - top) < ROW]
             if len(matches) != 1 or matches[0].id in used:
                 fail()
             value = matches[0]
@@ -101,17 +203,18 @@ def parse_infinitepay(extraction):
             if not signed:
                 fail("O valor InfinitePay está sem sinal explícito. Não foi possível confirmar a direção do lançamento.")
             used.add(value.id)
-            next_top = times[index + 1].bbox["top"] - 0.008 if index + 1 < len(times) else min(top + 0.035, footer)
-            descriptions = [
-                item
-                for item in lines
-                if time_x + 0.045 < item.bbox["left"] < value_x - 0.05
-                and top - 0.008 <= item.bbox["top"] < next_top
-                and upper(item.text) not in {"TIPO DE TRANSACAO", "NOME", "DETALHE"}
-            ]
-            if not descriptions or not any(abs(item.bbox["top"] - top) < 0.008 for item in descriptions):
-                fail()
-            witnesses = [original[item.id] for item in [anchor, value, *descriptions, *eligible_dates[-1:]]]
+            settled, descriptions, status = posting_effect(
+                cells, status_x=status_x, type_x=type_x, name_x=name_x, section=section, top=top,
+            )
+            can_continue = settled
+            if not settled:
+                excluded.append(current)
+                continue
+            if not descriptions or not any(abs(item.bbox["top"] - top) < ROW for item in descriptions):
+                fail(OWNER_ERROR)
+            witnesses = [original[item.id] for item in [anchor, value, *descriptions, *status]]
+            if date_cell:
+                witnesses.append(original[date_cell.id])
             if any(word.text_type == "HANDWRITING" and word.id in value.word_ids for word in page.words):
                 fail()
             amount = money(signed[2]) * (-1 if signed[1] == "-" else 1)
@@ -125,8 +228,11 @@ def parse_infinitepay(extraction):
             )
         if len(used) != len(financial):
             fail()
+    if not rows and excluded:
+        fail(STATUS_ERROR)
     if not rows or any(a.transaction.date > b.transaction.date for a, b in zip(rows, rows[1:])):
         fail()
     return VerifiedStatement(rows, INFINITEPAY, None, None,
+                             statement_owner=account, unsettled_dates=tuple(excluded),
                              partial=validate_statement_completeness(["\n".join(line.text for line in page.lines)
                                                                       for page in extraction.pages]))
