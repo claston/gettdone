@@ -5,12 +5,11 @@ from io import BytesIO
 
 import pytest
 from openpyxl import load_workbook
-from pypdf import PdfReader
 
 from app.application.review_commands import ReviewCommandService
 from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
 from tests.ocr_conversion_http_helpers import public_client, worker_case
-from tests.test_grouped_balance_controls import ORIGINAL, POSITIONS, variant
+from tests.test_grouped_balance_controls import ORIGINAL, POSITIONS, original_cells, variant
 from tests.test_passive_conversion import FIXTURES, MOVEMENTS, cents, read_export
 
 pytestmark = pytest.mark.real_http
@@ -196,7 +195,7 @@ def test_only_eligible_ledger_controls_can_supply_a_closing(tmp_path, available)
 
 
 def test_printed_position_is_evidence_even_when_a_row_is_deleted_then_restored(tmp_path):
-    lines = PdfReader(BytesIO(ORIGINAL)).pages[0].extract_text().splitlines()
+    lines = original_cells()
     lines.insert(lines.index("19/11/2026"), "1.210,40")
     with review(tmp_path, generate_native_text_pdf((lines,)), False) as (a, save, export, reopen):
         first, *_, fee, _, _ = a["preview_transactions"]

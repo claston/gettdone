@@ -2,7 +2,8 @@ from io import BytesIO
 
 import pytest
 from fastapi import HTTPException
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 
 from app.api.conversion.conversion_error_mapper import _raise_http_convert_error
 from app.api.conversion.conversion_observability import (
@@ -14,8 +15,34 @@ from app.application.conversion.document_conversion_pipeline import (
     _build_failure_diagnostics as _build_pipeline_failure_diagnostics,
 )
 from app.application.errors import InvalidFileContentError, UnsupportedDocumentContentError
-from app.application.parsers.pdf.text_extraction import read_pdf_creation_month_year
+from app.application.parsers.pdf.text_extraction import read_native_pdf_page_texts, read_pdf_creation_month_year
 from app.application.pdf_parser import parse_pdf_transactions
+from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
+
+
+@pytest.mark.parametrize(
+    ("ending", "expected"),
+    [
+        ("12 TL T*", "03/11/2026\nPIX ALFA\n350,50"),
+        ("", "03/11/2026 PIX ALFA 350,50"),
+        ("0 TL T*", "03/11/2026 PIX ALFA 350,50"),
+        ("2 TL T*", "03/11/2026 PIX ALFA 350,50"),
+    ],
+)
+def test_native_text_preserves_explicit_cell_breaks_without_splitting_inline_fragments(ending, expected):
+    source = PdfReader(BytesIO(generate_native_text_pdf((("template",),))))
+    writer = PdfWriter()
+    page = writer.add_page(source.pages[0])
+    stream = DecodedStreamObject()
+    stream.set_data("\n".join(
+        f"BT /F1 10 Tf 1 0 0 1 {x} 600 Tm ({value}) Tj {ending} ET"
+        for x, value in [(40, "03/11/2026"), (150, "PIX ALFA"), (350, "350,50")]
+    ).encode("ascii"))
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    payload = BytesIO()
+    writer.write(payload)
+
+    assert read_native_pdf_page_texts(payload.getvalue()) == [expected]
 
 
 def _build_encrypted_pdf(*, password: str) -> bytes:

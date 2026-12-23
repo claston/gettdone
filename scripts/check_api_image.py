@@ -10,7 +10,7 @@ import json
 import os
 import shutil
 import sys
-from importlib import util
+from importlib import metadata, util
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
@@ -100,7 +100,8 @@ def check_api_image() -> list[str]:
     with sqlite3.connect(":memory:") as connection:
         if connection.execute("select 40 - 40").fetchone() != (0,):
             raise RuntimeError("API SQLite runtime is unavailable.")
-    if not any(getattr(route, "path", None) == "/convert" for route in app.routes):
+    # Included routers can be nested, so resolve the route through FastAPI.
+    if app.url_path_for("convert") != "/convert":
         raise RuntimeError("Conversion route was not loaded.")
     with patch.dict(os.environ, MARKETING_SENDER_COMPANY="Synthetic sender", MARKETING_SENDER_CNPJ="00.000.000/0000-00"):
         _, text, html = render_organization_email(name="Test", unsubscribe_url="https://example.com/marketing/unsubscribe?token=test")
@@ -121,4 +122,4 @@ if __name__ == "__main__":
     # The file is mounted outside the application, and is never copied into it.
     sys.path.insert(0, str(Path.cwd()))
     checks = check_textract_runtime() if args.textract_only else check_api_image()
-    print(json.dumps({"status": "passed", "checks": checks}))
+    print(json.dumps({"status": "passed", "checks": checks, "pypdf": metadata.version("pypdf")}))
