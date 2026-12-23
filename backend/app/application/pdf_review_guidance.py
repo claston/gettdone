@@ -21,6 +21,16 @@ def review_metrics(analysis):
 
 
 def build_pdf_review_guidance(analysis):
+    guidance = _statement_guidance(analysis)
+    if not _get(review_metrics(analysis), "sales_rows_excluded_count"):
+        return guidance
+    note = "Os valores da tabela de vendas ficaram fora da conversão. Confira os depósitos no extrato."
+    if guidance and guidance["category"] != "information":
+        return {**guidance, "message": note + " " + guidance["message"]}
+    return {"category": "validation_incomplete", "title": "Confira os depósitos", "message": note}
+
+
+def _statement_guidance(analysis):
     if _get(analysis, "file_type") != "pdf" or _get(analysis, "financial_document") is not None:
         return None
     metrics = review_metrics(analysis) or {}

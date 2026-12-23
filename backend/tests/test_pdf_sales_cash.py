@@ -158,3 +158,51 @@ def test_M05_M07_deposit_wording_and_spacing():
 
 def native_pdf(text):
     return generate_native_text_pdf(tuple(tuple(page.splitlines()) for page in text.split("\f")))
+
+
+@pytest.mark.parametrize("heading", [
+    "Data da venda Produto Taxa Valor da venda",
+    "Data de recebimento Bandeira Bruto Tarifa Líquido",
+    "Previsão de liquidação Produto Valor previsto",
+    "Data da venda Taxa Valor líquido\f",
+    "Venda Liquidação Produto Valor bruto (R$) Taxa (%) Valor líquido (R$)",
+    "Data da venda Valor líquido",
+    "Operação Venda Liquidação Produto Bruto Taxas Líquido",
+    "Data da venda\nForma de pagamento\nValor líquido",
+    "Venda\nData liquidação\nCartão\nValor Bruto\nValor Líquido",
+    "Data Produto Valor da venda",
+    "Venda Liquidação Produto Taxas",
+    "Data Valor da venda",
+])
+def test_unproven_settlement_columns(heading):
+    assert outcome(parse, heading + "\n04/02/2026 Cartão 100,00 5,00 95,00") == "rejected"
+
+
+def test_split_posting_history_is_not_a_sales_table():
+    history = "Venda valor bruto taxa e líquido"
+    assert postings(parse(f"{CASH}\n04 Fev, 2026\n{history}\n95,00 195,00")) == [
+        ("2026-02-04", history, 95, 195)]
+
+
+def test_sales_between_distinct_cash_grids_preserve_both_origins():
+    result = parse(BANK + "\n" + SALE + "\n" + BANK.replace("195,00", "290,00"))
+    assert [(t.source_line, t.amount, t.running_balance) for t in result.canonical_transactions] == [
+        (2, 95, 195), (7, 95, 290)]
+
+
+def test_conflicting_roles_or_continuation_cannot_hide_a_posting():
+    mixed = BANK + "\n" + SALE
+    assert outcome(parse, mixed.replace(HEADER, HEADER + " Saldo")) == "rejected"
+    assert outcome(parse, mixed + "\f" + DEPOSIT) == "rejected"
+
+
+def test_ocr_sale_cells_followed_by_a_separate_bank_table():
+    cells = sale_cells() + [(CASH, .03, .55), (DEPOSIT, .03, .60)]
+    result = pdf_parser._parse_scanned_pdf_with_textract_text_pages(ocr([cells]))
+    assert postings(result) == postings(parse(BANK))
+    assert result.canonical_transactions[0].source_line == len(cells)
+    assert result.parse_metrics["sales_rows_excluded_count"] == 1
+
+
+def test_sales_in_a_bank_column_name_do_not_prove_a_commercial_grid():
+    assert postings(parse(BANK.replace("Histórico", "Histórico de vendas"))) == postings(parse(BANK))

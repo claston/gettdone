@@ -133,6 +133,7 @@ from app.application.parsers.pdf.native_unicred_grid import UNICRED_NATIVE_COLUM
 from app.application.parsers.pdf.ocr_numeric_separator_recovery import parse_with_ocr_separator_recovery
 from app.application.parsers.pdf.ocr_statement_controls import parse_controlled_ocr
 from app.application.parsers.pdf.page_footers import page_footer_indexes
+from app.application.parsers.pdf.sales_sections import SALES_MESSAGE, has_sales_columns, separate_sales, verify_cash_section
 from app.application.parsers.pdf.verified_statements import identify_verified_statement, parse_verified_statement
 from app.application.pdf_document_segmentation import segment_pdf_pages
 from app.application.pdf_layout_inference import PdfLayoutInference, infer_pdf_layout
@@ -790,7 +791,8 @@ def _parse_pdf_transactions_strict(
             native_text_detected=native_text_detected,
             reference_month_year=reference_month_year,
         )
-    if primary_result.financial_document is not None:
+    # A second representation missing the sales header must not win by row count.
+    if primary_result.financial_document is not None or primary_result.parse_metrics.get("sales_rows_excluded_count"):
         return _with_parse_observability(primary_result, textract_attempted=textract_attempted,
                                          native_text_detected=native_text_detected)
     if using_native_text and (context.source_extraction is None or primary_result.parse_metrics.get("selected_parser") == "grouped"):
@@ -1038,7 +1040,8 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
             or is_caixa_manager(statement_extraction)
             or is_ailos_statement(statement_extraction)
             or is_santander_consolidated_scan(statement_extraction)
-            or detect_financial_report("\n".join(segmentation.page_texts))):
+            or detect_financial_report("\n".join(segmentation.page_texts))
+            or has_sales_columns(segmentation.page_texts)):
         try:
             text_mode_result = _parse_scanned_pdf_with_textract_text_pages(statement_extraction)
         except InvalidFileContentError as exc:
@@ -1697,6 +1700,20 @@ def _parse_statement_page_texts(
     financial_result = parse_financial_pdf_pages(page_texts, native=bool(context and context.is_native_text))
     if financial_result is not None:
         return financial_result
+    section = separate_sales(page_texts)
+    if section:
+        try:
+            result = _parse_bank_page_texts(section.pages, preserve_layout_spacing=preserve_layout_spacing, context=context)
+        except (CrossPageTransactionSplitError, UnsupportedDocumentContentError, PdfFinancialValidationError):
+            raise
+        except InvalidFileContentError as exc:
+            # A generic failure permits layout/OCR retries without the original header.
+            raise PdfFinancialValidationError(SALES_MESSAGE) from exc
+        return verify_cash_section(section, result)
+    return _parse_bank_page_texts(page_texts, preserve_layout_spacing=preserve_layout_spacing, context=context)
+
+
+def _parse_bank_page_texts(page_texts, *, preserve_layout_spacing, context):
     joined_text = "\n".join(page_texts)
     late_kind = identify_late_statement(joined_text)
     verified = parse_late_statement(page_texts, late_kind) if late_kind else parse_verified_statement(page_texts)

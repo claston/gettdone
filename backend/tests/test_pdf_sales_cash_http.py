@@ -31,11 +31,14 @@ def test_no_preview_report_or_persisted_cash_for_a_sale(mode, tmp_path, monkeypa
         assert not list(tmp_path.rglob(pattern))
 
 
-def check_outputs(client, analysis, owner, storage):
+def check_outputs(client, analysis, owner, storage, review=None):
     identifier = analysis["analysis_id"]
     assert analysis["pdf_processing_metrics"]["export_recommendation"] == "review_recommended"
     assert "vendas" in analysis["review_guidance"]["message"]
     persisted = json.loads((storage / identifier / "analysis.json").read_text("utf8"))
+    if review is not None:
+        assert review["preview_transactions"] == analysis["preview_transactions"]
+        assert review["updated_at"] == persisted["updated_at"]
     for rows in (analysis["preview_transactions"], persisted["preview_transactions"], persisted["report_transactions"]):
         assert [(r["date"], r["amount"]) for r in rows] == [("2026-02-04", 95)]
     ofx = read_export(client, identifier, owner, "ofx")
@@ -48,7 +51,7 @@ def check_outputs(client, analysis, owner, storage):
 
 
 def test_only_the_settlement_survives_review_and_exports(tmp_path):
-    header = "Extrato bancário\nAgência: 0001 Conta: 12345-6\n"
+    header = "Extrato bancário\nAgência: 0001 Conta: 12345-6\nMoeda: BRL\n"
     raw = native_pdf(header + BANK + "\n" + SALE)
     with public_client(tmp_path) as client:
         control = upload(client, native_pdf(header + BANK)).json()["analysis"]
@@ -60,11 +63,11 @@ def test_only_the_settlement_survives_review_and_exports(tmp_path):
         assert client.get("/report/" + analysis["analysis_id"], params=OWNER).status_code == 200
         review = client.post("/convert-edits/" + analysis["analysis_id"], params=OWNER, json={"edits": []})
         assert review.status_code == 200
-        assert check_outputs(client, review.json(), OWNER, tmp_path / "analyses") == expected
+        assert check_outputs(client, analysis, OWNER, tmp_path / "analyses", review.json()) == expected
     with worker_case(tmp_path, raw, include_batch_id=True) as (client, job, batch):
         analysis = job["result"]["analysis"]
         assert check_outputs(client, analysis, {}, tmp_path / "worker-analyses") == expected
         review = client.post("/api/pro/convert-edits/" + analysis["analysis_id"],
                              json={"edits": [], "batch_id": batch, "job_id": job["job_id"]})
         assert review.status_code == 200
-        assert check_outputs(client, review.json(), {}, tmp_path / "worker-analyses") == expected
+        assert check_outputs(client, analysis, {}, tmp_path / "worker-analyses", review.json()) == expected
