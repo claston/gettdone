@@ -20,7 +20,7 @@ REVIEWED_DISTRIBUTIONS = {
     "annotated-types": "0.8.0", "awslambdaric": "4.2.2", "boto3": "1.39.8", "botocore": "1.39.17",
     "et-xmlfile": "2.0.0", "jmespath": "1.1.0", "openpyxl": "3.1.5", "pillow": "13.0.0",
     "psycopg": "3.2.9", "psycopg-binary": "3.2.9", "psycopg-pool": "3.3.3", "pydantic": "2.11.3",
-    "pydantic-core": "2.33.1", "pypdf": "7.1.0", "pypdfium2": "5.8.0", "python-dateutil": "2.9.0.post0",
+    "pydantic-core": "2.33.1", "pypdf": "7.4.2", "pypdfium2": "5.8.0", "python-dateutil": "2.9.0.post0",
     "s3transfer": "0.13.1", "simplejson": "4.3.0", "six": "1.17.0", "snapshot-restore-py": "1.0.0",
     "typing-inspection": "0.4.5", "typing-extensions": "4.16.0", "urllib3": "2.8.0",
 }

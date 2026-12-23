@@ -24,6 +24,13 @@ def offline(monkeypatch):
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
 
 
+def original_cells():
+    # The synthetic source draws exactly one cell per Tj. Keep mutations
+    # independent of the reader's choice of spaces or line breaks.
+    operations = PdfReader(BytesIO(ORIGINAL)).pages[0].get_contents().operations
+    return [str(args[0]) for args, op in operations if op == b"Tj"]
+
+
 def variant(opening="1.000,00", closing="1.335,00", *, reverse=False, replace=None):
     writer = PdfWriter(clone_from=PdfReader(BytesIO(ORIGINAL)))
     page = writer.pages[0]
@@ -57,6 +64,7 @@ def analyze(raw):
 
 def test_original_controls_are_not_individual_balances():
     result = parse_pdf_transactions(ORIGINAL)
+    assert result.source_page_texts[0].splitlines() == original_cells()
     assert [r.running_balance for r in result.canonical_transactions] == [None] * 6
     controls = result.document_parts[0]["balance_controls"]
     assert [(c["kind"], c["date"], cents(c["amount"]), c["page"], c["line"]) for c in controls] == [
@@ -147,7 +155,7 @@ def test_discontinuous_blocks_retain_separate_page_references():
 
 @pytest.mark.parametrize("printed", [True, False])
 def test_late_position_in_grouped_pdf(printed):
-    lines = PdfReader(BytesIO(ORIGINAL)).pages[0].extract_text().splitlines()
+    lines = original_cells()
     if not printed:
         del lines[lines.index("01/11/2026"):lines.index("03/11/2026")]
     lines.insert(lines.index("19/11/2026"), "1.210,40")
@@ -166,7 +174,7 @@ def test_late_position_in_grouped_pdf(printed):
     ("19/11/2026", "1.200,40", 3, 120040),
 ])
 def test_conflicting_individual_position_is_not_overwritten_by_a_matching_summary(before, position, index, amount):
-    lines = PdfReader(BytesIO(ORIGINAL)).pages[0].extract_text().splitlines()
+    lines = original_cells()
     lines.insert(lines.index(before), position)
     a = analyze(generate_native_text_pdf((lines,)))
     assert cents(a.preview_transactions[index].running_balance) == amount

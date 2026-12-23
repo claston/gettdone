@@ -7,6 +7,37 @@ from app.application.errors import InvalidFileContentError
 from app.application.parsers.pdf.reader import open_pdf_reader
 
 
+def _native_page_text(page) -> str:
+    """Keep explicit cell boundaries when the next text object starts on the same baseline."""
+    fragments: list[str] = []
+    breaks: list[int] = []
+    line_y = None
+    leading = 0.0
+
+    def before(operator, operands, cm, tm):
+        nonlocal line_y, leading
+        # pypdf now defers T* until the next glyph. A final T* followed by ET
+        # used to separate independently positioned cells in grouped statements.
+        leading = abs(tm[5] - line_y) if operator == b"ET" and line_y is not None else 0.0
+        line_y = tm[5] if operator == b"T*" and not tm[1] and not tm[2] else None
+
+    def collect(text, cm, tm, font, size):
+        if text:
+            fragments.append(text)
+            # Match the plain reader's line-height threshold, excluding zero leading.
+            if size and leading > 0.8 * abs(size * tm[3]):
+                breaks.append(len(fragments))
+
+    plain = page.extract_text(visitor_operand_before=before, visitor_text=collect) or ""
+    # Nested forms can emit both the inner fragments and their combined text.
+    if not breaks or "".join(fragments) != plain:
+        return plain
+    for index in breaks:
+        if index < len(fragments) and fragments[index].startswith(" "):
+            fragments[index] = "\n" + fragments[index][1:]
+    return "".join(fragments)
+
+
 def read_native_pdf_page_texts(raw_bytes: bytes) -> list[str]:
     try:
         reader = open_pdf_reader(BytesIO(raw_bytes))
@@ -23,7 +54,7 @@ def read_native_pdf_page_texts(raw_bytes: bytes) -> list[str]:
         pages = []
         for page in reader.pages:
             validate_native_pdf_fonts(page)
-            pages.append((page.extract_text() or "").strip())
+            pages.append(_native_page_text(page).strip())
     except Exception as exc:
         raise _build_native_text_error(
             "Unable to extract native PDF text.",

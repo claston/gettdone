@@ -10,7 +10,7 @@ import json
 import os
 import shutil
 import sys
-from importlib import util
+from importlib import metadata, util
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
@@ -121,4 +121,4 @@ if __name__ == "__main__":
     # The file is mounted outside the application, and is never copied into it.
     sys.path.insert(0, str(Path.cwd()))
     checks = check_textract_runtime() if args.textract_only else check_api_image()
-    print(json.dumps({"status": "passed", "checks": checks}))
+    print(json.dumps({"status": "passed", "checks": checks, "pypdf": metadata.version("pypdf")}))
