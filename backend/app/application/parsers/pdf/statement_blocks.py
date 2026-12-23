@@ -13,6 +13,7 @@ from app.application.errors import PdfFinancialValidationError
 from app.application.normalization.canonical_metrics import build_canonical_quality_metrics
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.models import PdfParseResult
+from app.application.parsers.pdf.sales_sections import VERIFIED_CASH_SECTION
 from app.application.pdf_document_segmentation import _statement_header, segment_pdf_pages
 from app.application.statement_period_history import statement_period_from_text
 
@@ -243,6 +244,9 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
     for key in ("partial_statement", "statement_validation_failed", "opening_balance_ambiguous", "document_period_unavailable",
                 "textract_used", "textract_attempted", "native_text_detected"):
         metrics[key] = max(int(result.parse_metrics.get(key, 0)) for result in results)
+    # The first block's selection reason alone can hide a later sales exclusion.
+    if metrics.get("sales_rows_excluded_count"):
+        metrics["parser_selection_reason"] = VERIFIED_CASH_SECTION
     balances = [_bounds(result) for result in results]
     contiguous = (all(block.period and block.period[0] <= block.period[1] for block in blocks) and all(balances)
                   and all(result.parse_metrics.get("financial_controls_validated") for result in results))

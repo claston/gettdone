@@ -160,6 +160,22 @@ def native_pdf(text):
     return generate_native_text_pdf(tuple(tuple(page.splitlines()) for page in text.split("\f")))
 
 
+def test_later_statement_block_keeps_sales_notice_and_continuity_warning():
+    from app.application.default_conversion_pipeline import build_default_conversion_pipeline
+    from app.application.pdf_review_guidance import build_pdf_review_guidance
+
+    header = "Extrato de Conta Corrente\nAgência: 0001 Conta: 12345-6\nMoeda: BRL\n"
+    january = header + "Período: 01/01/2026 a 31/01/2026\n" + BANK.replace("02/2026", "01/2026")
+    february = header + "Período: 01/02/2026 a 28/02/2026\n" + BANK + "\n" + SALE
+    data = build_default_conversion_pipeline().run(
+        filename="synthetic.pdf", raw_bytes=native_pdf(january + "\f" + february), analysis_id="an_periods",
+    ).analysis_data
+    assert [(r.date, r.source_page, r.amount) for r in data.report_transactions] == [
+        ("2026-01-04", 1, 95), ("2026-02-04", 2, 95)]
+    message = build_pdf_review_guidance(data)["message"]
+    assert "vendas" in message and "continuidade" in message
+
+
 @pytest.mark.parametrize("heading", [
     "Data da venda Produto Taxa Valor da venda",
     "Data de recebimento Bandeira Bruto Tarifa Líquido",
