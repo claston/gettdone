@@ -8,11 +8,11 @@ from app.application.parsers.column_mapping import FIELD_ALIASES, normalize_head
 
 # Match whole roles. In particular, "Status de conciliação" is independent,
 # and an unqualified "Estado" may just be a geographic field.
+_SUBJECT = r"(?:operacao|transacao|movimentacao|movimento|lancamento|pagamento|liquidacao|transferencia|pix|compensacao)"
 _FINANCIAL = re.compile(
-    r"(?:status|situacao|estado) (?:da |do |de )?"
-    r"(?:operacao|transacao|movimentacao|movimento|lancamento|pagamento|liquidacao|transferencia|pix|compensacao)"
-    r"(?: financeir[ao]| bancari[ao]| banco| atual)?|(?:status|situacao)(?: financeir[ao]| bancari[ao]| atual)?|"
-    r"(?:transaction|payment|settlement) status"
+    rf"(?:status|situacao|estado) (?:da |do |de )?{_SUBJECT}"
+    r"(?: financeir[ao]| bancari[ao]| banco| atual| final| origem| (?:via )?(?:pix|ted|doc))?|"
+    r"(?:status|situacao)(?: financeir[ao]| bancari[ao]| atual)?|(?:transaction|payment|settlement) status"
 )
 _POSTED = re.compile(r"(?:efetivad|liquidad|compensad|concluid|realizad|efetuad|pag|creditad|debitad)[ao]|posted|settled|completed")
 _UNPOSTED = re.compile(
@@ -23,8 +23,9 @@ _UNPOSTED = re.compile(
     r"simulacao|sem efeito financeiro|cancell?ed|declined|pending|scheduled|processing|rejected"
 )
 _TITLE = re.compile(
-    r"(?:(?:relatorio de |(?:situacao|status) d[ao]s )?"
-    r"(?:operacoes|transacoes|movimentacoes|pagamentos|transferencias|lancamentos)|situacao|status) (.+)"
+    r"(?:relatorio de )?(?:somente |apenas )?"
+    r"(?:(?:(?:situacao|status) d[ao]s )?(?:operacoes|transacoes|movimentacoes|pagamentos|transferencias|lancamentos)"
+    rf"|(?:situacao|status)(?: d[ao] {_SUBJECT})?) (.+)"
 )
 _SCOPE_ERROR = (
     "Não foi possível confirmar quais operações movimentaram a conta. "
@@ -74,7 +75,7 @@ class OperationStatus:
                 return False
         if not self.indices:
             return None
-        if any(str(v).strip() for v in values[len(self.roles):] if v is not None):
+        if len(values) > len(self.roles) and any(str(v).strip() for v in values[len(self.roles):] if v is not None):
             raise _uncertain(line)
         states = {normalize_upper_text(values[i]).lower() if i < len(values) and values[i] is not None else ""
                   for i in self.indices}

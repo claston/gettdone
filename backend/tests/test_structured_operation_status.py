@@ -157,6 +157,7 @@ def test_bank_and_split_column_operational_readers(ext):
 
 @FORMATS
 @pytest.mark.parametrize("label", ["Status da operação (banco)", "Status do PIX", "Status (liquidação financeira)",
+                                   "Status da operação (PIX)", "Status da transação (origem)", "Situação do pagamento (via TED)",
                                    "Situação da transação (financeira)", "Status do lançamento (atual)"])
 def test_qualified_headers_do_not_hide_cancelled_operations(ext, label):
     table = [[*HEADER[:-1], label], CREDIT, VOID, FEE]
@@ -187,6 +188,7 @@ def test_commercial_completion_does_not_prove_deposit(ext):
 
 
 @pytest.mark.parametrize("title", ["Operações canceladas", "Simulação sem efeito financeiro", "Pagamentos pendentes",
+                                   "Somente transações canceladas", "Apenas operações simuladas", "Situação da operação: Não efetivada",
                                    "Relatório de vendas"])
 def test_xlsx_explicit_scope_cannot_be_overridden_by_a_row(title):
     with pytest.raises(InvalidFileContentError, match="extrato"):
@@ -233,3 +235,10 @@ def test_posted_memo_cannot_turn_into_opening_balance(ext):
     data = convert([HEADER, row, VOID], ext)
     assert facts(data) == [("2026-03-03", row[1], -5, "003")]
     assert data.opening_balance is data.closing_balance is None
+
+
+@FORMATS
+@pytest.mark.parametrize("other", ["Status da operação (conciliação)", "Status de entrega (PIX)", "Status (processamento)"])
+def test_independent_qualifiers_do_not_compete_with_settlement(ext, other):
+    table = [HEADER + [other], CREDIT + ["Pendente"], VOID + ["Concluída"]]
+    assert facts(convert(table, ext)) == facts(convert([HEADER, CREDIT], ext))
