@@ -77,6 +77,22 @@ const completedBatch: Batch = {
 };
 
 describe("WorkspaceScreen", () => {
+  it("shows the scope of the selected statement before exporting the batch", async () => {
+    const statementScope = "Os lançamentos das seções adicionais ficaram de fora.";
+    const fixture = {
+      ...completedBatch,
+      conversions: [{ ...completedBatch.conversions[0], statementScope }],
+    };
+    render(
+      <WorkspaceScreen
+        embedded
+        batchId={fixture.id}
+        repository={createMockWorkspaceRepository({ fixture, latencyMs: 0 })}
+      />,
+    );
+    expect(await screen.findByText(statementScope)).toHaveAttribute("role", "note");
+  });
+
   it("keeps failed fiscal conversions out of the old financial import flow", async () => {
     const fixture: Batch = {
       ...completedBatch,

@@ -70,6 +70,7 @@ export interface SourceRegion {
 }
 
 export interface Conversion {
+  statementScope?: string;
   ofxBalanceUnconfirmed?: boolean;
   reviewGuidance?: {
     category: "financial_discrepancy" | "validation_incomplete" | "information";

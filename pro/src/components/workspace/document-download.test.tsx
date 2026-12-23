@@ -52,6 +52,26 @@ it.each([
   },
 );
 
+it("shows the declared period and excluded sections before download", () => {
+  const mapped = mapDocumentReview(
+    {
+      file_type: "pdf",
+      closing_balance: 20,
+      document_parts: [
+        { included_in_statement: true, period: { start_date: "2030-12-24", end_date: "2031-01-08" } },
+        { included_in_statement: false, document_type: "additional_entries" },
+      ],
+    },
+    { analysis_id: "a", batch_id: "b", job_id: "j", filename: "teste.pdf" },
+  );
+  render(<DocumentDownload conversion={mapped} disabled={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "Baixar" }));
+  expect(screen.getByRole("note")).toHaveTextContent(
+    /24\/12\/2030 a 08\/01\/2031.*seções adicionais ficaram de fora/,
+  );
+  expect(screen.getByRole("button", { name: "OFX" })).toBeEnabled();
+});
+
 it("offers only supported formats for financial reports", () => {
   const financialDocument = {
     export: { available_formats: ["csv", "xlsx"] },

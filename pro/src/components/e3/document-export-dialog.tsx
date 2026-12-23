@@ -11,6 +11,7 @@ export function DocumentExportDialog({
   disabled = false,
   error,
   notice,
+  statementScope,
   ofxBalanceUnconfirmed,
   noActivity,
   close,
@@ -21,6 +22,7 @@ export function DocumentExportDialog({
   disabled?: boolean;
   error?: string;
   notice?: string;
+  statementScope?: string;
   ofxBalanceUnconfirmed?: boolean;
   noActivity?: boolean;
   close(): void;
@@ -37,6 +39,7 @@ export function DocumentExportDialog({
   return (
     <Modal title="Exportar documento como" busy={busy} close={close}>
       <p>Exporte os dados da versão atual deste documento.</p>
+      {statementScope && <p role="note">{statementScope}</p>}
       {notice && <p>{notice}</p>}
       {warnOfx && (
         <div className="w-notice" id={noticeId} role="note">
