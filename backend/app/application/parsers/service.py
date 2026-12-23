@@ -112,6 +112,7 @@ class ParsingService:
                     raise
                 result = pdf_parser(document.raw_bytes, on_ocr_progress=on_ocr_progress)
 
+        owner = getattr(result, "statement_owner", None)
         return self._with_transaction_metadata(
             ParsedDocument(
                 file_type=document.file_type,
@@ -119,6 +120,8 @@ class ParsingService:
                 layout_inference_name=result.layout.layout_name,
                 layout_inference_confidence=result.layout.confidence,
                 extracted_text=result.extracted_text,
+                bank_branch=owner.number("bank_branch") if owner else None,
+                account_number=owner.number("account_number") if owner else None,
                 source_page_texts=getattr(result, "source_page_texts", None),
                 source_layout_lines=getattr(result, "source_layout_lines", None),
                 source_extraction=getattr(result, "source_extraction", None),

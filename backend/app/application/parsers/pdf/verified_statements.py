@@ -11,6 +11,7 @@ from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.bb_cash_controls import is_pending_deposit
 from app.application.parsers.pdf.document_period import optional_document_period, period_contains
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction
+from app.application.parsers.pdf.statement_owner import StatementOwner
 from app.application.parsers.pdf.statement_review import financial_mismatch
 
 NUMBER = r"(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}"
@@ -39,6 +40,8 @@ class VerifiedStatement:
     closing_date: str | None = None
     document_period: tuple[str, str] | None = None
     validation_failed: bool = False
+    statement_owner: StatementOwner | None = None
+    unsettled_dates: tuple[str, ...] = ()
 
 
 def fail(message="Não foi possível conferir todos os lançamentos e saldos impressos. Envie o extrato original completo."):
