@@ -36,3 +36,9 @@ O responsável pelo produto autorizou exclusivamente as dez substituições de F
 A autorização vale apenas para a árvore `042f058f1ad975b1b4b4ee76adaa6b64f7d3b3a8` de `backend/app`. O [manifesto](transaction-document-approvals.json) contém os quatro pares de artefatos exatos para a referência direta `c63d17d70c335837430108dc3c69fdba1eb3977c` e os quatro correspondentes para a referência congelada `26d1b7b231daa09d69d68ee0fcfed515cef8ec4b`. Os dois registros cobrem as mesmas ocorrências. As diferenças históricas já aprovadas conservam sua própria validação.
 
 Um importador que identifica movimentos pela conta e pelo FITID pode duplicá-los ao receber novamente um intervalo convertido antes sem moeda. Confira os períodos já importados antes de repetir a operação.
+
+## Aceite H6 da associação
+
+Após a correção do vínculo de históricos, o responsável pelo produto autorizou separadamente a árvore `0f5f4b8d81b93450ecaec0878c7fbb1911ea8244` de `backend/app`. O aceite cobre exclusivamente os mesmos quatro OFXs sintéticos por referência e as mesmas dez substituições de FITID por inclusão de BRL descritas acima. Os artefatos coincidem integralmente com os da árvore anterior. O risco de duplicação na reimportação permanece.
+
+Os dois novos registros no [manifesto](transaction-document-approvals.json) distinguem a referência direta `c63d17d70c335837430108dc3c69fdba1eb3977c` da congelada `26d1b7b231daa09d69d68ee0fcfed515cef8ec4b`. As 115 diferenças herdadas continuam sujeitas às validações anteriores.
