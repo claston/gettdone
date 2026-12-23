@@ -64,6 +64,18 @@ def test_scope_overrides_balanced_summary(label):
         read(NATIVE + [(label, .03, .15)], native=True)
 
 
+@pytest.mark.parametrize("native", [True, False])
+@pytest.mark.parametrize("heading", ["Operações pendentes de repasse", "Pedidos pendentes de liquidação"])
+def test_pf12_statement_advice_cannot_settle_a_pending_section(heading, native):
+    page = NATIVE if native else BASE
+    for note in ([], [("Confira a movimentação no extrato de conta corrente.", .03, .18)]):
+        assert movements(read(page + note, native=native)) == EXPECTED
+        with pytest.raises(PdfFinancialValidationError, match="efetiv"):
+            read(page + note + [(heading, .03, .14)], native=native)
+        with pytest.raises(PdfFinancialValidationError, match="efetiv"):
+            read(page + note + [("Situação: Pendente ou efetivada", .62, .37)], native=native)
+
+
 @pytest.mark.parametrize("state", ["Cancelada", "Agendada", "Não realizada", "Pendente", "Simulada"])
 @pytest.mark.parametrize("native", [True, False])
 def test_pf01_pf02_only_settled_rows_change_cash(state, native):
