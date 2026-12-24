@@ -37,6 +37,7 @@ class ParsedDocument:
     document_parts: list[dict[str, object]] | None = None
     financial_document: dict | None = None
     block_evidence: tuple[dict, ...] = ()
+    cash_page_texts: tuple[str, ...] | None = None
 
 
 class ParsingService:
@@ -122,6 +123,7 @@ class ParsingService:
                 layout_inference_confidence=result.layout.confidence,
                 extracted_text=result.extracted_text,
                 source_page_texts=getattr(result, "source_page_texts", None),
+                cash_page_texts=getattr(result, "cash_page_texts", None),
                 source_layout_lines=getattr(result, "source_layout_lines", None),
                 source_extraction=getattr(result, "source_extraction", None),
                 document_parts=getattr(result, "document_parts", None),

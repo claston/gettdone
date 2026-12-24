@@ -1097,7 +1097,10 @@ def _parse_textract_tables(extraction, gateway_metrics) -> PdfParseResult:
                                and has_statement_columns(_flatten_statement_lines(list(pages)))):
         # The line window fallback has no column semantics. A recognized
         # ledger must keep its header, including after a table OCR request.
-        return _parse_pdf_transactions_from_page_texts(list(scoped), context=LayoutSpecificParseContext(source_extraction=extraction))
+        parsed = _parse_pdf_transactions_from_page_texts(list(scoped), context=LayoutSpecificParseContext(source_extraction=extraction))
+        if scoped is pages:
+            return parsed
+        return replace(parsed, source_page_texts=tuple(pages), cash_page_texts=tuple(scoped))
     adapted = adapt_textract_extraction_to_transactions(extraction)
     inferred_layout = infer_pdf_layout(adapted.extracted_text)
     canonical_transactions = adapted.canonical_transactions
@@ -1748,7 +1751,8 @@ def _parse_statement_page_texts(
 
     scoped = cash_pages_outside_funds(page_texts)
     if scoped is not page_texts:
-        return _parse_statement_page_texts(scoped, preserve_layout_spacing=preserve_layout_spacing, context=context)
+        cash = _parse_statement_page_texts(scoped, preserve_layout_spacing=preserve_layout_spacing, context=context)
+        return replace(cash, source_page_texts=tuple(page_texts), cash_page_texts=tuple(scoped))
     cross_page_split = detect_cross_page_transaction_split(page_texts, layout_profile=layout_profile)
     if cross_page_split is not None:
         raise CrossPageTransactionSplitError(
@@ -3980,12 +3984,14 @@ def _classify_tabular_statement_line(
     is_legacy_opening_balance = normalized_description.startswith("SALDO ANTERIOR") or normalized_description.startswith(
         "SALDO INICIAL"
     )
+    if columns and (columns.typed or "credit" in columns.roles):
+        is_legacy_opening_balance = False
     if columns and is_legacy_opening_balance:
         return _build_tabular_opening_balance_row(
             raw_date=match.group("date"), inferred_year=inferred_year, date_formats=date_formats,
             raw_description=raw_description, selected_amount=selected_amount,
             source_page=line.page_number, source_line=line.line_number), True
-    if tabular_profile is not None and (
+    if tabular_profile is not None and not (columns and columns.typed) and (
         is_legacy_opening_balance
         or is_profile_opening_balance_description(raw_description, tabular_profile)
     ):
@@ -4013,8 +4019,7 @@ def _classify_tabular_statement_line(
 
     external_reference_id = extract_document_reference(raw_description, layout_profile=tabular_profile)
     if columns and columns.document:
-        parts = raw_description.rsplit(maxsplit=1)
-        external_reference_id = parts[1] if len(parts) == 2 and any(c.isdigit() for c in parts[1]) else None
+        external_reference_id = columns.reference(line, rest[:selected_amount.description_end])
     selected_role = _resolve_tabular_column_role(
         line_text=line.text,
         rest_start=match.start("rest"),

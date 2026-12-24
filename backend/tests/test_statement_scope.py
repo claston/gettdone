@@ -95,3 +95,45 @@ def test_reference_comes_from_printed_cell_in_download(tmp_path):
         assert "PIX LOJA 42" in first and "<CHECKNUM>" not in first
         assert "<CHECKNUM>0007" in second
         assert [r["document_number"] for r in analysis["preview_transactions"]] == [None, "0007"]
+
+
+def test_trailing_type_keeps_an_opening_phrase_in_the_memo():
+    result = read(("Date Description Type Amount", "2025-04-02 Saldo anterior ajustado DEBIT 5.00",
+                   "2025-04-03 Transfer CREDIT 7.00"))
+    assert [r.amount for r in result.transactions] == [-5, 7]
+
+
+def test_untyped_total_is_not_a_posting_but_a_typed_total_is():
+    page = ("Bank Statement", "Date              Type              Description            Amount",
+            "2025-04-01        CREDIT            Total credits          5.00",
+            "2025-04-02                          Total credits          5.00")
+    assert [r.amount for r in read(page).transactions] == [5]
+
+
+def test_no_inferred_bank_from_the_resumption_heading_or_portfolio_issuer():
+    first = ("Extrato de conta corrente", "Agência 0010 Conta 90001-1", "02/04/2025", "PIX ALFA", "25,00")
+    end = ("Movimentações em conta corrente", "03/04/2025", "TED EFETIVADA", "+35,00")
+    for pages, code in [((first, (*FUND, *end)), None),
+                        ((("Banco do Brasil", *FUND), ("Santander", *first, *end)), "033")]:
+        data = build_default_conversion_pipeline().run(filename="case.pdf", raw_bytes=native(*pages), analysis_id="mixed").analysis_data
+        assert data.bank_code == code
+        assert data.account_number == "90001-1"
+
+
+def test_long_amount_straddling_both_direction_columns_is_not_unambiguous():
+    header = f"{'Date Description':36}{'Credit':14}Debit"
+    aligned = f"{'2025-04-02 Entry':36}12,345.00"
+    assert read((header, aligned)).transactions[0].amount == 12345
+    with pytest.raises(PdfFinancialValidationError):
+        read((header, aligned, f"{'2025-04-03 Other':42}12,345.00"))
+
+
+def test_pending_scope_ends_at_the_next_posted_section():
+    page = (TYPE_HEADER, TYPED[0], "Pending transactions", TYPE_HEADER, TYPED[1],
+            "Transactions posted", TYPE_HEADER, TYPED[2])
+    assert [r.amount for r in read(page).transactions] == [21, 11]
+
+
+def test_vertical_cash_may_not_be_consumed_as_part_of_a_position_label():
+    with pytest.raises(PdfFinancialValidationError):
+        read((*BANK, HEADER, *CASH, *FUND, "05/04/2025", "PIX RECEBIDO SALDO ATUAL", "+15,20"))

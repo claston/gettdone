@@ -400,9 +400,10 @@ class ConversionPipeline:
         if parse_metrics and parse_metrics.get("balance_bounds_unavailable"):
             # Daily checkpoints inside a fragment are not statement boundaries.
             opening_balance = closing_balance = None
-        bank_name = parsed_document.bank_name or self.resolve_bank_name(
-            extension, layout_inference_name, extracted_text
-        )
+        # In a mixed statement the remaining layout can look like another
+        # institution. Keep issuer evidence, not a guess from the cash headings.
+        issuer_layout = None if parsed_document.cash_page_texts else layout_inference_name
+        bank_name = parsed_document.bank_name or self.resolve_bank_name(extension, issuer_layout, extracted_text)
         bank_branch, account_number = self.extract_bank_account_metadata(extracted_text)
         bank_branch = parsed_document.bank_branch or bank_branch
         account_number = parsed_document.account_number or account_number
