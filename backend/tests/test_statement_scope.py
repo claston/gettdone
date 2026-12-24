@@ -43,6 +43,19 @@ def test_repeated_positions_preserve_vertical_return(operation):
     assert [r.source_page for r in changed.canonical_transactions] == [1, 3]
 
 
+def test_same_page_account_resumption_does_not_extend_the_previous_memo():
+    first = ("Extrato de conta corrente", "02/04/2025", "PIX ALFA", "25,00")
+    position = ("Fundos de investimento", "Quantidade de cotas Valor da cota",
+                "01/04/2025", "POSIÇÃO DISPONÍVEL", "400,00")
+    last = ("03/04/2025", "DÉBITO AUTOMÁTICO", "-35,00")
+    control = read((*first, *last))
+    mixed = read((*first, *position, "Conta corrente", *last))
+    assert [(r.description, r.amount) for r in mixed.transactions] == [
+        (r.description, r.amount) for r in control.transactions
+    ]
+    assert [r.source_line for r in mixed.canonical_transactions] == [4, 13]
+
+
 def test_unknown_vertical_posting_in_portfolio_cannot_be_erased():
     with pytest.raises(PdfFinancialValidationError):
         read((*BANK, HEADER, *CASH, *FUND, "05/04/2025", "TRANSFERÊNCIA EFETIVADA", "+15,20"))

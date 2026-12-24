@@ -85,6 +85,12 @@ def cash_pages_outside_funds(pages: list[str]) -> list[str]:
                         output[page][line] = ""
                 for page, line, _ in section:
                     output[page][line] = ""
+                # A same-page resumption heading separates two blocks. Once
+                # the position is masked it must not become a memo suffix.
+                if (start and _ACCOUNT.fullmatch(text) and lines[start - 1][0] == lines[stop][0]
+                        and stop + 1 < len(lines) and is_date_only_row(lines[stop + 1][2])):
+                    page, line, _ = lines[stop]
+                    output[page][line] = ""
                 removed = True
             start = None
         if title and start is None:
