@@ -30,6 +30,7 @@ This document defines the default execution rules for the `gettdone` repository.
 1. Always update local `main` from `origin/main` before starting a new task.
 2. Always create a new branch for any code or documentation change.
 3. Branches should stay focused on one objective.
+4. Follow the [worktree lifecycle](docs/worktree-maintenance.md). Report worktrees created, removed or retained and why. Preserve open PRs and evidence. Only maintain another session's worktrees on explicit authorization.
 
 ## Development Rules
 
@@ -65,6 +66,8 @@ This document defines the default execution rules for the `gettdone` repository.
 ## Financial Extraction Product Vision
 
 For conversion, balances, financial validation, review, restoration or export, consult the [financial contracts map](docs/financial-contracts.md) on demand. Identify affected contracts and supplement automatic test selection by behavior when needed.
+
+For changes to movement selection, amounts, signs, balances, association or conservation, use the [H3 financial properties](docs/h3-finance.md). From `backend` with the project venv, run `python -m tests.h3_finance list --path <changed-file>` and `python -m tests.h3_finance quick`. Review relevant diagnostics separately and add `backend/tests/test_h3_finance.py` to the impacted selection. Keep the full suite.
 
 Free and PRO use the same conversion, financial validation, and review-warning rules. Do not introduce product-specific exceptions to these rules. A generic document review recommendation must not imply a concrete error in every transaction; retain specific warnings where there is evidence of a field-level problem.
 
