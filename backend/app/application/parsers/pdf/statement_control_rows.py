@@ -8,6 +8,8 @@ _OPENING = re.compile(r"^(?:(?:ATE\s+)?\d{2}/\d{2}/\d{4}\s+)?SALDO\s+(?:ANTERIOR
 
 def is_opening_control(row):
     transaction = getattr(row, "transaction", row)
+    if getattr(transaction, "confirmed_posting", False):
+        return False
     return bool(_OPENING.match(normalize_upper_text(transaction.description)))
 
 

@@ -16,10 +16,19 @@ from app.application.normalization.pdf_tabular_rules import SelectedTabularAmoun
 from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.models import _PdfLine
 
-_VALUE = re.compile(r"DATA (?:HISTORICO|DESCRICAO)(?: (DOCUMENTO|DOC\.?))? (VALOR SALDO|SALDO VALOR)")
-_CONTROL = re.compile(r"^(?:SALDO (?:FINAL|DO DIA|ATUAL|DISPONIVEL)|S\s*A\s*L\s*D\s*O)$")
+_BALANCE = r"SALDO(?: ATUAL| DISPONIVEL)?"
+_VALUE = re.compile(
+    rf"DATA (?:HISTORICO|DESCRICAO)(?: (DOCUMENTO|DOC\.?))? ((?:VALOR|MOVIMENTO) {_BALANCE}|{_BALANCE} (?:VALOR|MOVIMENTO))"
+)
+_TYPED = re.compile(
+    r"DATE (?:(?:TRANSACTION )?TYPE DESCRIPTION|DESCRIPTION (?:TRANSACTION )?TYPE) AMOUNT"
+    r"|DATA (?:TIPO (?:DESCRICAO|HISTORICO)|(?:DESCRICAO|HISTORICO) TIPO) VALOR"
+)
+_NEW_GRID = re.compile(r"(?:DATE|DATA) .*\b(?:AMOUNT|VALOR|MOVIMENTO|SALDO|CREDIT|DEBIT)\b.*")
+_CONTROL = re.compile(r"^(?:SALDO (?:FINAL|DO DIA|ATUAL|DISPONIVEL|TRANSPORTADO)|S\s*A\s*L\s*D\s*O)$")
 _DIRECTION = re.compile(r"(?:DATE DESCRIPTION (CREDIT DEBIT|DEBIT CREDIT)|DATA (?:HISTORICO|DESCRICAO) (CREDITO DEBITO|DEBITO CREDITO))")
 _SUMMARY = re.compile(r"(?:CURRENT|OPENING|AVAILABLE|BEGINNING|CLOSING|ENDING) BALANCE")
+_TRANSACTION_SECTION = re.compile(r"(PENDING|POSTED|COMPLETED) TRANSACTIONS|TRANSACTIONS (PENDING|POSTED|COMPLETED)")
 
 
 def ambiguous(page: int) -> PdfFinancialValidationError:
@@ -77,6 +86,40 @@ class StatementColumns:
     starts: tuple[int, ...]
     document: bool = False
     typed: bool = False
+    type_last: bool = False
+    type_anchors: tuple[int, ...] = ()
+    document_start: int | None = None
+
+    def reference(self, line: _PdfLine, prefix: str) -> str | None:
+        suffix = re.search(r"\S+$", prefix.rstrip())
+        if not suffix or not any(c.isdigit() for c in suffix[0]):
+            return None
+        if self.document_start is not None:
+            # A number in the narrative remains text even when Documento is empty.
+            offset = line.text.index(prefix) + suffix.start()
+            if abs(offset - self.document_start) <= 2 and prefix[:suffix.start()].endswith("  "):
+                return suffix[0]
+        elif re.fullmatch(r"0\d{5,}", suffix[0]):
+            # Compact statements can retain an explicit zero-padded document code.
+            return suffix[0]
+        return None
+
+    def _typed_direction(self, line: _PdfLine, prefix: str, token: AmountToken) -> str:
+        words = list(re.finditer(r"\S+", prefix))
+        if not words:
+            raise ambiguous(line.page_number)
+        kind = words[-1] if self.type_last else words[0]
+        if self.type_anchors and "  " in line.text:
+            anchor, description = self.type_anchors
+            offset = line.text.index(prefix) + kind.start()
+            if abs(offset - anchor) >= abs(offset - description):
+                # Only the description is filled. Its words have no sign authority.
+                if has_explicit_amount_sign(token.value):
+                    return "credit" if checked_value(token.value, line.page_number) >= 0 else "debit"
+                raise ambiguous(line.page_number)
+        if len(words) < 2:
+            raise ambiguous(line.page_number)
+        return direction_for_type(kind[0], line.page_number)
 
     def select(self, line: _PdfLine, rest: str, tokens: list[AmountToken]) -> SelectedTabularAmount:
         first = tokens[0]
@@ -89,10 +132,7 @@ class StatementColumns:
             raise ambiguous(line.page_number)
         if self.typed or "credit" in self.roles:
             if self.typed:
-                kind = rest[:first.start].split(maxsplit=1)
-                if len(kind) != 2:
-                    raise ambiguous(line.page_number)
-                direction = direction_for_type(kind[0], line.page_number)
+                direction = self._typed_direction(line, rest[:first.start], first)
             else:
                 direction = self.column(line, first)
                 if len(tokens) != 1 or not direction:
@@ -115,7 +155,10 @@ class StatementColumns:
         if "  " not in line.text[:start] or not self.starts:
             return None
         distances = [abs(position - start) for position in self.starts]
-        if distances[0] == distances[1]:
+        # A wide number shifted between the two directions may be right-aligned.
+        # Do not infer a sign if its leading edge and centre disagree.
+        crosses = (2 * start < sum(self.starts) <= 2 * start + len(token.value) - 1)
+        if distances[0] == distances[1] or ("credit" in self.roles and min(distances) and crosses):
             raise ambiguous(line.page_number)
         return self.roles[distances.index(min(distances))]
 
@@ -123,17 +166,23 @@ class StatementColumns:
 def statement_header(text: str) -> StatementColumns | None:
     normalized = normalize_upper_text(text)
     cleaned = re.sub(r" \(R\$\)", "", normalized)
-    if cleaned in {"DATE TYPE DESCRIPTION AMOUNT", "DATE TRANSACTION TYPE DESCRIPTION AMOUNT",
-                   "DATA TIPO DESCRICAO VALOR", "DATA TIPO HISTORICO VALOR"}:
-        return StatementColumns(("amount",), (), typed=True)
+    if _TYPED.fullmatch(cleaned):
+        kind = re.search(r"\b(?:transaction\s+type|type|tipo)\b", text, re.I)
+        memo = re.search(r"\b(?:description|descri[cç][aã]o|hist[oó]rico)\b", text, re.I)
+        if not kind or not memo:
+            return None
+        anchors = (kind.start(), memo.start()) if "  " in text else ()
+        return StatementColumns(("amount",), (), typed=True, type_last=kind.start() > memo.start(), type_anchors=anchors)
     if _DIRECTION.fullmatch(cleaned):
         roles = ("credit", "debit") if "CRED" in cleaned.split()[-2] else ("debit", "credit")
         starts = tuple(m.start() for m in re.finditer(r"\b(?:cr[eé]dito?|d[eé]bito?)\b", text, re.I))
         return StatementColumns(roles, starts if len(starts) == 2 and "  " in text else ())
     if match := _VALUE.fullmatch(cleaned):
-        roles = ("amount", "balance") if match[2].startswith("VALOR") else ("balance", "amount")
-        anchors = tuple(m.start() for m in re.finditer(r"\b(?:valor|saldo)\b", text, re.I))
-        return StatementColumns(roles, anchors if re.search(r"\s{2,}(?:valor|saldo)\b", text, re.I) else (), bool(match[1]))
+        roles = ("amount", "balance") if not match[2].startswith("SALDO") else ("balance", "amount")
+        anchors = tuple(m.start() for m in re.finditer(r"\b(?:valor|movimento|saldo)\b", text, re.I))
+        spaced = re.search(r"\s{2,}(?:valor|movimento|saldo)\b", text, re.I)
+        ref = re.search(r"\s{2,}(doc(?:umento)?\.?)\s{2,}", text, re.I)
+        return StatementColumns(roles, anchors if spaced else (), bool(match[1]), document_start=ref.start(1) if ref else None)
     return None
 
 
@@ -150,7 +199,7 @@ def native_column_spacing(raw: bytes, pages: list[str]) -> list[str]:
     """Use the layout view only if it preserves every physical line and word."""
     from app.application.parsers.pdf.text_extraction import read_layout_native_pdf_page_texts
 
-    if not any((header := statement_header(line)) and not header.typed and not header.starts
+    if not any((header := statement_header(line)) and not header.type_anchors and not header.starts
                for page in pages for line in page.splitlines() if line.lstrip().upper().startswith(("DATE ", "DATA "))):
         return pages
     try:
@@ -233,6 +282,7 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
     counts = set()
     bound = []
     columns = None
+    pending = False
     index = 0
     while index < len(lines):
         line = lines[index]
@@ -241,8 +291,16 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
             index += 1
             continue
         index += 1
+        heading = normalize_upper_text(line.text)
+        if section := _TRANSACTION_SECTION.fullmatch(heading):
+            pending = "PENDING" in section.groups()
+            continue
+        if columns and _NEW_GRID.fullmatch(heading):
+            raise ambiguous(line.page_number)
         match = match_tabular_date_prefix(line.text)
         if not match and not is_date_only_row(line.text.strip()):
+            continue
+        if pending:
             continue
         if columns is None:
             # A preceding dated ledger must not disappear behind a later header.
@@ -274,7 +332,13 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
         if not tokens:
             raise ambiguous(line.page_number)
         label = normalize_upper_text(rest[:tokens[0].start]).rstrip(":")
+        if columns.typed and columns.type_anchors and label in {"TOTAL CREDITS", "TOTAL DEBITS"}:
+            # A total in Description with a physically empty Type cell.
+            if abs(line.text.index(rest) - columns.type_anchors[1]) <= 2:
+                continue
         if _CONTROL.fullmatch(label) or _SUMMARY.fullmatch(label):
+            if len(tokens) != 1:
+                raise ambiguous(line.page_number)
             continue
         if not _opening(label):
             counts.add(len(tokens))
