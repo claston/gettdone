@@ -30,6 +30,7 @@ This document defines the default execution rules for the `gettdone` repository.
 1. Always update local `main` from `origin/main` before starting a new task.
 2. Always create a new branch for any code or documentation change.
 3. Branches should stay focused on one objective.
+4. Follow the [worktree lifecycle](docs/worktree-maintenance.md). Report worktrees created, removed or retained and why. Preserve open PRs and evidence. Only maintain another session's worktrees on explicit authorization.
 
 ## Development Rules
 
