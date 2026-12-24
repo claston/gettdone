@@ -7,6 +7,13 @@ from app.application.errors import InvalidFileContentError
 from app.application.models import CanonicalTransaction, NormalizedTransaction
 from app.application.normalization.pdf_amount_tokens import find_amount_tokens, parse_pdf_amount
 from app.application.normalization.pdf_row_date_rules import parse_row_date
+from app.application.parsers.pdf.statement_columns import (
+    ambiguous,
+    direction_for_type,
+    directional_value,
+    is_statement_control,
+    statement_header,
+)
 from app.application.source_regions import evidence_regions
 
 
@@ -58,21 +65,48 @@ def adapt_textract_extraction_to_transactions(extraction: RawDocumentExtraction)
 
 def _from_header_tables(extraction: RawDocumentExtraction) -> list[CanonicalTransaction]:
     rows: list[CanonicalTransaction] = []
+    recognized_page = None
     for page in extraction.pages:
         for table in page.tables:
             if len(table.rows) < 2:
                 continue
             header = [cell.text for cell in table.rows[0]]
+            columns = statement_header(" ".join(header))
+            if columns:
+                recognized_page = page.page_number
+                if len(header) != 4 + int(columns.document):
+                    raise ambiguous(page.page_number)
             mapping = _resolve_header_mapping(header)
             if mapping is None:
                 continue
             for row_index, row in enumerate(table.rows[1:], start=2):
+                if columns and len(row) != len(header):
+                    raise ambiguous(page.page_number)
                 date_raw = row[mapping["date"] - 1].text.strip()
                 description = row[mapping["description"] - 1].text.strip()
-                if not date_raw or not description:
+                if columns and is_statement_control(description) and not _optional_cell(row, mapping, "type"):
                     continue
-                amount = _resolve_amount_from_row(row, mapping)
+                if not date_raw or not description:
+                    if columns and any(cell.text.strip() for cell in row):
+                        raise ambiguous(page.page_number)
+                    continue
+                if columns and columns.typed:
+                    kind = row[mapping["type"] - 1].text.strip()
+                    direction = direction_for_type(kind, page.page_number)
+                    description = f"{kind} {description}"
+                    amount = directional_value(row[mapping["amount"] - 1].text, direction, page.page_number)
+                elif columns and "credit" in columns.roles:
+                    fields = [(role, _optional_cell(row, mapping, role)) for role in columns.roles]
+                    present = [(role, raw) for role, raw in fields if raw]
+                    if len(present) != 1:
+                        raise ambiguous(page.page_number)
+                    direction, raw = present[0]
+                    amount = directional_value(raw, direction, page.page_number)
+                else:
+                    amount = _resolve_amount_from_row(row, mapping)
                 if amount is None:
+                    if columns:
+                        raise ambiguous(page.page_number)
                     continue
                 rows.append(
                     CanonicalTransaction(
@@ -90,6 +124,9 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> list[CanonicalTran
                         source_regions=evidence_regions(page.page_number, row, words=page.words),
                     )
                 )
+    if recognized_page is not None and not rows:
+        # An empty ledger cannot be reopened by the unlabeled-row fallback.
+        raise ambiguous(recognized_page)
     return rows
 
 
@@ -165,6 +202,11 @@ def _from_line_windows(extraction: RawDocumentExtraction) -> list[CanonicalTrans
 
 def _resolve_header_mapping(header: list[str]) -> dict[str, int] | None:
     normalized = [_normalize_header(value) for value in header]
+    columns = statement_header(" ".join(header))
+    if columns and columns.typed and len(header) == 4:
+        return {"date": 1, "type": 2, "description": 3, "amount": 4}
+    if columns and "credit" in columns.roles and len(header) == 4:
+        return {"date": 1, "description": 2, columns.roles[0]: 3, columns.roles[1]: 4}
 
     def _find(*needles: str) -> int | None:
         for index, value in enumerate(normalized, start=1):

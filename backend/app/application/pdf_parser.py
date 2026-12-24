@@ -124,7 +124,6 @@ from app.application.parsers.pdf.layout_specific.unicred import (
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
 from app.application.parsers.pdf.layout_specific.xp_empresas import XP_LAYOUT, XP_PARSER
 from app.application.parsers.pdf.models import PdfParseResult, _ParsedTransaction, _PdfLine, _TabularColumnPositions
-from app.application.parsers.pdf.statement_columns import StatementColumns, ambiguous, bind_statement_columns
 from app.application.parsers.pdf.multiline_transaction_assembler import parse_multiline_transaction_rows
 from app.application.parsers.pdf.native_accounts_payable import PARSER as ACCOUNTS_PAYABLE_PARSER
 from app.application.parsers.pdf.native_cash_columns import parse_native_cash_columns
@@ -134,6 +133,7 @@ from app.application.parsers.pdf.native_unicred_grid import UNICRED_NATIVE_COLUM
 from app.application.parsers.pdf.ocr_numeric_separator_recovery import parse_with_ocr_separator_recovery
 from app.application.parsers.pdf.ocr_statement_controls import parse_controlled_ocr
 from app.application.parsers.pdf.page_footers import page_footer_indexes
+from app.application.parsers.pdf.statement_columns import StatementColumns, ambiguous, bind_statement_columns, native_column_spacing
 from app.application.parsers.pdf.verified_statements import identify_verified_statement, parse_verified_statement
 from app.application.pdf_document_segmentation import segment_pdf_pages
 from app.application.pdf_layout_inference import PdfLayoutInference, infer_pdf_layout
@@ -742,7 +742,7 @@ def _parse_pdf_transactions_strict(
                 from app.application.parsers.pdf.native_table_source import read_native_table_source
                 context = replace(context, source_extraction=read_native_table_source(raw_bytes))
         primary_result = _parse_pdf_transactions_from_page_texts(
-            page_texts, context=context,
+            native_column_spacing(raw_bytes, page_texts) if using_native_text else page_texts, context=context,
         )
     except InvalidFileContentError as native_parse_error:
         if isinstance(
@@ -1079,6 +1079,8 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
 
 def _parse_textract_tables(extraction, gateway_metrics) -> PdfParseResult:
     from app.application.ocr_cash_statement import maybe_parse_shared_cash
+    from app.application.parsers.pdf.fund_sections import cash_pages_outside_funds
+    from app.application.parsers.pdf.statement_columns import has_statement_columns
 
     shared = maybe_parse_shared_cash(extraction)
     if shared is not None:
@@ -1090,6 +1092,12 @@ def _parse_textract_tables(extraction, gateway_metrics) -> PdfParseResult:
     if blocks:
         results = [_parse_textract_tables(slice_extraction(extraction, block), gateway_metrics) for block in blocks]
         return combine_statement_results(results, blocks, pages, original_extraction=extraction)
+    scoped = cash_pages_outside_funds(pages)
+    if scoped is not pages or (not any(page.tables for page in extraction.pages)
+                               and has_statement_columns(_flatten_statement_lines(list(pages)))):
+        # The line window fallback has no column semantics. A recognized
+        # ledger must keep its header, including after a table OCR request.
+        return _parse_pdf_transactions_from_page_texts(list(scoped), context=LayoutSpecificParseContext(source_extraction=extraction))
     adapted = adapt_textract_extraction_to_transactions(extraction)
     inferred_layout = infer_pdf_layout(adapted.extracted_text)
     canonical_transactions = adapted.canonical_transactions
@@ -2272,10 +2280,11 @@ def _build_pdf_parse_result(
         # An opening imported by a legacy reader can cover cash plus investments.
         # Only independently established checkpoints may validate the cash ledger.
         parsed_rows = [row for index, row in enumerate(parsed_rows) if index not in excluded]
-    parsed_rows = _reconcile_descending_implicit_signs_from_running_balance(
-        parsed_rows,
-        layout_name=layout.layout_name,
-    )
+    if parser_selection_reason != "printed_statement_columns":
+        parsed_rows = _reconcile_descending_implicit_signs_from_running_balance(
+            parsed_rows,
+            layout_name=layout.layout_name,
+        )
     canonical_transactions = build_canonical_transactions(
         parsed_rows,
         bank_name=layout_profile.bank if layout_profile is not None else None,
@@ -2296,9 +2305,15 @@ def _build_pdf_parse_result(
         parsed_rows = [parsed_rows[index] for index in running_balance_order]
         canonical_transactions = [canonical_transactions[index] for index in running_balance_order]
     transactions = [item.transaction for item in parsed_rows]
+    column_order = None
+    if parser_selection_reason == "printed_statement_columns" and transactions:
+        dates = [row.date for row in transactions]
+        if dates[0] != dates[-1] and dates == sorted(dates, reverse=dates[0] > dates[-1]):
+            column_order = dates[0] > dates[-1]
     balance_checked_count, balance_failed_count = annotate_balance_consistency(
         canonical_transactions,
         balance_checkpoints=balance_checkpoints,
+        descending=column_order,
     ) if validate_running_balances else (0, 0)
     canonical_quality_metrics = build_canonical_quality_metrics(canonical_transactions)
     parse_metrics = build_pdf_parse_metrics(
@@ -2323,6 +2338,8 @@ def _build_pdf_parse_result(
         balance_consistency_failed=balance_failed_count,
         canonical_quality_metrics=canonical_quality_metrics,
     )
+    if column_order is not None:
+        parse_metrics["column_dates_descending"] = int(column_order)
     parse_metrics["multiline_candidates_count"] = multiline_candidates_count
     parse_metrics["multiline_transactions_count"] = multiline_transactions_count
     parse_metrics["multiline_decision"] = multiline_decision
@@ -3225,7 +3242,7 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
 
 def _bound_table_selection(page_texts, profile):
     lines = _flatten_statement_lines(page_texts, preserve_layout_spacing=True)
-    bound = bind_statement_columns(lines)
+    bound = bind_statement_columns(lines, single_value_profile=profile is not None)
     if not bound:
         return None
     year = _infer_default_statement_year_from_lines(lines)
@@ -3234,7 +3251,11 @@ def _bound_table_selection(page_texts, profile):
         row, _ = _classify_tabular_statement_line(
             line=line, inferred_year=year, tabular_profile=profile, columns=columns)
         if row is None:
-            raise ambiguous(line)
+            raise ambiguous(line.page_number)
+        if columns.typed or "credit" in columns.roles:
+            # The grid has separated summary controls and checked the
+            # direction field. S2 must not classify its memo a second time.
+            row.transaction.confirmed_posting = True
         rows.append(replace(row, source_line_refs=refs) if refs else row)
     # Do not let a guessed delta, or a competing reader with more rows,
     # replace amounts bound to printed columns.
@@ -3992,7 +4013,8 @@ def _classify_tabular_statement_line(
 
     external_reference_id = extract_document_reference(raw_description, layout_profile=tabular_profile)
     if columns and columns.document:
-        external_reference_id = raw_description.split()[-1]
+        parts = raw_description.rsplit(maxsplit=1)
+        external_reference_id = parts[1] if len(parts) == 2 and any(c.isdigit() for c in parts[1]) else None
     selected_role = _resolve_tabular_column_role(
         line_text=line.text,
         rest_start=match.start("rest"),

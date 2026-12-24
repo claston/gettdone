@@ -5,8 +5,10 @@ import pytest
 from pypdf import PdfReader, PdfWriter
 
 from app.application import pdf_parser
+from app.application.default_conversion_pipeline import build_default_conversion_pipeline
 from app.application.errors import PdfFinancialValidationError, UnsupportedDocumentContentError
 from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
+from tests.fixtures.positioned_cash_statements import positioned_pdf
 
 BANK = ("Santander", "Internet Banking Empresarial", "Agência 0199 Conta 123456")
 HEADER = "Data Histórico Valor Saldo"
@@ -138,6 +140,78 @@ def test_credit_debit_columns_override_memo_only_when_physically_identified(reve
 def test_no_type_contract_does_not_promote_an_english_word_in_free_text():
     result = read(("Account statement", "Date Description Amount", "2025-04-02 CREDIT Pagamento -17.50"))
     assert facts(result) == [("2025-04-02", "CREDIT Pagamento", -17.5)]
+
+
+def test_direction_columns_preserve_physical_padding_in_native_text_objects():
+    cells = [(45, 732, "Date"), (127, 732, "Description"), (340, 732, "Credit"), (430, 732, "Debit"),
+             (45, 710, "2025-04-02"), (127, 710, "Pagamento"), (342, 710, "21.50"),
+             (45, 690, "2025-04-03"), (127, 690, "Estorno"), (428, 690, "19.90")]
+    result = pdf_parser.parse_pdf_transactions(positioned_pdf([cells]))
+    assert facts(result) == [("2025-04-02", "Pagamento", 21.5), ("2025-04-03", "Estorno", -19.9)]
+
+
+def test_summary_and_typed_cells_can_be_separate_text_objects():
+    page = ("Account statement", "2025-04-01", "Current balance", "131.25", "Date", "Type", "Description",
+            "Amount", "2025-04-02", "CREDIT", "Pagamento Lume", "21.00", *TYPED[1:2])
+    assert facts(read(page)) == [("2025-04-02", "CREDIT Pagamento Lume", 21),
+                                  ("2025-04-03", "DEBIT Estorno de crédito", -5)]
+
+
+def test_no_dated_movement_may_disappear_in_a_following_section():
+    with pytest.raises(PdfFinancialValidationError):
+        read((*BANK, HEADER, CASH[0], "03/04/2025 REMESSA", CASH[2]))
+
+
+def test_investment_position_cannot_supply_a_balance_for_a_later_cash_grid():
+    result = read((*FUND, "Extrato de conta corrente", HEADER, *CASH))
+    assert facts(result) == BOOK
+    assert result.canonical_transactions[0].source_line == len(FUND) + 3
+
+
+def test_a_typed_posting_cannot_be_reclassified_by_an_opening_phrase_in_its_memo():
+    raw = native((TYPE_HEADER, "2025-04-02 CREDIT Ajuste de saldo anterior 45.00", TYPED[1]))
+    data = build_default_conversion_pipeline().run(filename="case.pdf", raw_bytes=raw, analysis_id="an_typed").analysis_data
+    assert [r.amount for r in data.preview_transactions] == [45, -5]
+    assert data.opening_balance is data.closing_balance is None
+
+
+def test_lone_position_in_real_native_columns_does_not_supply_a_posting():
+    cells = [(30, 750, "Data"), (120, 750, "Histórico"), (340, 750, "Valor"), (435, 750, "Saldo"),
+             (30, 710, "02/04/2025"), (120, 710, "REMESSA"), (437, 710, "20,10"),
+             (30, 680, "03/04/2025"), (120, 680, "PIX"), (340, 680, "+9,00"), (434, 680, "29,10")]
+    with pytest.raises(PdfFinancialValidationError):
+        pdf_parser.parse_pdf_transactions(positioned_pdf([cells]))
+
+
+def test_fund_table_has_its_own_value_header_and_may_not_reopen_the_bank_grid():
+    page = ("Banco do Brasil", "Extrato de fundos de investimento",
+            "Data Histórico Valor IR IOF Quantidade cotas Valor cota Saldo cotas",
+            "01/04/2025 POSIÇÃO DISPONÍVEL 412,39", "02/04/2025 RENDIMENTO ACUMULADO 9,87")
+    with pytest.raises(UnsupportedDocumentContentError, match="investimentos"):
+        read(page)
+
+
+def test_reversing_whole_dates_preserves_the_period_closing_with_sparse_positions():
+    for prefix in (BANK, ("Extrato de conta corrente",)):
+        raw = native((*prefix, HEADER, *reversed(CASH)))
+        data = build_default_conversion_pipeline().run(filename="case.pdf", raw_bytes=raw, analysis_id="an_rev").analysis_data
+        assert data.closing_balance == 0
+        assert [r.amount for r in data.preview_transactions] == [19.32, -10.2, 24.8]
+        assert data.pdf_processing_metrics["balance_consistency_failed"] == 0
+
+
+def test_coincidence_does_not_authorize_a_delta_in_a_uniform_generic_table():
+    page = ("Extrato de conta corrente", HEADER, "02/04/2025 BASE 7,00 7,00", "03/04/2025 OUTRO 8,00 8,00")
+    assert [r.amount for r in read(page).transactions] == [7, 8]
+
+
+def test_currency_prefix_cannot_hide_an_explicit_sign():
+    assert facts(read((*BANK, HEADER, "02/04/2025 SAQUE R$ +7,70 5,34"))) == [("2025-04-02", "SAQUE", 7.7)]
+
+
+def test_uncertain_short_reference_may_not_supply_thousands_or_an_invented_document():
+    with pytest.raises(PdfFinancialValidationError):
+        read((*BANK, "Data Histórico Documento Valor Saldo", "02/04/2025 PIX 021 456,00 0,00"))
 
 
 @pytest.mark.parametrize("rotation", [0, 90, 180, 270])

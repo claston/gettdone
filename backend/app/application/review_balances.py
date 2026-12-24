@@ -127,7 +127,8 @@ def _source(content, rows, part):
             bounds[kind] = float(control["amount"])
     return {
         "signature": movement_signature(rows),
-        "descending": (rows[0].date > rows[-1].date or
+        "descending": (bool(metrics["column_dates_descending"]) if "column_dates_descending" in metrics else
+                       rows[0].date > rows[-1].date or
                        resolve_descending_running_balance(rows, layout_name=content.get("layout_inference_name"))),
         **bounds,
         "check": content.get("statement_balance_check"),

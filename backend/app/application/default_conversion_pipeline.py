@@ -326,6 +326,7 @@ def _build_pdf_processing_metrics(
         "multiline_conflict_count": int(parse_metrics.get("multiline_conflict_count", 0)),
         "selected_parser": str(parse_metrics.get("selected_parser", "unknown")),
         "parser_selection_reason": str(parse_metrics.get("parser_selection_reason", "")),
+        **({"column_dates_descending": parse_metrics["column_dates_descending"]} if "column_dates_descending" in parse_metrics else {}),
         "extraction_provider": str(parse_metrics.get("extraction_provider", "")),
         "textract_used": int(parse_metrics.get("textract_used", 0)),
         "textract_enabled": int(parse_metrics.get("textract_enabled", 0)),

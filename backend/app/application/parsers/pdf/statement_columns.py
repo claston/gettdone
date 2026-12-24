@@ -2,31 +2,60 @@
 import re
 from dataclasses import dataclass, replace
 
-from app.application.errors import PdfFinancialValidationError
+from app.application.errors import InvalidFileContentError, PdfFinancialValidationError
 from app.application.normalization.pdf_amount_tokens import (
     AmountToken,
     find_amount_tokens,
     has_explicit_amount_sign,
-    parse_amount_token,
+    is_amount_like,
+    parse_pdf_amount,
 )
-from app.application.normalization.pdf_columnar_rules import apply_type_sign_hint, is_transaction_type_hint
+from app.application.normalization.pdf_columnar_rules import CREDIT_TYPE_HINTS, DEBIT_TYPE_HINTS
 from app.application.normalization.pdf_row_match_rules import is_amount_only_row, is_date_only_row, match_tabular_date_prefix
 from app.application.normalization.pdf_tabular_rules import SelectedTabularAmount
 from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.models import _PdfLine
 
 _VALUE = re.compile(r"DATA (?:HISTORICO|DESCRICAO)(?: (DOCUMENTO|DOC\.?))? (VALOR SALDO|SALDO VALOR)")
-_CONTROL = re.compile(r"^(?:SALDO (?:ANTERIOR|INICIAL|FINAL|DO DIA|ATUAL|DISPONIVEL)|S A L D O|SALDO)$")
+_CONTROL = re.compile(r"^(?:SALDO (?:FINAL|DO DIA|ATUAL|DISPONIVEL)|S\s*A\s*L\s*D\s*O)$")
 _DIRECTION = re.compile(r"(?:DATE DESCRIPTION (CREDIT DEBIT|DEBIT CREDIT)|DATA (?:HISTORICO|DESCRICAO) (CREDITO DEBITO|DEBITO CREDITO))")
 _SUMMARY = re.compile(r"(?:CURRENT|OPENING|AVAILABLE|BEGINNING|CLOSING|ENDING) BALANCE")
 
 
-def ambiguous(line: _PdfLine) -> PdfFinancialValidationError:
+def ambiguous(page: int) -> PdfFinancialValidationError:
     return PdfFinancialValidationError(
-        f"Não foi possível distinguir o valor ou o sinal de uma movimentação na página {line.page_number}. "
+        f"Não foi possível distinguir o valor ou o sinal de uma movimentação na página {page}. "
         "Para evitar valores incorretos, a conversão foi interrompida. "
         "Confira as colunas do extrato ou use o OFX da instituição."
     )
+
+
+def direction_for_type(kind: str, page: int) -> str:
+    label = normalize_upper_text(kind)
+    if label in CREDIT_TYPE_HINTS:
+        return "credit"
+    if label in DEBIT_TYPE_HINTS:
+        return "debit"
+    raise ambiguous(page)
+
+
+def directional_value(raw: str, direction: str, page: int) -> float:
+    """A sign can corroborate a structured field, never silently contradict it."""
+    if not is_amount_like(raw):
+        raise ambiguous(page)
+    value = parse_pdf_amount(raw)
+    signed = re.sub(r"^(?:US|R)\$\s*", "", raw.strip(), flags=re.I)
+    if has_explicit_amount_sign(signed) and value and (value > 0) != (direction == "credit"):
+        raise ambiguous(page)
+    return abs(value) if direction == "credit" else -abs(value)
+
+
+def _signed_token(token: AmountToken) -> AmountToken:
+    # A sign after a currency prefix is not at the start of the raw cell.
+    bare = re.sub(r"^(?:US|R)\$\s*", "", token.value, flags=re.I)
+    if bare != token.value and has_explicit_amount_sign(bare):
+        return replace(token, role_hint="debit" if parse_pdf_amount(bare) < 0 else "credit")
+    return token
 
 
 @dataclass(frozen=True)
@@ -38,44 +67,45 @@ class StatementColumns:
 
     def select(self, line: _PdfLine, rest: str, tokens: list[AmountToken]) -> SelectedTabularAmount:
         first = tokens[0]
+        if self.document and re.match(r"^\d{1,3}\s+\d{3}[,.]", first.value):
+            # The first group could be a short document number.
+            raise ambiguous(line.page_number)
         if rest[tokens[-1].end:].strip() or len(tokens) > len(self.roles):
-            raise ambiguous(line)
+            raise ambiguous(line.page_number)
         if self.typed or "credit" in self.roles:
             if self.typed:
                 kind = rest[:first.start].split(maxsplit=1)
-                if len(kind) != 2 or not is_transaction_type_hint(kind[0]):
-                    raise ambiguous(line)
-                direction = "credit" if apply_type_sign_hint(1, kind[0]) > 0 else "debit"
+                if len(kind) != 2:
+                    raise ambiguous(line.page_number)
+                direction = direction_for_type(kind[0], line.page_number)
             else:
                 direction = self.column(line, first)
                 if len(tokens) != 1 or not direction:
-                    raise ambiguous(line)
-            value = parse_amount_token(first)
-            if has_explicit_amount_sign(first.value) and value and (value > 0) != (direction == "credit"):
-                raise ambiguous(line)
+                    raise ambiguous(line.page_number)
+            directional_value(first.value, direction, line.page_number)
             return SelectedTabularAmount(first, direction, first.start)
         if len(tokens) == 1:
             # A compact text stream has no coordinates. In a spaced grid a
             # lone observation aligned under Saldo cannot be used as cash.
-            if self.starts and self.column(line, first) == "balance":
-                raise ambiguous(line)
-            return SelectedTabularAmount(first, "amount", first.start)
+            if self.starts and self.column(line, first) == "balance" and not _opening(rest[:first.start]):
+                raise ambiguous(line.page_number)
+            return SelectedTabularAmount(_signed_token(first), "amount", first.start)
         if rest[first.end:tokens[1].start].strip():
-            raise ambiguous(line)
+            raise ambiguous(line.page_number)
         amount, balance = tokens if self.roles[0] == "amount" else reversed(tokens)
-        return SelectedTabularAmount(amount, "amount", first.start, balance)
+        return SelectedTabularAmount(_signed_token(amount), "amount", first.start, balance)
 
     def column(self, line: _PdfLine, token: AmountToken) -> str | None:
-        start = line.text.find(token.value, len(line.text) - len(line.text.lstrip()))
+        start = line.text.rfind(token.value)
         if "  " not in line.text[:start] or not self.starts:
             return None
         distances = [abs(position - start) for position in self.starts]
         if distances[0] == distances[1]:
-            raise ambiguous(line)
+            raise ambiguous(line.page_number)
         return self.roles[distances.index(min(distances))]
 
 
-def _header(text: str) -> StatementColumns | None:
+def statement_header(text: str) -> StatementColumns | None:
     normalized = normalize_upper_text(text)
     cleaned = re.sub(r" \(R\$\)", "", normalized)
     if cleaned in {"DATE TYPE DESCRIPTION AMOUNT", "DATE TRANSACTION TYPE DESCRIPTION AMOUNT",
@@ -92,12 +122,76 @@ def _header(text: str) -> StatementColumns | None:
     return None
 
 
-def bind_statement_columns(lines: list[_PdfLine]) -> list[tuple[_PdfLine, StatementColumns, tuple]]:
+def _opening(label: str) -> bool:
+    return normalize_upper_text(label).rstrip(":") in {"SALDO ANTERIOR", "SALDO INICIAL"}
+
+
+def is_statement_control(description: str) -> bool:
+    label = normalize_upper_text(description).rstrip(":")
+    return bool(_CONTROL.fullmatch(label) or _SUMMARY.fullmatch(label) or _opening(label))
+
+
+def native_column_spacing(raw: bytes, pages: list[str]) -> list[str]:
+    """Use the layout view only if it preserves every physical line and word."""
+    from app.application.parsers.pdf.text_extraction import read_layout_native_pdf_page_texts
+
+    if not any((header := statement_header(line)) and not header.typed and not header.starts
+               for page in pages for line in page.splitlines() if line.lstrip().upper().startswith(("DATE ", "DATA "))):
+        return pages
+    try:
+        layout = read_layout_native_pdf_page_texts(raw)
+    except InvalidFileContentError:
+        return pages
+    if len(layout) != len(pages):
+        return pages
+    aligned = []
+    for plain, positioned in zip(pages, layout, strict=True):
+        lines = plain.splitlines()
+        indexes = [i for i, line in enumerate(lines) if line.strip()]
+        padded = [line for line in positioned.splitlines() if line.strip()]
+        if len(indexes) != len(padded):
+            return pages
+        for i, candidate in zip(indexes, padded, strict=True):
+            if lines[i].split() != candidate.split():
+                return pages
+            lines[i] = candidate
+        aligned.append("\n".join(lines))
+    return aligned
+
+
+def _headers(lines: list[_PdfLine]):
+    for index, line in enumerate(lines):
+        text = line.text.strip()
+        if not text.upper().startswith(("DATA", "DATE")):
+            continue
+        if header := statement_header(line.text):
+            yield index, header
+        elif text.upper() in {"DATA", "DATE"}:
+            # Separate text objects. Only join fields on the same page.
+            for cell in lines[index + 1:index + 6]:
+                if cell.page_number != line.page_number:
+                    break
+                text += " " + cell.text.strip()
+                if header := statement_header(text):
+                    # The ordinary stacked Valor / Saldo layout belongs to
+                    # the grouped reader, including its detached controls.
+                    if header.typed or header.roles != ("amount", "balance"):
+                        yield index, header
+                    break
+
+
+def has_statement_columns(lines: list[_PdfLine]) -> bool:
+    return next(_headers(lines), None) is not None
+
+
+def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool) -> list[tuple[_PdfLine, StatementColumns, tuple]]:
     """Keep physical anchors across repeats. Never join two dates or cross a page."""
-    headers = {i: header for i, line in enumerate(lines) if (header := _header(line.text))}
+    headers = dict(_headers(lines))
     if not headers:
         return []
-    has_direction = any(h.typed or "credit" in h.roles for h in headers.values())
+    requires_binding = single_value_profile or any(
+        h.typed or h.roles != ("amount", "balance") or h.document or h.starts for h in headers.values())
+    counts = set()
     bound = []
     columns = None
     index = 0
@@ -111,37 +205,46 @@ def bind_statement_columns(lines: list[_PdfLine]) -> list[tuple[_PdfLine, Statem
         match = match_tabular_date_prefix(line.text)
         if not match and not is_date_only_row(line.text.strip()):
             continue
-        if has_direction and match:
-            rest = match["rest"]
-            tokens = find_amount_tokens(rest)
-            if len(tokens) == 1 and _SUMMARY.fullmatch(normalize_upper_text(rest[:tokens[0].start]).rstrip(":")):
-                continue
         if columns is None:
             # A preceding dated ledger must not disappear behind a later header.
-            if match and find_amount_tokens(match["rest"]):
-                return []
+            if match and (tokens := find_amount_tokens(match["rest"])):
+                label = normalize_upper_text(match["rest"][:tokens[0].start]).rstrip(":")
+                if not (_SUMMARY.fullmatch(label) or _opening(label)):
+                    raise ambiguous(line.page_number)
             continue
         fragments = [line]
+        seen_amount = bool(match and find_amount_tokens(match["rest"]))
         while index < len(lines) and index not in headers:
             following = lines[index]
             if following.page_number != line.page_number:
                 break
-            if not is_amount_only_row(following.text.strip()):
-                if (match or is_date_only_row(following.text.strip()) or match_tabular_date_prefix(following.text)):
-                    break
+            if is_date_only_row(following.text.strip()) or match_tabular_date_prefix(following.text):
+                break
+            if seen_amount and not is_amount_only_row(following.text.strip()):
+                break
             fragments.append(following)
             index += 1
-            line = replace(line, text=line.text + " " + following.text.strip())
+            seen_amount |= bool(find_amount_tokens(following.text))
+        if len(fragments) > 1:
+            line = replace(line, text=" ".join(f.text.strip() for f in fragments))
             match = match_tabular_date_prefix(line.text)
         if not match:
-            continue
+            raise ambiguous(line.page_number)
         rest = match["rest"].strip()
         tokens = find_amount_tokens(rest)
         if not tokens:
-            raise ambiguous(line)
+            raise ambiguous(line.page_number)
         label = normalize_upper_text(rest[:tokens[0].start]).rstrip(":")
-        if _CONTROL.fullmatch(label) and label not in {"SALDO ANTERIOR", "SALDO INICIAL"}:
+        if _CONTROL.fullmatch(label) or _SUMMARY.fullmatch(label):
             continue
+        if not _opening(label):
+            counts.add(len(tokens))
+            requires_binding |= (len(tokens) > 2 or len(fragments) > 1
+                                 or (len(tokens) == 2 and not has_explicit_amount_sign(tokens[0].value)))
         refs = tuple((f.page_number, f.line_number) for f in fragments) if len(fragments) > 1 else ()
         bound.append((line, columns, refs))
-    return bound
+    if not bound and requires_binding:
+        raise ambiguous(lines[next(iter(headers))].page_number)
+    # Uniform signed rows already have an unambiguous reader, including
+    # its detached controls. Override only for a competing binding.
+    return bound if requires_binding or len(counts) > 1 else []
