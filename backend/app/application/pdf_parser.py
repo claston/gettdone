@@ -124,6 +124,7 @@ from app.application.parsers.pdf.layout_specific.unicred import (
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
 from app.application.parsers.pdf.layout_specific.xp_empresas import XP_LAYOUT, XP_PARSER
 from app.application.parsers.pdf.models import PdfParseResult, _ParsedTransaction, _PdfLine, _TabularColumnPositions
+from app.application.parsers.pdf.statement_columns import StatementColumns, ambiguous, bind_statement_columns
 from app.application.parsers.pdf.multiline_transaction_assembler import parse_multiline_transaction_rows
 from app.application.parsers.pdf.native_accounts_payable import PARSER as ACCOUNTS_PAYABLE_PARSER
 from app.application.parsers.pdf.native_cash_columns import parse_native_cash_columns
@@ -1757,6 +1758,9 @@ def _parse_statement_page_texts(
     lines = _scope_profile_transaction_lines(lines, layout_profile=layout_profile)
     specialized_selection = _parse_layout_specific_statement_rows(
         lines=lines, layout=layout, context=context or LayoutSpecificParseContext())
+    if specialized_selection is None and (
+            layout_profile is None or layout_profile.expected_column_order == ("date", "description", "amount")):
+        specialized_selection = _bound_table_selection(page_texts, layout_profile)
     if specialized_selection is not None:
         if layout.layout_name in WISE_CURRENCIES and not specialized_selection.rows:
             if context is None or not context.is_native_text:
@@ -1791,8 +1795,8 @@ def _parse_statement_page_texts(
             grouped_transactions_count=0,
             inline_candidates_count=0,
             inline_transactions_count=0,
-            tabular_candidates_count=0,
-            tabular_transactions_count=0,
+            tabular_candidates_count=len(specialized_rows) if specialized_selection.selected_parser == "tabular" else 0,
+            tabular_transactions_count=len(specialized_rows) if specialized_selection.selected_parser == "tabular" else 0,
             columnar_candidates_count=0,
             columnar_transactions_count=0,
             balance_checkpoints=specialized_balance_checkpoints,
@@ -3214,6 +3218,24 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
     return transactions, candidates
 
 
+def _bound_table_selection(page_texts, profile):
+    lines = _flatten_statement_lines(page_texts, preserve_layout_spacing=True)
+    bound = bind_statement_columns(lines)
+    if not bound:
+        return None
+    year = _infer_default_statement_year_from_lines(lines)
+    rows = []
+    for line, columns, refs in bound:
+        row, _ = _classify_tabular_statement_line(
+            line=line, inferred_year=year, tabular_profile=profile, columns=columns)
+        if row is None:
+            raise ambiguous(line)
+        rows.append(replace(row, source_line_refs=refs) if refs else row)
+    # Do not let a guessed delta, or a competing reader with more rows,
+    # replace amounts bound to printed columns.
+    return LayoutSpecificParseResult(rows, "tabular", "printed_statement_columns")
+
+
 def _parse_tabular_statement_rows(
     lines: list[_PdfLine], *, layout_profile: DeclarativeLayoutProfile | None = None
 ) -> tuple[list[_ParsedTransaction], int]:
@@ -3907,6 +3929,7 @@ def _classify_tabular_statement_line(
     inferred_year: int | None,
     tabular_profile: DeclarativeLayoutProfile | None,
     column_positions: _TabularColumnPositions | None = None,
+    columns: StatementColumns | None = None,
 ) -> tuple[_ParsedTransaction | None, bool]:
     date_formats = profile_date_formats(tabular_profile)
     match = match_tabular_date_prefix(line.text, date_formats=date_formats)
@@ -3917,11 +3940,12 @@ def _classify_tabular_statement_line(
     if not rest:
         return None, False
 
-    amount_tokens = find_profile_tabular_amount_tokens(rest, tabular_profile)
+    amount_tokens = find_profile_tabular_amount_tokens(rest, None if columns else tabular_profile)
     if not amount_tokens:
         return None, False
 
-    selected_amount = select_tabular_amount_token(amount_tokens, layout_profile=tabular_profile)
+    selected_amount = (columns.select(line, rest, amount_tokens) if columns
+                       else select_tabular_amount_token(amount_tokens, layout_profile=tabular_profile))
     if selected_amount is None:
         return None, True
 
@@ -3930,6 +3954,11 @@ def _classify_tabular_statement_line(
     is_legacy_opening_balance = normalized_description.startswith("SALDO ANTERIOR") or normalized_description.startswith(
         "SALDO INICIAL"
     )
+    if columns and is_legacy_opening_balance:
+        return _build_tabular_opening_balance_row(
+            raw_date=match.group("date"), inferred_year=inferred_year, date_formats=date_formats,
+            raw_description=raw_description, selected_amount=selected_amount,
+            source_page=line.page_number, source_line=line.line_number), True
     if tabular_profile is not None and (
         is_legacy_opening_balance
         or is_profile_opening_balance_description(raw_description, tabular_profile)
@@ -3957,6 +3986,8 @@ def _classify_tabular_statement_line(
         return None, True
 
     external_reference_id = extract_document_reference(raw_description, layout_profile=tabular_profile)
+    if columns and columns.document:
+        external_reference_id = raw_description.split()[-1]
     selected_role = _resolve_tabular_column_role(
         line_text=line.text,
         rest_start=match.start("rest"),
@@ -3982,7 +4013,7 @@ def _classify_tabular_statement_line(
     )
     compact_amount = _extract_compact_cd_amount(raw_description)
     if (
-        compact_amount is not None
+        columns is None and compact_amount is not None
         and amount_details["running_balance"] is None
         and abs(amount_details["signed_amount"]) > 100
         and abs(compact_amount) <= 50
@@ -4721,6 +4752,8 @@ def _try_parse_native_layout_text(
 
 
 def _maybe_upgrade_native_parse_with_layout_text(*, raw_bytes: bytes, baseline_result: PdfParseResult) -> PdfParseResult:
+    if baseline_result.parse_metrics.get("parser_selection_reason") == "printed_statement_columns":
+        return baseline_result
     if baseline_result.parse_metrics.get("selected_parser") in {
         DIGITAL_CREDIT_CARD_PARSER, ACCOUNTS_PAYABLE_PARSER, BRADESCO_CARD_WEB_PARSER, BTG_SUMMARY_PARSER,
         XP_PARSER,
