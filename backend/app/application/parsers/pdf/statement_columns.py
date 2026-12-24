@@ -39,14 +39,18 @@ def direction_for_type(kind: str, page: int) -> str:
     raise ambiguous(page)
 
 
-def checked_value(raw: str, page: int) -> float:
-    if not is_amount_like(raw):
-        raise ambiguous(page)
+def check_cell_signs(raw: str, page: int) -> None:
     marks = raw.strip().upper().replace("\u2212", "-")
     positive = "+" in marks or marks.endswith("C")
     negative = "-" in marks or marks.startswith("(") or marks.endswith("D")
     if positive and negative:
         raise ambiguous(page)
+
+
+def checked_value(raw: str, page: int) -> float:
+    if not is_amount_like(raw):
+        raise ambiguous(page)
+    check_cell_signs(raw, page)
     return parse_pdf_amount(raw)
 
 
@@ -77,7 +81,7 @@ class StatementColumns:
     def select(self, line: _PdfLine, rest: str, tokens: list[AmountToken]) -> SelectedTabularAmount:
         first = tokens[0]
         for token in tokens:
-            checked_value(token.value, line.page_number)
+            check_cell_signs(token.value, line.page_number)
         if self.document and re.match(r"^\d{1,3}\s+\d{3}[,.]", first.value):
             # The first group could be a short document number.
             raise ambiguous(line.page_number)
@@ -216,9 +220,14 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
     headers = dict(_headers(lines))
     if not headers:
         return []
-    if (all(h.roles == ("amount", "balance") and not h.starts for h in headers.values())
-            and _only_signed_inline_movements(lines)):
-        return []
+    if all(h.roles == ("amount", "balance") and not h.starts for h in headers.values()):
+        # A compact repeated heading can sit between vertically stacked
+        # groups. Their trailing details belong to the grouped reader.
+        if not any(not is_date_only_row(line.text.strip()) and match_tabular_date_prefix(line.text)
+                   for line in lines):
+            return []
+        if _only_signed_inline_movements(lines):
+            return []
     requires_binding = single_value_profile or any(
         h.typed or h.roles != ("amount", "balance") or h.document or h.starts for h in headers.values())
     counts = set()

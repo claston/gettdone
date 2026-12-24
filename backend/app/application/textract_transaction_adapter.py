@@ -9,6 +9,7 @@ from app.application.normalization.pdf_amount_tokens import find_amount_tokens, 
 from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.parsers.pdf.statement_columns import (
     ambiguous,
+    check_cell_signs,
     checked_value,
     direction_for_type,
     directional_value,
@@ -107,11 +108,15 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[Canonic
                         raise ambiguous(page.page_number)
                     direction, raw = present[0]
                     amount = directional_value(raw, direction, page.page_number)
-                elif columns:
-                    amount = checked_value(row[mapping["amount"] - 1].text, page.page_number)
                 else:
+                    if columns:
+                        # The cell boundary is known. Keep the OCR reader's
+                        # numeric grammar, including its grouped separators.
+                        check_cell_signs(row[mapping["amount"] - 1].text, page.page_number)
                     amount = _resolve_amount_from_row(row, mapping)
                 if amount is None:
+                    if columns:
+                        raise ambiguous(page.page_number)
                     continue
                 if columns and (columns.typed or "credit" in columns.roles):
                     confirmed.add(len(rows))
