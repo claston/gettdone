@@ -8,6 +8,7 @@ from app.application.models import CanonicalTransaction, NormalizedTransaction
 from app.application.parsers.csv import parse_csv_transactions
 from app.application.parsers.ofx import parse_ofx_document, statement_metadata
 from app.application.parsers.ofx_statements import require_single_currency
+from app.application.parsers.pdf.statement_coverage import require_generic_statement_coverage
 from app.application.parsers.xlsx import parse_xlsx_transactions
 from app.application.pdf_parser import parse_pdf_transactions
 
@@ -112,6 +113,7 @@ class ParsingService:
                     raise
                 result = pdf_parser(document.raw_bytes, on_ocr_progress=on_ocr_progress)
 
+        require_generic_statement_coverage(result)
         return self._with_transaction_metadata(
             ParsedDocument(
                 file_type=document.file_type,

@@ -10,6 +10,8 @@ Complemento de [CF-01 a CF-06 e CF-11](financial-contracts.md) e da [conservaç�
 
 ## Propriedades e precondições
 
+Antes da publicação, a leitura genérica também é confrontada com evidências independentes da página. A conferência inclui uma data completa com valor assinado em extrato genérico de conta corrente e as duas colunas direcionais preenchidas ao lado de uma posição, com um lado zerado. Cada ocorrência exige uma contrapartida na mesma página, data e valor com sinal. Se faltarem ocorrências ou o leitor escolher a coluna zerada, a conversão é interrompida. Essa proteção não altera o texto de origem nem tenta completar a leitura por diferença.
+
 Os [testes de interpretação](../backend/tests/test_statement_monetary_roles.py) comparam cada ocorrência com um livro fictício. PF19 especializa a associação de origem e PF20 complementa a conservação com a cobertura antes da seleção. A ordem, os centavos, a multiplicidade e a disponibilidade dos positivos são observados separadamente da recomendação de revisão.
 
 | Propriedade | Transformação admissível e condição | Resultado exigido |

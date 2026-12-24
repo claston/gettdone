@@ -76,7 +76,14 @@ def test_statement_publication(tmp_path, pro, typed):
         assert check(amounts) == original
 
 
-@pytest.mark.parametrize("page", [("Banco do Brasil", *FUND), (TYPE_HEADER, *TYPED, "2025-04-05 CREDIT Alfa -20.00")])
+@pytest.mark.parametrize("page", [
+    ("Banco do Brasil", *FUND),
+    (TYPE_HEADER, *TYPED, "2025-04-05 CREDIT Alfa -20.00"),
+    ("Extrato de conta corrente", "Data Descrição Documento Crédito (R$) Débito (R$) Saldo (R$)",
+     "02/04/2025 PIX LUME 0782 24,80 0,00 35,00", "03/04/2025 TARIFA SOL 0783 0,00 10,20 24,80"),
+    ("Extrato de conta corrente", "2025-04-02 PIX LUME +R$ 24,80",
+     "03 ABR 2025 TARIFA SOL -R$ 10,20", "04 DE ABRIL DE 2025 ABONO +R$ 19,32"),
+])
 def test_unsafe_statement_has_no_download(tmp_path, page):
     raw = native(page)
     with public_client(tmp_path) as client:
@@ -87,3 +94,10 @@ def test_unsafe_statement_has_no_download(tmp_path, page):
     with worker_case(tmp_path, raw, expected_status="failed") as (_, job):
         assert not job.get("analysis_id")
     assert not list(tmp_path.rglob("converted.*"))
+
+
+def test_account_coverage_accepts_supported_rows_and_does_not_require_a_summary_as_cash():
+    raw = native(("Extrato de conta corrente", "2025-04-01 SALDO ANTERIOR +R$ 4,10",
+                  "03 ABR 2025 TARIFA SOL -R$ 10,20", "04 DE ABRIL DE 2025 ABONO +R$ 19,32"))
+    data = build_default_conversion_pipeline().run(filename="case.pdf", raw_bytes=raw, analysis_id="an_ok").analysis_data
+    assert [cents(r.amount) for r in data.preview_transactions] == [-1020, 1932]
