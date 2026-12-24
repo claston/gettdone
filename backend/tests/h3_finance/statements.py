@@ -6,6 +6,9 @@ PROPERTIES = {
     "retype": (5, 17),
     "empty_type": (5, 12),
     "pending_block": (1, 6),
+    "posted_again": (1, 6),
+    "short_type": (5, 17),
+    "unsigned_fee": (16, 17),
     "resume": (6, 18),
     "portfolio": (6, 18),
     "sparse": (5, 10, 16),
@@ -40,6 +43,23 @@ def statement(s):
             pages = (cash, end) if s.kind == "resume" else (cash,)
         elif s.variant == 2:
             pages = (cash + section, end) if s.kind == "resume" else (cash + section,)
+    elif s.kind == "posted_again":
+        head = ("Data", "Tipo", "Histórico", "Valor")
+        start = (*account, head, ("03/03/2025", "Crédito", "PIX ALFA", amount))
+        end = (head, ("04/03/2025", "Débito", "TARIFA BETA", amount))
+        expected = (Fact(day, n, "Crédito PIX ALFA"), Fact(later, -n, "Débito TARIFA BETA"))
+        if s.variant == 2:
+            start += ("Lançamentos futuros", "Nenhum lançamento futuro")
+            end = ("Movimentações em conta corrente", *end)
+        elif s.variant:
+            start += ("Lançamentos pendentes", head, ("03/03/2025", "Débito", "Compra", "8,00"))
+            end = ("Lançamentos efetivados", *end)
+        pages = (start, end)
+    elif s.kind == "short_type":
+        expected = (Fact(day, n, "PIX ALFA C"), Fact(later, -n, "PAGAMENTO CARTÃO CRÉDITO D"))
+        pages = ((*account, ("Data", "Histórico", "Tipo", "Valor"),
+                  ("03/03/2025", "PIX ALFA", "C", amount),
+                  ("04/03/2025", "PAGAMENTO CARTÃO CRÉDITO", "D", amount)),)
     elif s.kind in ("retype", "empty_type", "pending_block"):
         first = Fact(day, 2500, "CREDIT Transfer Alpha")
         debit = s.memo.startswith("Credit")
@@ -78,6 +98,10 @@ def statement(s):
             header = ("Data", "Histórico", "Valor", "Saldo")
             left = ("03/03/2025", first.memo, amount, balance)
             right = ("04/03/2025", second.memo, "-" + amount, "100,00")
+            if s.kind == "unsigned_fee":
+                header = (*header[:3], "Saldo disponível")
+                if s.variant:
+                    right = (*right[:2], amount, "100,00")
             if s.kind == "sparse" and s.variant:
                 header = ("Data", "Histórico", "Movimento", s.header)
                 left = (*left[:-1], "")

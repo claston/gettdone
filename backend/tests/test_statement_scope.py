@@ -147,6 +147,81 @@ def test_pending_scope_ends_at_the_next_posted_section():
     assert [r.amount for r in read(page).transactions] == [21, 11]
 
 
+@pytest.mark.parametrize("heading", ["Settled transactions", "Cleared transactions"])
+def test_posting_after_empty_pending_section(heading):
+    page = (TYPE_HEADER, TYPED[0], "Pending transactions", "None", heading, TYPE_HEADER, TYPED[2])
+    assert [r.amount for r in read(page).transactions] == [21, 11]
+
+
+def test_pending_continuation_requires_an_explicit_return_to_cash():
+    head = "Data Tipo Histórico Valor"
+    first = (head, "02/04/2025 Crédito PIX ALFA 21,00", "Lançamentos futuros",
+             head, "02/04/2025 Débito Agendamento 5,00")
+    continuation = (head, "03/04/2025 Débito Compra 9,00")
+    posted = (head, "04/04/2025 Débito Tarifa 7,00")
+    assert [r.amount for r in read(first, continuation).transactions] == [21]
+    for title in ("Movimentações realizadas", "Movimentações do período", "Lançamentos realizados",
+                  "Movimentações efetivadas", "Lançamentos em conta", "Transações efetivadas"):
+        result = read(first, (*continuation, title, *posted))
+        assert [(r.amount, r.source_page) for r in result.canonical_transactions] == [(21, 1), (-7, 2)]
+    for title in ("Conta corrente", "Extrato de conta corrente - Abril 2025", "Lançamentos em análise e efetivados"):
+        with pytest.raises(PdfFinancialValidationError):
+            read(first, (title, *posted))
+
+
+def test_short_type_across_column_changes_and_signed_amounts():
+    page = ("Data          Tipo       Histórico                   Valor",
+            "02/04/2025    C          LOJA D                      21,00 C",
+            "03/04/2025    D          LOJA C                      -5,00")
+    tail = ("Data          Histórico              Valor          Tipo",
+            "03/04/2025    SALDO ANTERIOR         16,00          C",
+            "04/04/2025    PIX RECEBIDO           7,00           D")
+    assert [r.amount for r in read(page, tail).transactions] == [21, -5, -7]
+    with pytest.raises(PdfFinancialValidationError):
+        read(page, (tail[0], tail[-1].replace("7,00", "+7,00")))
+
+
+@pytest.mark.parametrize("value", ["+7,00", "7,00 C", "R$ +7,00"])
+def test_short_debit_cannot_override_credit(value):
+    with pytest.raises(PdfFinancialValidationError):
+        read(("Data          Histórico             Tipo        Valor",
+              f"04/04/2025    PIX ALFA              D           {value}"))
+
+
+def test_isolated_letter_in_memo_cannot_supply_a_missing_type():
+    with pytest.raises(PdfFinancialValidationError):
+        read(("Data          Histórico             Tipo        Valor",
+              "04/04/2025    LOJA C                            7,00"))
+    rows = (("Data", "Histórico", "Tipo", "Valor"), ("01/04/2025", "PIX ALFA", "Crédito", "11,00"),
+            ("02/04/2025", "PIX RECEBIDO MERCADO CENTRAL  D", "", "7,00"))
+    with pytest.raises(PdfFinancialValidationError):
+        build_default_conversion_pipeline().run(filename="tipo.pdf", raw_bytes=render("pdf", (rows,)), analysis_id="tipo")
+
+
+def test_coverage_reserves_explicit_signs_before_matching_unsigned_repetitions():
+    result = read(("Data Histórico Valor Saldo disponível",
+                   "02/04/2025 TARIFA ALFA 7,00 93,00",
+                   "02/04/2025 PIX BETA +7,00 100,00",
+                   "02/04/2025 TARIFA ALFA 7,00 93,00"))
+    rows = result.canonical_transactions
+    assert [row.amount for row in rows] == [-7, 7, -7]
+    require_generic_statement_coverage(result)
+    for damaged in (rows[1:], rows[2:], [rows[0]] * 3, [rows[0], rows[1], rows[1]]):
+        with pytest.raises(PdfFinancialValidationError, match="confirmar todas"):
+            require_generic_statement_coverage(replace(result, canonical_transactions=damaged))
+
+
+def test_unsigned_receipt_cannot_be_published_as_a_payment():
+    page = ("Data Histórico Valor Saldo disponível", "01/04/2025 SALDO ANTERIOR 100,00",
+            "02/04/2025 PIX RECEBIDO PAGAMENTO CLIENTE 7,00 107,00", "03/04/2025 TARIFA -2,00 105,00")
+    with pytest.raises(PdfFinancialValidationError):
+        require_generic_statement_coverage(read(page))
+    explicit = (*page[:2], page[2].replace(" 7,00", " +7,00"), page[3])
+    result = read(explicit)
+    require_generic_statement_coverage(result)
+    assert [row.amount for row in result.transactions] == [7, -2]
+
+
 def test_vertical_cash_may_not_be_consumed_as_part_of_a_position_label():
     with pytest.raises(PdfFinancialValidationError):
         read((*BANK, HEADER, *CASH, *FUND, "05/04/2025", "PIX RECEBIDO SALDO ATUAL", "+15,20"))
