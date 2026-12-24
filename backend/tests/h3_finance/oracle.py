@@ -1,0 +1,123 @@
+"""References precede rendering. Never infer a posting from the reader's output."""
+
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass
+
+# The codes are stable. Origins, scope and preconditions are in docs/h3-finance.md.
+CATALOG = {
+    "PF01": "Efetivação financeira",
+    "PF02": "Venda e liquidação",
+    "PF03": "Estorno efetivado",
+    "PF04": "Neutralidade da apresentação",
+    "PF05": "Autoridade das colunas",
+    "PF06": "Fronteira de seção",
+    "PF07": "Isolamento de contas",
+    "PF08": "Titular e contraparte",
+    "PF09": "Associação de atributos",
+    "PF10": "Multiplicidade",
+    "PF11": "Autoridade da recomendação",
+    "PF12": "Ambiguidade material",
+    "PF13": "Conservação da interpretação até a prévia",
+    "PF14": "Disponibilidade de operações independentes",
+    "PF15": "Abertura não é recebimento",
+    "PF16": "Valor movimentado e saldo de linha",
+    "PF17": "Direção explícita prevalece sobre histórico",
+    "PF18": "Posição patrimonial não é fluxo",
+    "PF19": "Vínculo entre histórico, referência e valor",
+    "PF20": "Cobertura da origem até a prévia",
+}
+
+
+@dataclass(frozen=True)
+class Fact:
+    day: str
+    cents: int
+    memo: str
+    ref: str = ""
+    reversal: bool = False
+
+
+@dataclass(frozen=True)
+class Document:
+    # None requires suspension. An empty sequence requires zero postings.
+    expected: tuple[Fact, ...] | None
+    properties: frozenset[str]
+    rows: tuple
+    account: str | None = None
+    opening: int | None = None
+
+
+@dataclass(frozen=True)
+class Observation:
+    entries: tuple[Fact, ...] = ()
+    parsed: tuple[Fact, ...] = ()
+    account: str = ""
+    advice: str = ""
+    blocked: bool = False
+    opening: int | None = None
+
+
+@dataclass(frozen=True)
+class Verdict:
+    result: str
+    failed: frozenset[str]
+    unknown: frozenset[str]
+    observed: Observation
+
+    @property
+    def ok(self):
+        return not self.failed and not self.unknown and self.result in {"exact", "held", "justified", "excluded"}
+
+
+def signature(rows):
+    # Only allow typography changes in the memo. Keep order, duplicates and references.
+    def text(value):
+        letters = (c for c in unicodedata.normalize("NFD", value) if not unicodedata.combining(c))
+        return " ".join("".join(letters).upper().split())
+
+    return tuple((r.day, r.cents, r.ref, text(r.memo)) for r in rows)
+
+
+def judge(doc: Document, out: Observation, peer: Observation | None = None) -> Verdict:
+    want = doc.expected
+    actual = signature(out.entries)
+    if out.blocked and out.entries:
+        raise ValueError("inconsistent observation")
+    if want is None:
+        result = "held" if out.blocked else "unresolved"
+    elif not want:
+        result = "justified" if out.blocked else "extra" if actual else "excluded"
+    elif out.blocked:
+        result = "over_refusal"
+    elif actual != signature(want) or doc.account not in (None, out.account) or doc.opening not in (None, out.opening):
+        result = "divergence"
+    else:
+        result = "exact"
+
+    # Each scenario is a contract on the full ordered slice, not causal attribution.
+    failed, unknown = set(), set()
+    for code in doc.properties:
+        good = result in {"exact", "held", "justified", "excluded"}
+        if code == "PF03":
+            reversals = Counter(signature(r for r in want if r.reversal))
+            good = bool(reversals) and reversals <= Counter(actual)
+        elif code == "PF10":
+            good = Counter(row[:2] for row in signature(want)) == Counter(row[:2] for row in actual)
+        elif code == "PF13":
+            if not out.parsed:
+                unknown.add(code)
+                continue
+            good = signature(out.parsed) == actual
+        elif code == "PF04":
+            if peer is None:
+                unknown.add(code)
+                continue
+            good = good and (peer.blocked, peer.account, signature(peer.entries)) == (out.blocked, out.account, actual)
+        elif code == "PF11":
+            good = out.advice != "safe_to_export"
+        elif code == "PF20":
+            good = signature(out.parsed) == actual == signature(want)
+        if not good:
+            failed.add(code)
+    return Verdict(result, frozenset(failed), frozenset(unknown), out)

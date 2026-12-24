@@ -66,6 +66,8 @@ This document defines the default execution rules for the `gettdone` repository.
 
 For conversion, balances, financial validation, review, restoration or export, consult the [financial contracts map](docs/financial-contracts.md) on demand. Identify affected contracts and supplement automatic test selection by behavior when needed.
 
+For changes to movement selection, amounts, signs, balances, association or conservation, use the [H3 financial properties](docs/h3-finance.md). From `backend` with the project venv, run `python -m tests.h3_finance list --path <changed-file>` and `python -m tests.h3_finance quick`. Review relevant diagnostics separately and add `backend/tests/test_h3_finance.py` to the impacted selection. Keep the full suite.
+
 Free and PRO use the same conversion, financial validation, and review-warning rules. Do not introduce product-specific exceptions to these rules. A generic document review recommendation must not imply a concrete error in every transaction; retain specific warnings where there is evidence of a field-level problem.
 
 1. The product extracts financial transactions from documents, primarily bank statements but not exclusively. Supported financial reports must preserve their original financial meaning.

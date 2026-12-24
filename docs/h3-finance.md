@@ -1,0 +1,111 @@
+# H3 · Propriedades financeiras
+
+Use este roteiro junto ao [mapa de contratos](financial-contracts.md) para conferir uma alteração com fatos sintéticos. O H3 termina na prévia. Preserve as verificações de exportação, revisão, FITID V2, S2 e compatibilidade do percurso alterado.
+
+## Começar pela decisão financeira
+
+Para “corrija a seleção do valor de uma movimentação”, procure PF05, PF15, PF16 e PF17. Confira também PF09/PF19 para trocas entre linhas e PF13/PF20 para perdas entre etapas. Em PowerShell, comece na raiz com o ambiente do projeto já preparado.
+
+```powershell
+$py = (Resolve-Path backend/venv/Scripts/python.exe).Path
+Push-Location backend
+& $py -m tests.h3_finance list --path app/application/parsers/csv.py
+& $py -m tests.h3_finance quick --pf PF16
+& $py -m tests.h3_finance quick
+Pop-Location
+```
+
+O filtro por caminho inclui CSV e XLSX juntos, ou as três representações de PDF. Caminhos compartilhados ou desconhecidos mantêm todas as famílias. A seleção por PF usa a união dos casos daquela propriedade no nível solicitado. Uma seleção vazia encerra com erro. Confira efeitos indiretos e os outros formatos afetados.
+
+| Nível | Quando usar | Execução |
+| --- | --- | --- |
+| 1 · Desenvolvimento | Durante a alteração | `quick` executa os controles determinísticos e pares neutros. `preflight` pode ser executado sozinho. |
+| 2 · Impacto | Por instrução do agente | Use `list`, `--path` ou `--pf` e inclua o módulo no [runner de impacto](test-runtime.md). |
+| 3 · PR | Automático na suíte pytest existente | [Testes do oráculo, pré-verificação e integrações obrigatórias](../backend/tests/test_h3_finance.py). Nenhuma campanha aleatória na CI. |
+| 4 · Investigação | Sob demanda | `diagnose` reproduz problemas conhecidos. `explore` usa Hypothesis opcional. Reserve combinações novas para revisão independente. |
+
+Na raiz, fora do sandbox no Windows, siga as regras de validação do repositório. O runner seleciona por nome de arquivo e pode deixar auxiliares sem correspondência.
+
+```powershell
+& $py scripts/test_backend.py --impacted --dry-run --explain backend/tests/test_h3_finance.py backend/tests/test_movement_conservation.py
+& $py scripts/test_backend.py --impacted backend/tests/test_h3_finance.py backend/tests/test_movement_conservation.py
+& $py scripts/test_backend.py
+```
+
+## Catálogo executável
+
+Os [geradores](../backend/tests/h3_finance/cases.py) declaram fatos e efeitos antes de produzir bytes. O [observador](../backend/tests/h3_finance/reader.py) usa o pipeline padrão. OCR injeta linhas sintéticas ordenadas por posição no leitor real. A grade nativa inclui controles de reconciliação. O [oráculo](../backend/tests/h3_finance/oracle.py) não importa o produto. Cada caso exige a sequência completa de data, centavos assinados, referência e histórico, mais titular e abertura quando declarados. Apenas caixa, acentuação e espaços do histórico são neutros. Examine diferenças de pontuação antes de concluir dano financeiro.
+
+As colunas abaixo identificam a origem sanitizada, a condição de disparo e a responsabilidade principal. T é a família tabular CSV/XLSX, P é PDF textual, G é a grade posicionada nativa ou OCR. Use `list --pf PFxx` para ver formatos concretos e nível de cada caso. A tabela delimita o que os exemplos exercitam. O simples cadastro de uma PF não comprova cobertura de todos os leitores.
+
+| PF | Condição e gerador | Critério e responsabilidade | Origem |
+| --- | --- | --- | --- |
+| 01 | T `cancel`, `pending`, G `section`, `notice` | Excluir sem criar caixa e manter a parcela independente. Seleção | Efetivação e CF-01 |
+| 02 | P `sale`, venda sem depósito | Nenhum fluxo bancário. Natureza do relatório | Venda e liquidação |
+| 03 | T `pair`, G `stream`, estorno expresso | Cada reversão declarada permanece com sinal e dono. Seleção | CF-01 |
+| 04 | Mesmo gabarito, variantes de coluna, texto, página ou coordenadas | Controle e variante precisam concordar em conta, retenção e fatos corretos. Leitura | CF-11 |
+| 05 | T `admin`, `conflict`, `balance`, `reheader` | Respeitar autoridade e ordem das colunas. Suspender conflito | Mapeamento tabular |
+| 06 | G `section`, nova seção explícita | A exclusão termina antes do estorno. Escopo | Limites de seção |
+| 07 | G `owners`, dois titulares incompatíveis | Suspender a consolidação. Identidade | Isolamento de contas |
+| 08 | G `recipient`, papel em linha separada | A conta do favorecido não vira titular. Identidade | Contraparte |
+| 09 | T `links`, G `early`, fragmento de outro dia | Atributos permanecem com cada ocorrência. Associação | Vínculos entre linhas |
+| 10 | T `twins`, `links`, G `stream` | Multiconjunto exato de datas e valores. Repetição e compensação | CF-02 |
+| 11 | G `notice`, nota positiva em simulação | A nota não autoriza classificação segura. Confiança | CF-06 |
+| 12 | T `question`, `conflict`, G `owners` | Suspensão explícita diante de dúvida material. Seleção | CF-06 |
+| 13 | T, P, G com ocorrências elegíveis | Seleção de S2 e prévia concordam por ocorrência. Publicação | S2 |
+| 14 | T `admin`, G `section`, P `deposit` | Não recusar nem perder os fatos separáveis. Disponibilidade | Liquidação independente |
+| 15 | T `opening`, P `deposit` | Nenhum crédito de abertura. Em T, exigir também a abertura declarada | CF-03, controle qualificado |
+| 16 | T `balance`, P `deposit` | Comparar valor com o lançamento, mesmo com saldo adjacente | CF-01/03, posição de linha |
+| 17 | T `direction`, tipo crédito com palavra “pagamento” | Manter o crédito. Interpretação do sinal | CF-01, conflito de direção |
+| 18 | P `position`, carteira patrimonial | Nenhuma movimentação. Natureza da quantia | Posição e fluxo |
+| 19 | T `links`, valores iguais com referências distintas | Especialização de PF09 para histórico, valor e referência em conjunto | CF-02, fragmentação |
+| 20 | T, P, G com fatos comprovados | Fatos de origem presentes tanto na seleção quanto na prévia, mesmo se ambas perderem a mesma ocorrência | Cobertura documental e S2 |
+
+PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
+
+## Diagnóstico e reprodução
+
+A partir de `backend`, use somente casos sintéticos. O registro JSONL guarda parâmetros, linhas, referência, observação, semente e veredito. Use um caminho novo em uma pasta temporária existente. O replay reconstrói a referência e recusa um contrato alterado. Compare a mesma entrada na base e na candidata.
+
+```powershell
+$proof = Join-Path ([IO.Path]::GetTempPath()) ("h3-" + [guid]::NewGuid() + ".jsonl")
+& $py -m tests.h3_finance diagnose --case cancel-csv-0 --record $proof
+& $py -m tests.h3_finance replay --input $proof
+```
+
+- Código 0 exige casos executados, sem falha ou inconclusão. Código 1 sinaliza divergência, recusa excessiva, dúvida liberada ou verificação inconclusiva. Um erro de configuração ou exceção exige corrigir o ensaio antes de interpretar o resultado.
+- Uma expectativa vazia admite exclusão ou recusa justificada. Uma expectativa indeterminada exige suspensão. Um válido recusado perde disponibilidade. PF13 sem seleção observável e PF04 sem controle ficam inconclusivas. A ausência de um gatilho não comprova a propriedade.
+- Para promover uma correção, mova o mesmo cenário de diagnóstico para a parte obrigatória de `CASES`, sem mudar fatos ou critérios. Confirme a falha na base e o sucesso na correção. O pytest coleta a nova regressão automaticamente. Mantenha uma contraprova com efeito oposto.
+- Para criar um caso, declare a ocorrência e o efeito antes da representação. Uma mudança semântica como cancelamento, novo titular ou troca de papel exige outra referência. Em uma transformação neutra, preserve os fatos e compare com a variante zero. Recuse entradas inválidas, campos ausentes e misturas sem interpretação comprovada.
+
+## Exploração opcional
+
+Use um venv exclusivo com Python 3.12 a partir de `backend`. O pré-voo confere versões fixadas, origem dos módulos e checkout. Não instala nada. A lista extra fica restrita aos testes e não integra a instalação padrão.
+
+```powershell
+& $py -m pip install -r tests/h3_finance/requirements-h3.txt
+& $py -m tests.h3_finance explore --examples 40 --seed 46172
+& $py -m tests.h3_finance explore --case question-csv-0 --examples 20 --seed 46172
+```
+
+A exploração padrão parte dos controles obrigatórios. Um diagnóstico exige seleção explícita por nome. O orçamento é um máximo de exemplos gerados. Um par neutro faz duas leituras. Para repetir uma descoberta prefira `--record` e `replay`, pois sementes dependem das versões e estratégias. As [estratégias compostas](https://hypothesis.readthedocs.io/en/latest/reference/strategies.html) geram datas, centavos, históricos, papéis e listas válidas. Comece com poucos PDFs e XLSX.
+
+Para reduzir uma falha específica, use [`reduce_failure`](../backend/tests/h3_finance/generative.py) com uma função que exija o mesmo mecanismo e um controle correto. Exemplo de uso em uma sessão Python em `backend`, para um crédito cancelado que apareceu junto ao estorno.
+
+```python
+from dataclasses import replace
+from tests.h3_finance.cases import Scenario
+from tests.h3_finance.generative import reduce_failure
+from tests.h3_finance.reader import check
+
+def extra_credit(s):
+    before = check(replace(s, kind="pair"))
+    after = check(s)
+    return before.ok and after.result == "divergence" and after.observed.entries == before.observed.entries
+
+small = reduce_failure(Scenario("cancel"), extra_credit, 80, 46172)
+assert extra_credit(small)
+print(small)
+```
+
+Sem testemunho dentro do orçamento, a busca pode encerrar com `NoSuchExample`. Confira os dois documentos e o vínculo causal antes de promover o caso reduzido. A [API do Hypothesis](https://hypothesis.readthedocs.io/en/latest/reference/api.html) não garante mínimo global. A redução é dirigida pelo predicado e não roda em cada chamada de `explore`.
