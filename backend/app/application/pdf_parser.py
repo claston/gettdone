@@ -1736,6 +1736,11 @@ def _parse_statement_page_texts(
 
     if has_explicit_no_activity(page_texts) or has_stone_no_activity(page_texts):
         return _empty_statement_result(page_texts)
+    from app.application.parsers.pdf.fund_sections import cash_pages_outside_funds
+
+    scoped = cash_pages_outside_funds(page_texts)
+    if scoped is not page_texts:
+        return _parse_statement_page_texts(scoped, preserve_layout_spacing=preserve_layout_spacing, context=context)
     cross_page_split = detect_cross_page_transaction_split(page_texts, layout_profile=layout_profile)
     if cross_page_split is not None:
         raise CrossPageTransactionSplitError(
