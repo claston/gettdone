@@ -2,6 +2,7 @@
 import re
 
 from app.application.errors import PdfFinancialValidationError, UnsupportedDocumentContentError
+from app.application.normalization.pdf_row_match_rules import is_date_only_row, match_tabular_date_prefix
 from app.application.normalization.text import normalize_upper_text
 from app.application.unsupported_document_detection import INVESTMENT_SUMMARY_DOCUMENT_TYPE, INVESTMENT_SUMMARY_USER_MESSAGE
 
@@ -32,7 +33,12 @@ def cash_pages_outside_funds(pages: list[str]) -> list[str]:
         section = " ".join(text for _, _, text in lines[start:stop])
         if not (_QUOTE.search(section) and _POSITION.search(section)):
             continue
-        if re.search(r"\b(?:PIX (?:ENVIADO|RECEBIDO)|APLICACAO EFETIVADA|RESGATE EFETIVADO)\b", section):
+        unknown_posting = any(
+            not is_date_only_row(text) and match_tabular_date_prefix(text)
+            and not (_POSITION.search(text) or _QUOTE.search(text))
+            for _, _, text in lines[start:stop]
+        )
+        if unknown_posting or re.search(r"\b(?:PIX (?:ENVIADO|RECEBIDO)|APLICACAO EFETIVADA|RESGATE EFETIVADO)\b", section):
             raise PdfFinancialValidationError(
                 "Não foi possível separar as movimentações da conta das posições de investimento. "
                 "Use o extrato de movimentações da conta para fazer a conversão."

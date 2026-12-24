@@ -55,3 +55,12 @@ def test_ocr_type_is_a_field_not_a_description_hint():
 def test_opening_alone_cannot_fall_through_to_an_ocr_row_candidate():
     with pytest.raises(PdfFinancialValidationError):
         ocr(rows=[("Data", "Histórico", "Saldo", "Valor"), ("01/04/2025", "Saldo anterior", "9,00", "")])
+
+
+def test_ocr_typed_direction_is_preserved_for_review_and_zero_is_not_a_competing_column():
+    typed = ocr(rows=[("Date", "Type", "Description", "Amount"),
+                      ("2025-04-02", "CREDIT", "Ajuste de saldo anterior", "14.00")])
+    assert typed.transactions[0].confirmed_posting
+    result = ocr(rows=[("Data", "Histórico", "Crédito", "Débito"),
+                       ("02/04/2025", "Abono", "0,00", "12,41"), ("03/04/2025", "Tarifa", "13,70", "0,00")])
+    assert [r.amount for r in result.transactions] == [-12.41, 13.70]

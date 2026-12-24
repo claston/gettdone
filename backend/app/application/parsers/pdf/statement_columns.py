@@ -39,11 +39,20 @@ def direction_for_type(kind: str, page: int) -> str:
     raise ambiguous(page)
 
 
-def directional_value(raw: str, direction: str, page: int) -> float:
-    """A sign can corroborate a structured field, never silently contradict it."""
+def checked_value(raw: str, page: int) -> float:
     if not is_amount_like(raw):
         raise ambiguous(page)
-    value = parse_pdf_amount(raw)
+    marks = raw.strip().upper().replace("\u2212", "-")
+    positive = "+" in marks or marks.endswith("C")
+    negative = "-" in marks or marks.startswith("(") or marks.endswith("D")
+    if positive and negative:
+        raise ambiguous(page)
+    return parse_pdf_amount(raw)
+
+
+def directional_value(raw: str, direction: str, page: int) -> float:
+    """A sign can corroborate a structured field, never silently contradict it."""
+    value = checked_value(raw, page)
     signed = re.sub(r"^(?:US|R)\$\s*", "", raw.strip(), flags=re.I)
     if has_explicit_amount_sign(signed) and value and (value > 0) != (direction == "credit"):
         raise ambiguous(page)
@@ -67,6 +76,8 @@ class StatementColumns:
 
     def select(self, line: _PdfLine, rest: str, tokens: list[AmountToken]) -> SelectedTabularAmount:
         first = tokens[0]
+        for token in tokens:
+            checked_value(token.value, line.page_number)
         if self.document and re.match(r"^\d{1,3}\s+\d{3}[,.]", first.value):
             # The first group could be a short document number.
             raise ambiguous(line.page_number)
@@ -184,10 +195,29 @@ def has_statement_columns(lines: list[_PdfLine]) -> bool:
     return next(_headers(lines), None) is not None
 
 
+def _only_signed_inline_movements(lines: list[_PdfLine]) -> bool:
+    """A later header alone does not invalidate an existing signed ledger."""
+    found = False
+    for line in lines:
+        if is_amount_only_row(line.text.strip()) or is_date_only_row(line.text.strip()):
+            return False
+        match = match_tabular_date_prefix(line.text)
+        if not match:
+            continue
+        tokens = find_amount_tokens(match["rest"])
+        if len(tokens) != 1 or not has_explicit_amount_sign(tokens[0].value):
+            return False
+        found = True
+    return found
+
+
 def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool) -> list[tuple[_PdfLine, StatementColumns, tuple]]:
     """Keep physical anchors across repeats. Never join two dates or cross a page."""
     headers = dict(_headers(lines))
     if not headers:
+        return []
+    if (all(h.roles == ("amount", "balance") and not h.starts for h in headers.values())
+            and _only_signed_inline_movements(lines)):
         return []
     requires_binding = single_value_profile or any(
         h.typed or h.roles != ("amount", "balance") or h.document or h.starts for h in headers.values())

@@ -214,6 +214,24 @@ def test_uncertain_short_reference_may_not_supply_thousands_or_an_invented_docum
         read((*BANK, "Data Histórico Documento Valor Saldo", "02/04/2025 PIX 021 456,00 0,00"))
 
 
+def test_signed_movements_before_a_later_header_are_still_covered():
+    result = read(("Extrato de conta corrente", "02/04/2025 ENVIO 17,40 D", "03/04/2025 ABONO 4,11 C"),
+                  ("DATA DESCRIÇÃO DOCUMENTO VALOR SALDO", "04/04/2025 SERVIÇO 8,34 D"))
+    assert [r.amount for r in result.transactions] == [-17.4, 4.11, -8.34]
+    assert [r.source_page for r in result.canonical_transactions] == [1, 1, 2]
+
+
+@pytest.mark.parametrize("token", ["-14.00 C", "+14.00 D", "R$ -14.00 C"])
+def test_conflicting_signs_in_one_monetary_field_are_not_resolved_by_the_suffix(token):
+    with pytest.raises(PdfFinancialValidationError):
+        read((TYPE_HEADER, TYPED[0], "2025-04-04 CREDIT PEDIDO " + token))
+
+
+def test_an_unscoped_cash_row_inside_positions_must_not_vanish_from_a_mixed_file():
+    with pytest.raises(PdfFinancialValidationError):
+        read((*BANK, HEADER, *CASH, *FUND, "05/04/2025 TED EFETIVADA +15,20"))
+
+
 @pytest.mark.parametrize("rotation", [0, 90, 180, 270])
 @pytest.mark.parametrize("available", ["0,00", "834,51"])
 def test_fund_positions_never_create_a_checking_account(rotation, available):

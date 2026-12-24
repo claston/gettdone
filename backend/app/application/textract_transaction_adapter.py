@@ -9,6 +9,7 @@ from app.application.normalization.pdf_amount_tokens import find_amount_tokens, 
 from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.parsers.pdf.statement_columns import (
     ambiguous,
+    checked_value,
     direction_for_type,
     directional_value,
     is_statement_control,
@@ -26,7 +27,7 @@ class TextractTransactionExtractionResult:
 
 
 def adapt_textract_extraction_to_transactions(extraction: RawDocumentExtraction) -> TextractTransactionExtractionResult:
-    canonical = _from_header_tables(extraction)
+    canonical, confirmed = _from_header_tables(extraction)
     parser = "textract_table"
     if not canonical:
         canonical = _from_table_rows(extraction)
@@ -43,8 +44,9 @@ def adapt_textract_extraction_to_transactions(extraction: RawDocumentExtraction)
             description=item.description,
             amount=item.amount,
             type=item.type,
+            confirmed_posting=index in confirmed,
         )
-        for item in canonical
+        for index, item in enumerate(canonical)
     ]
     extracted_text = "\n".join(
         line.text
@@ -63,8 +65,9 @@ def adapt_textract_extraction_to_transactions(extraction: RawDocumentExtraction)
     )
 
 
-def _from_header_tables(extraction: RawDocumentExtraction) -> list[CanonicalTransaction]:
+def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[CanonicalTransaction], set[int]]:
     rows: list[CanonicalTransaction] = []
+    confirmed: set[int] = set()
     recognized_page = None
     for page in extraction.pages:
         for table in page.tables:
@@ -98,16 +101,20 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> list[CanonicalTran
                 elif columns and "credit" in columns.roles:
                     fields = [(role, _optional_cell(row, mapping, role)) for role in columns.roles]
                     present = [(role, raw) for role, raw in fields if raw]
+                    if len(present) == 2:
+                        present = [(role, raw) for role, raw in present if checked_value(raw, page.page_number)]
                     if len(present) != 1:
                         raise ambiguous(page.page_number)
                     direction, raw = present[0]
                     amount = directional_value(raw, direction, page.page_number)
+                elif columns:
+                    amount = checked_value(row[mapping["amount"] - 1].text, page.page_number)
                 else:
                     amount = _resolve_amount_from_row(row, mapping)
                 if amount is None:
-                    if columns:
-                        raise ambiguous(page.page_number)
                     continue
+                if columns and (columns.typed or "credit" in columns.roles):
+                    confirmed.add(len(rows))
                 rows.append(
                     CanonicalTransaction(
                         date=parse_row_date(date_raw, fallback_year=None),
@@ -127,7 +134,7 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> list[CanonicalTran
     if recognized_page is not None and not rows:
         # An empty ledger cannot be reopened by the unlabeled-row fallback.
         raise ambiguous(recognized_page)
-    return rows
+    return rows, confirmed
 
 
 def _from_table_rows(extraction: RawDocumentExtraction) -> list[CanonicalTransaction]:
