@@ -1,0 +1,106 @@
+"""Small PDF ledgers with independent facts and physical cells."""
+
+from .oracle import Document, Fact
+
+PROPERTIES = {
+    "retype": (5, 17),
+    "empty_type": (5, 12),
+    "pending_block": (1, 6),
+    "resume": (6, 18),
+    "portfolio": (6, 18),
+    "sparse": (5, 10, 16),
+    "carry": (15, 16),
+    "reference": (9, 19),
+}
+OPERATIONS = ("TED EFETIVADA", "PIX RECEBIDO", "ESTORNO", "RESGATE EFETIVADO",
+              "TARIFA", "DÉBITO AUTOMÁTICO", "APLICAÇÃO EFETIVADA")
+
+
+def statement(s):
+    from .cases import codes, money
+
+    props = codes(*PROPERTIES[s.kind])
+    n = s.cents
+    amount = money(n)
+    day, later = "2025-03-03", "2025-03-04"
+    first = Fact(day, n, "PIX ALFA")
+    account = ("Extrato de conta corrente", "Agência 0010 Conta 90001-1")
+    if s.kind in ("resume", "portfolio"):
+        op = s.memo
+        credit = op in OPERATIONS[:4]
+        tail = Fact(later, n if credit else -n, op)
+        expected = (first, tail) if s.kind == "resume" else (first,)
+        cash = (*account, "03/03/2025", first.memo, amount)
+        section = ("Fundos de investimento", "Quantidade de cotas Valor da cota", "POSIÇÃO DISPONÍVEL 400,00")
+        if s.kind == "portfolio":
+            section = ("Posição patrimonial", "Data Ativo Valor da posição", "04/03/2025 FUNDO BETA 400,00")
+        end = ("Movimentações em conta corrente", "04/03/2025", op, ("+" if credit else "-") + amount)
+        pages = (cash, (*section, *end)) if s.kind == "resume" else (cash, section)
+        if not s.variant:
+            pages = (cash, end) if s.kind == "resume" else (cash,)
+        elif s.variant == 2:
+            pages = (cash + section, end) if s.kind == "resume" else (cash + section,)
+    elif s.kind in ("retype", "empty_type", "pending_block"):
+        first = Fact(day, 2500, "CREDIT Transfer Alpha")
+        debit = s.memo.startswith("Credit")
+        kind = "DEBIT" if debit else "CREDIT"
+        tail = Fact(later, -n if debit else n, f"{s.memo} {kind}")
+        expected = (first, tail)
+        if s.kind == "empty_type":
+            expected = None
+        if s.kind == "pending_block":
+            expected = (first,)
+        head = ("Date", "Type", "Description", "Amount")
+        start = ("Bank Statement", "Account: 123456", head, (day, "CREDIT", "Transfer Alpha", "25.00"))
+        value = amount.replace(",", ".")
+        if s.kind == "retype":
+            end = (("Date", "Description", "Type", "Amount"), (later, s.memo, kind, value))
+        else:
+            end = (head, (later, "" if s.kind == "empty_type" else kind, s.memo, value))
+            if s.kind == "pending_block":
+                end = ("Pending transactions", *end)
+        pages = (start, end) if s.variant else (start + end,)
+    else:
+        reference = s.kind == "reference"
+        if reference:
+            first = Fact(day, n, s.memo)
+            second = Fact(day, n, "PIX BETA 0007", "0007")
+        else:
+            second = Fact(later, -n, "TARIFA BETA")
+        expected = (first, second)
+        balance = money(10000 + n)
+        if reference:
+            header = ("Data", "Histórico", "Documento", "Valor", "Saldo")
+            rows = (("03/03/2025", first.memo, "", amount, balance),
+                    ("03/03/2025", "PIX BETA", second.ref, amount, money(10000 + 2 * n)))
+            pages = ((*account, header, *rows),)
+        else:
+            header = ("Data", "Histórico", "Valor", "Saldo")
+            left = ("03/03/2025", first.memo, amount, balance)
+            right = ("04/03/2025", second.memo, "-" + amount, "100,00")
+            if s.kind == "sparse" and s.variant:
+                header = ("Data", "Histórico", "Movimento", s.header)
+                left = (*left[:-1], "")
+                if s.variant == 2:
+                    header, left, right = [(*r[:2], r[3], r[2]) for r in (header, left, right)]
+            middle = (("03/03/2025", "SALDO TRANSPORTADO", "", balance),) if s.kind == "carry" and s.variant else ()
+            pages = ((*account, header, left), (header, *middle, right))
+    if expected:
+        props |= codes(13, 14, 20)
+    if s.variant:
+        props |= codes(4)
+    return Document(expected, props, pages)
+
+
+def positioned(pages):
+    """Map logical cells to anchors. Empty cells still consume their column."""
+    result = []
+    for page in pages:
+        cells = []
+        for i, row in enumerate(page):
+            if isinstance(row, str):
+                row = (row,)
+            xs = {1: (28,), 4: (28, 120, 310, 470), 5: (28, 120, 270, 385, 485)}[len(row)]
+            cells.extend((x, 770 - 16 * i, text) for x, text in zip(xs, row, strict=True) if text)
+        result.append(cells)
+    return result

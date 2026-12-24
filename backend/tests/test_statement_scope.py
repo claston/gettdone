@@ -1,0 +1,97 @@
+"""Independent contrasts for header, scope and occurrence boundaries."""
+
+from dataclasses import replace
+
+import pytest
+
+from app.application.default_conversion_pipeline import build_default_conversion_pipeline
+from app.application.errors import PdfFinancialValidationError
+from app.application.parsers.pdf import fund_sections
+from app.application.parsers.pdf.statement_coverage import require_generic_statement_coverage
+from tests.h3_finance.cases import Scenario, build
+from tests.h3_finance.reader import render
+from tests.h3_finance.statements import OPERATIONS
+from tests.ocr_conversion_http_helpers import public_client
+from tests.test_statement_monetary_roles import BANK, CASH, FUND, HEADER, TYPE_HEADER, TYPED, native, read
+
+
+@pytest.mark.parametrize("ocr", [False, True])
+def test_reordered_type_governs_the_new_block_only(ocr):
+    head = "Date Description Type Amount"
+    row = "2025-04-03 Debit refund CREDIT 7.00"
+    first = (TYPE_HEADER, TYPED[0])
+    control = read(first, (TYPE_HEADER, "2025-04-03 CREDIT Debit refund 7.00"), ocr=ocr)
+    changed = read(first, (head, row), ocr=ocr)
+    assert [(r.date, r.amount) for r in changed.transactions] == [(r.date, r.amount) for r in control.transactions]
+    assert changed.transactions[-1].description == "Debit refund CREDIT"
+    assert changed.canonical_transactions[-1].source_page == 2
+
+
+def test_incompatible_header_cannot_silently_inherit_type():
+    with pytest.raises(PdfFinancialValidationError):
+        read((TYPE_HEADER, TYPED[0]), ("Date Description Category Amount", "2025-04-03 Debit refund Transfer 7.00"))
+
+
+@pytest.mark.parametrize("operation", OPERATIONS)
+def test_repeated_positions_preserve_vertical_return(operation):
+    first = ("Extrato de conta corrente", "02/04/2025", "PIX ALFA", "25,00")
+    value = "+35,00" if operation in OPERATIONS[:4] else "-35,00"
+    end = ("Movimentações em conta corrente", "03/04/2025", operation, value)
+    plain = read(first, end)
+    changed = read(first, FUND, (*FUND, *end))
+    assert [r.amount for r in changed.transactions] == [r.amount for r in plain.transactions]
+    assert [r.source_page for r in changed.canonical_transactions] == [1, 3]
+
+
+def test_unknown_vertical_posting_in_portfolio_cannot_be_erased():
+    with pytest.raises(PdfFinancialValidationError):
+        read((*BANK, HEADER, *CASH, *FUND, "05/04/2025", "TRANSFERÊNCIA EFETIVADA", "+15,20"))
+
+
+def test_coverage_survives_destructive_mask(monkeypatch):
+    first = ("Extrato de conta corrente", "02/04/2025", "PIX ALFA", "25,00")
+    end = ("Movimentações em conta corrente", "03/04/2025", "TED EFETIVADA", "+35,00")
+    raw = native(first, (*FUND, *end))
+
+    def broken_mask(pages):
+        return [pages[0], ""] if pages[1] else pages
+
+    monkeypatch.setattr(fund_sections, "cash_pages_outside_funds", broken_mask)
+    with pytest.raises(PdfFinancialValidationError, match="confirmar todas"):
+        build_default_conversion_pipeline().run(filename="test.pdf", raw_bytes=raw, analysis_id="scope")
+
+
+def test_coverage_survives_reader_choice_and_zero_net_loss():
+    result = read((*BANK, "Data Histórico Movimento Saldo", "02/04/2025 PIX LUME +7,00",
+                   "02/04/2025 TARIFA ECO -7,00 0,00", "03/04/2025 PIX SOL +7,00 7,00"))
+    for parser in ("tabular", "inline", "grouped"):
+        damaged = replace(result, canonical_transactions=result.canonical_transactions[2:],
+                          parse_metrics={"selected_parser": parser, "parser_selection_reason": "printed_statement_columns"})
+        with pytest.raises(PdfFinancialValidationError, match="confirmar todas"):
+            require_generic_statement_coverage(damaged)
+
+
+def test_unambiguous_carry_preserves_opening_and_closing():
+    first = (*BANK, HEADER, "01/04/2025 SALDO ANTERIOR -33,92", CASH[0])
+    second = (HEADER, *CASH[1:])
+    control = read(first, second)
+    changed = read(first, (HEADER, "02/04/2025 SALDO TRANSPORTADO -9,12", *CASH[1:]))
+    assert [r.amount for r in changed.transactions] == [r.amount for r in control.transactions]
+    assert changed.parse_metrics["printed_opening_balance"] == -33.92
+    assert changed.canonical_transactions[-1].running_balance == 0
+
+
+@pytest.mark.real_http
+def test_reference_comes_from_printed_cell_in_download(tmp_path):
+    doc = build(Scenario("reference", "pdf", memo="PIX LOJA 42"))
+    owner = {"anonymous_fingerprint": "reference-check"}
+    with public_client(tmp_path) as client:
+        response = client.post("/convert", data=owner, files={"file": ("case.pdf", render("pdf", doc.rows), "application/pdf")})
+        assert response.status_code == 200
+        analysis = response.json()["analysis"]
+        result = client.get("/convert-report/" + analysis["analysis_id"], params={**owner, "format": "ofx"})
+        assert result.status_code == 200
+        first, second = result.content.decode("cp1252").split("<STMTTRN>")[1:]
+        assert "PIX LOJA 42" in first and "<CHECKNUM>" not in first
+        assert "<CHECKNUM>0007" in second
+        assert [r["document_number"] for r in analysis["preview_transactions"]] == [None, "0007"]

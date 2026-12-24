@@ -8,6 +8,7 @@ from hypothesis import find, given, seed, settings
 from hypothesis import strategies as st
 
 from .cases import CASES, Scenario
+from .statements import OPERATIONS
 
 
 @st.composite
@@ -16,6 +17,16 @@ def scenarios(draw, bases=CASES):
     if base.kind in ("sale", "position"):
         return base
     amount = draw(st.integers(1, 99999))
+    if base.kind == "retype":
+        return replace(base, cents=amount, variant=draw(st.integers(0, 1)),
+                       memo=draw(st.sampled_from(("Debit refund", "Credit reversal", "Payment received"))))
+    if base.kind in ("resume", "portfolio"):
+        return replace(base, cents=amount, variant=draw(st.integers(1, 2)), memo=draw(st.sampled_from(OPERATIONS)))
+    if base.kind == "sparse":
+        return replace(base, cents=amount, variant=draw(st.integers(1, 2)),
+                       header=draw(st.sampled_from(("Saldo", "Saldo disponível", "Saldo atual"))))
+    if base.kind == "reference":
+        return replace(base, cents=amount, memo=f"PIX LOJA {draw(st.integers(1, 9999))}")
     if base.fmt in ("grid", "ocr", "pdf"):
         return replace(base, cents=amount)
     return replace(
