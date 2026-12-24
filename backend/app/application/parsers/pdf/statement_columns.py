@@ -1,6 +1,7 @@
 """Bind printed columns in a simple account grid before generic reader selection."""
 import re
 from dataclasses import dataclass, replace
+from itertools import groupby
 
 from app.application.errors import InvalidFileContentError, PdfFinancialValidationError
 from app.application.normalization.pdf_amount_tokens import (
@@ -89,6 +90,7 @@ class StatementColumns:
     type_last: bool = False
     type_anchors: tuple[int, ...] = ()
     document_start: int | None = None
+    compact_document_width: int = 0
 
     def reference(self, line: _PdfLine, prefix: str) -> str | None:
         suffix = re.search(r"\S+$", prefix.rstrip())
@@ -99,8 +101,7 @@ class StatementColumns:
             offset = line.text.index(prefix) + suffix.start()
             if abs(offset - self.document_start) <= 2 and prefix[:suffix.start()].endswith("  "):
                 return suffix[0]
-        elif re.fullmatch(r"0\d{5,}", suffix[0]):
-            # Compact statements can retain an explicit zero-padded document code.
+        elif self.compact_document_width == len(suffix[0]) and suffix[0].isdigit():
             return suffix[0]
         return None
 
@@ -112,7 +113,8 @@ class StatementColumns:
         if self.type_anchors and "  " in line.text:
             anchor, description = self.type_anchors
             offset = line.text.index(prefix) + kind.start()
-            if abs(offset - anchor) >= abs(offset - description):
+            separated = not self.type_last or prefix[:kind.start()].endswith("  ")
+            if not separated or abs(offset - anchor) >= abs(offset - description):
                 # Only the description is filled. Its words have no sign authority.
                 if has_explicit_amount_sign(token.value):
                     return "credit" if checked_value(token.value, line.page_number) >= 0 else "debit"
@@ -264,6 +266,31 @@ def _only_signed_inline_movements(lines: list[_PdfLine]) -> bool:
     return found
 
 
+def _confirm_compact_references(bound):
+    """A lone numeric suffix is not a cell. Require a repeated fixed-width
+    code field with a visible break before the amount, within this header."""
+    offset = 0
+    for _, group in groupby(bound, key=lambda item: id(item[1])):
+        rows = list(group)
+        columns = rows[0][1]
+        if columns.document and not columns.starts:
+            codes = []
+            for line, _, refs in rows:
+                token = find_amount_tokens(line.text)[0]
+                prefix = line.text[:token.start]
+                if not (refs or prefix.endswith("  ")):
+                    break
+                code = re.search(r"\s(0\d+)$", prefix.rstrip())
+                if not code:
+                    break
+                codes.append(code[1])
+            if len(codes) == len(rows) and len(set(codes)) > 1 and len(set(map(len, codes))) == 1:
+                confirmed = replace(columns, compact_document_width=len(codes[0]))
+                for i, (line, header, refs) in enumerate(rows, offset):
+                    bound[i] = (line, confirmed, refs)
+        offset += len(rows)
+
+
 def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool) -> list[tuple[_PdfLine, StatementColumns, tuple]]:
     """Keep physical anchors across repeats. Never join two dates or cross a page."""
     headers = dict(_headers(lines))
@@ -295,6 +322,10 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
         if section := _TRANSACTION_SECTION.fullmatch(heading):
             pending = "PENDING" in section.groups()
             continue
+        if pending and heading in {"ACCOUNT STATEMENT", "BANK STATEMENT", "CHECKING ACCOUNT"}:
+            # A fresh account heading establishes neither a posting nor a
+            # continuation of the previous account's pending operations.
+            raise ambiguous(line.page_number)
         if columns and _NEW_GRID.fullmatch(heading):
             raise ambiguous(line.page_number)
         match = match_tabular_date_prefix(line.text)
@@ -339,6 +370,8 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
         if _CONTROL.fullmatch(label) or _SUMMARY.fullmatch(label):
             if len(tokens) != 1:
                 raise ambiguous(line.page_number)
+            if label == "SALDO TRANSPORTADO" and columns.starts and columns.column(line, tokens[0]) != "balance":
+                raise ambiguous(line.page_number)
             continue
         if not _opening(label):
             counts.add(len(tokens))
@@ -348,6 +381,8 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
         bound.append((line, columns, refs))
     if not bound and requires_binding:
         raise ambiguous(lines[next(iter(headers))].page_number)
+    if any(h.document and not h.starts for h in headers.values()):
+        _confirm_compact_references(bound)
     # Uniform signed rows already have an unambiguous reader, including
     # its detached controls. Override only for a competing binding.
     return bound if requires_binding or len(counts) > 1 else []

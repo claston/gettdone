@@ -137,3 +137,34 @@ def test_pending_scope_ends_at_the_next_posted_section():
 def test_vertical_cash_may_not_be_consumed_as_part_of_a_position_label():
     with pytest.raises(PdfFinancialValidationError):
         read((*BANK, HEADER, *CASH, *FUND, "05/04/2025", "PIX RECEBIDO SALDO ATUAL", "+15,20"))
+
+
+def test_numeric_suffix_in_compact_history_is_not_document_evidence():
+    page = (*BANK, "Data Histórico Documento Valor Saldo", "02/04/2025 PIX LOJA 000042 12,00 112,00",
+            "03/04/2025 TARIFA -5,00 107,00")
+    result = read(page)
+    assert result.canonical_transactions[0].external_reference_id is None
+    assert result.transactions[0].description == "PIX LOJA 000042"
+
+
+def test_pending_scope_cannot_consume_another_statement():
+    page = (TYPE_HEADER, TYPED[0], "Pending transactions", TYPE_HEADER, TYPED[1],
+            "Account statement", TYPE_HEADER, TYPED[2])
+    with pytest.raises(PdfFinancialValidationError):
+        read(page)
+
+
+def test_trailing_word_in_long_description_cannot_fill_empty_type():
+    page = ("Date                Description                          Type        Amount",
+            "2025-04-02          Payment for Banco Financeiro Credit               5.00",
+            "2025-04-03          Alpha                                CREDIT      7.00")
+    with pytest.raises(PdfFinancialValidationError):
+        read(page)
+
+
+def test_carry_label_in_amount_column_is_ambiguous():
+    page = (*BANK, "Data                Histórico                            Valor       Saldo",
+            "02/04/2025          SALDO TRANSPORTADO                   -5,00",
+            "03/04/2025          PIX ALFA                             7,00        9,00")
+    with pytest.raises(PdfFinancialValidationError):
+        read(page)
