@@ -29,7 +29,34 @@ _NEW_GRID = re.compile(r"(?:DATE|DATA) .*\b(?:AMOUNT|VALOR|MOVIMENTO|SALDO|CREDI
 _CONTROL = re.compile(r"^(?:SALDO (?:FINAL|DO DIA|ATUAL|DISPONIVEL|TRANSPORTADO)|S\s*A\s*L\s*D\s*O)$")
 _DIRECTION = re.compile(r"(?:DATE DESCRIPTION (CREDIT DEBIT|DEBIT CREDIT)|DATA (?:HISTORICO|DESCRICAO) (CREDITO DEBITO|DEBITO CREDITO))")
 _SUMMARY = re.compile(r"(?:CURRENT|OPENING|AVAILABLE|BEGINNING|CLOSING|ENDING) BALANCE")
-_TRANSACTION_SECTION = re.compile(r"(PENDING|POSTED|COMPLETED) TRANSACTIONS|TRANSACTIONS (PENDING|POSTED|COMPLETED)")
+_PENDING = {"PENDING TRANSACTIONS", "TRANSACTIONS PENDING", "LANCAMENTOS PENDENTES", "LANCAMENTOS FUTUROS"}
+ACCOUNT_MOVEMENTS = re.compile(r"(?:MOVIMENTACOES|LANCAMENTOS) (?:DA|EM) CONTA(?: CORRENTE)?")
+_POSTED = re.compile(
+    r"(?:POSTED|COMPLETED|SETTLED|CLEARED) TRANSACTIONS|TRANSACTIONS (?:POSTED|COMPLETED)"
+    r"|LANCAMENTOS (?:EFETIVADOS|REALIZADOS|DO PERIODO)|(?:MOVIMENTACOES|TRANSACOES) (?:EFETIVADAS|REALIZADAS|DO PERIODO)"
+)
+TYPE_AFTER_AMOUNT = {"DATA HISTORICO VALOR TIPO", "DATA DESCRICAO VALOR TIPO"}
+_UNCERTAIN_RETURN = {"ACCOUNT STATEMENT", "BANK STATEMENT", "CHECKING ACCOUNT", "TRANSACTION HISTORY",
+                     "CONTA CORRENTE", "EXTRATO DE CONTA CORRENTE"}
+
+
+def pending_section(heading: str) -> bool | None:
+    title = heading.rstrip(":")
+    if title in _PENDING:
+        return True
+    if _POSTED.fullmatch(title) or ACCOUNT_MOVEMENTS.fullmatch(title):
+        return False
+    return None
+
+
+def section_state(heading: str, pending: bool, page: int) -> bool:
+    section = pending_section(heading)
+    if section is not None:
+        return section
+    if pending and (heading.rstrip(":") in _UNCERTAIN_RETURN or heading.startswith(
+            ("LANCAMENTOS ", "MOVIMENTACOES ", "TRANSACOES ", "EXTRATO ", "CONTA CORRENTE "))):
+        raise ambiguous(page)
+    return pending
 
 
 def ambiguous(page: int) -> PdfFinancialValidationError:
@@ -42,9 +69,9 @@ def ambiguous(page: int) -> PdfFinancialValidationError:
 
 def direction_for_type(kind: str, page: int) -> str:
     label = normalize_upper_text(kind)
-    if label in CREDIT_TYPE_HINTS:
+    if label == "C" or label in CREDIT_TYPE_HINTS:
         return "credit"
-    if label in DEBIT_TYPE_HINTS:
+    if label == "D" or label in DEBIT_TYPE_HINTS:
         return "debit"
     raise ambiguous(page)
 
@@ -64,11 +91,14 @@ def checked_value(raw: str, page: int) -> float:
     return parse_pdf_amount(raw)
 
 
+def printed_sign(raw: str) -> bool:
+    return has_explicit_amount_sign(re.sub(r"^(?:US|R)\$\s*", "", raw.strip(), flags=re.I))
+
+
 def directional_value(raw: str, direction: str, page: int) -> float:
     """A sign can corroborate a structured field, never silently contradict it."""
     value = checked_value(raw, page)
-    signed = re.sub(r"^(?:US|R)\$\s*", "", raw.strip(), flags=re.I)
-    if has_explicit_amount_sign(signed) and value and (value > 0) != (direction == "credit"):
+    if printed_sign(raw) and value and (value > 0) != (direction == "credit"):
         raise ambiguous(page)
     return abs(value) if direction == "credit" else -abs(value)
 
@@ -88,6 +118,7 @@ class StatementColumns:
     document: bool = False
     typed: bool = False
     type_last: bool = False
+    type_after_amount: bool = False
     type_anchors: tuple[int, ...] = ()
     document_start: int | None = None
     compact_document_width: int = 0
@@ -106,19 +137,30 @@ class StatementColumns:
         return None
 
     def _typed_direction(self, line: _PdfLine, prefix: str, token: AmountToken) -> str:
+        if self.type_after_amount:
+            # In a renewed Valor / Tipo grid the tokenizer includes C/D in the amount.
+            if not re.search(r"\s[CD]$", token.value, re.I):
+                raise ambiguous(line.page_number)
+            return direction_for_type(token.value[-1], line.page_number)
         words = list(re.finditer(r"\S+", prefix))
         if not words:
             raise ambiguous(line.page_number)
         kind = words[-1] if self.type_last else words[0]
+        short = kind[0].upper() in {"C", "D"}
         if self.type_anchors and "  " in line.text:
             anchor, description = self.type_anchors
             offset = line.text.index(prefix) + kind.start()
             separated = not self.type_last or prefix[:kind.start()].endswith("  ")
             if not separated or abs(offset - anchor) >= abs(offset - description):
                 # Only the description is filled. Its words have no sign authority.
-                if has_explicit_amount_sign(token.value):
+                if printed_sign(token.value):
                     return "credit" if checked_value(token.value, line.page_number) >= 0 else "debit"
                 raise ambiguous(line.page_number)
+            # A lone letter needs both alignment and a distinct cell boundary.
+            if short and (abs(offset - anchor) > 2 or (not self.type_last and not prefix[kind.end():].startswith("  "))):
+                raise ambiguous(line.page_number)
+        elif short:
+            raise ambiguous(line.page_number)
         if len(words) < 2:
             raise ambiguous(line.page_number)
         return direction_for_type(kind[0], line.page_number)
@@ -140,7 +182,7 @@ class StatementColumns:
                 if len(tokens) != 1 or not direction:
                     raise ambiguous(line.page_number)
             directional_value(first.value, direction, line.page_number)
-            return SelectedTabularAmount(first, direction, first.start)
+            return SelectedTabularAmount(replace(first, role_hint=direction), direction, first.start)
         if len(tokens) == 1:
             # A compact text stream has no coordinates. In a spaced grid a
             # lone observation aligned under Saldo cannot be used as cash.
@@ -319,13 +361,14 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
             continue
         index += 1
         heading = normalize_upper_text(line.text)
-        if section := _TRANSACTION_SECTION.fullmatch(heading):
-            pending = "PENDING" in section.groups()
+        new_pending = section_state(heading, pending, line.page_number)
+        if new_pending != pending:
+            pending = new_pending
+            requires_binding = True
             continue
-        if pending and heading in {"ACCOUNT STATEMENT", "BANK STATEMENT", "CHECKING ACCOUNT"}:
-            # A fresh account heading establishes neither a posting nor a
-            # continuation of the previous account's pending operations.
-            raise ambiguous(line.page_number)
+        if columns and columns.typed and heading in TYPE_AFTER_AMOUNT:
+            columns = StatementColumns(("amount",), (), typed=True, type_after_amount=True)
+            continue
         if columns and _NEW_GRID.fullmatch(heading):
             raise ambiguous(line.page_number)
         match = match_tabular_date_prefix(line.text)
@@ -363,6 +406,18 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
         if not tokens:
             raise ambiguous(line.page_number)
         label = normalize_upper_text(rest[:tokens[0].start]).rstrip(":")
+        if columns.typed:
+            # A direction on an opening or carried balance does not turn it into cash.
+            memo = label
+            if not columns.type_after_amount:
+                parts = label.rsplit(" ", 1) if columns.type_last else label.split(" ", 1)
+                kind = parts[-1] if columns.type_last else parts[0]
+                if kind in (*CREDIT_TYPE_HINTS, *DEBIT_TYPE_HINTS, "C", "D"):
+                    memo = parts[0] if columns.type_last else parts[-1]
+            if is_statement_control(memo):
+                if len(tokens) != 1:
+                    raise ambiguous(line.page_number)
+                continue
         if columns.typed and columns.type_anchors and label in {"TOTAL CREDITS", "TOTAL DEBITS"}:
             # A total in Description with a physically empty Type cell.
             if abs(line.text.index(rest) - columns.type_anchors[1]) <= 2:

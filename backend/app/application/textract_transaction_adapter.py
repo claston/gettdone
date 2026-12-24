@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from collections import deque
 from dataclasses import dataclass
 
 from app.application.document_extraction_models import RawDocumentExtraction
@@ -7,13 +8,19 @@ from app.application.errors import InvalidFileContentError
 from app.application.models import CanonicalTransaction, NormalizedTransaction
 from app.application.normalization.pdf_amount_tokens import find_amount_tokens, parse_pdf_amount
 from app.application.normalization.pdf_row_date_rules import parse_row_date
+from app.application.normalization.pdf_row_match_rules import is_date_only_row, match_tabular_date_prefix
+from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.statement_columns import (
+    TYPE_AFTER_AMOUNT,
+    StatementColumns,
     ambiguous,
     check_cell_signs,
     checked_value,
     direction_for_type,
     directional_value,
     is_statement_control,
+    pending_section,
+    section_state,
     statement_header,
 )
 from app.application.source_regions import evidence_regions
@@ -66,16 +73,42 @@ def adapt_textract_extraction_to_transactions(extraction: RawDocumentExtraction)
     )
 
 
+def _table_columns(header: list[str]) -> StatementColumns | None:
+    text = " ".join(header)
+    if normalize_upper_text(text) in TYPE_AFTER_AMOUNT:
+        return StatementColumns(("amount",), (), typed=True, type_after_amount=True)
+    return statement_header(text)
+
+
+def _sections_for_rows(extraction: RawDocumentExtraction) -> deque[tuple[int, str, bool]] | None:
+    """A table has no section title. Require ordered agreement with dated OCR lines."""
+    if not any(pending_section(normalize_upper_text(line.text)) for page in extraction.pages for line in page.lines):
+        return None
+    if not any(table.rows and _table_columns([cell.text for cell in table.rows[0]])
+               for page in extraction.pages for table in page.tables):
+        return None
+    pending = False
+    source = deque()
+    for page in extraction.pages:
+        for line in sorted(page.lines, key=lambda item: item.line_index):
+            text = normalize_upper_text(line.text)
+            pending = section_state(text, pending, page.page_number)
+            if match_tabular_date_prefix(text) or is_date_only_row(text):
+                source.append((page.page_number, text, pending))
+    return source
+
+
 def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[CanonicalTransaction], set[int]]:
     rows: list[CanonicalTransaction] = []
     confirmed: set[int] = set()
     recognized_page = None
+    sections = _sections_for_rows(extraction)
     for page in extraction.pages:
         for table in page.tables:
             if len(table.rows) < 2:
                 continue
             header = [cell.text for cell in table.rows[0]]
-            columns = statement_header(" ".join(header))
+            columns = _table_columns(header)
             if columns:
                 recognized_page = page.page_number
                 if len(header) != 4 + int(columns.document):
@@ -88,7 +121,13 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[Canonic
                     raise ambiguous(page.page_number)
                 date_raw = row[mapping["date"] - 1].text.strip()
                 description = row[mapping["description"] - 1].text.strip()
-                if columns and is_statement_control(description) and not _optional_cell(row, mapping, "type"):
+                if sections is not None and date_raw:
+                    text = normalize_upper_text(" ".join(cell.text for cell in row))
+                    if not sections or sections[0][:2] != (page.page_number, text):
+                        raise ambiguous(page.page_number)
+                    if sections.popleft()[2]:
+                        continue
+                if columns and is_statement_control(description):
                     continue
                 if not date_raw or not description:
                     if columns and any(cell.text.strip() for cell in row):
@@ -136,6 +175,8 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[Canonic
                         source_regions=evidence_regions(page.page_number, row, words=page.words),
                     )
                 )
+    if sections:
+        raise ambiguous(sections[0][0])
     if recognized_page is not None and not rows:
         # An empty ledger cannot be reopened by the unlabeled-row fallback.
         raise ambiguous(recognized_page)
@@ -214,9 +255,12 @@ def _from_line_windows(extraction: RawDocumentExtraction) -> list[CanonicalTrans
 
 def _resolve_header_mapping(header: list[str]) -> dict[str, int] | None:
     normalized = [_normalize_header(value) for value in header]
-    columns = statement_header(" ".join(header))
+    columns = _table_columns(header)
     if columns and columns.typed and len(header) == 4:
-        return {"date": 1, "type": 2, "description": 3, "amount": 4}
+        if columns.type_after_amount:
+            return {"date": 1, "description": 2, "amount": 3, "type": 4}
+        kind, memo = (3, 2) if columns.type_last else (2, 3)
+        return {"date": 1, "type": kind, "description": memo, "amount": 4}
     if columns and "credit" in columns.roles and len(header) == 4:
         return {"date": 1, "description": 2, columns.roles[0]: 3, columns.roles[1]: 4}
 
