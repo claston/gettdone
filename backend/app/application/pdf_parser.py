@@ -3976,13 +3976,13 @@ def _classify_tabular_statement_line(
         )
         if opening_balance_row is not None:
             return opening_balance_row, True
-    if (
-        not raw_description
-        or should_ignore_profile_transaction_description(raw_description, tabular_profile)
+    directional = columns and selected_amount.role in {"credit", "debit"}
+    if not raw_description or (not directional and (
+        should_ignore_profile_transaction_description(raw_description, tabular_profile)
         or should_skip_transaction_description(raw_description)
-    ):
+    )):
         return None, True
-    if normalized_description.endswith(" SALDO"):
+    if not directional and normalized_description.endswith(" SALDO"):
         return None, True
 
     external_reference_id = extract_document_reference(raw_description, layout_profile=tabular_profile)
@@ -4028,7 +4028,7 @@ def _classify_tabular_statement_line(
             source_line=line.line_number,
             running_balance=amount_details["running_balance"],
             external_reference_id=external_reference_id,
-            has_explicit_amount_sign=has_amount_token_explicit_sign(selected_amount.token),
+            has_explicit_amount_sign=bool(directional) or has_amount_token_explicit_sign(selected_amount.token),
             raw_amount_token=selected_amount.token.value,
         ),
         True,
