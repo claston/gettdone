@@ -4,6 +4,8 @@ Escolha pelo que pode mudar. Abra só os símbolos e testes do percurso e acresc
 
 Para investigar perda de uma operação já reconhecida, consulte a [especificação S2](rel-04-4-1-9-especificacao.md) e o [roteiro de manutenção](rel-04-4-1-9-manutencao.md).
 
+Para relacionar um sintoma aos testes, [localize o mecanismo no H3](h3-finance.md#localizar-um-mecanismo). Para mudanças de identidade, persistência e publicação, siga a [qualificação financeira](../.agents/skills/qualify-financial-change/SKILL.md).
+
 | Mudança | Comece por | Confira também |
 | --- | --- | --- |
 | Leitura de linhas ou blocos | [CF-01](#cf-01-movimentos-e-sinais), [CF-02](#cf-02-ordem-e-repetições) | [CF-11](#cf-11-formatos-e-paridade) |
