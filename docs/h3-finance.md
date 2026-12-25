@@ -63,6 +63,19 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
 
+### Valor e sinal em extratos PDF
+
+Os [casos de extrato](../backend/tests/h3_finance/statements.py) entram em `quick` e no pytest obrigatório. Para investigar uma mudança de sinal, execute `quick --pf PF17` e confira `retype` e `empty_type`. Para perdas de linhas, comece por `quick --pf PF20`. Inclua os [testes de escopo](../backend/tests/test_statement_scope.py) na seleção de impacto.
+
+| Variação | O que comparar |
+| --- | --- |
+| `retype`, `empty_type`, `pending_block` | Tipo antes ou depois do histórico, sinal explícito e efetivação. Uma palavra do histórico não preenche uma célula vazia |
+| `position`, `portfolio`, `resume` | Posição isolada, anexo e retomada de caixa com campos em linhas separadas |
+| `sparse`, `carry` | Ordem e ausência de posições, repetição e transporte de saldo sem fluxo adicional |
+| `reference` | Número no fim da narrativa e documento opcional da própria ocorrência |
+
+Use `explore` para variar combinações e `replay` para repetir um caso registrado. Confira as [precondições da leitura](rel-04-5-papeis-monetarios.md) antes de transformar uma sonda em regra. A associação no OFX exige verificar também o arquivo baixado.
+
 ## Diagnóstico e reprodução
 
 A partir de `backend`, use somente casos sintéticos. O registro JSONL guarda parâmetros, linhas, referência, observação, semente e veredito. Use um caminho novo em uma pasta temporária existente. O replay reconstrói a referência e recusa um contrato alterado. Compare a mesma entrada na base e na candidata.

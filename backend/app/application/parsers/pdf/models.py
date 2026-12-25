@@ -19,6 +19,7 @@ class PdfParseResult:
     document_parts: list[dict[str, object]] | None = None
     financial_document: dict | None = None
     block_evidence: tuple[dict, ...] = ()
+    cash_page_texts: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

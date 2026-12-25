@@ -229,6 +229,7 @@ def annotate_balance_consistency(
     canonical_transactions: list[CanonicalTransaction],
     *,
     balance_checkpoints: dict[int, float] | None = None,
+    descending: bool | None = None,
 ) -> tuple[int, int]:
     """Count arithmetic comparisons and mismatches, never independent confirmations."""
     checked_count = 0
@@ -237,7 +238,8 @@ def annotate_balance_consistency(
     amounts_since_balance = 0.0
     movements_since_balance: list[float] = []
     tolerance = 0.01
-    descending = resolve_descending_running_balance(canonical_transactions)
+    if descending is None:
+        descending = resolve_descending_running_balance(canonical_transactions)
 
     for index, current in enumerate(canonical_transactions):
         checkpoint = (balance_checkpoints or {}).get(index)

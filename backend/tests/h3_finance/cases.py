@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from .oracle import Document, Fact
+from .statements import PROPERTIES, statement
 
 DAY = date(2026, 3, 7)
 
@@ -200,6 +201,8 @@ def build(s: Scenario) -> Document:
         raise ValueError("invalid synthetic movement")
     if s.fmt in ("csv", "xlsx") and s.kind in TABLE and s.variant in (0, 1, 2):
         return table(s)
+    if s.fmt == "pdf" and s.kind in PROPERTIES and s.variant in (0, 1, 2):
+        return statement(s)
     if s.kind in GRID and (s.fmt == "ocr" or (s.fmt == "grid" and s.kind == "stream")) and s.variant in (0, 1):
         return grid(s)
     if s.fmt == "pdf" and s.kind in ("sale", "position", "deposit") and (not s.variant or (s.kind == "deposit" and s.variant == 1)):
@@ -231,5 +234,21 @@ CASES = (
     ),
     *(Scenario(kind, "ocr", diagnostic=True) for kind in ("section", "early", "owners", "recipient", "notice")),
     Scenario("sale", "pdf", diagnostic=True),
-    Scenario("position", "pdf", diagnostic=True),
+    Scenario("position", "pdf"),
+    Scenario("retype", "pdf", memo="Debit card refund", cents=700, variant=1),
+    Scenario("retype", "pdf", memo="Credit reversal"),
+    Scenario("empty_type", "pdf", memo="Debit reversal"),
+    Scenario("pending_block", "pdf", memo="Credit reversal"),
+    Scenario("posted_again", "pdf", variant=1),
+    Scenario("posted_again", "pdf", variant=2),
+    Scenario("short_type", "pdf"),
+    Scenario("unsigned_fee", "pdf", variant=1),
+    Scenario("resume", "pdf", memo="TED EFETIVADA", variant=1),
+    Scenario("resume", "pdf", memo="APLICAÇÃO EFETIVADA", variant=2),
+    Scenario("portfolio", "pdf", variant=1),
+    Scenario("sparse", "pdf", header="Saldo", variant=1),
+    Scenario("sparse", "pdf", header="Saldo disponível", variant=2),
+    Scenario("reference", "pdf", memo="PIX LOJA 42"),
+    Scenario("carry", "pdf", variant=1),
+    Scenario("print_header", "pdf", variant=1),
 )

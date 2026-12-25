@@ -133,6 +133,7 @@ from app.application.parsers.pdf.native_unicred_grid import UNICRED_NATIVE_COLUM
 from app.application.parsers.pdf.ocr_numeric_separator_recovery import parse_with_ocr_separator_recovery
 from app.application.parsers.pdf.ocr_statement_controls import parse_controlled_ocr
 from app.application.parsers.pdf.page_footers import page_footer_indexes
+from app.application.parsers.pdf.statement_columns import StatementColumns, ambiguous, bind_statement_columns, native_column_spacing
 from app.application.parsers.pdf.verified_statements import identify_verified_statement, parse_verified_statement
 from app.application.pdf_document_segmentation import segment_pdf_pages
 from app.application.pdf_layout_inference import PdfLayoutInference, infer_pdf_layout
@@ -741,7 +742,7 @@ def _parse_pdf_transactions_strict(
                 from app.application.parsers.pdf.native_table_source import read_native_table_source
                 context = replace(context, source_extraction=read_native_table_source(raw_bytes))
         primary_result = _parse_pdf_transactions_from_page_texts(
-            page_texts, context=context,
+            native_column_spacing(raw_bytes, page_texts) if using_native_text else page_texts, context=context,
         )
     except InvalidFileContentError as native_parse_error:
         if isinstance(
@@ -1078,6 +1079,8 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
 
 def _parse_textract_tables(extraction, gateway_metrics) -> PdfParseResult:
     from app.application.ocr_cash_statement import maybe_parse_shared_cash
+    from app.application.parsers.pdf.fund_sections import cash_pages_outside_funds
+    from app.application.parsers.pdf.statement_columns import has_statement_columns
 
     shared = maybe_parse_shared_cash(extraction)
     if shared is not None:
@@ -1089,6 +1092,15 @@ def _parse_textract_tables(extraction, gateway_metrics) -> PdfParseResult:
     if blocks:
         results = [_parse_textract_tables(slice_extraction(extraction, block), gateway_metrics) for block in blocks]
         return combine_statement_results(results, blocks, pages, original_extraction=extraction)
+    scoped = cash_pages_outside_funds(pages)
+    if scoped is not pages or (not any(page.tables for page in extraction.pages)
+                               and has_statement_columns(_flatten_statement_lines(list(pages)))):
+        # The line window fallback has no column semantics. A recognized
+        # ledger must keep its header, including after a table OCR request.
+        parsed = _parse_pdf_transactions_from_page_texts(list(scoped), context=LayoutSpecificParseContext(source_extraction=extraction))
+        if scoped is pages:
+            return parsed
+        return replace(parsed, source_page_texts=tuple(pages), cash_page_texts=tuple(scoped))
     adapted = adapt_textract_extraction_to_transactions(extraction)
     inferred_layout = infer_pdf_layout(adapted.extracted_text)
     canonical_transactions = adapted.canonical_transactions
@@ -1735,6 +1747,12 @@ def _parse_statement_page_texts(
 
     if has_explicit_no_activity(page_texts) or has_stone_no_activity(page_texts):
         return _empty_statement_result(page_texts)
+    from app.application.parsers.pdf.fund_sections import cash_pages_outside_funds
+
+    scoped = cash_pages_outside_funds(page_texts)
+    if scoped is not page_texts:
+        cash = _parse_statement_page_texts(scoped, preserve_layout_spacing=preserve_layout_spacing, context=context)
+        return replace(cash, source_page_texts=tuple(page_texts), cash_page_texts=tuple(scoped))
     cross_page_split = detect_cross_page_transaction_split(page_texts, layout_profile=layout_profile)
     if cross_page_split is not None:
         raise CrossPageTransactionSplitError(
@@ -1757,6 +1775,9 @@ def _parse_statement_page_texts(
     lines = _scope_profile_transaction_lines(lines, layout_profile=layout_profile)
     specialized_selection = _parse_layout_specific_statement_rows(
         lines=lines, layout=layout, context=context or LayoutSpecificParseContext())
+    if specialized_selection is None and (
+            layout_profile is None or layout_profile.expected_column_order == ("date", "description", "amount")):
+        specialized_selection = _bound_table_selection(page_texts, layout_profile)
     if specialized_selection is not None:
         if layout.layout_name in WISE_CURRENCIES and not specialized_selection.rows:
             if context is None or not context.is_native_text:
@@ -1791,8 +1812,8 @@ def _parse_statement_page_texts(
             grouped_transactions_count=0,
             inline_candidates_count=0,
             inline_transactions_count=0,
-            tabular_candidates_count=0,
-            tabular_transactions_count=0,
+            tabular_candidates_count=len(specialized_rows) if specialized_selection.selected_parser == "tabular" else 0,
+            tabular_transactions_count=len(specialized_rows) if specialized_selection.selected_parser == "tabular" else 0,
             columnar_candidates_count=0,
             columnar_transactions_count=0,
             balance_checkpoints=specialized_balance_checkpoints,
@@ -2263,10 +2284,11 @@ def _build_pdf_parse_result(
         # An opening imported by a legacy reader can cover cash plus investments.
         # Only independently established checkpoints may validate the cash ledger.
         parsed_rows = [row for index, row in enumerate(parsed_rows) if index not in excluded]
-    parsed_rows = _reconcile_descending_implicit_signs_from_running_balance(
-        parsed_rows,
-        layout_name=layout.layout_name,
-    )
+    if parser_selection_reason != "printed_statement_columns":
+        parsed_rows = _reconcile_descending_implicit_signs_from_running_balance(
+            parsed_rows,
+            layout_name=layout.layout_name,
+        )
     canonical_transactions = build_canonical_transactions(
         parsed_rows,
         bank_name=layout_profile.bank if layout_profile is not None else None,
@@ -2287,9 +2309,15 @@ def _build_pdf_parse_result(
         parsed_rows = [parsed_rows[index] for index in running_balance_order]
         canonical_transactions = [canonical_transactions[index] for index in running_balance_order]
     transactions = [item.transaction for item in parsed_rows]
+    column_order = None
+    if parser_selection_reason == "printed_statement_columns" and transactions:
+        dates = [row.date for row in transactions]
+        if dates[0] != dates[-1] and dates == sorted(dates, reverse=dates[0] > dates[-1]):
+            column_order = dates[0] > dates[-1]
     balance_checked_count, balance_failed_count = annotate_balance_consistency(
         canonical_transactions,
         balance_checkpoints=balance_checkpoints,
+        descending=column_order,
     ) if validate_running_balances else (0, 0)
     canonical_quality_metrics = build_canonical_quality_metrics(canonical_transactions)
     parse_metrics = build_pdf_parse_metrics(
@@ -2314,6 +2342,8 @@ def _build_pdf_parse_result(
         balance_consistency_failed=balance_failed_count,
         canonical_quality_metrics=canonical_quality_metrics,
     )
+    if column_order is not None:
+        parse_metrics["column_dates_descending"] = int(column_order)
     parse_metrics["multiline_candidates_count"] = multiline_candidates_count
     parse_metrics["multiline_transactions_count"] = multiline_transactions_count
     parse_metrics["multiline_decision"] = multiline_decision
@@ -3214,6 +3244,28 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
     return transactions, candidates
 
 
+def _bound_table_selection(page_texts, profile):
+    lines = _flatten_statement_lines(page_texts, preserve_layout_spacing=True)
+    bound = bind_statement_columns(lines, single_value_profile=profile is not None)
+    if not bound:
+        return None
+    year = _infer_default_statement_year_from_lines(lines)
+    rows = []
+    for line, columns, refs in bound:
+        row, _ = _classify_tabular_statement_line(
+            line=line, inferred_year=year, tabular_profile=profile, columns=columns)
+        if row is None:
+            raise ambiguous(line.page_number)
+        if columns.typed or "credit" in columns.roles:
+            # The grid has separated summary controls and checked the
+            # direction field. S2 must not classify its memo a second time.
+            row.transaction.confirmed_posting = True
+        rows.append(replace(row, source_line_refs=refs) if refs else row)
+    # Do not let a guessed delta, or a competing reader with more rows,
+    # replace amounts bound to printed columns.
+    return LayoutSpecificParseResult(rows, "tabular", "printed_statement_columns")
+
+
 def _parse_tabular_statement_rows(
     lines: list[_PdfLine], *, layout_profile: DeclarativeLayoutProfile | None = None
 ) -> tuple[list[_ParsedTransaction], int]:
@@ -3907,6 +3959,7 @@ def _classify_tabular_statement_line(
     inferred_year: int | None,
     tabular_profile: DeclarativeLayoutProfile | None,
     column_positions: _TabularColumnPositions | None = None,
+    columns: StatementColumns | None = None,
 ) -> tuple[_ParsedTransaction | None, bool]:
     date_formats = profile_date_formats(tabular_profile)
     match = match_tabular_date_prefix(line.text, date_formats=date_formats)
@@ -3917,11 +3970,12 @@ def _classify_tabular_statement_line(
     if not rest:
         return None, False
 
-    amount_tokens = find_profile_tabular_amount_tokens(rest, tabular_profile)
+    amount_tokens = find_profile_tabular_amount_tokens(rest, None if columns else tabular_profile)
     if not amount_tokens:
         return None, False
 
-    selected_amount = select_tabular_amount_token(amount_tokens, layout_profile=tabular_profile)
+    selected_amount = (columns.select(line, rest, amount_tokens) if columns
+                       else select_tabular_amount_token(amount_tokens, layout_profile=tabular_profile))
     if selected_amount is None:
         return None, True
 
@@ -3930,7 +3984,14 @@ def _classify_tabular_statement_line(
     is_legacy_opening_balance = normalized_description.startswith("SALDO ANTERIOR") or normalized_description.startswith(
         "SALDO INICIAL"
     )
-    if tabular_profile is not None and (
+    if columns and (columns.typed or "credit" in columns.roles):
+        is_legacy_opening_balance = False
+    if columns and is_legacy_opening_balance:
+        return _build_tabular_opening_balance_row(
+            raw_date=match.group("date"), inferred_year=inferred_year, date_formats=date_formats,
+            raw_description=raw_description, selected_amount=selected_amount,
+            source_page=line.page_number, source_line=line.line_number), True
+    if tabular_profile is not None and not (columns and columns.typed) and (
         is_legacy_opening_balance
         or is_profile_opening_balance_description(raw_description, tabular_profile)
     ):
@@ -3947,16 +4008,18 @@ def _classify_tabular_statement_line(
         )
         if opening_balance_row is not None:
             return opening_balance_row, True
-    if (
-        not raw_description
-        or should_ignore_profile_transaction_description(raw_description, tabular_profile)
+    directional = columns and selected_amount.role in {"credit", "debit"}
+    if not raw_description or (not directional and (
+        should_ignore_profile_transaction_description(raw_description, tabular_profile)
         or should_skip_transaction_description(raw_description)
-    ):
+    )):
         return None, True
-    if normalized_description.endswith(" SALDO"):
+    if not directional and normalized_description.endswith(" SALDO"):
         return None, True
 
     external_reference_id = extract_document_reference(raw_description, layout_profile=tabular_profile)
+    if columns and columns.document:
+        external_reference_id = columns.reference(line, rest[:selected_amount.description_end])
     selected_role = _resolve_tabular_column_role(
         line_text=line.text,
         rest_start=match.start("rest"),
@@ -3982,7 +4045,7 @@ def _classify_tabular_statement_line(
     )
     compact_amount = _extract_compact_cd_amount(raw_description)
     if (
-        compact_amount is not None
+        columns is None and compact_amount is not None
         and amount_details["running_balance"] is None
         and abs(amount_details["signed_amount"]) > 100
         and abs(compact_amount) <= 50
@@ -3997,7 +4060,7 @@ def _classify_tabular_statement_line(
             source_line=line.line_number,
             running_balance=amount_details["running_balance"],
             external_reference_id=external_reference_id,
-            has_explicit_amount_sign=has_amount_token_explicit_sign(selected_amount.token),
+            has_explicit_amount_sign=bool(directional) or has_amount_token_explicit_sign(selected_amount.token),
             raw_amount_token=selected_amount.token.value,
         ),
         True,
@@ -4721,6 +4784,8 @@ def _try_parse_native_layout_text(
 
 
 def _maybe_upgrade_native_parse_with_layout_text(*, raw_bytes: bytes, baseline_result: PdfParseResult) -> PdfParseResult:
+    if baseline_result.parse_metrics.get("parser_selection_reason") == "printed_statement_columns":
+        return baseline_result
     if baseline_result.parse_metrics.get("selected_parser") in {
         DIGITAL_CREDIT_CARD_PARSER, ACCOUNTS_PAYABLE_PARSER, BRADESCO_CARD_WEB_PARSER, BTG_SUMMARY_PARSER,
         XP_PARSER,

@@ -125,7 +125,9 @@ def _header_facts(texts, layout, *, scoped):
 
 def statement_headers(parsed):
     """Bind declarations before any cross-block totals or reconciliation."""
-    pages = parsed.source_page_texts or (parsed.extracted_text or "",)
+    # A portfolio appendix can name a different issuer or currency. Bind
+    # declarations to the cash pages, retaining original offsets for coverage.
+    pages = getattr(parsed, "cash_page_texts", None) or parsed.source_page_texts or (parsed.extracted_text or "",)
     parts = [p for p in parsed.document_parts or [] if p.get("included_in_statement")] or [{"id": "statement-1"}]
     owners = defaultdict(set)
     for part in parts:

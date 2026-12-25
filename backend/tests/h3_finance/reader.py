@@ -32,6 +32,12 @@ def render(fmt, rows):
         book.save(data)
         return data.getvalue()
     if fmt == "pdf":
+        if any(isinstance(row, tuple) for page in rows for row in page):
+            from tests.fixtures.positioned_cash_statements import positioned_pdf
+
+            from .statements import positioned
+
+            return positioned_pdf(positioned(rows))
         return generate_native_text_pdf(rows)
     return grid_pdf([rows])
 

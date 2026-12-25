@@ -8,6 +8,7 @@ from app.application.models import CanonicalTransaction, NormalizedTransaction
 from app.application.parsers.csv import parse_csv_transactions
 from app.application.parsers.ofx import parse_ofx_document, statement_metadata
 from app.application.parsers.ofx_statements import require_single_currency
+from app.application.parsers.pdf.statement_coverage import require_generic_statement_coverage
 from app.application.parsers.xlsx import parse_xlsx_transactions
 from app.application.pdf_parser import parse_pdf_transactions
 
@@ -36,6 +37,7 @@ class ParsedDocument:
     document_parts: list[dict[str, object]] | None = None
     financial_document: dict | None = None
     block_evidence: tuple[dict, ...] = ()
+    cash_page_texts: tuple[str, ...] | None = None
 
 
 class ParsingService:
@@ -112,6 +114,7 @@ class ParsingService:
                     raise
                 result = pdf_parser(document.raw_bytes, on_ocr_progress=on_ocr_progress)
 
+        require_generic_statement_coverage(result)
         return self._with_transaction_metadata(
             ParsedDocument(
                 file_type=document.file_type,
@@ -120,6 +123,7 @@ class ParsingService:
                 layout_inference_confidence=result.layout.confidence,
                 extracted_text=result.extracted_text,
                 source_page_texts=getattr(result, "source_page_texts", None),
+                cash_page_texts=getattr(result, "cash_page_texts", None),
                 source_layout_lines=getattr(result, "source_layout_lines", None),
                 source_extraction=getattr(result, "source_extraction", None),
                 document_parts=getattr(result, "document_parts", None),

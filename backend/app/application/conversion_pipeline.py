@@ -251,10 +251,16 @@ class ConversionPipeline:
         for row, candidate in zip(metadata_candidate_rows, candidates, strict=True):
             if candidate.confirmed:
                 row.transaction_id = candidate.transaction_id
+        # A located table can differ from the profile's default chronology.
+        # Only the balance projection uses accounting order. Physical IDs and
+        # the output sequence remain unchanged.
+        column_order = (parse_metrics or {}).get("column_dates_descending")
+        balance_layout = layout_inference_name if column_order is None else None
+        typed_grid = (parse_metrics or {}).get("parser_selection_reason") == "printed_statement_columns"
         resolved = self.resolve_opening_balance(
-            metadata_candidate_rows,
-            extracted_text,
-            layout_inference_name,
+            metadata_candidate_rows[::-1] if column_order else metadata_candidate_rows,
+            None if typed_grid and all(c.confirmed for c in candidates) else extracted_text,
+            balance_layout,
         )
         opening_balance, from_posting = resolved if isinstance(resolved, tuple) else (resolved, False)
         if parse_metrics and parse_metrics.get("selected_parser") == "layout_specific_itau_monthly_native":
@@ -383,9 +389,9 @@ class ConversionPipeline:
 
         total_inflows, total_outflows, net_total = monetary_totals(transactions)
         closing_balance = self.resolve_closing_balance(
-            preview_rows,
+            preview_rows[::-1] if column_order else preview_rows,
             opening_balance,
-            layout_inference_name,
+            balance_layout,
         )
         if parse_metrics and parse_metrics.get("financial_controls_validated") and "verified_closing_balance" in parse_metrics:
             closing_balance = float(parse_metrics["verified_closing_balance"])
@@ -394,9 +400,10 @@ class ConversionPipeline:
         if parse_metrics and parse_metrics.get("balance_bounds_unavailable"):
             # Daily checkpoints inside a fragment are not statement boundaries.
             opening_balance = closing_balance = None
-        bank_name = parsed_document.bank_name or self.resolve_bank_name(
-            extension, layout_inference_name, extracted_text
-        )
+        # In a mixed statement the remaining layout can look like another
+        # institution. Keep issuer evidence, not a guess from the cash headings.
+        issuer_layout = None if parsed_document.cash_page_texts else layout_inference_name
+        bank_name = parsed_document.bank_name or self.resolve_bank_name(extension, issuer_layout, extracted_text)
         bank_branch, account_number = self.extract_bank_account_metadata(extracted_text)
         bank_branch = parsed_document.bank_branch or bank_branch
         account_number = parsed_document.account_number or account_number
