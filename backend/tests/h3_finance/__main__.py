@@ -9,11 +9,12 @@ from pathlib import Path
 from time import perf_counter
 
 from .cases import CASES, Scenario, build
+from .mechanisms import MECHANISMS
 from .oracle import CATALOG
 from .preflight import check_environment
 
 
-def select(mode, pf=None, path=None, name=None):
+def select(mode, pf=None, path=None, name=None, mechanism=None):
     formats = {"csv", "xlsx", "pdf", "grid", "ocr"}
     if path:
         stem = Path(path).stem.lower()
@@ -26,6 +27,7 @@ def select(mode, pf=None, path=None, name=None):
         case
         for case in CASES
         if case.fmt in formats
+        and (not mechanism or case.name in MECHANISMS[mechanism].cases)
         and (not name or case.name == name)
         and (not pf or pf in build(case).properties)
         and (mode == "list" or case.diagnostic == (mode == "diagnose") or (mode == "explore" and name))
@@ -51,6 +53,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("list", "preflight", "quick", "diagnose", "explore", "replay"))
     parser.add_argument("--pf", choices=CATALOG)
+    parser.add_argument("--mechanism", choices=MECHANISMS, help="narrow the selection to indexed synthetic cases")
     parser.add_argument("--path", help="changed source path, conservative fallback to all families")
     parser.add_argument("--case", choices=[c.name for c in CASES])
     parser.add_argument("--record", type=Path, help="create a new JSONL evidence file")
@@ -61,14 +64,19 @@ def main(argv=None):
     if args.examples < 1:
         parser.error("positive example budget required")
     if args.mode == "replay":
-        if not args.input or args.pf or args.path or args.case:
+        if not args.input or args.pf or args.path or args.case or args.mechanism:
             parser.error("replay requires --input and no selection filters")
         selected = tuple(restore(line) for line in args.input.read_text(encoding="utf8").splitlines())
     else:
-        selected = select(args.mode, args.pf, args.path, args.case)
+        selected = select(args.mode, args.pf, args.path, args.case, args.mechanism)
     if not selected:
         parser.error("empty selection, check the tier and filters with list")
     if args.mode == "list":
+        for key, route in MECHANISMS.items():
+            if (not args.mechanism or key == args.mechanism) and any(c.name in route.cases for c in selected):
+                print(key, route.property, route.risk)
+                if route.test:
+                    print("pytest", route.test)
         for case in selected:
             print("diagnose" if case.diagnostic else "quick", case.name, *sorted(build(case).properties))
         for code, description in CATALOG.items():

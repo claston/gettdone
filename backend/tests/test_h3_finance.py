@@ -16,6 +16,40 @@ def test_catalog_is_reachable():
     assert len({case.name for case in CASES}) == len(CASES)
 
 
+def test_mechanism_routes_use_real_cases_properties_and_tests():
+    import ast
+    from pathlib import Path
+
+    from tests.h3_finance.mechanisms import MECHANISMS
+
+    for route in MECHANISMS.values():
+        cases = [c for c in CASES if c.name in route.cases]
+        assert cases and len(cases) == len(route.cases)
+        assert route.property in CATALOG
+        assert all(route.property in build(c).properties for c in cases)
+        if route.test:
+            module, function = route.test.split("::")
+            tree = ast.parse((Path(__file__).parents[2] / module).read_text(encoding="utf8"))
+            assert function in {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+
+
+def test_mechanism_selects_without_promoting_diagnostics(capsys):
+    from tests.h3_finance.__main__ import main
+
+    assert main(["list", "--mechanism", "coluna-opcional"]) == 0
+    output = capsys.readouterr().out
+    assert "quick optional_memo-pdf-1" in output
+    assert "test_statement_optional_columns.py::test_optional_heading_preserves_type_and_excludes_detached_snapshot" in output
+    assert "carry-pdf-1" not in output
+    assert main(["list", "--mechanism", "contas"]) == 0
+    assert "diagnose owners-ocr-0" in capsys.readouterr().out
+    for argv in (["quick", "--mechanism", "contas"], ["list", "--mechanism", "sinal", "--pf", "PF07"],
+                 ["replay", "--mechanism", "sinal", "--input", "unused"]):
+        with pytest.raises(SystemExit) as error:
+            main(argv)
+        assert error.value.code == 2
+
+
 def test_invalid_synthetic_input_is_not_a_product_failure():
     with pytest.raises(ValueError):
         build(Scenario("posted", cents=0))
