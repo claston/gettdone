@@ -633,6 +633,69 @@ REVIEW_FIELDS = {
     "notes": ("--notes", "Observações", "até 500 caracteres"),
 }
 EMPTY_REVIEW = {**dict.fromkeys(REVIEW_FIELDS), "outcome": "pending"}
+EVIDENCE_FIELDS = {
+    "mechanism": "slug",
+    "intervention": ("direct", "routing", "containment"),
+    "equivalence": ("E0", "E1", "E2", "E3", "E4", "E5"),
+    "original": ("unavailable", "available", "validated", "inconclusive"),
+    "recovery": ("partial", "full", "none", "inconclusive"),
+    "minutes_repro": int, "minutes_e4": int, "minutes_recovery": int, "minutes_e5": int,
+    "early_review": bool, "findings": int, "post_release_regressions": int,
+}
+
+
+def validate_evidence(data):
+    if not isinstance(data, dict) or data.keys() - EVIDENCE_FIELDS.keys():
+        raise ValueError("Estrutura de evidência inválida.")
+    for key, value in data.items():
+        kind = EVIDENCE_FIELDS[key]
+        if kind is int:
+            valid = type(value) is int and value >= 0
+        elif kind is bool:
+            valid = isinstance(value, bool)
+        elif kind == "slug":
+            valid = isinstance(value, str) and re.fullmatch("[a-z][a-z-]{0,47}", value)
+        else:
+            valid = value in kind
+        if not valid:
+            raise ValueError(f"Evidência inválida para {key}.")
+    level = data.get("equivalence")
+    if level == "E5" and (
+        data.get("original") != "validated" or data.get("intervention") == "containment" or data.get("recovery") == "none"
+    ):
+        raise ValueError("E5 exige transferência da correção e validação do original.")
+    if data.get("recovery") in ("partial", "full") and level != "E5":
+        raise ValueError("Recuperação do original exige E5 e correção.")
+    if ("minutes_e4" in data and level not in ("E4", "E5")) or ("minutes_e5" in data and level != "E5"):
+        raise ValueError("Marco temporal sem equivalência correspondente.")
+    times = [data[k] for k in ("minutes_repro", "minutes_e4", "minutes_e5") if k in data]
+    if times != sorted(times):
+        raise ValueError("Confira a ordem de reprodução, E4 e E5.")
+    if "findings" in data and data.get("early_review") is not True:
+        raise ValueError("Achados antecipados exigem revisão antecipada.")
+
+
+def record_evidence(path, args):
+    changes = {k: vars(args)[k] for k in EVIDENCE_FIELDS if k in vars(args)}
+    if not changes:
+        raise ValueError("Informe pelo menos um campo de evidência.")
+    with edit_registry(path) as data:
+        if args.task not in data:
+            raise ValueError("Atividade não encontrada.")
+        row = data[args.task]
+        updated = row.get("evidence", {}).copy()
+        for key, raw in changes.items():
+            if raw == "null":
+                updated.pop(key, None)
+            elif EVIDENCE_FIELDS[key] is int and re.fullmatch("[0-9]+", raw):
+                updated[key] = int(raw)
+            elif EVIDENCE_FIELDS[key] is bool:
+                updated[key] = {"yes": True, "no": False}.get(raw, raw)
+            else:
+                updated[key] = raw
+        validate_evidence(updated)
+        row["evidence"] = updated
+    print(f"Evidência técnica salva para {args.task}.")
 
 
 def validate_field(key, value):
@@ -668,6 +731,8 @@ def validate_review(review):
         raise ValueError("Avaliação inválida no cadastro.")
     for key in REVIEW_FIELDS:
         validate_field(key, review.get(key))
+    if review.get("production_confirmed") is not None and not isinstance(review["production_confirmed"], bool):
+        raise ValueError("Confirmação humana inválida.")
     if review.get("rework") and review.get("acceptance_first_pass"):
         raise ValueError("Aprovação na primeira entrega é incompatível com retrabalho.")
 
@@ -760,6 +825,8 @@ def registry(path):
         if row.get("harness_version") is not None and not identifier(row["harness_version"]):
             raise ValueError("Versão de harness inválida.")
         seen.update(ids)
+        if "evidence" in row:
+            validate_evidence(row["evidence"])
         if "review" in row:
             validate_review(row["review"])
             if not timestamp(row["review"].get("updated_at")):
@@ -816,6 +883,8 @@ def associate(path, args, sid, commit):
 
 def review_task(path, args):
     changes = {key: parse_field(key, vars(args)[key]) for key in REVIEW_FIELDS if key in vars(args)}
+    if args.production_confirmed:
+        changes["production_confirmed"] = {"yes": True, "no": False, "null": None}[args.production_confirmed]
     snapshot = None
     if not changes and not args.harness:
         if not sys.stdin.isatty():
@@ -938,9 +1007,15 @@ def show(task, row, directory, projects):
     print("Os tempos podem incluir esperas. A soma dos turnos inclui sobreposições.")
     print("Reconciliação principal:", summary.reconciliation)
     print("Estado do total:", summary.total_status)
+    if row.get("evidence"):
+        print("\nEvidência técnica declarada")
+        for key, value in row["evidence"].items():
+            print(key + ":", value)
     review = row.get("review", {})
     print("\nAvaliação humana")
     print_review(review)
+    if review.get("production_confirmed") is not None:
+        print("Confirmação humana em produção:", "sim" if review["production_confirmed"] else "não")
     print("Última avaliação (UTC):", review.get("updated_at", NA))
     print("O tempo humano pode coincidir com o tempo cronológico e a duração dos turnos. Não some os três.")
 
@@ -1026,6 +1101,8 @@ def export_csv(data, args, directory, projects):
     now = datetime.now(timezone.utc)
     output = args.output or Path("local/agent-metrics/exports") / f"metrics-{now:%Y%m%dT%H%M%S%fZ}.csv"
     columns = CSV_COLUMNS
+    if args.include_evidence:
+        columns += (*EVIDENCE_FIELDS, "production_confirmed")
     if args.include_notes:
         print("Aviso de privacidade: as observações podem conter dados sensíveis. Revise o arquivo antes de compartilhar.")
         columns += ("notes",)
@@ -1043,6 +1120,9 @@ def export_csv(data, args, directory, projects):
             writer.writeheader()
             for values in snapshots(data, args, directory, projects):
                 task = values["task_id"]
+                if args.include_evidence:
+                    values.update({k: data[task].get("evidence", {}).get(k) for k in EVIDENCE_FIELDS})
+                    values["production_confirmed"] = data[task].get("review", {}).get("production_confirmed")
                 ratio = values["cache_ratio"]
                 values.update(schema_version=1, exported_at_utc=now.isoformat(),
                               cache_percentage=None if ratio is None else f"{ratio * 100:.2f}".replace(".", ","))
@@ -1187,9 +1267,10 @@ def main():
                 stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("inspect", "register", "attach", "show", "list", "review", "export", "report"):
+    for name in ("inspect", "register", "attach", "show", "list", "review", "export", "report", "evidence"):
         cmd = commands.add_parser(name)
         if name == "export":
+            cmd.add_argument("--include-evidence", action="store_true", help="Incluir evidência técnica e confirmação humana")
             cmd.add_argument("--format", required=True, choices=["csv"])
             cmd.add_argument("--output", type=Path)
             cmd.add_argument("--include-notes", action="store_true", help="Incluir observações privadas")
@@ -1204,9 +1285,17 @@ def main():
             cmd.add_argument("--outcome", choices=OUTCOMES)
         if name == "inspect":
             cmd.add_argument("--turns", action="store_true", help="Detalhar turnos e reconciliar tokens")
-        if name in ("register", "attach", "show", "review"):
+        if name in ("register", "attach", "show", "review", "evidence"):
             cmd.add_argument("--task", required=True)
+        if name == "evidence":
+            cmd.description = "Evidência técnica opcional. Use null para remover um campo."
+            cmd.epilog = PRIVACY
+            hint = {int: "inteiro não negativo", bool: "yes/no", "slug": "código genérico em letras minúsculas e hífens"}
+            for key, kind in EVIDENCE_FIELDS.items():
+                cmd.add_argument("--" + key.replace("_", "-"), default=argparse.SUPPRESS,
+                                 help="/".join(kind) if isinstance(kind, tuple) else hint[kind])
         if name == "review":
+            cmd.add_argument("--production-confirmed", choices=("yes", "no", "null"), help="Somente por relato humano em produção")
             cmd.description = "Sem campos, abre o formulário no terminal. Use null para limpar campos opcionais."
             cmd.epilog = PRIVACY
             for key, (flag, title, hint) in REVIEW_FIELDS.items():
@@ -1230,6 +1319,9 @@ def main():
     try:
         if args.command != "inspect":
             path, projects = repository()
+            if args.command == "evidence":
+                record_evidence(path, args)
+                return
             if args.command == "report":
                 report(list(snapshots(registry(path), args, directory, projects)), args.group_by)
                 return
