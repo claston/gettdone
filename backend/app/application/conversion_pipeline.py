@@ -263,7 +263,8 @@ class ConversionPipeline:
             balance_layout,
         )
         opening_balance, from_posting = resolved if isinstance(resolved, tuple) else (resolved, False)
-        if parse_metrics and parse_metrics.get("selected_parser") == "layout_specific_itau_monthly_native":
+        if (parse_metrics and parse_metrics.get("selected_parser") == "layout_specific_itau_monthly_native"
+                and "derived_opening_balance" not in parse_metrics):
             # Its cover balance includes automatic investments; the native parser
             # independently validates and exposes the current-account balances.
             opening_balance = float(parse_metrics["native_cash_opening_balance"])

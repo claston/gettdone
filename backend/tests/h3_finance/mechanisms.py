@@ -25,7 +25,8 @@ MECHANISMS = {
     ),
     "pagina": Route("Perda na retomada após quebra de página", "PF20",
                     ("deposit-pdf-1", "carry-pdf-1", "daily-pdf-1", "daily-pdf-2")),
-    "patrimonio": Route("Posição patrimonial entra no caixa", "PF18", ("position-pdf-0", "portfolio-pdf-1", "resume-pdf-1")),
+    "patrimonio": Route("Posição patrimonial entra no caixa", "PF18", ("position-pdf-0", "portfolio-pdf-1", "resume-pdf-1"),
+                        "backend/tests/test_itau_monthly_aggregate.py::test_monthly_cash_and_positions"),
     "contas": Route("Titulares incompatíveis na mesma grade", "PF07", ("owners-ocr-0",)),
     "efetivacao": Route("Estado pendente tratado como operação", "PF01", ("pending-csv-0", "pending-xlsx-0", "pending_block-pdf-0")),
 }
