@@ -1,6 +1,7 @@
 """Bind printed columns in a simple account grid before generic reader selection."""
 import re
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from itertools import groupby
 
 from app.application.errors import InvalidFileContentError, PdfFinancialValidationError
@@ -26,6 +27,11 @@ _TYPED = re.compile(
     r"DATE (?:(?:TRANSACTION )?TYPE DESCRIPTION|DESCRIPTION (?:TRANSACTION )?TYPE) AMOUNT"
     r"|DATA (?:TIPO (?:DESCRICAO|HISTORICO)|(?:DESCRICAO|HISTORICO) TIPO) VALOR"
 )
+_NOTE = re.compile(r" (?:MEMO|OBSERVACAO|COMPLEMENTO)(?= (?:AMOUNT|VALOR|TIPO|(?:TRANSACTION )?TYPE)\b)")
+_DETAILS = re.compile(r"TRANSACTION DETAILS \((\d+) TRANSACTIONS?\)")
+_DAY = r"(?:\d{4}-\d\d-\d\d|\d\d/\d\d/\d{4})"
+_INTERVAL = re.compile(rf"{_DAY}\s*(?:[-–]|A|TO)\s*{_DAY}")
+_TYPE_LABELS = (*CREDIT_TYPE_HINTS, *DEBIT_TYPE_HINTS, "C", "D")
 _NEW_GRID = re.compile(r"(?:DATE|DATA) .*\b(?:AMOUNT|VALOR|MOVIMENTO|SALDO|CREDIT|DEBIT)\b.*")
 _CONTROL = re.compile(r"^(?:SALDO (?:FINAL|DO DIA|ATUAL|DISPONIVEL|TRANSPORTADO)|S\s*A\s*L\s*D\s*O)$")
 _DIRECTION = re.compile(r"(?:DATE DESCRIPTION (CREDIT DEBIT|DEBIT CREDIT)|DATA (?:HISTORICO|DESCRICAO) (CREDITO DEBITO|DEBITO CREDITO))")
@@ -48,6 +54,15 @@ def pending_section(heading: str) -> bool | None:
     if _POSTED.fullmatch(title) or ACCOUNT_MOVEMENTS.fullmatch(title):
         return False
     return None
+
+
+def _typed_boundary(text: str) -> bool:
+    label = normalize_upper_text(text)
+    if _DETAILS.fullmatch(label) or pending_section(label) is not None:
+        return True
+    if amounts := find_amount_tokens(label):
+        label = label[:amounts[0].start].strip()
+    return is_statement_control(label) or label.rstrip(":") in {"TOTAL CREDITS", "TOTAL DEBITS"}
 
 
 def section_state(heading: str, pending: bool, page: int) -> bool:
@@ -121,6 +136,9 @@ class StatementColumns:
     type_last: bool = False
     type_after_amount: bool = False
     type_anchors: tuple[int, ...] = ()
+    note_after_type: bool = False
+    note_anchors: tuple[int, ...] = ()
+    opening: str = ""
     document_start: int | None = None
     compact_document_width: int = 0
 
@@ -137,6 +155,28 @@ class StatementColumns:
             return suffix[0]
         return None
 
+    @staticmethod
+    def _cell(line: _PdfLine, prefix: str, anchor: int) -> str | None:
+        start = line.text.index(prefix)
+        for cell in re.finditer(r"\S+(?: \S+)*", prefix):
+            if abs(start + cell.start() - anchor) <= 2:
+                return normalize_upper_text(cell[0])
+        return None
+
+    @staticmethod
+    def _compact_type(words):
+        kinds = [w for w in words[1:] if normalize_upper_text(w[0]) in _TYPE_LABELS]
+        return kinds[0] if len(kinds) == 1 else None
+
+    def description_cell(self, line: _PdfLine, prefix: str) -> str | None:
+        """Keep the observation out of the control label, but in the published history."""
+        if self.note_anchors and "  " in line.text:
+            return (self._cell(line, prefix, self.type_anchors[1]) or "").rstrip(":")
+        if self.note_after_type and self.type_last:
+            if kind := self._compact_type(list(re.finditer(r"\S+", prefix))):
+                return normalize_upper_text(prefix[:kind.start()]).rstrip(":")
+        return None
+
     def _typed_direction(self, line: _PdfLine, prefix: str, token: AmountToken) -> str:
         if self.type_after_amount:
             # In a renewed Valor / Tipo grid the tokenizer includes C/D in the amount.
@@ -147,6 +187,27 @@ class StatementColumns:
         if not words:
             raise ambiguous(line.page_number)
         kind = words[-1] if self.type_last else words[0]
+        if self.note_anchors and "  " in line.text:
+            # A lone amount in the note cell cannot supply a missing posting.
+            start = line.text.rfind(token.value)
+            note, amount = self.note_anchors
+            if abs(start - note) <= abs(start - amount):
+                raise ambiguous(line.page_number)
+            anchor, description = self.type_anchors
+            if cell := self._cell(line, prefix, anchor):
+                return direction_for_type(cell, line.page_number)
+            # Only known descriptive cells may be occupied when Type is blank.
+            if printed_sign(token.value) and all(
+                min(abs(line.text.index(prefix) + m.start() - p) for p in (description, note)) <= 2
+                for m in re.finditer(r"\S+(?: \S+)*", prefix)
+            ):
+                return "credit" if checked_value(token.value, line.page_number) >= 0 else "debit"
+            raise ambiguous(line.page_number)
+        if self.note_after_type and self.type_last:
+            # With compact text the end of the narrative is not an anchor.
+            kind = self._compact_type(words)
+            if kind is None:
+                raise ambiguous(line.page_number)
         short = kind[0].upper() in {"C", "D"}
         if self.type_anchors and "  " in line.text:
             anchor, description = self.type_anchors
@@ -211,13 +272,23 @@ class StatementColumns:
 def statement_header(text: str) -> StatementColumns | None:
     normalized = normalize_upper_text(text)
     cleaned = re.sub(r" \(R\$\)", "", normalized)
-    if _TYPED.fullmatch(cleaned):
+    note = _NOTE.search(cleaned)
+    if note and not cleaned[:note.start()].endswith((" DESCRIPTION", " HISTORICO", " DESCRICAO", " TYPE", " TIPO")):
+        return None
+    core = _NOTE.sub("", cleaned, count=1) if note else cleaned
+    if _TYPED.fullmatch(core):
         kind = re.search(r"\b(?:transaction\s+type|type|tipo)\b", text, re.I)
         memo = re.search(r"\b(?:description|descri[cç][aã]o|hist[oó]rico)\b", text, re.I)
         if not kind or not memo:
             return None
         anchors = (kind.start(), memo.start()) if "  " in text else ()
-        return StatementColumns(("amount",), (), typed=True, type_last=kind.start() > memo.start(), type_anchors=anchors)
+        note_cell = re.search(r"\b(?:memo|observa[cç][aã]o|complemento)\b", text, re.I) if note else None
+        amount = re.search(r"\b(?:amount|valor)\b", text, re.I)
+        return StatementColumns(
+            ("amount",), (), typed=True, type_last=kind.start() > memo.start(), type_anchors=anchors,
+            note_after_type=bool(note_cell and note_cell.start() > kind.start()),
+            note_anchors=(note_cell.start(), amount.start()) if note_cell and anchors and amount else (),
+        )
     if _DIRECTION.fullmatch(cleaned):
         roles = ("credit", "debit") if "CRED" in cleaned.split()[-2] else ("debit", "credit")
         starts = tuple(m.start() for m in re.finditer(r"\b(?:cr[eé]dito?|d[eé]bito?)\b", text, re.I))
@@ -229,6 +300,32 @@ def statement_header(text: str) -> StatementColumns | None:
         ref = re.search(r"\s{2,}(doc(?:umento)?\.?)\s{2,}", text, re.I)
         return StatementColumns(roles, anchors if spaced else (), bool(match[1]), document_start=ref.start(1) if ref else None)
     return None
+
+
+def check_typed_totals(lines, rows) -> None:
+    """Compare a single declared transaction list with its own summary."""
+    labels = [normalize_upper_text(line.text) for line in lines]
+    details = [(i, match) for i, label in enumerate(labels) if (match := _DETAILS.fullmatch(label))]
+    if len(details) != 1 or any(pending_section(label) is True for label in labels):
+        return
+    index, match = details[0]
+    if any(statement_header(label) for label in labels[:index]):
+        return
+    if any(_INTERVAL.fullmatch(label) or re.match(r"(?:PERIOD|PERIODO|BANK STATEMENT|EXTRATO)\b", label)
+           for label in labels[index + 1:]):
+        return
+    amounts = [Decimal(str(row.transaction.amount)) for row in rows]
+    mismatch = len(rows) != int(match[1])
+    for label, sign in (("TOTAL CREDITS", 1), ("TOTAL DEBITS", -1)):
+        values = [labels[i + 1] for i in range(index) if labels[i] == label and is_amount_only_row(labels[i + 1])]
+        if len(values) == 1:
+            declared = abs(Decimal(str(checked_value(values[0], lines[index].page_number))))
+            mismatch |= declared != sum(abs(value) for value in amounts if value * sign > 0)
+    if mismatch:
+        raise PdfFinancialValidationError(
+            "A quantidade ou os totais do extrato não conferem com as movimentações lidas. "
+            "Confira se o extrato está completo ou use o OFX da instituição."
+        )
 
 
 def _opening(label: str) -> bool:
@@ -464,6 +561,8 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
             continue
         if columns and _NEW_GRID.fullmatch(heading):
             raise ambiguous(line.page_number)
+        if columns and columns.typed and _INTERVAL.fullmatch(heading):
+            continue
         match = match_tabular_date_prefix(line.text)
         if not match and not is_date_only_row(line.text.strip()):
             continue
@@ -486,6 +585,8 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
                 break
             if seen_amount and not is_amount_only_row(following.text.strip()):
                 break
+            if columns.typed and not seen_amount and _typed_boundary(following.text):
+                raise ambiguous(line.page_number)
             fragments.append(following)
             index += 1
             seen_amount |= bool(find_amount_tokens(following.text))
@@ -505,11 +606,14 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
             if not columns.type_after_amount:
                 parts = label.rsplit(" ", 1) if columns.type_last else label.split(" ", 1)
                 kind = parts[-1] if columns.type_last else parts[0]
-                if kind in (*CREDIT_TYPE_HINTS, *DEBIT_TYPE_HINTS, "C", "D"):
+                if kind in _TYPE_LABELS:
                     memo = parts[0] if columns.type_last else parts[-1]
+            memo = columns.description_cell(line, rest[:tokens[0].start]) or memo
             if is_statement_control(memo):
                 if len(tokens) != 1:
                     raise ambiguous(line.page_number)
+                if _opening(memo) and (columns.note_anchors or columns.note_after_type):
+                    bound.append((line, replace(columns, opening=memo), ()))
                 continue
         if columns.typed and columns.type_anchors and label in {"TOTAL CREDITS", "TOTAL DEBITS"}:
             # A total in Description with a physically empty Type cell.

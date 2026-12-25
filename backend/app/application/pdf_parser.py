@@ -133,7 +133,13 @@ from app.application.parsers.pdf.native_unicred_grid import UNICRED_NATIVE_COLUM
 from app.application.parsers.pdf.ocr_numeric_separator_recovery import parse_with_ocr_separator_recovery
 from app.application.parsers.pdf.ocr_statement_controls import parse_controlled_ocr
 from app.application.parsers.pdf.page_footers import page_footer_indexes
-from app.application.parsers.pdf.statement_columns import StatementColumns, ambiguous, bind_statement_columns, native_column_spacing
+from app.application.parsers.pdf.statement_columns import (
+    StatementColumns,
+    ambiguous,
+    bind_statement_columns,
+    check_typed_totals,
+    native_column_spacing,
+)
 from app.application.parsers.pdf.verified_statements import identify_verified_statement, parse_verified_statement
 from app.application.pdf_document_segmentation import segment_pdf_pages
 from app.application.pdf_layout_inference import PdfLayoutInference, infer_pdf_layout
@@ -3256,11 +3262,13 @@ def _bound_table_selection(page_texts, profile):
             line=line, inferred_year=year, tabular_profile=profile, columns=columns)
         if row is None:
             raise ambiguous(line.page_number)
-        if columns.typed or "credit" in columns.roles:
+        if (columns.typed and not columns.opening) or "credit" in columns.roles:
             # The grid has separated summary controls and checked the
             # direction field. S2 must not classify its memo a second time.
             row.transaction.confirmed_posting = True
         rows.append(replace(row, source_line_refs=refs) if refs else row)
+    if all(columns.typed for _, columns, _ in bound):
+        check_typed_totals(lines, [row for row in rows if row.transaction.confirmed_posting])
     # Do not let a guessed delta, or a competing reader with more rows,
     # replace amounts bound to printed columns.
     return LayoutSpecificParseResult(rows, "tabular", "printed_statement_columns")
@@ -3980,6 +3988,16 @@ def _classify_tabular_statement_line(
         return None, True
 
     raw_description = " ".join(rest[: selected_amount.description_end].split())
+    if columns and columns.opening:
+        value = abs(parse_pdf_amount(selected_amount.token.value))
+        if selected_amount.role == "debit":
+            value = -value
+        return _build_parsed_transaction(
+            date=parse_row_date(match["date"], fallback_year=inferred_year, date_formats=date_formats),
+            description=columns.opening, amount=value, running_balance=value,
+            source_page=line.page_number, source_line=line.line_number,
+            has_explicit_amount_sign=has_explicit_amount_sign(selected_amount.token.value),
+        ), True
     normalized_description = _normalize_text(raw_description)
     is_legacy_opening_balance = normalized_description.startswith("SALDO ANTERIOR") or normalized_description.startswith(
         "SALDO INICIAL"

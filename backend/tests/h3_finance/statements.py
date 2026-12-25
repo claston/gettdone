@@ -14,6 +14,7 @@ PROPERTIES = {
     "sparse": (5, 10, 16),
     "carry": (15, 16),
     "print_header": (5, 6, 16),
+    "optional_memo": (5, 15, 17),
     "reference": (9, 19),
 }
 PRINT_HEADER = "08/03/2025, 15:28 Extrato"
@@ -45,6 +46,11 @@ def statement(s):
             pages = (cash, end) if s.kind == "resume" else (cash,)
         elif s.variant == 2:
             pages = (cash + section, end) if s.kind == "resume" else (cash + section,)
+    elif s.kind == "optional_memo":
+        expected = (Fact(day, n, "CREDIT Pagamento Jade"), Fact(later, -901, "DEBIT Recebimento"))
+        header = "Date Type Description Memo Amount" if s.variant else "Date Type Description Amount"
+        pages = (("Bank statement", "Period", "2025-03-01 - 2025-03-31", "Current Balance", "R$482.76",
+                  header, f"{day} CREDIT Pagamento Jade R${amount}", f"{later} DEBIT Recebimento -R$9.01"),)
     elif s.kind == "posted_again":
         head = ("Data", "Tipo", "Histórico", "Valor")
         start = (*account, head, ("03/03/2025", "Crédito", "PIX ALFA", amount))
