@@ -1771,6 +1771,8 @@ def _parse_statement_page_texts(
     )
     lines = _flatten_statement_lines(page_texts, preserve_layout_spacing=preserve_layout_spacing)
     lines = _normalize_caixa_web_ocr_lines(lines, layout_name=layout.layout_name)
+    # An unreadable day must still close the previous daily group.
+    daily_lines = lines if layout.layout_name == "nubank_statement_ptbr" and context and context.is_native_text else None
     if layout.layout_name in {DIGITAL_CREDIT_CARD_LAYOUT, BRADESCO_CARD_WEB_LAYOUT, BTG_SUMMARY_LAYOUT, XP_LAYOUT,
                              _SICREDI_MATRIX_LANDSCAPE_LAYOUT, "sicredi_extrato_html_totais_diarios_v1"}:
         # Keep invalid source dates visible to the layout's financial validation.
@@ -1780,7 +1782,7 @@ def _parse_statement_page_texts(
     flattened_line_count = len(lines)
     lines = _scope_profile_transaction_lines(lines, layout_profile=layout_profile)
     specialized_selection = _parse_layout_specific_statement_rows(
-        lines=lines, layout=layout, context=context or LayoutSpecificParseContext())
+        lines=daily_lines or lines, layout=layout, context=context or LayoutSpecificParseContext())
     if specialized_selection is None and (
             layout_profile is None or layout_profile.expected_column_order == ("date", "description", "amount")):
         specialized_selection = _bound_table_selection(page_texts, layout_profile)

@@ -3,6 +3,7 @@
 from .oracle import Document, Fact
 
 PROPERTIES = {
+    "daily": (9, 10, 17, 19),
     "retype": (5, 17),
     "empty_type": (5, 12),
     "pending_block": (1, 6),
@@ -31,7 +32,21 @@ def statement(s):
     day, later = "2025-03-03", "2025-03-04"
     first = Fact(day, n, "PIX ALFA")
     account = ("Extrato de conta corrente", "Agência 0010 Conta 90001-1")
-    if s.kind in ("resume", "portfolio"):
+    if s.kind == "daily":
+        expected = (
+            Fact(day, n, "Transferência recebida Alfa Projeto Norte"),
+            Fact(day, n, "Transferência recebida Beta"),
+            Fact(day, -n, "Aplicação RDB"),
+            Fact(later, n, "Transferência recebida Beta"),
+        )
+        head = ("Nubank", "01 DE MARÇO DE 2025 a 31 DE MARÇO DE 2025 VALORES EM R$")
+        start = (*head, "Movimentações", f"03 MAR 2025 Total de entradas + {money(2 * n)}",
+                 f"Transferência recebida Alfa {amount}")
+        end = ("Projeto Norte", f"Transferência recebida Beta {amount}", f"Total de saídas - {amount}",
+               f"Aplicação RDB {amount}", f"04 MAR 2025 Total de entradas + {amount}", f"Transferência recebida Beta {amount}")
+        cut = s.variant - 1
+        pages = (start + end[:cut], head + end[cut:]) if s.variant else (start + end,)
+    elif s.kind in ("resume", "portfolio"):
         op = s.memo
         credit = op in OPERATIONS[:4]
         tail = Fact(later, n if credit else -n, op)

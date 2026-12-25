@@ -64,7 +64,7 @@ def parse(extraction):
     return pdf_parser._parse_scanned_pdf_with_textract_text_pages(extraction)
 
 
-def native_nubank_daily_pdf(*, debit="80,00"):
+def native_nubank_daily_pdf(*, debit="80,00", daily=True, repeat=False, wrap=False):
     header = [("Nubank", .1, .02), ("01 DE AGOSTO DE 2026 a 31 DE AGOSTO DE 2026", .1, .05),
               ("VALORES EM R$", .78, .05)]
     body = [
@@ -84,8 +84,31 @@ def native_nubank_daily_pdf(*, debit="80,00"):
         ("Pagamento de boleto efetuado", .20, .26), ("50,00", .84, .26),
         ("Descrição complementar", .44, .29), ("Saldo do dia", .20, .34), ("22,00", .84, .34),
     ]
+    if not daily:
+        following = following[:-2]
+    if wrap:
+        body = body[:-3]
+        following[:0] = [("Empresa Exemplo", .44, .17), ("Total de saídas", .20, .19), ("-130,00", .84, .19)]
+    if repeat:
+        following.insert(0, ("30 AGO 2026", .10, .15))
     return positioned_pdf([[(round(x * 600), round((1 - y) * 800), line) for line, x, y in page]
                            for page in (header + body, header + following)])
+
+
+@pytest.mark.parametrize("daily", [False, True])
+@pytest.mark.parametrize("repeat", [False, True])
+@pytest.mark.parametrize("wrap", [False, True])
+def test_native_daily_sections_do_not_require_printing_the_day_or_balance_again(daily, repeat, wrap):
+    data = build_default_conversion_pipeline().run(
+        filename="diario.pdf", raw_bytes=native_nubank_daily_pdf(daily=daily, repeat=repeat, wrap=wrap), analysis_id="daily",
+    ).analysis_data
+    assert [(r.date, r.amount, r.source_page, r.description) for r in data.report_transactions] == [
+        ("2026-08-30", 50, 1, "TRANSFERENCIA RECEBIDA PELO PIX EMPRESA EXEMPLO"),
+        ("2026-08-30", -80, 2, "APLICACAO RDB"),
+        ("2026-08-30", -50, 2, "PAGAMENTO DE BOLETO EFETUADO DESCRICAO COMPLEMENTAR"),
+    ]
+    assert (data.opening_balance, data.closing_balance) == (100, 23)
+    assert data.pdf_processing_metrics["printed_balance_checks"] == 1 + daily
 
 
 @pytest.mark.parametrize("debit, difference", [("80,00", 0), ("81,00", 1)])

@@ -224,6 +224,8 @@ CASES = (
     Scenario("pair", "xlsx", variant=2),
     Scenario("deposit", "pdf"),
     Scenario("deposit", "pdf", variant=1),
+    Scenario("daily", "pdf", variant=1),
+    Scenario("daily", "pdf", variant=2),
     Scenario("stream", "ocr"),
     Scenario("stream", "grid"),
     Scenario("stream", "grid", variant=1),
