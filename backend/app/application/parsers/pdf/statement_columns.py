@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from itertools import groupby
 
 from app.application.errors import InvalidFileContentError, PdfFinancialValidationError
+from app.application.normalization.date import infer_default_statement_year
 from app.application.normalization.pdf_amount_tokens import (
     AmountToken,
     find_amount_tokens,
@@ -239,18 +240,110 @@ def is_statement_control(description: str) -> bool:
     return bool(_CONTROL.fullmatch(label) or _SUMMARY.fullmatch(label) or _opening(label))
 
 
+_PRINT_HEADER = re.compile(
+    r"\d{1,2}/\d{1,2}/\d{4},\s*(?:[01]?\d|2[0-3]):[0-5]\d\s+(?P<title>[^\W\d_]+(?:\s+mensal)?)", re.I
+)
+
+
+def _print_header(plain: str, positioned: str, page: int, total: int) -> tuple[int, str] | None:
+    """A browser may serialize its visual header immediately before its footer."""
+    lines = plain.splitlines()
+    indexes = [i for i, line in enumerate(lines) if line.strip()]
+    if len(indexes) < 3 or lines[indexes[-1]].split() != ["about:blank", f"{page}/{total}"]:
+        return None
+    visual = [line for line in positioned.splitlines() if line.strip()]
+    if not visual or not _PRINT_HEADER.fullmatch(visual[0].strip()) or visual[-1].split() != lines[indexes[-1]].split():
+        return None
+    stamp = visual[0].split()
+    matches = [i for i in indexes if lines[i].split() == stamp]
+    if (len(matches) != 1 or matches[0] not in (indexes[0], indexes[-2])
+            or any(line.split() == stamp for line in visual[1:])):
+        return None
+    return matches[0], " ".join(stamp)
+
+
+def _check_printed_dates(body: list[str]) -> None:
+    # Neither the printing date nor the machine clock establishes a year.
+    if infer_default_statement_year([line for page in body for line in page.splitlines()]) is not None:
+        return
+    for page, text in enumerate(body, 1):
+        for line in text.splitlines():
+            match = match_tabular_date_prefix(line.strip())
+            date = match["date"] if match else line.strip()
+            if is_date_only_row(date) and not re.search(r"\d{4}|[./-]\s*\w+\s*[./-]\s*\d{2}$", date):
+                raise ambiguous(page)
+
+
+def _check_visual_balances(layout: list[str]) -> None:
+    """Even when wrapping prevents alignment, a lone balance cannot become cash."""
+    columns = None
+    for page, text in enumerate(layout, 1):
+        for number, line in enumerate(text.splitlines(), 1):
+            if header := statement_header(line):
+                columns = header
+                continue
+            if not columns or "balance" not in columns.roles or not columns.starts or "  " not in line.strip():
+                continue
+            match = match_tabular_date_prefix(line.strip())
+            if match and len(tokens := find_amount_tokens(match["rest"])) == 1:
+                token = tokens[0]
+                if (not is_statement_control(match["rest"][:token.start])
+                        and columns.column(_PdfLine(line, page, number), token) == "balance"):
+                    raise ambiguous(page)
+
+
+def _separate_print_headers(pages: list[str], layout: list[str]) -> list[str]:
+    headers = [_print_header(plain, view, i, len(pages))
+               for i, (plain, view) in enumerate(zip(pages, layout, strict=True), 1)]
+    if not any(headers):
+        return pages
+    # A continuation may start with an incomplete timed operation. An opaque
+    # browser title needs corroboration from the first page and a repetition.
+    first = headers[0][1] if headers[0] else None
+    repeated = first if any(other and other[1] == first for other in headers[1:]) else None
+    body = pages.copy()
+    for i, header in enumerate(headers):
+        if not header:
+            continue
+        index, stamp = header
+        if stamp != repeated:
+            title = normalize_upper_text(_PRINT_HEADER.fullmatch(stamp)["title"])
+            if title not in {"EXTRATO", "RELATORIO", "IMPRESSAO", "RELATORIO MENSAL", "EXTRATO MENSAL"}:
+                continue
+            if not any(statement_header(line) for line in pages[i].splitlines()):
+                continue
+        # Keep source line numbers and compare the same body in both views.
+        lines = pages[i].splitlines()
+        lines[index] = ""
+        body[i] = "\n".join(lines)
+        layout[i] = "\n".join(layout[i].strip().splitlines()[1:])
+    if body != pages:
+        _check_printed_dates(body)
+    return body
+
+
 def native_column_spacing(raw: bytes, pages: list[str]) -> list[str]:
     """Use the layout view only if it preserves every physical line and word."""
     from app.application.parsers.pdf.text_extraction import read_layout_native_pdf_page_texts
 
-    if not any((header := statement_header(line)) and not header.type_anchors and not header.starts
-               for page in pages for line in page.splitlines() if line.lstrip().upper().startswith(("DATE ", "DATA "))):
+    headers = [header for page in pages for line in page.splitlines()
+               if line.lstrip().upper().startswith(("DATE ", "DATA ")) and (header := statement_header(line))]
+    needs_spacing = any(not h.type_anchors and not h.starts for h in headers)
+    browser_print = any("about:blank" in page for page in pages)
+    if not headers or not (needs_spacing or browser_print):
         return pages
     try:
         layout = read_layout_native_pdf_page_texts(raw)
     except InvalidFileContentError:
         return pages
     if len(layout) != len(pages):
+        return pages
+    if browser_print:
+        pages = _separate_print_headers(pages, layout)
+        # The footer may remain when the timestamp is disabled. Protect the
+        # same sparse grid in both cases, even if object order prevents alignment.
+        _check_visual_balances(layout)
+    if not needs_spacing:
         return pages
     aligned = []
     for plain, positioned in zip(pages, layout, strict=True):

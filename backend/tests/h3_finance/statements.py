@@ -13,8 +13,10 @@ PROPERTIES = {
     "portfolio": (6, 18),
     "sparse": (5, 10, 16),
     "carry": (15, 16),
+    "print_header": (5, 6, 16),
     "reference": (9, 19),
 }
+PRINT_HEADER = "08/03/2025, 15:28 Extrato"
 OPERATIONS = ("TED EFETIVADA", "PIX RECEBIDO", "ESTORNO", "RESGATE EFETIVADO",
               "TARIFA", "DÉBITO AUTOMÁTICO", "APLICAÇÃO EFETIVADA")
 
@@ -109,6 +111,9 @@ def statement(s):
                     header, left, right = [(*r[:2], r[3], r[2]) for r in (header, left, right)]
             middle = (("03/03/2025", "SALDO TRANSPORTADO", "", balance),) if s.kind == "carry" and s.variant else ()
             pages = ((*account, header, left), (header, *middle, right))
+            if s.kind == "print_header":
+                stamp = (PRINT_HEADER,) if s.variant else ()
+                pages = ((*account, header, left, right, *stamp, "about:blank 1/1"),)
     if expected:
         props |= codes(13, 14, 20)
     if s.variant:
@@ -122,6 +127,13 @@ def positioned(pages):
     for page in pages:
         cells = []
         for i, row in enumerate(page):
+            if row == PRINT_HEADER:
+                # Browser writes the visual header after the table.
+                cells.append((28, 792, row))
+                continue
+            if row == "about:blank 1/1":
+                cells.append((28, 18, row))
+                continue
             if isinstance(row, str):
                 row = (row,)
             xs = {1: (28,), 4: (28, 120, 310, 470), 5: (28, 120, 270, 385, 485)}[len(row)]

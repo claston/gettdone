@@ -8,7 +8,12 @@ from app.application.normalization.pdf_amount_tokens import is_amount_like
 
 DATE_TOKEN = STATEMENT_DATE_TOKEN
 INLINE_ROW_PATTERN = re.compile(rf"^(?P<date>{DATE_TOKEN})\s+(?P<rest>.+)$", re.IGNORECASE)
-TABULAR_DATE_PREFIX_PATTERN = re.compile(rf"^(?P<date>{DATE_TOKEN})\s+(?P<rest>.+)$", re.IGNORECASE)
+# A comma before the time is a separator. Letting the glued OCR fallback
+# handle it would backtrack into the year and treat its last digit as text.
+TABULAR_DATE_PREFIX_PATTERN = re.compile(
+    rf"^(?P<date>{DATE_TOKEN})(?:\s+|,\s*(?=\d{{1,2}}:\d{{2}}))(?P<rest>.+)$", re.IGNORECASE
+)
+FULL_YEAR_PREFIX = re.compile(rf"^(?P<date>{DATE_TOKEN})(?<=\d{{4}})(?P<rest>.*)$", re.IGNORECASE)
 TABULAR_DATE_PREFIX_GLUE_PATTERN = re.compile(rf"^(?P<date>{DATE_TOKEN})(?P<rest>[A-Z0-9].+)$", re.IGNORECASE)
 DATE_ONLY_PATTERN = re.compile(rf"^{DATE_TOKEN}$", re.IGNORECASE)
 DATE_SEARCH_PATTERN = re.compile(rf"(?<!\d)(?P<date>{DATE_TOKEN})(?!\d)", re.IGNORECASE)
@@ -52,6 +57,10 @@ def match_tabular_date_prefix(
     spaced_match = TABULAR_DATE_PREFIX_PATTERN.match(cleaned)
     if spaced_match is not None:
         return spaced_match
+    # Prefer the complete date before allowing digits glued to a shorter
+    # month or year. A standalone date has no description to return.
+    if complete := FULL_YEAR_PREFIX.match(cleaned):
+        return complete if complete["rest"].strip() else None
     return TABULAR_DATE_PREFIX_GLUE_PATTERN.match(cleaned)
 
 

@@ -250,4 +250,5 @@ CASES = (
     Scenario("sparse", "pdf", header="Saldo disponível", variant=2),
     Scenario("reference", "pdf", memo="PIX LOJA 42"),
     Scenario("carry", "pdf", variant=1),
+    Scenario("print_header", "pdf", variant=1),
 )
