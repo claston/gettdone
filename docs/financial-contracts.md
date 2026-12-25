@@ -32,6 +32,8 @@ Para relacionar um sintoma aos testes, [localize o mecanismo no H3](h3-finance.m
 
 ## CF-02 Ordem e repetições
 
+**Grupos diários entre páginas** — No [leitor diário](../backend/app/application/parsers/pdf/layout_specific/nubank_daily.py), o intervalo repetido indica cobertura. O dia e a direção vêm do grupo aberto. A mudança de página ou a repetição do dia não encerra o histórico. Preserve os complementos e as referências da ocorrência de origem, inclusive entre valores iguais. Confira [as fronteiras e os downloads](../backend/tests/test_daily_page_continuity.py) e [os controles posicionados](../backend/tests/test_nubank_ocr_daily_blocks.py). A igualdade de subtotais não comprova associação nem valida sozinha o saldo do período. Uma nova leitura com data ou histórico corrigido pode alterar o FITID em CF-11.
+
 **Cobertura após um saldo** — Na [REL-04.2](rel-04-2-especificacao.md), o [leitor BB assinado](../backend/app/application/parsers/pdf/bb_signed_ocr.py) examina também os valores e datas posteriores, inclusive na mesma página. Aberturas reconhecidas pela grade separam blocos. Sem nova abertura, o saldo anterior ao próximo movimento passa a ser um controle intermediário. Consulte os [testes de cobertura](../backend/tests/test_bb_document_coverage.py) para CF-01, CF-03, CF-06, CF-10 e CF-11.
 
 O [autoatendimento BB com colunas C/D](../backend/app/application/parsers/pdf/bb_cash_ocr.py) tem a mesma obrigação no OCR e no PDF textual posicional. Preservar os critérios locais de sinal, depósitos pendentes, valores fragmentados entre páginas e saldos de rodapé.

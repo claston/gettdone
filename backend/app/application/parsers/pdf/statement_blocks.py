@@ -84,6 +84,7 @@ def statement_blocks(pages, *, validate_identity=True):
     from app.application.parsers.pdf.positional_monthly_statements import positional_kind
 
     blocks, start, current, opening, positional_month = [], 0, None, None, None
+    daily_header = None
     for index, text in enumerate(pages):
         normalized = upper(text)
         match = re.search(rf"({_DATE})\s+SALDO\s+(?:ANTERIOR|INICIAL)\b", normalized)
@@ -94,6 +95,16 @@ def statement_blocks(pages, *, validate_identity=True):
         is_statement = (classify_document_type("page.pdf", b"", extracted_text=text).document_type == BANK_STATEMENT
                         or bool(positional) or bool(_COVER_MONTH.match(normalized)))
         period = document_period(text) if is_statement else None
+        if "NUBANK" in normalized and "MOVIMENTACOES" in normalized:
+            from app.application.parsers.pdf.layout_specific.nubank_daily import daily_statement_header
+
+            if daily := daily_statement_header(text):
+                period, header = daily
+                if validate_identity and daily_header is not None and header != daily_header:
+                    raise PdfFinancialValidationError(
+                        "Não foi possível confirmar se os lançamentos são da mesma conta. Confira os dados das contas no extrato."
+                    )
+                daily_header = header
         lot_date = re.search(r"(?m)^\s*\d{6,8}\s+\d{3}#?\s+(\d{2}/\d{2}/(?:\d{4}|\d{2}))\b",
                              "\n".join(upper(line) for line in text.splitlines()))
         month_key = lot_date[1][3:] if positional == "lot_origin" and lot_date else None

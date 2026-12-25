@@ -45,7 +45,7 @@ Em `backend`, `list` mostra o [índice de riscos](../backend/tests/h3_finance/me
 
 Cada linha `quick` corresponde a uma regressão obrigatória em `test_h3_finance.py::test_h3_regression`. Uma linha `pytest` sugere um teste complementar para a seleção por impacto na raiz. O H3 não o executa. Em coluna opcional, por exemplo, o controle compara o cabeçalho sem a coluna e o teste complementar confere a escolha do leitor.
 
-O índice cobre recortes. Em efetivação há proteção do bloco PDF e diagnóstico das tabelas. Para titulares incompatíveis o exemplo OCR é só diagnóstico. Em quebra de página os casos preservam cabeçalho ou saldo transportado, sem garantir todas as datas herdadas. Ausência de caso significa lacuna no índice. Confirme falha conhecida com `diagnose` e a mesma entrada na base. Nada aqui atribui [equivalência causal](../.agents/skills/investigate-financial-document/references/equivalence.md). Para complementar o índice aponte para casos existentes e sua propriedade principal, sem copiar os fatos ou o nível.
+O índice cobre recortes. Em efetivação há proteção do bloco PDF e diagnóstico das tabelas. Para titulares incompatíveis o exemplo OCR é só diagnóstico. Em quebra de página, `daily` compara o mesmo livro em uma página e com cortes antes e depois de um complemento. Confere dia, sinal e vínculo entre movimentos de valor igual. Ausência de caso significa lacuna no índice. Confirme falha conhecida com `diagnose` e a mesma entrada na base. Nada aqui atribui [equivalência causal](../.agents/skills/investigate-financial-document/references/equivalence.md). Para complementar o índice aponte para casos existentes e sua propriedade principal, sem copiar os fatos ou o nível.
 
 ## Catálogo executável
 
