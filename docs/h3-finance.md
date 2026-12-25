@@ -32,6 +32,21 @@ Na raiz, fora do sandbox no Windows, siga as regras de validação do repositór
 & $py scripts/test_backend.py
 ```
 
+## Localizar um mecanismo
+
+Em `backend`, `list` mostra o [índice de riscos](../backend/tests/h3_finance/mechanisms.py) que intersecta os casos selecionados. O filtro `--mechanism` restringe por exemplos conhecidos e combina por interseção com caminho, caso e propriedade. Consulte o nível efetivo de cada exemplo antes de executar.
+
+```powershell
+& $py -m tests.h3_finance list --mechanism coluna-opcional
+& $py -m tests.h3_finance quick --mechanism coluna-opcional
+& $py -m tests.h3_finance list --mechanism efetivacao
+& $py -m tests.h3_finance diagnose --mechanism contas
+```
+
+Cada linha `quick` corresponde a uma regressão obrigatória em `test_h3_finance.py::test_h3_regression`. Uma linha `pytest` sugere um teste complementar para a seleção por impacto na raiz. O H3 não o executa. Em coluna opcional, por exemplo, o controle compara o cabeçalho sem a coluna e o teste complementar confere a escolha do leitor.
+
+O índice cobre recortes. Em efetivação há proteção do bloco PDF e diagnóstico das tabelas. Para titulares incompatíveis o exemplo OCR é só diagnóstico. Em quebra de página os casos preservam cabeçalho ou saldo transportado, sem garantir todas as datas herdadas. Ausência de caso significa lacuna no índice. Confirme falha conhecida com `diagnose` e a mesma entrada na base. Nada aqui atribui [equivalência causal](../.agents/skills/investigate-financial-document/references/equivalence.md). Para complementar o índice aponte para casos existentes e sua propriedade principal, sem copiar os fatos ou o nível.
+
 ## Catálogo executável
 
 Os [geradores](../backend/tests/h3_finance/cases.py) declaram fatos e efeitos antes de produzir bytes. O [observador](../backend/tests/h3_finance/reader.py) usa o pipeline padrão. OCR injeta linhas sintéticas ordenadas por posição no leitor real. A grade nativa inclui controles de reconciliação. O [oráculo](../backend/tests/h3_finance/oracle.py) não importa o produto. Cada caso exige a sequência completa de data, centavos assinados, referência e histórico, mais titular e abertura quando declarados. Apenas caixa, acentuação e espaços do histórico são neutros. Examine diferenças de pontuação antes de concluir dano financeiro.

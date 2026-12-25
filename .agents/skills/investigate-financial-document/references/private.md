@@ -1,0 +1,8 @@
+# Antes de tocar no documento
+
+- Verifique quais entradas, finalidade, processamento, retenção e saídas foram autorizados nesta atividade. Não extrapole para outros documentos, produção, S3, OCR, terceiros ou outra sessão. Na dúvida, isole a questão pendente e trabalhe com sintéticos.
+- Use laboratório temporário fora do Git, com permissões restritas ao usuário. Verifique configuração, destino de armazenamento, banco e filas isolados antes de processar. Desative integrações, telemetria e rede externa. Use OCR só no escopo autorizado. Se não conseguir garantir isolamento suficiente, não abra a entrada.
+- Confira localmente a referência e os arquivos sem despejar conteúdo em console, contexto, logs, rastros, capturas, métricas ou relatórios públicos. Mantenha as provas privadas de [transferência](equivalence.md) separadas da síntese técnica. Não encaminhe originais ou histórico sensível a revisores.
+- Crie do zero datas, nomes, valores, referências e históricos fictícios. Preserve apenas a característica causal necessária. Trocar nomes ou mascarar identificadores no documento não basta. Nunca use o material particular nos registros do H3, em fixtures ou CI.
+- Antes de publicar, faça staging por caminho. Confira `git status --short`, `git diff --cached --numstat` (inclusive binários), o conteúdo integral e cada commit contra a base. Revise nomes, metadados, logs, artefatos, título e corpo da PR. Busca por padrões só auxilia a inspeção. Suspenda a publicação se houver dúvida.
+- Preserve os originais e evidências solicitadas. Descarte apenas temporários próprios dispensáveis, verificando o destino. Registre limites de acesso, isolamento e auditoria sem prometer confidencialidade absoluta.

@@ -368,6 +368,25 @@ contagem duplicada. Mensagens de contexto com `role=user` não entram nessa
 contagem. Sem identificador que permita deduplicação segura, a contagem é
 mostrada como indisponível; a quantidade de turnos não é usada como substituta.
 
+## Evidência opcional de uma intervenção financeira
+
+Para uma atividade já registrada, anote o mecanismo principal e o escopo técnico sustentado pelo [contrato de equivalência](../.agents/skills/investigate-financial-document/references/equivalence.md). Use códigos genéricos, sem identificador, valor, caminho ou texto de documento. Este exemplo em PowerShell parte da raiz e usa uma atividade fictícia.
+
+```powershell
+$py = (Resolve-Path backend/venv/Scripts/python.exe).Path
+& $py scripts/agent_metrics.py evidence --help
+& $py scripts/agent_metrics.py evidence --task DEMO --mechanism sinal --intervention direct --equivalence E4 --minutes-e4 8 --original unavailable
+& $py scripts/agent_metrics.py evidence --task DEMO --early-review yes --findings 0
+& $py scripts/agent_metrics.py show --task DEMO
+& $py scripts/agent_metrics.py export --format csv --task DEMO --include-evidence
+```
+
+`evidence` registra declarações técnicas locais e preserva os campos omitidos. Use `null` para retirar um dado. Não transforma a execução de testes em equivalência. E5 exige `--original validated`. Para resultado parcial ou integral do original, registre também `--equivalence E5` e `--recovery partial` ou `full`. Use `--intervention containment` para contenção preventiva. Reserve `inconclusive` para uma verificação sem conclusão. Deixe ausente o que não foi aferido.
+
+Os marcos `--minutes-repro`, `--minutes-e4`, `--minutes-recovery` (primeira recuperação) e `--minutes-e5` são minutos inteiros desde o início da atividade. Não some sessões concorrentes. Indique `--post-release-regressions` só após observação. O CSV padrão e o cálculo de completude continuam iguais. A exportação ampliada inclui apenas os campos adicionais pedidos, com ausências em branco.
+
+A avaliação humana pode ser curta, como `review --task DEMO --outcome accepted --human-minutes 2` no mesmo script. Somente com relato humano posterior sobre produção registre `review --task DEMO --production-confirmed yes` (E6) ou `no` para uma negativa explícita. A ferramenta não autentica o relato. Mantenha o alcance da confirmação em evidência privada. Não confunda o aceite da entrega com E6.
+
 ## Privacidade e limites
 
 Os JSONL internos podem mudar de formato e conter dados sensíveis. O script

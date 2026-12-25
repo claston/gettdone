@@ -1,0 +1,30 @@
+"""Small routing index. Facts, properties and enforcement tiers belong to CASES."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Route:
+    risk: str
+    property: str
+    cases: tuple[str, ...]
+    test: str = ""  # Additional pytest node outside the H3 oracle, when needed.
+
+
+MECHANISMS = {
+    "abertura": Route("Abertura ou transporte vira crédito", "PF15", ("opening-csv-0", "opening-xlsx-0", "carry-pdf-1")),
+    "saldo": Route("Posição substitui o valor movimentado", "PF16", ("balance-csv-1", "deposit-pdf-0", "sparse-pdf-1")),
+    "sinal": Route("Histórico inverte direção explícita", "PF17", ("direction-csv-0", "retype-pdf-1", "short_type-pdf-0")),
+    "coluna-opcional": Route(
+        "Coluna neutra desvia a leitura tipada", "PF05", ("optional_memo-pdf-1",),
+        "backend/tests/test_statement_optional_columns.py::test_optional_heading_preserves_type_and_excludes_detached_snapshot",
+    ),
+    "associacao": Route(
+        "Atributos migram entre ocorrências de igual valor", "PF19", ("links-xlsx-0", "reference-pdf-0"),
+        "backend/tests/test_statement_scope.py::test_reference_comes_from_printed_cell_in_download",
+    ),
+    "pagina": Route("Perda na retomada após quebra de página", "PF20", ("deposit-pdf-1", "carry-pdf-1")),
+    "patrimonio": Route("Posição patrimonial entra no caixa", "PF18", ("position-pdf-0", "portfolio-pdf-1", "resume-pdf-1")),
+    "contas": Route("Titulares incompatíveis na mesma grade", "PF07", ("owners-ocr-0",)),
+    "efetivacao": Route("Estado pendente tratado como operação", "PF01", ("pending-csv-0", "pending-xlsx-0", "pending_block-pdf-0")),
+}

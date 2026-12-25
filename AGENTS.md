@@ -4,6 +4,18 @@
 
 This document defines the default execution rules for the `gettdone` repository.
 
+### Escolha pelo efeito da mudança
+
+Leia só as fontes aplicáveis na árvore de trabalho correta, inclusive [as regras de PRO](pro/AGENTS.md) se tocar em PRO. Combine riscos. Nenhuma rota dispensa as validações e proteções abaixo. Se uma Skill não aparecer no cliente, abra o link diretamente.
+
+- Documentação ou investigação passiva — confira fontes, referências e limites. Respeite pedidos de somente leitura.
+- Apresentação — siga Customer-facing Messages, confira o fluxo em desktop e celular, texto e navegação. Só avance para qualificação financeira se a mudança afetar significado, avisos críticos ou ações financeiras.
+- Função ou infraestrutura — identifique o contrato, testes de fronteira e workflow afetados. Confira compatibilidade, segurança e reversão. Para o worker consulte [isolamento](docs/worker-runtime-isolation.md).
+- Recusa, leitura ou sinal incorreto — [investigar documento](.agents/skills/investigate-financial-document/SKILL.md). Antes de acessar material particular, confira [autorização e isolamento](.agents/skills/investigate-financial-document/references/private.md). Sem original, delimite a prova sintética.
+- Mudança ou revisão financeira, inclusive identidade OFX, persistência e publicação — [qualificar e revisar](.agents/skills/qualify-financial-change/SKILL.md). Avalie conservação S2, FITID V2 e aprovação humana H6 mesmo em alterações pequenas. Antecipe a revisão independente quando autorizada e disponível.
+
+Atue dentro do escopo da atividade, inclusive para publicar branch ou PR. Aproveite autorizações explícitas ainda válidas. Exigem autorização própria os dados privados, coleta adicional, produção e sua infraestrutura, serviços pagos, operações destrutivas, política comercial, referências protegidas, H6, merge e deploy. Nunca publique dados particulares em código, logs, conversas de revisão ou CI.
+
 ### Estratégia de produto e desenvolvimento modular
 
 1. O OFX Simples desenvolve produtos completos a partir de capacidades de software reutilizáveis.
@@ -100,9 +112,10 @@ Free and PRO use the same conversion, financial validation, and review-warning r
 
 Minimum API validation for V1:
 
-- one `POST /analyze` happy path with supported file (`CSV`, `XLSX`, or `OFX`)
+- one [`POST /convert` happy path](backend/tests/test_financial_document_http_real_api.py) with a supported file such as synthetic CSV
 - one `GET /report/{analysis_id}` happy path
 - one negative-path request (`invalid file`, `unsupported format`, or `expired/nonexistent analysis_id`)
+- verify the [disabled `POST /analyze` route](backend/tests/test_analyze_report_http_real_api.py) still returns 405
 
 When reconciliation logic changes, include at least one validation case for:
 
@@ -112,7 +125,7 @@ When reconciliation logic changes, include at least one validation case for:
 
 ## Delivery Rules
 
-1. Push the branch after tests pass.
+1. Push the branch after tests pass when publication is in scope. The following PR steps apply to authorized delivery.
 2. Open Pull Request using `.github/pull_request_template.md`.
 3. PR body sections are mandatory and must be completed with concrete data:
    - `## Summary`

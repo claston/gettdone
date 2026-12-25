@@ -456,6 +456,51 @@ def review_path(repo):
 REVIEW = ("review", "--task", "DEMO")
 
 
+def test_optional_financial_evidence_is_separate_from_human_review(repo, review_path):
+    def row():
+        return json.loads(review_path.read_text(encoding="utf-8"))["DEMO"]
+
+    original = row()
+    command = ("evidence", "--task", "DEMO")
+    activity(repo, *command, "--mechanism", "sinal", "--equivalence", "E4", "--minutes-e4", "0",
+             "--early-review", "yes", "--findings", "2", "--intervention", "direct")
+    assert "review" not in row()
+    assert row()["evidence"]["minutes_e4"] == 0
+    assert "minutes_e5" not in row()["evidence"]
+    assert original.items() <= row().items()
+    activity(repo, *command, "--original", "validated", "--equivalence", "E5", "--recovery", "partial")
+    assert "review" not in row()
+    assert "E5" in activity(repo, "show", "--task", "DEMO")
+    activity(repo, *REVIEW, "--production-confirmed", "yes")
+    activity(repo, *REVIEW, "--human-minutes", "1")
+    assert row()["review"]["production_confirmed"] is True
+    assert row()["evidence"]["findings"] == 2
+    activity(repo, *EXPORT, "--output", "default.csv")
+    assert "equivalence" not in read_csv(repo / "default.csv")[0]
+    activity(repo, *EXPORT, "--include-evidence", "--output", "extended.csv")
+    exported, = read_csv(repo / "extended.csv")
+    assert (exported["minutes_e4"], exported["minutes_e5"], exported["production_confirmed"]) == ("0", "", "sim")
+    assert (exported["equivalence"], exported["recovery"]) == ("E5", "partial")
+    activity(repo, *command, "--minutes-e4", "null")
+    activity(repo, *REVIEW, "--production-confirmed", "null")
+    assert "minutes_e4" not in row()["evidence"]
+    assert row()["review"]["production_confirmed"] is None
+    assert row()["evidence"]["equivalence"] == "E5"
+
+
+def test_invalid_or_missing_evidence_cannot_manufacture_validation(repo, review_path):
+    saved = review_path.read_bytes()
+    activity(repo, *EXPORT, "--include-evidence", "--output", "legacy.csv")
+    legacy, = read_csv(repo / "legacy.csv")
+    assert legacy["production_confirmed"] == legacy["equivalence"] == ""
+    for args in ((), ("--equivalence", "E5"), ("--equivalence", "E6"), ("--mechanism", "arquivo.pdf"),
+                 ("--minutes-e4", "-1"), ("--minutes-e5", "3"), ("--recovery", "full", "--original", "unavailable"),
+                 ("--equivalence", "E5", "--original", "validated", "--intervention", "containment"),
+                 ("--early-review", "no", "--findings", "2"), ("--equivalence", "E4", "--minutes-e4", "4", "--minutes-repro", "6")):
+        activity(repo, "evidence", "--task", "DEMO", *args, success=False)
+    assert review_path.read_bytes() == saved
+
+
 def test_review_lifecycle(repo, review_path):
     def row():
         return json.loads(review_path.read_text(encoding="utf-8"))["DEMO"]

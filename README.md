@@ -306,7 +306,7 @@ Checklist rapido de validacao local (fase atual):
 1. `cd backend`
 2. `venv\Scripts\python.exe -m pytest -m pdf_golden -q --basetemp C:\Users\erica\AppData\Local\Temp\gettdone-pytest-pdf-golden`
 3. `venv\Scripts\python.exe -m pytest tests/test_pdf_parser.py tests/test_pdf_parser_golden_minimal_dataset.py -q --basetemp C:\Users\erica\AppData\Local\Temp\gettdone-pytest-parser-golden`
-4. `venv\Scripts\python.exe -m pytest tests/test_analyze_report_http_real_api.py -q --basetemp C:\Users\erica\AppData\Local\Temp\gettdone-pytest-api-e2e-minimum`
+4. `venv\Scripts\python.exe -m pytest tests/test_analyze_report_http_real_api.py tests/test_financial_document_http_real_api.py -q`
 
 ## Deploy no Render (Web Service)
 
@@ -499,5 +499,5 @@ Comportamento de frontend em deploy:
 Gestão fiscal exclusiva do PRO: [funcionalidades, retenção e rollout](docs/pro-fiscal-management.md).
 
 - `GET /health`
-- `POST /analyze` (stub funcional)
-- `GET /report/{analysis_id}` (stub funcional com XLSX)
+- [`POST /convert` e `GET /report/{analysis_id}`](backend/tests/test_financial_document_http_real_api.py) para converter e baixar o relatório
+- [`POST /analyze` desativado](backend/tests/test_analyze_report_http_real_api.py) com resposta HTTP 405
