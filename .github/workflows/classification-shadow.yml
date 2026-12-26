@@ -1,7 +1,13 @@
 name: Classification shadow | Official Receita ZIP
 
 on:
+  workflow_call:
+    outputs:
+      validated:
+        description: Final validation job result
+        value: ${{ jobs.official-worker.outputs.validated }}
   pull_request:
+    branches-ignore: [main]
     paths:
       - "receita-worker/**"
       - "scripts/*classification_shadow*.py"
@@ -15,6 +21,8 @@ permissions:
 
 jobs:
   official-worker:
+    outputs:
+      validated: ${{ steps.completed.outputs.validated }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -43,3 +51,5 @@ jobs:
             receita-worker/target/surefire-reports/
           retention-days: 14
           if-no-files-found: error
+      - id: completed
+        run: echo "validated=success" >> "$GITHUB_OUTPUT"

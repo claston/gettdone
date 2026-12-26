@@ -23,7 +23,7 @@ def git(*args):
     try:
         result = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, check=True)
     except subprocess.CalledProcessError as exc:
-        detail = exc.stderr.decode("utf-8", errors="replace").strip() or f"exit {exc.returncode}"
+        detail = (exc.stderr + exc.stdout).decode("utf-8", errors="replace").strip() or f"exit {exc.returncode}"
         raise ValueError(f"Cannot plan impacted tests: git {' '.join(args)} failed: {detail}") from exc
     except OSError as exc:
         raise ValueError(f"Cannot run Git to plan impacted tests: {exc}") from exc
@@ -97,7 +97,29 @@ def select_tests(changed, explicit):
     return selected, unmatched, global_changes
 
 
-def plan_impact(base, explicit, explain):
+def check_local(*args):
+    if subprocess.run([sys.executable, "-I", "-B", *args], cwd=ROOT).returncode:
+        raise ValueError(f"Preflight failed: {' '.join(args[:2])}")
+
+
+def preflight(fork, paths):
+    started = time.perf_counter()
+    for revisions in [(fork, "HEAD"), ("--cached", "HEAD"), ()]:
+        git("diff", "--check", *revisions, "--")
+    checks = ["git diff --check"]
+    python = [name for name in paths if name.startswith("backend/") and name.endswith(".py") and (ROOT / name).is_file()]
+    if python or "backend/pyproject.toml" in paths:
+        checks.append("Ruff")
+        check_local("-m", "ruff", "check", "--", *(python if python and len(python) <= 100 else ["backend"]))
+    if any((name.startswith("backend/app/") and name.endswith(".py"))
+           or name.startswith(("Dockerfile.lambda", "backend/requirements-worker"))
+           or name in {"scripts/worker_sources.py", "scripts/check_worker_openssl.py"} for name in paths):
+        checks.append("worker sources")
+        check_local("scripts/worker_sources.py")
+    print(f"Preflight: {', '.join(checks)} ({time.perf_counter() - started:.3f}s). Full validation still required.", flush=True)
+
+
+def plan_impact(base, explicit, explain, *, dry_run):
     started = time.perf_counter()
     fork, changed = changed_files(base)
     selected, unmatched, global_changes = select_tests(changed, explicit)
@@ -112,6 +134,8 @@ def plan_impact(base, explicit, explain):
     if explain:
         for key, reasons in selected.items():
             print(f"  {key} <- {', '.join(reasons)}")
+    if not dry_run:
+        preflight(fork, changed)
     return list(selected)
 
 
@@ -209,10 +233,16 @@ def run(argv=None, *, execute=subprocess.run):
     parser.add_argument("--workers", default=os.getenv("PYTEST_WORKERS", "auto"), help="auto (default) or an explicit process count")
     parser.add_argument("--report-dir", type=Path, default=ROOT / "tmp" / "test-runs")
     parser.add_argument("--impacted", action="store_true", help="select related tests plus any explicit test files or node IDs")
-    parser.add_argument("--base", help="Git reference for --impacted (default: origin/main)")
+    parser.add_argument("--preflight", action="store_true", help="run the change-specific local checks without pytest")
+    parser.add_argument("--base", help="Git reference for --impacted or --preflight (default: origin/main)")
     parser.add_argument("--dry-run", action="store_true", help="show impact plan without running pytest")
     parser.add_argument("--explain", action="store_true", help="explain each inclusion in the impact plan")
     options, pytest_args = parser.parse_known_args(argv)
+    if options.preflight:
+        if options.impacted or options.dry_run or options.explain or pytest_args:
+            parser.error("--preflight runs checks only and accepts --base")
+        preflight(*changed_files(options.base or "origin/main"))
+        return 0
     if not options.impacted and (options.base is not None or options.dry_run or options.explain):
         parser.error("--base, --dry-run and --explain require --impacted")
     owned = ("--basetemp", "--junitxml", "--junit-xml", "-n", "--numprocesses")
@@ -220,7 +250,7 @@ def run(argv=None, *, execute=subprocess.run):
         parser.error("Use --workers and --report-dir; the runner owns worker count, temporary storage and JUnit output")
     if options.impacted:
         base_ref = options.base if options.base is not None else "origin/main"
-        pytest_args = plan_impact(base_ref, pytest_args, options.explain)
+        pytest_args = plan_impact(base_ref, pytest_args, options.explain, dry_run=options.dry_run)
         if not pytest_args:
             print("Impact: empty selection, pytest not run.")
             return 5
