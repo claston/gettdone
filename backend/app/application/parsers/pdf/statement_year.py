@@ -32,6 +32,7 @@ _TITLE = re.compile(r"^(?:(?:ITAU )?EXTRATO (?:DE |DA )?(?:POUPANCA|CONTA CORREN
 _SHORT = re.compile(rf"\d{{1,2}}(?:\s*[/.-]\s*(?:\d{{1,2}}|{MONTH_PATTERN})|\s+(?:{MONTH_PATTERN})"
                     rf"|\s+DE\s+(?:{'|'.join(FULL_MONTH_TO_NUMBER)}))")
 _SUMMARY = re.compile(r"^(?:SALDO\b|TOTAL (?:DE )?(?:CREDITOS|DEBITOS|ENTRADAS|SAIDAS)\b)")
+_ISSUE = re.compile(r"^(?:(?:DATA (?:DE )?)?(?:EMISSAO|IMPRESSAO)|EMITIDO EM|IMPRESSO EM|DATA E HORA)\b")
 _ACCOUNT = re.compile(r"^(?:AGENCIA\s*[:.]?\s*[\d.-]+\s+)?CONTA(?: CORRENTE| POUPANCA)?\s*[:.]?\s*([\d.-]+)\b")
 _ERROR = ("Não foi possível confirmar a data de todos os lançamentos. "
           "Confira o período do extrato e o ano das movimentações.")
@@ -92,10 +93,11 @@ def bind_statement_years(lines: list[_PdfLine], layout: str) -> list[_PdfLine]:
     if not savings and not layout.endswith("_statement_ptbr"):
         return lines
     declared_periods = [_period(t) for t in texts]
-    if not savings and not any(declared_periods) and not any(_LABEL.match(t) or re.match(
-                r"^(?:EXTRATO\b|EMISSAO\b|IMPRESSAO\b|EMITIDO EM\b|IMPRESSO EM\b|DATA DE (?:EMISSAO|IMPRESSAO)\b)", t)
-            for t in texts):
-        return lines
+    # Without a declaration, preserve the separate contracts of specialist
+    # readers (e.g. account layouts with a dedicated statement context).
+    if not savings and not any(declared_periods) and not any(_LABEL.match(t) or _ISSUE.match(t) for t in texts):
+        if layout != "generic_statement_ptbr" or not any(t.startswith("EXTRATO") for t in texts):
+            return lines
     result = list(lines)
     period = account = None
     posted = False

@@ -103,6 +103,15 @@ def test_no_partial_or_truncated_date(row):
         read((*HEADER, row))
 
 
+def test_statement_context_is_bound_before_specialized_reader():
+    result = read(("Banco Santander Brasil S.A.", "Extrato", RANGE, "Agência 1234 Conta Corrente 123456-7",
+                   "Movimentação", "Data Descrição Nº Documento Valor R$ Saldo R$",
+                   "31/12 Resgate automático 60,00 1.120,00", "02/01 Aplicação automática 60,00- 1.060,00",
+                   "Saldo em 02/01 1.060,00"))
+    assert result.parse_metrics["selected_parser"] == "layout_specific_santander_statement"
+    assert [t.date for t in result.transactions] == ["2023-12-31", "2024-01-02"]
+
+
 def test_savings_title_precedes_historical_note():
     result = read(("Itaú extrato de poupança jan 2025", "Minha conta Minha agência",
                    "data descrição agência/origem rentabilidade % entradas R$ saídas R$ saldo R$",
