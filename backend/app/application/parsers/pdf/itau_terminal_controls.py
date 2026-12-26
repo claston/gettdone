@@ -1,4 +1,4 @@
-"""Itaú complete table with a separately dated terminal snapshot."""
+"""Cash, automatic investment and aggregate controls in the complete table."""
 import re
 from dataclasses import asdict
 from decimal import Decimal
@@ -23,6 +23,84 @@ def _evidence(record):
     }
 
 
+def _transfer(row):
+    match = re.match(r"^(APL|RES) APLIC AUT MAIS\b", row["label"])
+    if not match:
+        return Decimal(0)
+    if (match[1] == "APL" and row["value"] >= 0) or (match[1] == "RES" and row["value"] <= 0):
+        return None
+    return row["value"]
+
+
+def control_part(records, start, end, scope):
+    part = {
+        "id": "statement-1", "document_type": "bank_statement", "included_in_statement": True,
+        "pages": sorted({page for r in records for page, _ in r["refs"]}), "requires_review": True,
+        "opening_scope": scope, "balance_controls": [_evidence(r) for r in records if r["control"]],
+    }
+    if start and end:
+        part["period"] = {"start_date": start, "end_date": end, "basis": "document_metadata"}
+    return part
+
+
+def cash_opening(records):
+    """Translate each dated observation back to its own opening, across gaps."""
+    def conflict():
+        financial_mismatch()
+        return None, checks
+
+    net = transfers = required_fund = Decimal(0)
+    anchors = {}
+    checks = 0
+    cash_days = set()
+    prior_fund = False
+    moved = False
+    last_control = None
+    for row in records[1:]:
+        if not row["control"]:
+            transfer = _transfer(row)
+            if transfer is None or row["date"] == last_control:
+                return conflict()
+            moved = True
+            net += row["value"]
+            transfers += transfer
+            required_fund = max(required_fund, transfers)
+            continue
+        label = row["label"]
+        last_control = row["date"]
+        if label == CASH:
+            cash_days.add(row["date"])
+        if label == FUND and not moved:
+            prior_fund = True
+        # Paid income is external. Only actual subscriptions and redemptions
+        # cancel between cash and the investment position.
+        delta = {CASH: net, FUND: -transfers, TOTAL: net - transfers}[label]
+        anchor = row["value"] - delta
+        if label in anchors:
+            checks += 1
+            if anchors[label] != anchor:
+                return conflict()
+        anchors[label] = anchor
+    # An automatic investment cannot finance a redemption before it exists.
+    # A negative current-account balance, on the other hand, can be genuine.
+    if ((FUND in anchors and anchors[FUND] < required_fund)
+            or (TOTAL in anchors and anchors[TOTAL] - anchors[CASH] < required_fund)):
+        return conflict()
+    if FUND in anchors and TOTAL in anchors:
+        checks += 1
+        if anchors[CASH] + anchors[FUND] != anchors[TOTAL]:
+            return conflict()
+    opening = records[0]["value"]
+    if opening == anchors[CASH]:
+        return opening, checks + 1
+    # A single matching total cannot establish the opening's scope.
+    if opening == anchors.get(TOTAL):
+        if FUND in anchors and (prior_fund or len(cash_days) > 1):
+            return anchors[CASH], checks + 1
+        return None, checks
+    return conflict()
+
+
 def check_terminal_table(records, controls, start, end):
     # Cash includes transfers to/from automatic investments. The combined
     # position excludes only those transfers, never the income actually paid.
@@ -37,11 +115,11 @@ def check_terminal_table(records, controls, start, end):
             if row["control"]:
                 continue
             net += row["value"]
-            transfer = re.match(r"^(APL|RES) APLIC AUT MAIS\b", row["label"])
-            if transfer:
-                if (transfer[1] == "APL" and row["value"] >= 0) or (transfer[1] == "RES" and row["value"] <= 0):
-                    financial_mismatch()
-                transfers += row["value"]
+            transfer = _transfer(row)
+            if transfer is None:
+                financial_mismatch()
+                transfer = row["value"]
+            transfers += transfer
         if previous is None:
             # No printed cash opening. Matching a single total alone cannot
             # establish its scope or justify deriving either component.
@@ -70,12 +148,6 @@ def check_terminal_table(records, controls, start, end):
         comparison = "equal" if terminal["value"] == previous[TOTAL] else "different"
         if comparison == "different":
             financial_mismatch()
-    part = {
-        "id": "statement-1", "document_type": "bank_statement", "included_in_statement": True,
-        "pages": sorted({page for r in records for page, _ in r["refs"]}), "requires_review": True,
-        "opening_scope": opening_scope, "terminal_comparison": comparison,
-        "balance_controls": [_evidence(r) for r in records if r["control"]],
-    }
-    if start and end:
-        part["period"] = {"start_date": start, "end_date": end, "basis": "document_metadata"}
+    part = control_part(records, start, end, opening_scope)
+    part["terminal_comparison"] = comparison
     return part, checks

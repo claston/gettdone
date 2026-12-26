@@ -1,11 +1,14 @@
-"""Observe the real pipeline up to preview. Only the OCR input is simulated."""
+"""Observe the real pipeline and, for scoped ledgers, the generated files."""
 
 import csv
+import re
 from dataclasses import replace
 from decimal import Decimal
 from io import BytesIO, StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 from app.application.default_conversion_pipeline import build_default_conversion_pipeline
 from app.application.document_extraction_models import ExtractedLine, ExtractedPage, RawDocumentExtraction
@@ -16,7 +19,7 @@ from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
 from tests.fixtures.recovery_acceptance import grid_pdf
 
 from .cases import build
-from .oracle import Fact, Observation, judge
+from .oracle import Fact, Observation, Published, judge
 
 
 def render(fmt, rows):
@@ -70,7 +73,30 @@ def facts(transactions):
     return tuple(rows)
 
 
-def observe(fmt, rows):
+def publication_cycle(data):
+    from app.application.storage_service import TempAnalysisStorage
+
+    def read(**destination):
+        ofx = storage.get_convert_report_path(data.analysis_id, "ofx", **destination).read_text(encoding="cp1252")
+        sheet = load_workbook(storage.get_convert_report_path(data.analysis_id, "xlsx"), data_only=True)["Resumo"]
+        return Published(
+            tuple(exact_cents(c.value) if c.value is not None else None for c in sheet["B"][1:3]),
+            tuple(exact_cents(v) for v in re.findall(r"<BALAMT>([^<\s]+)", ofx)),
+            tuple(f"{v[:4]}-{v[4:6]}-{v[6:8]}" for v in re.findall(r"<DTASOF>([^<\s]+)", ofx)),
+            ofx.count("<LEDGERBAL>"),
+        )
+
+    with TemporaryDirectory(prefix="h3-ledger-") as directory:
+        storage = TempAnalysisStorage(Path(directory))
+        storage.save_analysis(data)
+        initial = read()
+        first = data.preview_transactions[0]
+        storage.apply_convert_edits(data.analysis_id, [{"row_id": first.transaction_id, "date": first.date,
+            "description": "PIX REVISTO", "credit": first.amount}])
+        return initial, read(), read(bank_code=data.bank_code)
+
+
+def observe(fmt, rows, *, publish=False):
     raw = render(fmt, rows)
     options = {"pdf_parser": ocr_parser(rows)} if fmt == "ocr" else {}
     ext = fmt if fmt in ("csv", "xlsx") else "pdf"
@@ -88,6 +114,8 @@ def observe(fmt, rows):
         out.account_number or "",
         (out.pdf_processing_metrics or {}).get("export_recommendation", ""),
         opening=exact_cents(out.opening_balance) if out.opening_balance is not None else None,
+        closing=exact_cents(out.closing_balance) if out.closing_balance is not None else None,
+        published=publication_cycle(out) if publish else (),
     )
 
 
@@ -99,4 +127,4 @@ def check(case):
         if control.expected != doc.expected or control.account != doc.account:
             raise ValueError("neutral transformation changed the reference")
         peer = observe(case.fmt, control.rows)
-    return judge(doc, observe(case.fmt, doc.rows), peer)
+    return judge(doc, observe(case.fmt, doc.rows, publish="PF22" in doc.properties), peer)

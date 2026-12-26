@@ -7,6 +7,7 @@ from pypdf.generic import ContentStream
 
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.document_period import period_contains, unique_document_period
+from app.application.parsers.pdf.itau_terminal_controls import CASH, FUND, TOTAL, cash_opening, check_terminal_table, control_part
 from app.application.parsers.pdf.native_table_source import read_native_table_source
 from app.application.parsers.pdf.reader import open_pdf_reader
 from app.application.parsers.pdf.statement_review import financial_mismatch
@@ -56,43 +57,49 @@ def parse_itau_complete_table(raw, native_pages):
     terminal = [r for r in ordered if r["control"] and r["label"] == TERMINAL]
     if terminal and (len(terminal) != 1 or ordered[-1] is not terminal[0] or records[-1] is not terminal[0]):
         fail("O saldo final Itaú não está no encerramento da tabela.")
-    running = opening = openings[0]["value"]
+    consistent = True
     controls, transaction_days, checks = {}, set(), 0
     for record in ordered[1:]:
         date = record["date"]
         if not period_contains(date, start, end):
+            consistent = False
             financial_mismatch()
         if record["control"] and record["label"] == TERMINAL:
             continue
         if not record["control"]:
-            if not terminal:
-                running += record["value"]
             transaction_days.add(date)
         else:
             daily = controls.setdefault(date, {})
             if record["label"] in daily:
                 fail("Há saldos Itaú repetidos para a mesma data e categoria.")
             daily[record["label"]] = record["value"]
-            if not terminal and record["label"] == "SALDO MOVIMENTACAO CONTA":
-                checks += 1
-                if running != record["value"]:
-                    financial_mismatch()
-    if not transaction_days or any("SALDO MOVIMENTACAO CONTA" not in controls.get(date, {}) for date in transaction_days):
+    if not transaction_days or any(CASH not in controls.get(date, {}) for date in transaction_days):
         fail("Um dia de movimentação Itaú está sem controle da conta.")
-    for daily in controls.values():
-        if all(key in daily for key in ("SALDO MOVIMENTACAO CONTA", "SALDO APLIC. AUT.", "SALDO TOTAL DISPONIVEL DIA")):
-            checks += 1
-            if daily["SALDO MOVIMENTACAO CONTA"] + daily["SALDO APLIC. AUT."] != daily["SALDO TOTAL DISPONIVEL DIA"]:
-                financial_mismatch()
     rows = [replace(_row(r["page"], r["line"], r["date"], " ".join(" ".join(f.split()) for f in r["fields"]).strip(),
         r["value"], None), source_line_refs=tuple(r["refs"]), source_regions=r["regions"]) for r in records if not r["control"]]
+    for daily in controls.values():
+        if {CASH, FUND, TOTAL} <= daily.keys():
+            checks += 1
+            if daily[CASH] + daily[FUND] != daily[TOTAL]:
+                consistent = False
+                financial_mismatch()
     if terminal:
-        from app.application.parsers.pdf.itau_terminal_controls import check_terminal_table
-
         part, comparisons = check_terminal_table(ordered, controls, start, end)
         return VerifiedStatement(rows, "itau_empresas_extrato_completo_tabela_v1", None, None,
             partial=not summary_seen, printed_balance_checks=checks + comparisons, candidate_rows=len(rows),
-            balance_checkpoints={}, balance_bounds_unavailable=True), pages, [part]
-    closing = controls[max(transaction_days)]["SALDO MOVIMENTACAO CONTA"]
-    return VerifiedStatement(rows, "itau_empresas_extrato_completo_tabela_v1", opening, closing,
-        partial=not summary_seen, printed_balance_checks=checks, candidate_rows=len(rows), balance_checkpoints={}), pages, None
+            balance_checkpoints={}, balance_bounds_unavailable=True), pages, [part], False
+    descending = records[-1] is openings[0]
+    opening, comparisons = cash_opening(ordered) if consistent else (None, 0)
+    checks += comparisons
+    if opening is None:
+        return VerifiedStatement(rows, "itau_empresas_extrato_completo_tabela_v1", None, None,
+            partial=not summary_seen, printed_balance_checks=checks, candidate_rows=len(rows),
+            balance_checkpoints={}, balance_bounds_unavailable=True), pages, [control_part(ordered, start, end, "unknown")], descending
+    inferred = opening != openings[0]["value"]
+    closing_day = max(date for date, daily in controls.items() if CASH in daily)
+    part = control_part(ordered, start, end, "aggregate" if inferred else "cash")
+    part["requires_review"] = inferred or not summary_seen
+    return VerifiedStatement(rows, "itau_empresas_extrato_completo_tabela_v1", opening, controls[closing_day][CASH],
+        opening_inferred_from="closing" if inferred else None, closing_date=closing_day,
+        balances_are_printed=not inferred, partial=not summary_seen, printed_balance_checks=checks,
+        candidate_rows=len(rows), balance_checkpoints={}), pages, [part], descending
