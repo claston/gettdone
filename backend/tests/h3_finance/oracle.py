@@ -26,6 +26,8 @@ CATALOG = {
     "PF18": "Posição patrimonial não é fluxo",
     "PF19": "Vínculo entre histórico, referência e valor",
     "PF20": "Cobertura da origem até a prévia",
+    "PF21": "Conservação do escopo financeiro dos saldos",
+    "PF22": "Saldos publicados na entrega e na regeneração",
 }
 
 
@@ -49,6 +51,33 @@ class Document:
 
 
 @dataclass(frozen=True)
+class Bounds:
+    opening: int | None
+    closing: int | None
+    day: str | None
+
+
+@dataclass(frozen=True)
+class ScopedDocument(Document):
+    bounds: Bounds = Bounds(None, None, None)
+
+
+@dataclass(frozen=True)
+class Published:
+    summary: tuple[int | None, ...]
+    amounts: tuple[int, ...]
+    dates: tuple[str, ...]
+    ledgers: int
+
+
+def matches_bounds(expected: Bounds, actual: Published):
+    return (actual.summary == (expected.opening, expected.closing)
+            and actual.amounts == (() if expected.closing is None else (expected.closing,))
+            and actual.dates == (() if expected.day is None else (expected.day,))
+            and actual.ledgers == int(expected.closing is not None))
+
+
+@dataclass(frozen=True)
 class Observation:
     entries: tuple[Fact, ...] = ()
     parsed: tuple[Fact, ...] = ()
@@ -56,6 +85,8 @@ class Observation:
     advice: str = ""
     blocked: bool = False
     opening: int | None = None
+    closing: int | None = None
+    published: tuple[Published, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -90,7 +121,8 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
         result = "justified" if out.blocked else "extra" if actual else "excluded"
     elif out.blocked:
         result = "over_refusal"
-    elif actual != signature(want) or doc.account not in (None, out.account) or doc.opening not in (None, out.opening):
+    elif (actual != signature(want) or doc.account not in (None, out.account) or doc.opening not in (None, out.opening)
+          or isinstance(doc, ScopedDocument) and (out.opening, out.closing) != (doc.bounds.opening, doc.bounds.closing)):
         result = "divergence"
     else:
         result = "exact"
@@ -118,6 +150,10 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
             good = out.advice != "safe_to_export"
         elif code == "PF20":
             good = signature(out.parsed) == actual == signature(want)
+        elif code == "PF21":
+            good = not out.blocked and (out.opening, out.closing) == (doc.bounds.opening, doc.bounds.closing)
+        elif code == "PF22":
+            good = len(out.published) == 3 and all(matches_bounds(doc.bounds, p) for p in out.published)
         if not good:
             failed.add(code)
     return Verdict(result, frozenset(failed), frozenset(unknown), out)

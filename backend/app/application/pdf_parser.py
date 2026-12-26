@@ -538,16 +538,21 @@ def _parse_pdf_transactions_strict(
 
         complete_table = parse_itau_complete_table(raw_bytes, native_pages)
         if complete_table is not None:
-            statement, pages, parts = complete_table
-            result = _build_verified_statement_result(statement, pages)
-            if parts:
+            statement, pages, parts, descending = complete_table
+            result = replace(_build_verified_statement_result(statement, pages), document_parts=parts)
+            if statement.opening_inferred_from:
+                # The only printed ledger bound is the dated cash closing.
+                result.parse_metrics.pop("verified_opening_balance", None)
+                result = _with_parse_observability(result, printed_closing_balance=float(statement.closing))
+            elif statement.balance_bounds_unavailable:
                 result = _with_parse_observability(
-                    replace(result, document_parts=parts),
+                    result,
                     balance_validation_status="review_required",
                     export_recommendation_reason="combined_cash_investment_balance_not_comparable",
                 )
             return _with_parse_observability(result,
-                native_text_detected=1, textract_attempted=0, extraction_provider="native_pdf_layout_text")
+                column_dates_descending=int(descending), native_text_detected=1, textract_attempted=0,
+                extraction_provider="native_pdf_layout_text")
         from app.application.parsers.pdf.explicit_inactive import read_native_inactive
 
         inactive_source = read_native_inactive(raw_bytes, native_pages)

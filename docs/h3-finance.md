@@ -1,6 +1,6 @@
 # H3 · Propriedades financeiras
 
-Use este roteiro junto ao [mapa de contratos](financial-contracts.md) para conferir uma alteração com fatos sintéticos. O H3 termina na prévia. Preserve as verificações de exportação, revisão, FITID V2, S2 e compatibilidade do percurso alterado.
+Use este roteiro junto ao [mapa de contratos](financial-contracts.md) para conferir uma alteração com fatos sintéticos. O H3 observa a prévia e, em PF22, os arquivos gerados localmente. Preserve as verificações HTTP de exportação, revisão, FITID V2, S2 e compatibilidade do percurso alterado.
 
 ## Começar pela decisão financeira
 
@@ -75,8 +75,18 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 18 | P `position`, carteira patrimonial | Nenhuma movimentação. Natureza da quantia | Posição e fluxo |
 | 19 | T `links`, valores iguais com referências distintas | Especialização de PF09 para histórico, valor e referência em conjunto | CF-02, fragmentação |
 | 20 | T, P, G com fatos comprovados | Fatos de origem presentes tanto na seleção quanto na prévia, mesmo se ambas perderem a mesma ocorrência | Cobertura documental e S2 |
+| 21 | G `cash`, `combined`, `conflicting` | Abertura e fechamento da prévia pertencem ao livro de movimentos. Ausência esperada exige ambos vazios | CF-03/04/05 |
+| 22 | Mesmos livros, entrega e regeneração | Conferir o resumo XLSX, a presença de LEDGERBAL, BALAMT e DTASOF nos arquivos gravados antes e depois da revisão | CF-07/10/11 |
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
+
+### Escopo e publicação de saldos
+
+Em `backend`, execute `python -m tests.h3_finance quick --pf PF21` ou `quick --pf PF22` com o ambiente do projeto. Localize os testes adicionais com `list --mechanism saldo-exportado`. Os [livros fictícios](../backend/tests/h3_finance/balance_scope.py) variam o papel da abertura e introduzem um conflito de um centavo sem mudar os movimentos. PF13 e PF20 continuam comparando as ocorrências. Um líquido correto, sozinho, não demonstra PF21 nem PF22.
+
+Para outro livro simples, declare os dois saldos em centavos e a data contábil em `Bounds`. Use `None` para ausência, inclusive na data. O [observador](../backend/tests/h3_finance/reader.py) usa armazenamento temporário, edita o histórico do primeiro crédito e solicita novamente o OFX com o banco de origem. O [oráculo](../backend/tests/h3_finance/oracle.py) confronta cada entrega com a referência independente. Este recorte cobre um único caixa, com ou sem saldo contábil, sem saldo disponível separado. Para outros contratos, adapte o observador ao formato antes de aplicar a propriedade.
+
+Nos [testes HTTP](../backend/tests/test_cash_balance_scope.py), confira também CSV, datas, históricos, sinais, edição de valor, FITIDs, reabertura e restauração no Free e no PRO. O mesmo teste de publicação local é aplicado à grade mensal e à tabela completa. A data do saldo pode diferir da data do último movimento.
 
 ### Valor e sinal em extratos PDF
 

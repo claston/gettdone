@@ -51,7 +51,8 @@ def statement(*, terminal="1.133,01", extra_amount=False, misplaced=False,
     row(second, "02/10/2026", "SALDO MOVIMENTACAO CONTA", cash, control=True)
     if not omit_fund:
         row(second, "02/10/2026", "SDO APLIC AUT MAIS AP", fund, control=True)
-    y = row(second, terminal_date, TERMINAL, terminal, control=True)
+    if terminal is not None:
+        y = row(second, terminal_date, TERMINAL, terminal, control=True)
     if extra_amount:
         second.append(("1,00", .79, y))
     if misplaced:
@@ -78,6 +79,18 @@ def test_conventional_cash_controls_remain_verified():
     assert result.parse_metrics["financial_controls_validated"] == 1
     assert result.parse_metrics["verified_opening_balance"] == 10
     assert result.parse_metrics["verified_closing_balance"] == 20
+
+
+def test_no_terminal_preserves_paid_income_duplicates_and_ledger_date():
+    result = parse_pdf_transactions(statement(terminal=None, summary=True))
+    assert [cents(t.amount) for t in result.transactions] == AMOUNTS
+    assert [t.date for t in result.transactions] == DATES
+    assert [t.source_page for t in result.canonical_transactions] == [1, 1, 2, 2, 2, 2, 2]
+    assert result.parse_metrics["derived_opening_balance"] == 200
+    assert result.parse_metrics["printed_closing_balance"] == 281.01
+    assert result.parse_metrics["ledger_date"] == "2026-10-02"
+    assert not result.parse_metrics.get("statement_validation_failed")
+    assert result.parse_metrics["export_recommendation"] == "review_recommended"
 
 
 def test_terminal_snapshot_is_separate_from_daily_cash_and_combined_controls():

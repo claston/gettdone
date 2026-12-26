@@ -7,12 +7,12 @@ import pytest
 from tests.h3_finance import preflight
 from tests.h3_finance.__main__ import encode, restore, select
 from tests.h3_finance.cases import CASES, Scenario, build
-from tests.h3_finance.oracle import CATALOG, Observation, judge
+from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 20
+    assert len(CATALOG) == 22
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -111,6 +111,23 @@ def test_reordering_equal_amounts_changes_owner_without_changing_totals():
     changed = (replace(a, memo=b.memo), replace(b, memo=a.memo))
     result = judge(doc, Observation(changed, changed))
     assert result.failed == {"PF09", "PF19", "PF20"}
+
+
+def test_scope_oracle_separates_preview_from_each_delivery():
+    doc = build(Scenario("combined", "grid", cents=8000))
+    valid = Published((15000, 19000), (19000,), ("2026-01-09",), 1)
+    out = Observation(doc.expected, doc.expected, opening=15000, closing=19000, published=(valid,) * 3)
+    assert judge(doc, out).ok
+    assert "PF21" in judge(doc, replace(out, opening=90000, closing=94000)).failed
+    for wrong in (replace(valid, summary=(90000, 94000)), replace(valid, amounts=(97000,)),
+                  replace(valid, dates=("2026-01-08",)), replace(valid, ledgers=0)):
+        for i in range(3):
+            changed = list(out.published)
+            changed[i] = wrong
+            assert judge(doc, replace(out, published=tuple(changed))).failed == {"PF22"}
+    missing = build(Scenario("conflicting", "grid", cents=8000))
+    zero = Published((None, 0), (0,), ("2026-01-09",), 1)
+    assert judge(missing, replace(out, opening=None, closing=None, published=(zero,) * 3)).failed == {"PF22"}
 
 
 @pytest.mark.parametrize("case", [case for case in CASES if not case.diagnostic], ids=lambda case: case.name)

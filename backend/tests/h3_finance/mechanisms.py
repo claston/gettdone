@@ -14,6 +14,11 @@ class Route:
 MECHANISMS = {
     "abertura": Route("Abertura ou transporte vira crédito", "PF15", ("opening-csv-0", "opening-xlsx-0", "carry-pdf-1")),
     "saldo": Route("Posição substitui o valor movimentado", "PF16", ("balance-csv-1", "deposit-pdf-0", "sparse-pdf-1")),
+    "escopo-saldo": Route("Abertura consolidada vira caixa", "PF21",
+                          ("cash-grid-0", "combined-grid-0", "conflicting-grid-0")),
+    "saldo-exportado": Route("Saldo sem lastro na entrega ou após revisão", "PF22",
+                             ("cash-grid-0", "combined-grid-0", "conflicting-grid-0"),
+                             "backend/tests/test_cash_balance_scope.py::test_scope_through_regeneration"),
     "sinal": Route("Histórico inverte direção explícita", "PF17", ("direction-csv-0", "retype-pdf-1", "short_type-pdf-0")),
     "coluna-opcional": Route(
         "Coluna neutra desvia a leitura tipada", "PF05", ("optional_memo-pdf-1",),

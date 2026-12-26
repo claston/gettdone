@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import date
 
-from .oracle import Document, Fact
+from .oracle import Bounds, Document, Fact, ScopedDocument
 from .statements import PROPERTIES, statement
 
 DAY = date(2026, 3, 7)
@@ -203,6 +203,15 @@ def build(s: Scenario) -> Document:
         return table(s)
     if s.fmt == "pdf" and s.kind in PROPERTIES and s.variant in (0, 1, 2):
         return statement(s)
+    if s.fmt == "grid" and s.kind in ("cash", "combined", "conflicting") and not s.variant:
+        from .balance_scope import UNKNOWN, cash_book
+        from .balance_scope import table as cash_table
+
+        bounds = UNKNOWN if s.kind == "conflicting" else Bounds(15000, 11000 + s.cents, "2026-01-09")
+        props = codes(13, 18, 20, 21, 22) | (codes(11) if s.kind != "cash" else frozenset())
+        rows = cash_table(credit=s.cents, opening=15000 if s.kind == "cash" else 90000,
+                          fund_error=int(s.kind == "conflicting"))
+        return ScopedDocument(cash_book(s.cents), props, rows, bounds=bounds)
     if s.kind in GRID and (s.fmt == "ocr" or (s.fmt == "grid" and s.kind == "stream")) and s.variant in (0, 1):
         return grid(s)
     if s.fmt == "pdf" and s.kind in ("sale", "position", "deposit") and (not s.variant or (s.kind == "deposit" and s.variant == 1)):
@@ -229,6 +238,7 @@ CASES = (
     Scenario("stream", "ocr"),
     Scenario("stream", "grid"),
     Scenario("stream", "grid", variant=1),
+    *(Scenario(kind, "grid", cents=8000) for kind in ("cash", "combined", "conflicting")),
     *(
         Scenario(kind, fmt, diagnostic=True)
         for fmt in ("csv", "xlsx")
