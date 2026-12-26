@@ -90,7 +90,7 @@ def split_native_columns(page, boundaries, *, include=None):
     return replace(page, lines=lines)
 
 
-def read_native_table_source(raw, *, decorative_history=None, preserve_text_objects=False):
+def read_native_table_source(raw, *, decorative_history=None, preserve_text_objects=False, allow_margin_rule=False):
     import pypdfium2 as pdfium
     from pypdf import PdfReader, PdfWriter
 
@@ -137,7 +137,13 @@ def read_native_table_source(raw, *, decorative_history=None, preserve_text_obje
                     # a larger image region merely because extraction is empty.
                     edge_only = (marks is not None and (marks[2] <= 2 or marks[0] >= rendered.width-2)
                                  and marks[3]-marks[1] <= 24 and min(lo for lo, _ in rendered.getextrema()) >= 230)
-                    if marks is None or edge_only:
+                    # Some table exports finish with only a horizontal border.
+                    # Never waive a textless image or marks in the table body.
+                    margin_rule = (allow_margin_rule and marks is not None and marks[3]-marks[1] <= 4
+                                   and marks[2]-marks[0] > rendered.width*.75
+                                   and (marks[3] < rendered.height*.05 or marks[1] > rendered.height*.95)
+                                   and [obj.type for obj in page.get_objects()] == [pdfium.raw.FPDF_PAGEOBJ_PATH])
+                    if marks is None or edge_only or margin_rule:
                         pages.append(ExtractedPage(page_index + 1, lines=[], words=[]))
                         empty += 1
                         continue
