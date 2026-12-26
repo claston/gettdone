@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.application.assessment_shadow import completed, observation
 from app.application.conversion.contracts.documents import ConversionDocumentStore
 from app.application.conversion.contracts.jobs import ConversionJobRepository, ConversionJobResultReference
 from app.application.conversion.conversion_job import ConversionExecutionHooks, ConversionJob
@@ -42,12 +43,13 @@ class InlineConversionJobExecutor:
         self.job_repository.mark_running(job.job_id)
         try:
             document = self.document_store.load(job.document)
-            result = self.document_conversion_pipeline.run_job(
-                job=job,
-                document=document,
-                hooks=hooks,
-            )
-            self._persist_result(job, result)
+            with observation():
+                result = self.document_conversion_pipeline.run_job(
+                    job=job,
+                    document=document,
+                    hooks=hooks,
+                )
+                self._persist_result(job, result)
             return result
         except Exception as exc:
             self.job_repository.mark_failed(
@@ -67,6 +69,7 @@ class InlineConversionJobExecutor:
                 job.job_id,
                 result=ConversionJobResultReference(analysis_id=analysis_id, payload=result.payload),
             )
+            completed(job.product)
             return
         if result.status == ConversionPipelineStatus.REJECTED:
             self.job_repository.mark_failed(

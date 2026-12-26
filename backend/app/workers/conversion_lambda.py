@@ -15,6 +15,7 @@ from app.adapters.conversion.canonical_layout_store import build_s3_canonical_la
 from app.adapters.conversion.document_store import S3ConversionDocumentStore
 from app.adapters.conversion.postgres_batches import PostgresConversionBatchRepository
 from app.adapters.conversion.sqs_queue import SqsConversionQueuePublisher
+from app.application.assessment_shadow import completed, observation
 from app.application.conversion.contracts.batches import ConversionBatchRepository
 from app.application.conversion.contracts.documents import ConversionDocumentStore
 from app.application.conversion.contracts.jobs import ConversionJobResultReference, ConversionJobStatus
@@ -53,7 +54,8 @@ class ConversionLambdaProcessor:
     def process(
         self, **kwargs,
     ) -> None:
-        self._process_conversion(**kwargs)
+        with observation():
+            self._process_conversion(**kwargs)
         # Runs after the financial job commits, including terminal queue redeliveries.
         # Failure retries only receipt ingestion, never a completed conversion/quota charge.
         if self.receipt_recorder is not None:
@@ -134,6 +136,7 @@ class ConversionLambdaProcessor:
                     ),
                 )
                 self._log_outcome(claimed.job, trace_id=trace_id, outcome="completed", started_at=started_at)
+                completed(claimed.job.product)
                 return
 
             failure_code = result.rejection_reason or "conversion_failed"

@@ -1,6 +1,47 @@
 # Avaliação passiva da qualidade de conversões
 
-O módulo [conversion_assessment](../backend/app/application/conversion_assessment.py) lê uma versão completa de uma análise em memória. O laboratório chama a função explicitamente. Não há chamada nas rotas, no worker, na publicação ou nas métricas administrativas. Nenhum arquivo, evento ou contrato de API recebe o resultado. Para desligar o experimento basta deixar de chamá-lo.
+O módulo [conversion_assessment](../backend/app/application/conversion_assessment.py) lê uma versão completa de uma análise em memória. O [observador opcional](../backend/app/application/assessment_shadow.py) compara a avaliação com a v3 em Free e PRO. A classificação oficial, o histórico, a revisão e a autorização de exportação continuam independentes dessa comparação.
+
+## Operação
+
+O padrão é desligado. Para habilitar em um ambiente autorizado, defina `CONVERSION_ASSESSMENT_SHADOW=1` nos processos da API e do worker e recarregue sua configuração. Qualquer outro valor desliga. Para reverter, remova a variável em ambos e recarregue. A versão anterior pode operar em paralelo. Não há migração, preenchimento retroativo ou limpeza de dados financeiros.
+
+1. Durante a gravação, o observador guarda no contexto da chamada a projeção com as linhas completas e limitações de exportação. Descarta listas redundantes e recibos. Uma prévia avulsa nunca substitui o relatório.
+2. O executor local e o worker aguardam a confirmação de um trabalho novo. No caminho direto de compatibilidade vale o retorno bem-sucedido do pipeline. Na rota de edição, só uma nova versão gravada gera observação, após sair da transação e do bloqueio de revisão. A avaliação opera sobre uma cópia isolada. Não há nova consulta, geração de arquivo ou gravação de metadados.
+3. A saída é uma linha de erro padrão com prefixo literal `conversion_assessment ` e JSON de vocabulário fechado. O coletor de logs existente determina captura e retenção. O evento não é um erro operacional por usar esse fluxo. Uma exceção interna produz `failed` quando possível. A perda do fluxo de logs não provoca nova tentativa, nem altera a resposta. O custo é síncrono. Monitorar latência, memória e saturação do coletor.
+
+### Unidade e cobertura
+
+| Grupo | Unidade |
+| --- | --- |
+| `initial` | Execução concluída com nova extração. Exclui recusas, falhas de gravação, reentregas terminais e retomadas canônicas sem nova extração |
+| `edit` | Nova revisão salva pela rota de conversão, inclusive ajustes de destino |
+| `restore` | Nova revisão com ao menos uma ação de restauração, inclusive comandos mistos |
+
+O produto vem do trabalho autorizado. Edições sem esse vínculo ficam em `unknown`. Consultas, downloads, confirmações sem alteração, repetições idempotentes e edição fora da rota de conversão ficam fora do conjunto. Não correlacione eventos por horário. Não há chave para deduplicar retransmissões pelo coletor ou associar uma edição ao envio. Contam-se observações, sem inferir arquivos únicos, entregas ou aceitação externa.
+
+| Resultado | Leitura |
+| --- | --- |
+| `assessed` | O avaliador produziu dimensões utilizáveis. Pode haver divergência material, cobertura parcial ou origem desconhecida |
+| `inconclusive` | Sem blocos avaliáveis, movimentação desconhecida ou ambígua, bloco ambíguo ou aviso sem localização. Conserva os sinais disponíveis |
+| `missing` | Sem relatório completo ou com mais de uma captura na mesma operação |
+| `oversize` | Mais de 5.000 linhas físicas ou partes. Limite de custo da observação, sem truncamento ou alteração de critério financeiro |
+| `incompatible` | Política ou vocabulário incompatível com o registro |
+| `failed` | Exceção na captura ou avaliação. A exceção e sua mensagem são descartadas |
+
+O esquema 1 identifica `2026-10-26.v3` e `shadow.v1`. A v3 é reaplicada à versão observada com os sinais do leitor. Em revisões esses sinais podem continuar sendo os da extração original. A comparação não consulta nem atesta a gravação do histórico oficial. As listas trazem presença distinta por versão, sem ordem de ocorrências, contagem de linhas, referências, valores ou texto livre. Causas fora da lista permitida são agrupadas em `other`. Os campos de identidade indicam apenas a origem da evidência. A moeda documental não atesta compatibilidade com a conta canônica. A revisão conserva as limitações de proveniência abaixo.
+
+### Consulta offline
+
+Use apenas mensagens desse prefixo, uma por linha, removendo o envelope do coletor na origem. Restrinja acesso e retenção conforme os logs operacionais. Não envie logs gerais ao relatório nem publique recortes pequenos. Em PowerShell, a partir de `backend`, com o Python do projeto em `$py`, o exemplo usa dez conclusões iniciais elegíveis contadas independentemente na mesma janela.
+
+```powershell
+Get-Content -Encoding UTF8 observacoes.log | & $py -m app.assessment_report --eligible 10
+```
+
+O [relatório](../backend/app/assessment_report.py) rejeita linhas prefixadas inválidas sem reproduzi-las. Compare `initial_observed` e `initial_evaluated` (inclui inconclusivas) com `initial_eligible`. A diferença `initial_gap` pode indicar perda, duplicação ou janelas incompatíveis. Omita `--eligible` sem uma base comparável. Nesse caso o denominador e a diferença ficam nulos. Zero elegíveis não produz uma taxa.
+
+Em cada grupo, `transition/resultado/v3/revisão` mostra a matriz observada. Por exemplo, `assessed/clean/required` e `assessed/review/none` mostram direções distintas de desacordo. Leia também os motivos de cada par e as distribuições por dimensão. Informação e ressalva têm colunas próprias. Não some motivos sobrepostos. O resultado experimental não serve para alterar limiares ou medir precisão sem gabarito. Veja os [testes de isolamento, cobertura e repetição](../backend/tests/test_assessment_shadow.py).
 
 ## Uso interno
 
