@@ -1,17 +1,11 @@
 name: CI | API Runtime Image
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "Dockerfile"
-      - ".dockerignore"
-      - "backend/**"
-      - "frontend/**"
-      - "marketing/templates/ofx-content-series/**"
-      - "scripts/check_api_image.py"
-      - "scripts/smoke_api_http.py"
-      - ".github/workflows/api-image.yml"
+  workflow_call:
+    outputs:
+      validated:
+        description: Final validation job result
+        value: ${{ jobs.validate-image.outputs.validated }}
   push:
     branches: [main]
   workflow_dispatch:
@@ -20,11 +14,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: api-image-${{ github.event.pull_request.number || github.ref }}
+  group: api-image-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
   validate-image:
+    outputs:
+      validated: ${{ steps.completed.outputs.validated }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -84,3 +80,5 @@ jobs:
           name: api-runtime-image-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/
           if-no-files-found: error
+      - id: completed
+        run: echo "validated=success" >> "$GITHUB_OUTPUT"

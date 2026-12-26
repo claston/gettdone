@@ -2,6 +2,44 @@
 
 Execute `scripts/test-backend.ps1` na raiz do checkout, ou `python scripts/test_backend.py` com o ambiente virtual do projeto ativado. Sem filtros, o runner solicita a suíte completa, incluindo os testes `pdf_golden` e `real_http`. Dependências opcionais continuam usando os critérios de skip dos próprios testes.
 
+## Preflight local
+
+Use o venv do projeto em checkout confiável. Em contribuições não confiáveis,
+use ambiente isolado sem segredos e verificadores de origem confiável.
+
+1. Planeje com `python scripts/test_backend.py --impacted --dry-run --explain`.
+   Confira a base, os caminhos sem correspondência e os testes adicionais.
+2. Rode `python scripts/test_backend.py --impacted` com os complementos. Antes
+   do pytest, o runner confere o diff, roda Ruff para fontes Python do backend
+   alterados e verifica os fontes da aplicação do worker quando aplicável.
+   Para começar por outra qualificação, use `python scripts/test_backend.py --preflight`
+   isoladamente. Ambos aceitam `--base`, com padrão `origin/main`.
+   O planejamento não executa verificações. Um plano vazio continua sem aprovar testes.
+3. Investigue recusas e faça os testes dirigidos de domínio, H3 e revisão quando
+   aplicáveis. Execute a suíte integral sem filtros, lint completo e os
+   comparadores exigidos. Os lints de texto e navegação já rodam no pre-commit.
+4. Confirme a CI e a imagem final. Cada execução avalia seus próprios arquivos,
+   sem cache de aprovação. Nova alteração exige requalificação pertinente.
+
+O runner compara commits desde a bifurcação, índice e edição local separadamente
+com `git diff --check`. A seleção inclui arquivos novos não ignorados. Ruff
+verifica os arquivos atuais e amplia para o backend em lotes grandes. Mudanças
+Python em `backend/app`, Dockerfiles Lambda, requisitos do worker e verificadores
+de fontes acionam `scripts/worker_sources.py`. Ele lê as instruções de cópia
+de `Dockerfile.lambda` e as regras de seu `.dockerignore`, aplicando o mesmo
+verificador de servidor e QUIC da imagem. Sintaxe de empacotamento não suportada
+exige revisão. Uma ocorrência em comentário ou nome de método também deve ser
+investigada. Não altere a regra para aceitar a ocorrência.
+
+A prévia também exige os pontos de entrada do worker e módulos essenciais à
+inicialização. A imagem candidata ainda verifica os fontes reais em `/var/task/app`. A CI
+compara a quantidade e o SHA-256 dos caminhos relativos e bytes com a seleção
+dos arquivos Python do checkout do próprio runner. Essa prova não abrange
+arquivos de dados, layouts ou prompts. Diferença ou evidência ausente bloqueia a
+validação. Não compare o hash bruto entre checkouts com finais de linha
+diferentes. O preflight não comprova dependências, bibliotecas nativas, TLS,
+inventário Debian, canários, SBOM ou ausência de vulnerabilidades.
+
 ## Seleção durante o desenvolvimento (HE-08.2)
 
 Com o ambiente virtual ativo, use os mesmos argumentos no Python ou no wrapper PowerShell.

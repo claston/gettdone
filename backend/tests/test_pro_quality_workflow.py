@@ -20,31 +20,81 @@ def job(name):
     return match[1]
 
 
-def aggregate(results, monkeypatch):
+SUITES = ("workspace", "pdf", "central")
+CORE = ("pro-checks", "pro-browser", "backend-tests", "pdf-golden")
+OPTIONAL = ("api", "worker", "shadow")
+
+
+def complete():
+    results = {key: {"result": "success"} for key in (*CORE, "scope", *OPTIONAL)}
+    results["pro-browser"]["outputs"] = dict.fromkeys(SUITES, "passed")
+    results["scope"]["outputs"] = dict.fromkeys(OPTIONAL, "true")
+    for key in OPTIONAL:
+        results[key]["outputs"] = {"validated": "success"}
+    return results
+
+
+def aggregate(results, monkeypatch, main_pr=True):
     gate = job("pro-quality")
-    assert "needs: [pro-checks, pro-browser]" in gate
-    assert "always()" in gate
+    assert "needs: [pro-checks, pro-browser, backend-tests, pdf-golden, scope, api, worker, shadow]" in gate
+    assert "if: ${{ always() }}" in gate
+    assert "if: cancelled()\n        run: exit 1" in gate
     source = gate.split("python3 - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
-    monkeypatch.setenv("PRO_RESULTS", json.dumps(results))
+    monkeypatch.setenv("RESULTS", json.dumps(results))
+    monkeypatch.setenv("MAIN_PR", json.dumps(main_pr))
     exec(compile(dedent(source), "pro-quality-workflow", "exec"), {})
 
 
 def test_required_gate_accepts_only_complete_success(monkeypatch):
-    aggregate({key: {"result": "success"} for key in ["pro-checks", "pro-browser"]}, monkeypatch)
+    aggregate(complete(), monkeypatch)
 
 
-@pytest.mark.parametrize("key", ["pro-checks", "pro-browser"])
+@pytest.mark.parametrize("key", [*CORE, "scope", *OPTIONAL])
 @pytest.mark.parametrize("result", ["failure", "skipped", "cancelled", "", None])
 def test_required_gate_rejects_failed_or_skipped_prerequisite(key, result, monkeypatch):
-    results = {name: {"result": "success"} for name in ["pro-checks", "pro-browser"]}
+    results = complete()
     results[key]["result"] = result
     with pytest.raises(SystemExit):
         aggregate(results, monkeypatch)
 
 
-def test_required_gate_rejects_missing_results(monkeypatch):
+@pytest.mark.parametrize("key", [*CORE, "scope", *OPTIONAL])
+def test_required_gate_rejects_missing_results(key, monkeypatch):
+    results = complete()
+    del results[key]
     with pytest.raises(SystemExit):
-        aggregate({"pro-checks": {"result": "success"}}, monkeypatch)
+        aggregate(results, monkeypatch)
+
+
+@pytest.mark.parametrize("key", [*SUITES, *OPTIONAL])
+def test_success_without_completion_evidence_is_insufficient(key, monkeypatch):
+    results = complete()
+    if key in SUITES:
+        del results["pro-browser"]["outputs"][key]
+    else:
+        del results[key]["outputs"]
+    with pytest.raises(SystemExit):
+        aggregate(results, monkeypatch)
+
+
+def test_skip_requires_explicit_exclusion(monkeypatch):
+    results = complete()
+    results["shadow"] = {"result": "skipped"}
+    results["scope"]["outputs"]["shadow"] = "false"
+    aggregate(results, monkeypatch)
+    del results["scope"]["outputs"]["shadow"]
+    with pytest.raises(SystemExit):
+        aggregate(results, monkeypatch)
+
+
+def test_push_and_integration_still_require_every_core_job(monkeypatch):
+    results = complete()
+    for key in ("scope", *OPTIONAL):
+        results[key] = {"result": "skipped"}
+    aggregate(results, monkeypatch, main_pr=False)
+    results["pdf-golden"]["result"] = "skipped"
+    with pytest.raises(SystemExit):
+        aggregate(results, monkeypatch, main_pr=False)
 
 
 def runner():
@@ -121,6 +171,11 @@ def test_workflow_preserves_validation_and_isolates_browser_resources():
     assert all(command in checks for command in ["npm run test:run", "npm run lint", "npm run typecheck"])
     assert "npm run build" in browser and "NEXT_PUBLIC_API_URL: /" in browser
     assert "suite: [workspace, pdf, central]" in browser and "fail-fast: false" in browser
+    assert "matrix.suite != 'pdf' && 'postgres:16' || ''" in browser
+    assert "CANONICAL_MOVEMENTS_TEST_DATABASE_URL:" in browser and "OFX70_BROWSER_URL:" in browser
+    for suite in SUITES:
+        assert f"steps.completed.outputs.{suite}" in browser
+    assert browser.count("ci_test_evidence.py") == 2
     assert "run_pro_browser_suite.py" in browser and "--suite" in browser
     assert "playwright install-deps chromium" in browser
     assert "playwright install --only-shell chromium" in browser
