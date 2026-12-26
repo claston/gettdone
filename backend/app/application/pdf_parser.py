@@ -1786,7 +1786,7 @@ def _parse_statement_page_texts(
     preserve_layout_spacing = preserve_layout_spacing or (
         layout.layout_name == _SICREDI_MATRIX_LANDSCAPE_LAYOUT and context is not None and context.is_native_text
     )
-    from app.application.parsers.pdf.statement_year import bind_statement_years, check_savings_coverage
+    from app.application.parsers.pdf.statement_year import bind_statement_years, check_savings_coverage, mark_unscoped_dates
 
     lines = _flatten_statement_lines(page_texts, preserve_layout_spacing=preserve_layout_spacing)
     lines = _normalize_caixa_web_ocr_lines(lines, layout_name=layout.layout_name)
@@ -1845,7 +1845,8 @@ def _parse_statement_page_texts(
             balance_checkpoints=specialized_balance_checkpoints,
             validate_running_balances=not specialized_selection.metrics.get("printed_net_yield"),
         )
-        return replace(result, parse_metrics={**result.parse_metrics, **specialized_selection.metrics})
+        result = replace(result, parse_metrics={**result.parse_metrics, **specialized_selection.metrics})
+        return mark_unscoped_dates(result, dated_lines)
     from app.application.parsers.pdf.statement_control_rows import movement_candidates
 
     grouped_controls = []
@@ -1929,7 +1930,7 @@ def _parse_statement_page_texts(
         multiline_conflict_count=multiline_conflict_count,
         balance_checkpoints=balance_checkpoints,
     )
-    return with_grouped_controls(result, grouped_controls)
+    return mark_unscoped_dates(with_grouped_controls(result, grouped_controls), dated_lines)
 
 
 _CAIXA_REPEATED_DOT_MONEY_PATTERN = re.compile(

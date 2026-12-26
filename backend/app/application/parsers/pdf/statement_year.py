@@ -19,7 +19,7 @@ from app.application.normalization.pdf_row_match_rules import (
     match_tabular_date_prefix,
 )
 from app.application.normalization.text import normalize_upper_text as upper
-from app.application.parsers.pdf.models import _ParsedTransaction, _PdfLine
+from app.application.parsers.pdf.models import PdfParseResult, _ParsedTransaction, _PdfLine
 from app.application.parsers.pdf.page_footers import page_footer_indexes
 from app.application.statement_period_history import statement_period_from_text
 
@@ -57,9 +57,13 @@ def _period(text: str) -> Period | None:
     return None
 
 
+def _truncated(token: str) -> bool:
+    return bool(re.search(r"(?<!\d)\d{3}$", token))
+
+
 def _posting_year(token: str, period: Period | None) -> int:
     if not _SHORT.fullmatch(token):
-        if re.search(r"(?<!\d)\d{3}$", token):
+        if _truncated(token):
             raise PdfFinancialValidationError(_ERROR)
         try:
             printed = date.fromisoformat(parse_statement_date(token, fallback_year=None))
@@ -86,6 +90,12 @@ def _posting_year(token: str, period: Period | None) -> int:
     return candidate
 
 
+def _page_counter(lines: list[_PdfLine], index: int, text: str) -> bool:
+    page = lines[index].page_number
+    page_end = index + 1 == len(lines) or lines[index + 1].page_number != page
+    return page_end and bool(re.fullmatch(rf"{page}\s*/\s*{lines[-1].page_number}", text))
+
+
 def bind_statement_years(lines: list[_PdfLine], layout: str) -> list[_PdfLine]:
     """Keep physical lines intact. A page break alone neither opens nor closes a period."""
     texts = [upper(line.text) for line in lines]
@@ -107,11 +117,10 @@ def bind_statement_years(lines: list[_PdfLine], layout: str) -> list[_PdfLine]:
         if index in footers:
             continue
         line = lines[index]
-        page_end = index + 1 == len(lines) or lines[index + 1].page_number != line.page_number
-        if page_end and re.fullmatch(rf"{line.page_number}\s*/\s*{lines[-1].page_number}", text):
+        if _page_counter(lines, index, text):
             continue
         if identity := _ACCOUNT.match(text):
-            if account and identity[1] != account:
+            if (account and identity[1] != account) or (posted and not account):
                 raise PdfFinancialValidationError(
                     "Não foi possível confirmar se os lançamentos são da mesma conta. Confira as contas no extrato.")
             account = identity[1]
@@ -141,6 +150,37 @@ def bind_statement_years(lines: list[_PdfLine], layout: str) -> list[_PdfLine]:
         result[index] = replace(line, statement_year=_posting_year(token, period))
         posted = True
     return result
+
+
+def mark_unscoped_dates(result: PdfParseResult, lines: list[_PdfLine]) -> PdfParseResult:
+    """Fragment recognition can be useful for layout selection, never proof of a year."""
+    if not result.layout.layout_name.endswith("_statement_ptbr"):
+        return result
+    if result.parse_metrics.get("selected_parser") not in {"inline", "tabular", "columnar", "grouped", "multiline"}:
+        return result
+    if any(line.statement_year for line in lines):
+        return result
+    anchors = {(row.source_page, row.source_line) for row in result.canonical_transactions or ()}
+    count = 0
+    for index, line in enumerate(lines):
+        text = upper(line.text)
+        if is_date_only_row(text):
+            if _page_counter(lines, index, text):
+                continue
+            token = text
+        elif match := match_tabular_date_prefix(text):
+            rest = match["rest"].strip()
+            anchored = (line.page_number, line.line_number) in anchors
+            if _SUMMARY.match(rest) or not (anchored or find_amount_tokens(rest)):
+                continue
+            token = match["date"]
+        else:
+            continue
+        if _SHORT.fullmatch(token) or _truncated(token):
+            count += 1
+    if not count:
+        return result
+    return replace(result, parse_metrics={**result.parse_metrics, "unconfirmed_statement_year_count": count})
 
 
 def check_savings_coverage(lines: list[_PdfLine], rows: list[_ParsedTransaction]) -> None:

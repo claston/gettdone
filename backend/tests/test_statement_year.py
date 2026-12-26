@@ -26,6 +26,33 @@ def test_short_dates_in_local_range(reverse, repeat):
     assert [t.amount for t in result.transactions] == ([2.17, -1.87] if reverse else [-1.87, 2.17])
 
 
+@pytest.mark.parametrize("lines", [
+    ("08/02 Pix recebido 2,00",),
+    ("Data Descrição Valor", "08/02 Pix recebido 2,00"),
+    ("Banco do Brasil", "08/02 Pix recebido 2,00"),
+    ("08/02 Pix recebido", "2,00"),
+    ("08/02/202 Pix recebido 2,00",),
+])
+def test_unscoped_fragments_cannot_be_published(lines):
+    from app.application.default_conversion_pipeline import build_default_conversion_pipeline
+
+    raw = generate_native_text_pdf((lines,))
+    with pytest.raises(PdfFinancialValidationError):
+        build_default_conversion_pipeline().run(filename="fragment.pdf", raw_bytes=raw, analysis_id="fragment")
+
+
+@pytest.mark.parametrize("title", ["Conta Poupança", "Conta corrente"])
+def test_new_account_cannot_inherit_anonymous_period(title):
+    with pytest.raises(PdfFinancialValidationError):
+        read((title, *HEADER[1:], "08/02 Pix recebido 2,00"), (title + " 2222", "09/02 Tarifa -1,00"))
+
+
+def test_repeated_account_and_page_numbers_preserve_year():
+    result = read(("Conta corrente 2222", "Período: 02/2024", "08/02 Pix recebido 2,00", "1/2"),
+                  ("Conta corrente 2222", "09/02 Tarifa -1,00", "2/2"))
+    assert [r.date for r in result.transactions] == ["2024-02-08", "2024-02-09"]
+
+
 def test_period_precedes_date_filter_and_survives_page_continuation():
     result = read((*HEADER, "28/02 Juros até 1/4/13 1,87"), (HEADER[-1], "29/02 Juros aplicados 2,17"))
     assert [(t.date, t.description, t.amount) for t in result.transactions] == [
