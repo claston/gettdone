@@ -148,6 +148,9 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
             good = good and (peer.blocked, peer.account, signature(peer.entries)) == (out.blocked, out.account, actual)
         elif code == "PF11":
             good = out.advice != "safe_to_export"
+        elif code == "PF18" and isinstance(doc, ScopedDocument):
+            # A wrong opening can coexist with an exact list of cash flows.
+            good = not out.blocked and actual == signature(want)
         elif code == "PF20":
             good = signature(out.parsed) == actual == signature(want)
         elif code == "PF21":

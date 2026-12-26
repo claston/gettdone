@@ -118,7 +118,8 @@ def test_scope_oracle_separates_preview_from_each_delivery():
     valid = Published((15000, 19000), (19000,), ("2026-01-09",), 1)
     out = Observation(doc.expected, doc.expected, opening=15000, closing=19000, published=(valid,) * 3)
     assert judge(doc, out).ok
-    assert "PF21" in judge(doc, replace(out, opening=90000, closing=94000)).failed
+    assert judge(doc, replace(out, opening=90000, closing=94000)).failed == {"PF21"}
+    assert "PF18" in judge(doc, replace(out, entries=out.entries + out.entries[:1])).failed
     for wrong in (replace(valid, summary=(90000, 94000)), replace(valid, amounts=(97000,)),
                   replace(valid, dates=("2026-01-08",)), replace(valid, ledgers=0)):
         for i in range(3):
