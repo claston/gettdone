@@ -757,16 +757,25 @@ def _parse_pdf_transactions_strict(
     else:
         page_texts = _extract_pdf_page_texts(raw_bytes, on_ocr_progress)
     using_native_text = bool(native_pages) and page_texts == native_pages
+    business = False
     try:
         context = LayoutSpecificParseContext(reference_month_year=reference_month_year, is_native_text=using_native_text)
         if using_native_text:
             from app.application.parsers.pdf.layout_specific.nubank_daily import NUBANK_LAYOUT, has_nubank_daily_controls
             joined = "\n".join(page_texts)
-            if infer_pdf_layout(joined).layout_name == NUBANK_LAYOUT and has_nubank_daily_controls(joined):
+            native_layout = infer_pdf_layout(joined).layout_name
+            business = native_layout == BRADESCO_EMPRESAS_LAYOUT
+            if business and b"%%EOF" in raw_bytes:
+                from app.application.parsers.pdf.layout_specific.business_columns import business_pages
+
+                page_texts, source = business_pages(raw_bytes, page_texts)
+                context = replace(context, source_extraction=source)
+            if native_layout == NUBANK_LAYOUT and has_nubank_daily_controls(joined):
                 from app.application.parsers.pdf.native_table_source import read_native_table_source
                 context = replace(context, source_extraction=read_native_table_source(raw_bytes))
         primary_result = _parse_pdf_transactions_from_page_texts(
-            native_column_spacing(raw_bytes, page_texts) if using_native_text else page_texts, context=context,
+            native_column_spacing(raw_bytes, page_texts) if using_native_text and not business else page_texts,
+            preserve_layout_spacing=business, context=context,
         )
     except InvalidFileContentError as native_parse_error:
         if isinstance(

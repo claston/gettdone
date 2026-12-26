@@ -3,6 +3,9 @@
 from .oracle import Document, Fact
 
 PROPERTIES = {
+    "business_type": (5, 9, 10, 17, 19),
+    "business_empty": (5, 12),
+    "business_conflict": (5, 12, 17),
     "daily": (9, 10, 17, 19),
     "retype": (5, 17),
     "empty_type": (5, 12),
@@ -19,6 +22,9 @@ PROPERTIES = {
     "reference": (9, 19),
 }
 PRINT_HEADER = "08/03/2025, 15:28 Extrato"
+BUSINESS = ("Bradesco empresas e negócios", "Extrato", "Data e hora: 11/03/2025", "Busca de lançamentos",
+            "Dados da empresa Agência Conta", "Lançamentos")
+BUSINESS_HEADER = ("Data", "Descrição", "Documento", "Tipo", "Valor", "Saldo (R$)")
 OPERATIONS = ("TED EFETIVADA", "PIX RECEBIDO", "ESTORNO", "RESGATE EFETIVADO",
               "TARIFA", "DÉBITO AUTOMÁTICO", "APLICAÇÃO EFETIVADA")
 
@@ -32,7 +38,19 @@ def statement(s):
     day, later = "2025-03-03", "2025-03-04"
     first = Fact(day, n, "PIX ALFA")
     account = ("Extrato de conta corrente", "Agência 0010 Conta 90001-1")
-    if s.kind == "daily":
+    if s.kind.startswith("business_"):
+        expected = (Fact(day, n, "ESTORNO TARIFA", "0012"), Fact(later, -n, "PIX RECEBIDO 1234 CRÉDITO"))
+        left = ("03/03/2025", "ESTORNO TARIFA", "0012", "Crédito", amount, money(10000 + n))
+        right = ("04/03/2025", "PIX RECEBIDO 1234 CRÉDITO", "", "", "-" + amount, "100,00")
+        if s.kind == "business_empty":
+            expected = None
+            right = (*right[:4], amount, "100,00")
+        if s.kind == "business_conflict":
+            expected = None
+            right = (*right[:3], "Crédito", *right[4:])
+        head = (*BUSINESS, BUSINESS_HEADER)
+        pages = ((*head, left), (BUSINESS_HEADER, right)) if s.variant else ((*head, left, right),)
+    elif s.kind == "daily":
         expected = (
             Fact(day, n, "Transferência recebida Alfa Projeto Norte"),
             Fact(day, n, "Transferência recebida Beta"),
@@ -157,7 +175,8 @@ def positioned(pages):
                 continue
             if isinstance(row, str):
                 row = (row,)
-            xs = {1: (28,), 4: (28, 120, 310, 470), 5: (28, 120, 270, 385, 485)}[len(row)]
+            xs = {1: (28,), 4: (28, 120, 310, 470), 5: (28, 120, 270, 385, 485),
+                  6: (28, 100, 280, 345, 425, 505)}[len(row)]
             cells.extend((x, 770 - 16 * i, text) for x, text in zip(xs, row, strict=True) if text)
         result.append(cells)
     return result
