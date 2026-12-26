@@ -10,6 +10,7 @@ from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
+from app.application.assessment_shadow import observation
 from app.application.bank_catalog import resolve_bank_code_from_name
 from app.application.bank_identity import resolve_bank_name, resolve_conversion_model_label
 from app.application.conversion.canonical_layout_capture import (
@@ -211,11 +212,12 @@ class DocumentConversionPipeline:
             scanned_likely=scanned_likely,
             estimated_pages_count=estimated_pages_count,
         )
-        return self.run_job(
-            job=job,
-            document=document,
-            hooks=ConversionExecutionHooks(on_ocr_progress=on_ocr_progress),
-        )
+        with observation(job.product):
+            return self.run_job(
+                job=job,
+                document=document,
+                hooks=ConversionExecutionHooks(on_ocr_progress=on_ocr_progress),
+            )
 
     def run_job(
         self, *, job: ConversionJob, document: UploadedDocument, hooks: ConversionExecutionHooks,

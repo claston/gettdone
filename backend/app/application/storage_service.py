@@ -12,6 +12,7 @@ from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 
 from app.application.analysis_lock import locked_analysis
+from app.application.assessment_shadow import capture as capture_assessment
 from app.application.bank_identity import resolve_conversion_model_label
 from app.application.errors import AnalysisAccessDeniedError, AnalysisEditConflictError, AnalysisNotFoundError
 from app.application.export_artifact_service import ExportArtifactService, statement_export_options
@@ -138,6 +139,7 @@ class TempAnalysisStorage(LegacyAnalysisState):
             encoding="utf-8",
         )
 
+        capture_assessment(metadata)
         return expires_at.isoformat()
 
     def get_report_path(self, analysis_id: str) -> Path:
@@ -408,6 +410,8 @@ class TempAnalysisStorage(LegacyAnalysisState):
         if result.publish_artifacts:
             self._publish_review_artifacts(analysis_dir, content, result)
         self._commit_review_metadata(metadata_path, content, receipt_only=result.unchanged)
+        if not result.unchanged:
+            capture_assessment(content, edits=edits)
         return self._edit_result(analysis_id, content, operation_id)
 
     def _commit_review_metadata(self, path: Path, content: dict, *, receipt_only: bool) -> None:

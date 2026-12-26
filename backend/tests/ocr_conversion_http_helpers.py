@@ -54,7 +54,7 @@ def public_client(tmp_path):
 
 
 @contextmanager
-def worker_case(tmp_path, raw, *, filename="synthetic.pdf", include_batch_id=False, expected_status="completed"):
+def worker_case(tmp_path, raw, *, filename="synthetic.pdf", include_batch_id=False, expected_status="completed", pro_endpoint=False):
     class OriginalStore:
         def load(self, reference):
             return ingest_uploaded_document(reference.filename, raw)
@@ -70,15 +70,16 @@ def worker_case(tmp_path, raw, *, filename="synthetic.pdf", include_batch_id=Fal
         app.dependency_overrides[get_async_conversion_report_service] = lambda: reports
         with LoopbackClient(base_url=base_url, timeout=20, headers={"Authorization": f"Bearer {token}",
                 "Origin": "http://localhost:3000", "X-OFX-Pro-Client": "web"}) as client:
-            created = client.post("/api/conversion-batches", headers={"Idempotency-Key": "synthetic-ocr"}, json={"files": [
+            endpoint = "/api/pro/conversion-batches" if pro_endpoint else "/api/conversion-batches"
+            created = client.post(endpoint, headers={"Idempotency-Key": "synthetic-ocr"}, json={"files": [
                 {"filename": filename, "content_type": "application/pdf", "size_bytes": len(raw),
                  "sha256_hex": hashlib.sha256(raw).hexdigest()},
             ]})
             assert created.status_code == 201, created.text
             batch_id = created.json()["batch_id"]
-            assert client.post(f"/api/conversion-batches/{batch_id}/submit", json={}).status_code == 202
+            assert client.post(f"{endpoint}/{batch_id}/submit", json={}).status_code == 202
             processor.process(job_id=publisher.calls[0], expected_batch_id=batch_id, trace_id="synthetic-ocr",
                               receive_count=1, lease_owner="synthetic-ocr-worker")
-            job = client.get(f"/api/conversion-batches/{batch_id}").json()["jobs"][0]
+            job = client.get(f"{endpoint}/{batch_id}").json()["jobs"][0]
             assert job["status"] == expected_status, job
             yield (client, job, batch_id) if include_batch_id else (client, job)

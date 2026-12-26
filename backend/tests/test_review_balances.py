@@ -23,8 +23,8 @@ def offline(monkeypatch):
 
 
 @contextmanager
-def review(tmp_path, raw, pro):
-    with (worker_case(tmp_path, raw, include_batch_id=True) if pro else public_client(tmp_path)) as session:
+def review(tmp_path, raw, pro, *, pro_endpoint=False):
+    with (worker_case(tmp_path, raw, include_batch_id=True, pro_endpoint=pro_endpoint) if pro else public_client(tmp_path)) as session:
         if pro:
             client, job, batch = session
             context = {"job_id": job["job_id"], "batch_id": batch}

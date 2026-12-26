@@ -18,6 +18,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from app.application.assessment_shadow import capture as capture_assessment
 from app.application.canonical_identity import accounts_for_rows
 from app.application.canonical_movements import CanonicalRollout, MovementScope, exact_amount
 from app.application.errors import AnalysisAccessDeniedError, AnalysisEditConflictError, AnalysisNotFoundError
@@ -514,6 +515,8 @@ class PostgresMovementRepository:
             self._hook("before_commit")
             self._unexpired(conn, scope)
         self._hook("after_commit")
+        if not mark_reviewed:
+            capture_assessment(snapshot, edits=edits)
         return response
 
     def _record_operation(self, conn, scope, operation_id, request_hash, channel, snapshot, before, after, reason=""):

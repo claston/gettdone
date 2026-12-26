@@ -15,6 +15,7 @@ from app.application import (
     InvalidUserTokenError,
     ReportService,
 )
+from app.application.assessment_shadow import observation
 from app.application.conversion.async_conversion_rollout import AsyncConversionRolloutPolicy
 from app.application.conversion.conversion_batch_service import ConversionBatchService
 from app.application.conversion.conversion_runtime_config import (
@@ -434,6 +435,7 @@ def apply_convert_edits(
             user_token=resolved_user_token or None,
         )
         batch_updated_at = None
+        product = "unknown"
         if payload.batch_id or payload.job_id:
             snapshot = batch_service.repository.get_for_owner(
                 payload.batch_id or "", identity_type=identity.identity_type, identity_id=identity.identity_id,
@@ -442,7 +444,8 @@ def apply_convert_edits(
             if record is None or record.result is None or record.result.analysis_id != processing_id:
                 raise HTTPException(status_code=404, detail="Conversion job not found.")
             batch_updated_at = ((record.result.payload or {}).get("analysis") or {}).get("updated_at")
-        with legacy_analysis_guard(identity, processing_id):
+            product = getattr(record.job, "product", "unknown")
+        with observation(product, revision=True), legacy_analysis_guard(identity, processing_id):
             active_service = _select_convert_report_service(
                 analysis_id=processing_id,
                 legacy_service=service,
