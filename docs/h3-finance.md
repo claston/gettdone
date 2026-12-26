@@ -88,6 +88,12 @@ Para outro livro simples, declare os dois saldos em centavos e a data contábil 
 
 Nos [testes HTTP](../backend/tests/test_cash_balance_scope.py), confira também CSV, datas, históricos, sinais, edição de valor, FITIDs, reabertura e restauração no Free e no PRO. O mesmo teste de publicação local é aplicado à grade mensal e à tabela completa. A data do saldo pode diferir da data do último movimento.
 
+### Competência dos lançamentos em PDF
+
+Execute `quick --mechanism competencia` para confrontar a mesma ocorrência em fevereiro bissexto com competência numérica, nominal e repetida em outra página. A emissão ocorre no ano seguinte. PF04 compara com o controle e PF20 exige a data e os demais atributos esperados nas duas etapas. PF13 isolada pode conservar uma data já incorreta. Em `quick --mechanism ano-ambiguo`, PF12 exige suspensão quando o intervalo permite dois anos para o mesmo dia e mês.
+
+Os [testes de competência](../backend/tests/test_statement_year.py) cobrem também ordem inversa, datas completas, limites de bloco, continuação, horários e arquivos baixados. O ano acompanha a linha antes da validação civil. Uma data de emissão ou citada no histórico não desloca janeiro. A escolha do ano não autoriza atribuir dia ou direção a outra parcela. Reimportar um período com datas corrigidas pode duplicar lançamentos porque o dia participa do FITID V2.
+
 ### Valor e sinal em extratos PDF
 
 Os [casos de extrato](../backend/tests/h3_finance/statements.py) entram em `quick` e no pytest obrigatório. Para investigar uma mudança de sinal, execute `quick --pf PF17` e confira `retype` e `empty_type`. Para perdas de linhas, comece por `quick --pf PF20`. Inclua os [testes de escopo](../backend/tests/test_statement_scope.py) na seleção de impacto.

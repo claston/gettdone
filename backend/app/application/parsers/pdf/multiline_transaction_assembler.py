@@ -58,6 +58,7 @@ _TRANSACTION_EVIDENCE_HINTS = (
 @dataclass(frozen=True, slots=True)
 class _MultilineCandidate:
     raw_date: str
+    statement_year: int | None
     description: str
     amount_token: AmountToken
     amount_role: str | None
@@ -97,7 +98,7 @@ def parse_multiline_transaction_rows(
 
     accept_weak_cohort = len(candidates) >= 2
     rows = [
-        _build_parsed_row(candidate, fallback_year=fallback_year, date_formats=date_formats)
+        _build_parsed_row(candidate, fallback_year=candidate.statement_year or fallback_year, date_formats=date_formats)
         for candidate in candidates
         if candidate.has_strong_evidence or accept_weak_cohort
     ]
@@ -181,6 +182,7 @@ def _assemble_candidate(
         amount_role=amount_role,
         running_balance=running_balance,
         external_reference_id=external_reference_id,
+        statement_year=date_line.statement_year,
         source_page=date_line.page_number,
         source_line=date_line.line_number,
         has_strong_evidence=has_strong_evidence,

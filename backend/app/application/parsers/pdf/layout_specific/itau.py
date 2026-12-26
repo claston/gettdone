@@ -256,7 +256,7 @@ def _parse_savings_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> 
         selected = next((token for token in tokens if abs(parse_pdf_amount(token.value)) > 0.00001), None)
         if selected is None:
             continue
-        date = _parse_date(match.group("date"), fallback_year=fallback_year)
+        date = _parse_date(match.group("date"), fallback_year=line.statement_year or fallback_year)
         if date is None:
             continue
         description = _clean_description(rest, amount_tokens=tuple(tokens))

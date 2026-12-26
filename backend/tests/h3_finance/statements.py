@@ -3,6 +3,8 @@
 from .oracle import Document, Fact
 
 PROPERTIES = {
+    "period": (9, 10, 19),
+    "ambiguous_year": (12,),
     "daily": (9, 10, 17, 19),
     "retype": (5, 17),
     "empty_type": (5, 12),
@@ -32,7 +34,16 @@ def statement(s):
     day, later = "2025-03-03", "2025-03-04"
     first = Fact(day, n, "PIX ALFA")
     account = ("Extrato de conta corrente", "Agência 0010 Conta 90001-1")
-    if s.kind == "daily":
+    if s.kind == "period":
+        expected = (Fact("2024-02-29", n, "Juros aplicados"),)
+        title = "Período FEVEREIRO/2024" if s.variant else "Período: 02/2024"
+        head = ("Conta Poupança", "Emissão 01/03/2025", title, "Data Lançamento Valor")
+        body = (f"29/02 Juros aplicados {amount}",)
+        pages = (head, (title, *body)) if s.variant == 2 else (head + body,)
+    elif s.kind == "ambiguous_year":
+        expected = None
+        pages = (("Conta Poupança", "Período: 01/01/2024 a 31/12/2025", f"08/02 Juros aplicados {amount}"),)
+    elif s.kind == "daily":
         expected = (
             Fact(day, n, "Transferência recebida Alfa Projeto Norte"),
             Fact(day, n, "Transferência recebida Beta"),

@@ -27,6 +27,7 @@ class _PdfLine:
     text: str
     page_number: int
     line_number: int
+    statement_year: int | None = None
 
 
 @dataclass(frozen=True)
