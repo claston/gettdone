@@ -19,7 +19,9 @@ MECHANISMS = {
     "saldo-exportado": Route("Saldo sem lastro na entrega ou após revisão", "PF22",
                              ("cash-grid-0", "combined-grid-0", "conflicting-grid-0"),
                              "backend/tests/test_cash_balance_scope.py::test_scope_through_regeneration"),
-    "sinal": Route("Histórico inverte direção explícita", "PF17", ("direction-csv-0", "retype-pdf-1", "short_type-pdf-0")),
+    "sinal": Route("Histórico inverte direção explícita", "PF17",
+                   ("direction-csv-0", "retype-pdf-1", "short_type-pdf-0", "business_type-pdf-1", "business_conflict-pdf-0")),
+    "tipo-vazio": Route("Narrativa ocupa uma célula vazia", "PF12", ("empty_type-pdf-0", "business_empty-pdf-0")),
     "coluna-opcional": Route(
         "Coluna neutra desvia a leitura tipada", "PF05", ("optional_memo-pdf-1",),
         "backend/tests/test_statement_optional_columns.py::test_optional_heading_preserves_type_and_excludes_detached_snapshot",

@@ -13,6 +13,7 @@ from app.application.normalization.pdf_amount_tokens import (
 )
 from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.normalization.pdf_row_match_rules import is_amount_only_row, is_date_only_row
+from app.application.parsers.pdf.layout_specific.business_columns import Grid, business_section, compact_has_type, row_words
 from app.application.parsers.pdf.layout_specific.contract import (
     LayoutSpecificParseContext,
     LayoutSpecificParseResult,
@@ -22,6 +23,7 @@ from app.application.parsers.pdf.layout_specific.shared import (
     normalize_text,
 )
 from app.application.parsers.pdf.models import _ParsedTransaction, _PdfLine
+from app.application.parsers.pdf.statement_columns import ambiguous, checked_value, is_statement_control, printed_sign
 
 BRADESCO_EMPRESAS_LAYOUT = "bradesco_empresas_negocios_extrato_lancamentos_v1"
 SICREDI_MODERN_LAYOUT = "sicredi_extrato_conta_corrente_moderno_movimentacoes_v1"
@@ -49,10 +51,6 @@ _DATE_ANY_PATTERN = re.compile(
     flags=re.IGNORECASE,
 )
 _TIME_AT_START_PATTERN = re.compile(r"^\s*\d{1,2}:\d{2}(?::\d{2})?\s+")
-_BRADESCO_DOCUMENT_AND_TYPE_PATTERN = re.compile(
-    r"\s+(?P<document>\d{3,})\s+(?:CR[EÉ]DITO|D[EÉ]BITO)\s*$",
-    flags=re.IGNORECASE,
-)
 _SUMMARY_PREFIXES = (
     "SALDO",
     "TOTAL",
@@ -91,9 +89,8 @@ class ModernAccountLayoutParser:
         lines: list[_PdfLine],
         context: LayoutSpecificParseContext,
     ) -> LayoutSpecificParseResult | None:
-        _ = context
         if layout_name == BRADESCO_EMPRESAS_LAYOUT:
-            rows = _parse_bradesco_rows(lines)
+            rows = _parse_bradesco_rows(lines, context)
         elif layout_name == SICREDI_MODERN_LAYOUT:
             rows = _parse_sicredi_rows(lines)
         elif layout_name in {PICPAY_GROUPED_LAYOUT, BANCO_BV_GROUPED_LAYOUT}:
@@ -114,112 +111,109 @@ class ModernAccountLayoutParser:
         )
 
 
-def _parse_bradesco_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:
+def _parse_bradesco_rows(lines: list[_PdfLine], context: LayoutSpecificParseContext) -> list[_ParsedTransaction]:
     rows: list[_ParsedTransaction] = []
-    pending_dated_line: tuple[str, str, _PdfLine] | None = None
+    evidence = row_words(context)
+    grid = None
+    pending = None
+    future = False
+    page = 0
+    interrupted = False
+    untyped = Grid(("date", "memo", "value", "balance"), ())
     for line in lines:
+        label = normalize_text(line.text)
+        words = evidence.get((line.page_number, line.line_number), ())
+        if page and line.page_number > page + 1:
+            if pending:
+                raise ambiguous(page)
+            interrupted = interrupted or grid is not None
+            grid = None
+        page = line.page_number
+        if re.fullmatch(r"PAGINA \d+(?:(?: DE | ?/ ?)\d+)?", label):
+            continue
+        section = business_section(label, future, page)
+        if section is not None:
+            if pending:
+                raise ambiguous(page)
+            future, grid = section, None
+            interrupted = bool(rows)
+            continue
+        if future:
+            continue
+        header = Grid.header(label, words, page)
+        if header:
+            if pending and (pending[2].page_number + 1 != page or not grid or header.roles != grid.roles
+                            or bool(header.starts) != bool(grid.starts)):
+                raise ambiguous(page)
+            grid, interrupted = header, False
+            continue
+
         match = _DATE_AT_START_PATTERN.match(line.text)
-        if match is not None:
-            pending_dated_line = None
-            date = _safe_parse_date(match.group("date"))
+        body = match["rest"] if match else line.text
+        control = normalize_text(_remove_amount_tokens(body, tuple(find_amount_tokens(body))))
+        if is_statement_control(control) or control in {"TOTAL", "TOTAL DO DIA"}:
+            if pending:
+                raise ambiguous(page)
+            continue
+        head = None
+        refs = ()
+        if pending:
+            if match:
+                raise ambiguous(page)
+            date, start, source, head = pending
+            pending = None
+            refs = ((source.page_number, source.line_number), (page, line.line_number))
+            rest = f"{start} {line.text}"
+        else:
+            if not match:
+                match = _DATE_ANY_PATTERN.search(line.text)
+                if not match or len(match["date"]) != 10 or len(find_amount_tokens(line.text)) < 2:
+                    if grid:
+                        interrupted = True
+                        grid = None
+                    continue
+            date = _safe_parse_date(match["date"])
             if date is None:
                 continue
-            rest = match.group("rest")
-            amount_tokens = tuple(find_amount_tokens(rest))
-            if len(amount_tokens) >= 2:
-                row = _build_bradesco_row(
-                    date=date,
-                    row_text=rest,
-                    amount_tokens=amount_tokens,
-                    source=line,
-                )
-                if row is not None:
-                    rows.append(row)
-            elif not amount_tokens and not _should_skip_description(rest):
-                pending_dated_line = (date, rest, line)
-            continue
-
-        if not line.text.strip():
-            continue
-
-        if pending_dated_line is not None:
-            date, dated_text, dated_source = pending_dated_line
-            pending_dated_line = None
-            row_text = f"{dated_text} {line.text}".strip()
-            amount_tokens = tuple(find_amount_tokens(row_text))
-            if len(amount_tokens) < 2:
+            source = line
+            rest = (line.text[:match.start("date")] + line.text[match.end("date"):]).strip()
+            if interrupted:
+                raise ambiguous(page)
+            if not find_amount_tokens(rest) and rest:
+                pending = (date, rest, line, grid.bind(words, page) if grid and grid.starts else None)
                 continue
-            row = _build_bradesco_row(
-                date=date,
-                row_text=row_text,
-                amount_tokens=amount_tokens,
-                source=dated_source,
-            )
-            if row is not None:
-                rows.append(row)
+        if _should_skip_description(rest) and not (grid and "kind" in grid.roles):
             continue
-
-        embedded_date_match = _DATE_ANY_PATTERN.search(line.text)
-        if embedded_date_match is None or len(embedded_date_match.group("date")) != 10:
+        if grid and grid.starts:
+            printed_date, fields = grid.positioned(words, page, head)
+            if _safe_parse_date(printed_date) != date:
+                raise ambiguous(page)
+        else:
+            if not grid and len(find_amount_tokens(rest)) < 2:
+                continue
+            if _should_skip_description(rest) and not compact_has_type(rest):
+                continue
+            fields = (grid or untyped).compact(rest, page)
+        if not fields.kind and _should_skip_description(fields.memo):
             continue
-        date = _safe_parse_date(embedded_date_match.group("date"))
-        if date is None:
-            continue
-        row_text = " ".join(
-            (
-                line.text[: embedded_date_match.start()].strip(),
-                line.text[embedded_date_match.end() :].strip(),
-            )
-        ).strip()
-        amount_tokens = tuple(find_amount_tokens(row_text))
-        if len(amount_tokens) < 2:
-            continue
-        raw_description = _remove_amount_tokens(row_text, amount_tokens)
-        if _BRADESCO_DOCUMENT_AND_TYPE_PATTERN.search(raw_description) is None:
-            continue
-        row = _build_bradesco_row(
-            date=date,
-            row_text=row_text,
-            amount_tokens=amount_tokens,
-            source=line,
-        )
-        if row is not None:
-            rows.append(row)
+        if not fields.memo or not fields.value:
+            raise ambiguous(page)
+        if grid and "kind" in grid.roles:
+            amount = fields.signed_value(page)
+            explicit = True
+        else:
+            checked_value(fields.value, page)
+            amount, _ = _resolve_signed_amount(AmountToken(fields.value, 0, len(fields.value)), description=fields.memo)
+            explicit = printed_sign(fields.value)
+        rows.append(build_parsed_transaction(
+            date=date, description=fields.memo, amount=amount, external_reference_id=fields.document or None,
+            running_balance=checked_value(fields.balance, page) if fields.balance else None,
+            source_page=source.page_number, source_line=source.line_number, source_line_refs=refs,
+            has_explicit_amount_sign=explicit,
+        ))
+    if pending or (future and not rows):
+        raise ambiguous(page)
     return rows
-
-
-def _build_bradesco_row(
-    *,
-    date: str,
-    row_text: str,
-    amount_tokens: tuple[AmountToken, ...],
-    source: _PdfLine,
-) -> _ParsedTransaction | None:
-    amount_token, balance_token = amount_tokens[-2], amount_tokens[-1]
-    raw_description = _remove_amount_tokens(row_text, amount_tokens)
-    document_match = _BRADESCO_DOCUMENT_AND_TYPE_PATTERN.search(raw_description)
-    external_reference_id = document_match.group("document") if document_match is not None else None
-    description = (
-        raw_description[: document_match.start()].strip()
-        if document_match is not None
-        else raw_description
-    )
-    if _should_skip_description(description):
-        return None
-    amount, forced_sign = _resolve_signed_amount(
-        amount_token,
-        description=raw_description,
-    )
-    return _build_row(
-        date=date,
-        description=description,
-        amount=amount,
-        amount_token=amount_token,
-        source=source,
-        running_balance=parse_pdf_amount(balance_token.value),
-        external_reference_id=external_reference_id,
-        forced_sign=forced_sign,
-    )
 
 
 def _parse_sicredi_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:
