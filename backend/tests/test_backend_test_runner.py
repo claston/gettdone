@@ -182,10 +182,13 @@ def test_invalid_base_aborts_even_with_an_explicit_test(checkout):
         runner.run(["--impacted", "--base", "missing-ref", "backend/tests/test_pdf.py"], execute=never_execute)
 
 
-def test_unmatched_only_is_reported_without_starting_the_full_suite(checkout, capsys):
+def test_unmatched_only_is_reported_without_starting_the_full_suite(checkout, capsys, monkeypatch):
     root, _ = checkout
+    calls = []
+    monkeypatch.setattr(runner, "preflight", lambda fork, paths: calls.append(paths))
     (root / "backend/app/indirect.py").touch()
     assert runner.run(["--impacted"], execute=never_execute) == 5
+    assert calls == [["backend/app/indirect.py"]]
     assert "Unmatched: backend/app/indirect.py" in capsys.readouterr().out
 
 
@@ -225,8 +228,9 @@ def test_global_inputs_are_reported_even_with_matches(checkout, capsys):
 
 
 @pytest.mark.parametrize("code", [0, 1, 5])
-def test_impact_combines_explicit_and_automatic_tests_once(checkout, capsys, code):
+def test_impact_combines_explicit_and_automatic_tests_once(checkout, capsys, code, monkeypatch):
     root, _ = checkout
+    monkeypatch.setattr(runner, "preflight", lambda fork, paths: None)
     (root / "backend/app/pdf.py").write_text("changed")
     pdf = "backend/tests/test_pdf.py"
     extra = "backend/tests/test_extra.py::test_example"
@@ -247,3 +251,31 @@ def test_impact_combines_explicit_and_automatic_tests_once(checkout, capsys, cod
     report = json.loads(next((root / "tmp/test-runs").glob("*/run.json")).read_text())
     assert report["exit_code"] == code
     assert not list(root.parent.glob("gettdone-pytest-run-*"))
+
+
+def test_preflight_selects_by_change_and_dry_run_never_executes(checkout, monkeypatch):
+    root, _ = checkout
+    calls = []
+    monkeypatch.setattr(runner, "check_local", lambda *args: calls.append(args))
+    (root / "guide.md").touch()
+    assert runner.run(["--preflight"], execute=never_execute) == 0
+    assert not calls
+    (root / "backend/tests/test_pdf.py").touch()
+    (root / "backend/app/pdf.py").write_text("pass")
+    assert runner.run(["--impacted", "--dry-run"], execute=never_execute) == 0
+    assert not calls
+    assert runner.run(["--preflight"], execute=never_execute) == 0
+    assert len(calls) == 2
+    assert "ruff" in calls[0] and "scripts/worker_sources.py" in calls[1]
+
+
+def test_failed_preflight_stops_before_tests(checkout, monkeypatch):
+    root, _ = checkout
+    (root / "backend/app/pdf.py").write_text("pass")
+
+    def reject(*args):
+        raise ValueError("failed early")
+
+    monkeypatch.setattr(runner, "check_local", reject)
+    with pytest.raises(ValueError, match="failed early"):
+        runner.run(["--impacted"], execute=never_execute)

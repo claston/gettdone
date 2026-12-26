@@ -5,6 +5,7 @@ drift, not arbitrary code unreachability; see docs/worker-openssl-security.md.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import socket
@@ -68,13 +69,24 @@ def verify_distributions(installed):
 
 
 def verify_application(root):
-    files = list(root.rglob("*.py"))
+    return verify_application_files(list(root.rglob("*.py")))
+
+
+def verify_application_files(files):
     if not files:
         raise RuntimeError("Missing worker application source")
     for path in files:
         if SERVER_PATTERN.search(path.read_text(encoding="utf-8")):
             raise RuntimeError(f"Network server/QUIC source requires review: {path}")
     return len(files)
+
+
+def source_digest(root, files):
+    """Identify the exact relative paths and bytes, independently of traversal order."""
+    digest = hashlib.sha256()
+    for name, path in sorted((path.relative_to(root).as_posix(), path) for path in files):
+        digest.update(name.encode("utf-8") + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
 
 
 def verify_native_callers(roots):
@@ -154,6 +166,7 @@ def main():
         "package": EXPECTED_PACKAGE, "runtime": runtime, "assessment": ASSESSMENT,
         "inventory": "passed", "dependencies": "passed", "application": "passed", "native_callers": "passed",
         "tls_client": "passed", "datagram_rejected": "passed", "source_files": source_count,
+        "source_sha256": source_digest(Path("/var/task/app"), Path("/var/task/app").rglob("*.py")),
         "native_files": native_count, "distribution_count": len(installed),
         "optional_crypto_assessment": "lambda-client-no-optional-crypto-v1", "optional_crypto": "passed",
         "optional_python_files": optional["python_files"], "optional_native_files": optional["native_files"],

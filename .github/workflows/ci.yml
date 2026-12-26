@@ -472,6 +472,7 @@ jobs:
         working-directory: .
         run: >-
           python -m ruff check scripts/ci_scope.py scripts/ci_test_evidence.py scripts/free_converter_guard.py scripts/check_review_compatibility.py
+          scripts/test_backend.py scripts/worker_sources.py scripts/check_worker_openssl.py
           scripts/qualify_ofx.py scripts/collect_ofx_history.py
           scripts/check_api_image.py scripts/smoke_api_http.py
           scripts/check_worker_zlib.py scripts/check_worker_vulnerabilities.py --config backend/pyproject.toml
