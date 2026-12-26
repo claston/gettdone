@@ -44,6 +44,10 @@ def _missing(page: int) -> PdfFinancialValidationError:
 def require_generic_statement_coverage(result: PdfParseResult) -> None:
     """Audit before publication. Do not manufacture missing rows or rewrite the reader's amounts."""
     metrics = result.parse_metrics or {}
+    if metrics.get("unconfirmed_statement_year_count"):
+        raise PdfFinancialValidationError(
+            "Não foi possível confirmar o ano dos lançamentos. Confira o período e as datas no extrato."
+        )
     bound = metrics.get("parser_selection_reason") == "printed_statement_columns"
     generic = metrics.get("selected_parser") in {"grouped", "inline", "tabular"} and not bound
     pages = getattr(result, "source_page_texts", None) or ()

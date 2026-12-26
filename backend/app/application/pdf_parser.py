@@ -2,7 +2,6 @@ import hashlib
 import os
 import re
 from dataclasses import replace
-from datetime import datetime
 from decimal import Decimal
 from typing import Callable
 
@@ -1787,8 +1786,11 @@ def _parse_statement_page_texts(
     preserve_layout_spacing = preserve_layout_spacing or (
         layout.layout_name == _SICREDI_MATRIX_LANDSCAPE_LAYOUT and context is not None and context.is_native_text
     )
+    from app.application.parsers.pdf.statement_year import bind_statement_years, check_savings_coverage, mark_unscoped_dates
+
     lines = _flatten_statement_lines(page_texts, preserve_layout_spacing=preserve_layout_spacing)
     lines = _normalize_caixa_web_ocr_lines(lines, layout_name=layout.layout_name)
+    lines = dated_lines = bind_statement_years(lines, layout.layout_name)
     # An unreadable day must still close the previous daily group.
     daily_lines = lines if layout.layout_name == "nubank_statement_ptbr" and context and context.is_native_text else None
     if layout.layout_name in {DIGITAL_CREDIT_CARD_LAYOUT, BRADESCO_CARD_WEB_LAYOUT, BTG_SUMMARY_LAYOUT, XP_LAYOUT,
@@ -1803,7 +1805,7 @@ def _parse_statement_page_texts(
         lines=daily_lines or lines, layout=layout, context=context or LayoutSpecificParseContext())
     if specialized_selection is None and (
             layout_profile is None or layout_profile.expected_column_order == ("date", "description", "amount")):
-        specialized_selection = _bound_table_selection(page_texts, layout_profile)
+        specialized_selection = _bound_table_selection(page_texts, layout_profile, lines)
     if specialized_selection is not None:
         if layout.layout_name in WISE_CURRENCIES and not specialized_selection.rows:
             if context is None or not context.is_native_text:
@@ -1812,10 +1814,8 @@ def _parse_statement_page_texts(
                 )
             empty = _empty_statement_result(page_texts, structural=True)
             return replace(empty, parse_metrics={**empty.parse_metrics, **specialized_selection.metrics})
-        specialized_rows = _adjust_forward_year_rollover_rows(
-            specialized_selection.rows,
-            line_texts=_extract_line_texts(lines),
-        )
+        specialized_rows = specialized_selection.rows
+        check_savings_coverage(dated_lines, specialized_rows)
         specialized_balance_checkpoints = _resolve_tabular_balance_checkpoints(
             lines=lines,
             parsed_rows=specialized_rows,
@@ -1845,7 +1845,8 @@ def _parse_statement_page_texts(
             balance_checkpoints=specialized_balance_checkpoints,
             validate_running_balances=not specialized_selection.metrics.get("printed_net_yield"),
         )
-        return replace(result, parse_metrics={**result.parse_metrics, **specialized_selection.metrics})
+        result = replace(result, parse_metrics={**result.parse_metrics, **specialized_selection.metrics})
+        return mark_unscoped_dates(result, dated_lines)
     from app.application.parsers.pdf.statement_control_rows import movement_candidates
 
     grouped_controls = []
@@ -1871,7 +1872,7 @@ def _parse_statement_page_texts(
         positioned_rows = movement_candidates((positioned_rows, 0))[0]
         parsed_rows = apply_positioned_descriptions(parsed_rows, positioned_rows)
     parsed_rows = _normalize_asaas_parsed_rows(parsed_rows, layout_name=layout.layout_name)
-    parsed_rows = _adjust_forward_year_rollover_rows(parsed_rows, line_texts=_extract_line_texts(lines))
+    check_savings_coverage(dated_lines, parsed_rows)
     selected_parser = selection.selected_parser
     balance_checkpoints = (
         _resolve_tabular_balance_checkpoints(
@@ -1929,7 +1930,7 @@ def _parse_statement_page_texts(
         multiline_conflict_count=multiline_conflict_count,
         balance_checkpoints=balance_checkpoints,
     )
-    return with_grouped_controls(result, grouped_controls)
+    return mark_unscoped_dates(with_grouped_controls(result, grouped_controls), dated_lines)
 
 
 _CAIXA_REPEATED_DOT_MONEY_PATTERN = re.compile(
@@ -2215,57 +2216,6 @@ def _is_better_parse_result(*, candidate: PdfParseResult, baseline: PdfParseResu
     return False
 
 
-def _adjust_forward_year_rollover_rows(
-    parsed_rows: list[_ParsedTransaction], *, line_texts: list[str]
-) -> list[_ParsedTransaction]:
-    if len(parsed_rows) < 2:
-        return parsed_rows
-    if not _has_explicit_adjacent_year_hints(line_texts):
-        return parsed_rows
-
-    adjusted_rows: list[_ParsedTransaction] = [parsed_rows[0]]
-    previous_date = datetime.strptime(parsed_rows[0].transaction.date, "%Y-%m-%d")
-
-    for row in parsed_rows[1:]:
-        current_date = datetime.strptime(row.transaction.date, "%Y-%m-%d")
-        should_roll_forward = (
-            current_date.year == previous_date.year
-            and previous_date.month == 12
-            and current_date.month == 1
-            and current_date < previous_date
-        )
-        if should_roll_forward:
-            rolled_date = current_date.replace(year=current_date.year + 1)
-            rolled_transaction = NormalizedTransaction(
-                date=rolled_date.strftime("%Y-%m-%d"),
-                description=row.transaction.description,
-                amount=row.transaction.amount,
-                type=row.transaction.type,
-            )
-            adjusted_row = replace(row, transaction=rolled_transaction)
-            adjusted_rows.append(adjusted_row)
-            previous_date = rolled_date
-            continue
-
-        adjusted_rows.append(row)
-        previous_date = current_date
-
-    return adjusted_rows
-
-
-def _has_explicit_adjacent_year_hints(line_texts: list[str]) -> bool:
-    years: set[int] = set()
-    for line in line_texts:
-        for raw in re.findall(r"\b\d{4}\b", line):
-            year = int(raw)
-            if 1900 <= year <= 2100:
-                years.add(year)
-    if len(years) < 2:
-        return False
-    sorted_years = sorted(years)
-    return any(current - previous == 1 for previous, current in zip(sorted_years, sorted_years[1:]))
-
-
 def _build_pdf_parse_result(
     *,
     parsed_rows: list[_ParsedTransaction],
@@ -2500,7 +2450,7 @@ def _filter_invalid_leading_date_candidate_lines(lines: list[_PdfLine]) -> tuple
             filtered_lines.append(line)
             continue
         try:
-            parse_row_date(raw_date, fallback_year=inferred_year)
+            parse_row_date(raw_date, fallback_year=line.statement_year or inferred_year)
         except InvalidFileContentError:
             skipped += 1
             continue
@@ -2722,7 +2672,7 @@ def _parse_grouped_statement_lines(
 
         grouped_date_match = parse_grouped_date_line(
             normalized_line,
-            inferred_year=inferred_year,
+            inferred_year=line.statement_year or inferred_year,
             allow_slash_date_rest=bool(
                 layout_profile is not None
                 and layout_profile.profile_name == _SICOOB_SISBR_MONOSPACE_DC_LAYOUT
@@ -3122,7 +3072,7 @@ def _is_itau_monthly_sidebar_or_note_line(normalized_line: str) -> bool:
 def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTransaction], int]:
     transactions: list[_ParsedTransaction] = []
     candidates = 0
-    inferred_year = _infer_default_statement_year_from_lines(lines)
+    default_year = _infer_default_statement_year_from_lines(lines)
     pending_inline: tuple[str, str, int, int] | None = None
     pending_columnar_inline: list[tuple[str, str, int, int]] = []
     columnar_amount_mode = False
@@ -3211,6 +3161,7 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
                 continue
             pending_inline = None
 
+        inferred_year = line.statement_year or default_year
         parsed_row = _parse_inline_statement_line(line=line, inferred_year=inferred_year)
         if parsed_row is None:
             match = match_inline_row(line.text)
@@ -3270,16 +3221,18 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
     return transactions, candidates
 
 
-def _bound_table_selection(page_texts, profile):
+def _bound_table_selection(page_texts, profile, scoped_lines):
     lines = _flatten_statement_lines(page_texts, preserve_layout_spacing=True)
     bound = bind_statement_columns(lines, single_value_profile=profile is not None)
     if not bound:
         return None
     year = _infer_default_statement_year_from_lines(lines)
+    years = {(line.page_number, line.line_number): line.statement_year for line in scoped_lines if line.statement_year}
     rows = []
     for line, columns, refs in bound:
         row, _ = _classify_tabular_statement_line(
-            line=line, inferred_year=year, tabular_profile=profile, columns=columns)
+            line=line, inferred_year=years.get((line.page_number, line.line_number), year),
+            tabular_profile=profile, columns=columns)
         if row is None:
             raise ambiguous(line.page_number)
         if (columns.typed and not columns.opening) or "credit" in columns.roles:
@@ -3299,7 +3252,7 @@ def _parse_tabular_statement_rows(
 ) -> tuple[list[_ParsedTransaction], int]:
     transactions: list[_ParsedTransaction] = []
     candidates = 0
-    inferred_year = _infer_default_statement_year_from_lines(lines)
+    default_year = _infer_default_statement_year_from_lines(lines)
     line_texts = _extract_line_texts(lines)
     tabular_profile = resolve_tabular_profile(line_texts, layout_profile=layout_profile)
     if (
@@ -3325,6 +3278,7 @@ def _parse_tabular_statement_rows(
     index = 0
     while index < len(lines):
         line = lines[index]
+        inferred_year = line.statement_year or default_year
         if opening_balance_anchor_index is not None and index < opening_balance_anchor_index:
             index += 1
             continue
@@ -3873,12 +3827,14 @@ def _recover_tabular_multiline_row(
 def _parse_columnar_statement_blocks(lines: list[_PdfLine]) -> tuple[list[_ParsedTransaction], int]:
     transactions: list[_ParsedTransaction] = []
     candidates = 0
-    inferred_year = _infer_default_statement_year_from_lines(lines)
+    default_year = _infer_default_statement_year_from_lines(lines)
     line_texts = _extract_line_texts(lines)
     index = 0
 
     while index < len(lines):
-        parsed_row = _parse_columnar_block_at_index(lines=lines, index=index, inferred_year=inferred_year)
+        parsed_row = _parse_columnar_block_at_index(
+            lines=lines, index=index, inferred_year=lines[index].statement_year or default_year
+        )
         if parsed_row is not None:
             candidates += 1
             transactions.append(parsed_row)
@@ -3943,6 +3899,8 @@ def _resolve_next_columnar_index(
 
 def _parse_inline_statement_line(*, line: _PdfLine, inferred_year: int | None) -> _ParsedTransaction | None:
     match = match_inline_row(line.text)
+    if not match and line.statement_year and re.search(r",\s*\d{1,2}:\d{2}", line.text):
+        match = match_tabular_date_prefix(line.text)
     if not match:
         return None
 

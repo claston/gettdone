@@ -344,7 +344,7 @@ def _parse_movement_rows(
         body = line.text.strip()
         body_start = len(line.text) - len(line.text.lstrip())
         if date_match is not None:
-            current_date = parse_row_date(date_match.group("date"), fallback_year=fallback_year)
+            current_date = parse_row_date(date_match.group("date"), fallback_year=line.statement_year or fallback_year)
             body = date_match.group("rest").strip()
             body_start = line.text.find(body, date_match.end("date"))
 
