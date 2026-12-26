@@ -70,7 +70,26 @@ def test_missing_partial_and_inapplicable_are_distinct(events):
     assert row["currency"] == ["unknown"] and row["review"] == "none"
     observe(asdict(analyze(variant(closing="1.334,99"))))
     assert event(events[-1])["controls"] == ["contradictory"]
-    assert "balance_difference" in event(events[-1])["reasons"]
+    assert {"balance_difference", "printed_summary_balance_mismatch"} <= set(event(events[-1])["reasons"])
+    observe(asdict(analyze(variant(None))))
+    assert "opening_inferred_from_closing" in event(events[-1])["reasons"]
+    assert event(events[-1])["basis"] == ["closing"]
+
+
+def test_partial_controls_and_currency_conflict_stay_visible_together(events):
+    from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
+    from tests.test_multi_period_statements import bb_month
+
+    pages = bb_month(1) + bb_month(3, opening=1030)
+    data = asdict(analyze(generate_native_text_pdf(tuple(p.splitlines() for p in pages))))
+    for facts, unit in zip(data["ofx_evidence"]["blocks"].values(), ("USD", "BRL"), strict=True):
+        facts["currencies"] = [unit]
+    observe(data)
+    result = event(events[0])
+    assert {"coverage_gap", "currency_conflict"} <= set(result["reasons"])
+    assert result["coverage"] == "discontinuous" and result["ofx"] == ["blocked"]
+    assert result["review"] == "required" and result["controls"] == ["supported"]
+    assert "USD" not in events[0] and "BRL" not in events[0]
 
 
 def test_isolation_failures_and_rollback(events, monkeypatch):
