@@ -180,7 +180,7 @@ def _parse_bradesco_rows(lines: list[_PdfLine], context: LayoutSpecificParseCont
             if interrupted:
                 raise ambiguous(page)
             if not find_amount_tokens(rest) and rest:
-                pending = (date, rest, line, grid.bind(words, page) if grid and grid.starts else None)
+                pending = (date, rest, line, grid.cells_for_row(words, page) if grid and grid.starts else None)
                 continue
         if _should_skip_description(rest) and not (grid and "kind" in grid.roles):
             continue

@@ -115,7 +115,7 @@ class Grid:
                 starts = tuple(w.bbox["left"] for w in anchors)
         return cls(roles, starts)
 
-    def bind(self, words, page):
+    def cells_for_row(self, words, page):
         cells = dict.fromkeys(self.roles, "")
         for word in words:
             left = word.bbox["left"]
@@ -134,7 +134,7 @@ class Grid:
         return cells
 
     def positioned(self, words, page, head):
-        cells = self.bind(words, page)
+        cells = self.cells_for_row(words, page)
         if head:
             for role, value in head.items():
                 if value and cells[role] and role != "memo":
