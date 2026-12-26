@@ -493,10 +493,12 @@ def _parse_pdf_transactions_strict(
             return parse_installment_sales(read_native_table_source(raw_bytes), native_pages, native=True)
         from app.application.parsers.pdf.santander_account_blocks import parse_native_account_blocks
         from app.application.parsers.pdf.statement_blocks import parse_native_blocks
+        from app.application.parsers.pdf.statement_components import check_component_accounts
 
         account_result = parse_native_account_blocks(raw_bytes, native_pages, _build_verified_statement_result)
         if account_result is not None:
             return account_result
+        check_component_accounts(native_pages)
         combined = parse_native_blocks(raw_bytes, native_pages,
             lambda raw: _parse_pdf_transactions(raw, on_ocr_progress, max_ocr_pages))
         if combined is not None:
@@ -759,6 +761,9 @@ def _parse_pdf_transactions_strict(
     try:
         context = LayoutSpecificParseContext(reference_month_year=reference_month_year, is_native_text=using_native_text)
         if using_native_text:
+            from app.application.parsers.pdf.statement_components import native_component_pages
+
+            page_texts = native_component_pages(raw_bytes, page_texts)
             from app.application.parsers.pdf.layout_specific.nubank_daily import NUBANK_LAYOUT, has_nubank_daily_controls
             joined = "\n".join(page_texts)
             if infer_pdf_layout(joined).layout_name == NUBANK_LAYOUT and has_nubank_daily_controls(joined):
@@ -827,7 +832,7 @@ def _parse_pdf_transactions_strict(
         ocr_retry_reason="native_text_extraction_failed" if native_read_error is not None else None,
     )
 
-    if not using_native_text:
+    if not using_native_text or primary_result.parse_metrics.get("selected_parser") == "daily_components":
         return primary_result
     if not _should_try_ocr_reparse(primary_result, page_count=len(native_pages)):
         return primary_result
@@ -1804,6 +1809,10 @@ def _parse_statement_page_texts(
     lines = _scope_profile_transaction_lines(lines, layout_profile=layout_profile)
     specialized_selection = _parse_layout_specific_statement_rows(
         lines=daily_lines or lines, layout=layout, context=context or LayoutSpecificParseContext())
+    if specialized_selection is None and layout.layout_name.endswith("_statement_ptbr"):
+        from app.application.parsers.pdf.statement_components import component_ledger
+
+        specialized_selection = component_ledger(dated_lines, native=bool(context and context.is_native_text))
     if specialized_selection is None and (
             layout_profile is None or layout_profile.expected_column_order == ("date", "description", "amount")):
         specialized_selection = _bound_table_selection(page_texts, layout_profile, lines)
@@ -1816,7 +1825,7 @@ def _parse_statement_page_texts(
             empty = _empty_statement_result(page_texts, structural=True)
             return replace(empty, parse_metrics={**empty.parse_metrics, **specialized_selection.metrics})
         specialized_rows = specialized_selection.rows
-        check_savings_coverage(dated_lines, specialized_rows)
+        check_savings_coverage(dated_lines, specialized_rows, checked_nonpostings=specialized_selection.checked_nonpostings)
         specialized_balance_checkpoints = _resolve_tabular_balance_checkpoints(
             lines=lines,
             parsed_rows=specialized_rows,
@@ -4794,7 +4803,7 @@ def _maybe_upgrade_native_parse_with_layout_text(*, raw_bytes: bytes, baseline_r
         return baseline_result
     if baseline_result.parse_metrics.get("selected_parser") in {
         DIGITAL_CREDIT_CARD_PARSER, ACCOUNTS_PAYABLE_PARSER, BRADESCO_CARD_WEB_PARSER, BTG_SUMMARY_PARSER,
-        XP_PARSER,
+        XP_PARSER, "daily_components",
         "layout_specific_sicredi_matrix", "layout_specific_sicredi_html",
     }:
         # All movements already reconcile with printed document totals. A generic

@@ -27,7 +27,8 @@ _MONTHS = {**MONTH_TO_NUMBER, **FULL_MONTH_TO_NUMBER}
 _MONTH = re.compile(rf"({'|'.join(_MONTHS)}|\d{{1,2}})(?:\s*[/\-]\s*|\s+(?:DE\s+)?)(\d{{4}})")
 _LABEL = re.compile(r"^(?:EXTRATO\b.*?\s+)?(?:PERIODO(?: DO EXTRATO)?|COMPETENCIA|MES (?:DE )?REFERENCIA)\b"
                     r"\s*[:\-]?\s*(?:DE\s+)?(.*)$")
-_SAVINGS = re.compile(r"^(?:CONTA (?:DE )?POUPANCA|(?:ITAU )?EXTRATO (?:D[AE] )?POUPANCA)\b")
+SAVINGS_TITLE = re.compile(r"^(?:CONTA (?:DE )?POUPANCA|(?:ITAU )?EXTRATO (?:D[AE] )?POUPANCA)\b")
+DAILY_TITLE = re.compile(r"LANCAMENTOS DO DIA\s*:?\s*(\d{1,2}/\d{1,2}(?:/\d{2,4})?)")
 _TITLE = re.compile(r"^(?:(?:ITAU )?EXTRATO (?:DE |DA )?(?:POUPANCA|CONTA CORRENTE|MENSAL)|CONTA (?:DE )?POUPANCA|MOVIMENTOS)\s*[-:]?\s+")
 _SHORT = re.compile(rf"\d{{1,2}}(?:\s*[/.-]\s*(?:\d{{1,2}}|{MONTH_PATTERN})|\s+(?:{MONTH_PATTERN})"
                     rf"|\s+DE\s+(?:{'|'.join(FULL_MONTH_TO_NUMBER)}))")
@@ -99,7 +100,7 @@ def _page_counter(lines: list[_PdfLine], index: int, text: str) -> bool:
 def bind_statement_years(lines: list[_PdfLine], layout: str) -> list[_PdfLine]:
     """Keep physical lines intact. A page break alone neither opens nor closes a period."""
     texts = [upper(line.text) for line in lines]
-    savings = any(_SAVINGS.match(text) for text in texts)
+    savings = any(SAVINGS_TITLE.match(text) for text in texts)
     if not savings and not layout.endswith("_statement_ptbr"):
         return lines
     declared_periods = [_period(t) for t in texts]
@@ -132,6 +133,11 @@ def bind_statement_years(lines: list[_PdfLine], layout: str) -> list[_PdfLine]:
                 posted = False
             elif not declared:
                 conflict = True
+            continue
+        if savings and (title := DAILY_TITLE.fullmatch(text)):
+            if conflict:
+                raise PdfFinancialValidationError(_ERROR)
+            result[index] = replace(line, statement_year=_posting_year(title[1], period))
             continue
         match = match_tabular_date_prefix(text)
         if is_date_only_row(text):
@@ -183,9 +189,10 @@ def mark_unscoped_dates(result: PdfParseResult, lines: list[_PdfLine]) -> PdfPar
     return replace(result, parse_metrics={**result.parse_metrics, "unconfirmed_statement_year_count": count})
 
 
-def check_savings_coverage(lines: list[_PdfLine], rows: list[_ParsedTransaction]) -> None:
+def check_savings_coverage(lines: list[_PdfLine], rows: list[_ParsedTransaction], *,
+                           checked_nonpostings: frozenset[tuple[int, int]] = frozenset()) -> None:
     """A corrected year cannot certify an unassigned monetary continuation."""
-    if not any(_SAVINGS.match(upper(line.text)) for line in lines):
+    if not any(SAVINGS_TITLE.match(upper(line.text)) for line in lines):
         return
     # In a vertical ledger the date, movement and running balance occupy
     # different lines. Its existing column checks own those amounts.
@@ -209,7 +216,7 @@ def check_savings_coverage(lines: list[_PdfLine], rows: list[_ParsedTransaction]
                     and (previous.page_number, previous.line_number) in assigned
                     and not find_amount_tokens(previous.text)):
                 continue
-        if text.startswith("SIMULACAO "):
+        if text.startswith("SIMULACAO ") or (line.page_number, line.line_number) in checked_nonpostings:
             continue
         if any(parse_pdf_amount(t.value) for t in find_amount_tokens(text)):
             raise PdfFinancialValidationError(
