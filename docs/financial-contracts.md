@@ -52,6 +52,10 @@ O [autoatendimento BB com colunas C/D](../backend/app/application/parsers/pdf/bb
 
 ## CF-03 Saldos impressos
 
+**Itaú mensal sem saldo por lançamento** — No [leitor nativo](../backend/app/application/parsers/pdf/native_itau_monthly.py), a coluna de saldo pode ficar vazia nas operações. Exija cobertura da grade, datas e conta compatíveis, totais identificados por direção e fechamento de conta corrente separado do consolidado. Aplicações automáticas debitam a conta e resgates a creditam. Confira esses fluxos contra o totalizador próprio e as posições do investimento. O resumo consolidado exclui as transferências internas. Uma posição patrimonial, um saldo a liberar ou um detalhamento em anexo não cria lançamento.
+
+Com investimentos, a abertura de caixa calculada pelo fechamento e pelos movimentos exige revisão. Repetir a equação não valida essa abertura. Sem investimento identificado, confira a abertura do resumo contra o fechamento da conta e cada direção do fluxo. Mantenha vazias as posições individuais ausentes. Nos [testes de entrega](../backend/tests/test_itau_monthly_aggregate.py), confira o fechamento da conta na data final do período, as duplicatas e a restauração em CF-11. Ambiguidade na grade ou nos controles usados para recuperar o extrato suspende a entrega inteira.
+
 **Hoje** — Na leitura agrupada, [`detached_control` e `with_grouped_controls`](../backend/app/application/parsers/pdf/grouped_controls.py) registram origem, natureza, data, página e linha dos controles. Abertura e fechamento não são posições individuais. Saldo disponível não substitui fechamento contábil. No Itaú, [`check_terminal_table`](../backend/app/application/parsers/pdf/itau_terminal_controls.py) distingue caixa, aplicação, agregado e posição terminal.
 
 **Testes** — [Agrupado](../backend/tests/test_grouped_balance_controls.py) contrasta `test_original_controls_are_not_individual_balances` e `test_available_snapshot_is_not_a_ledger_closing`. [Itaú](../backend/tests/test_itau_terminal_controls.py) contrasta `test_conventional_cash_controls_remain_verified` e `test_uncertain_terminal_is_not_silently_skipped`.

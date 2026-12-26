@@ -675,23 +675,36 @@ def _parse_pdf_transactions_strict(
         monthly = parse_native_itau_monthly(raw_bytes, native_pages)
         if monthly is not None:
             layout_name = _ITAU_MONTHLY_AUTOMATIC_INVESTMENTS_LAYOUT
+            result = _build_pdf_parse_result(
+                parsed_rows=monthly.rows, layout=PdfLayoutInference(layout_name, 0.99, False),
+                layout_profile=get_layout_profile(layout_name), selected_parser=ITAU_NATIVE_MONTHLY_PARSER,
+                parser_selection_reason=("native_columns_cash_and_investment_controls_require_review" if monthly.validation_failed
+                                         else "native_columns_cash_and_investment_controls_validated"),
+                inline_decision="not_applicable_layout_specific", tabular_decision="not_applicable_layout_specific",
+                columnar_decision="not_applicable_layout_specific", joined_text="\n".join(monthly.source_pages),
+                source_page_texts=monthly.source_pages, page_count=len(monthly.source_pages),
+                flattened_line_count=sum(len(page.splitlines()) for page in monthly.source_pages),
+                invalid_date_candidates_skipped=0, grouped_transactions_count=0,
+                inline_candidates_count=0, inline_transactions_count=0,
+                tabular_candidates_count=0, tabular_transactions_count=0,
+                columnar_candidates_count=0, columnar_transactions_count=0,
+                balance_checkpoints={} if monthly.inferred_opening else {0: float(monthly.opening)},
+            )
+            if monthly.aggregate_end:
+                for posting in result.transactions:
+                    posting.confirmed_posting = True
+                result = _with_parse_observability(result, printed_closing_balance=float(monthly.closing),
+                    ledger_date=monthly.aggregate_end.isoformat(), ledger_amount=float(monthly.closing),
+                    financial_controls_validated=int(not monthly.inferred_opening))
+                if monthly.inferred_opening:
+                    result = _with_parse_observability(result, derived_opening_balance=float(monthly.opening),
+                        opening_inferred_from="closing", confidence_band="low", export_recommendation="review_recommended",
+                        balance_validation_status="opening_inferred_from_closing",
+                        export_recommendation_reason="opening_inferred_from_closing")
             return _with_parse_observability(
-                _build_pdf_parse_result(
-                    parsed_rows=monthly.rows, layout=PdfLayoutInference(layout_name, 0.99, False),
-                    layout_profile=get_layout_profile(layout_name), selected_parser=ITAU_NATIVE_MONTHLY_PARSER,
-                    parser_selection_reason=("native_columns_cash_and_investment_controls_require_review" if monthly.validation_failed
-                                             else "native_columns_cash_and_investment_controls_validated"),
-                    inline_decision="not_applicable_layout_specific", tabular_decision="not_applicable_layout_specific",
-                    columnar_decision="not_applicable_layout_specific", joined_text="\n".join(monthly.source_pages),
-                    source_page_texts=monthly.source_pages, page_count=len(monthly.source_pages),
-                    flattened_line_count=sum(len(page.splitlines()) for page in monthly.source_pages),
-                    invalid_date_candidates_skipped=0, grouped_transactions_count=0,
-                    inline_candidates_count=0, inline_transactions_count=0,
-                    tabular_candidates_count=0, tabular_transactions_count=0,
-                    columnar_candidates_count=0, columnar_transactions_count=0,
-                    balance_checkpoints={0: float(monthly.opening)},
-                ),
-                native_cash_opening_balance=float(monthly.opening), native_cash_closing_balance=float(monthly.closing),
+                result,
+                native_cash_opening_balance=None if monthly.inferred_opening else float(monthly.opening),
+                native_cash_closing_balance=float(monthly.closing),
                 statement_validation_failed=int(monthly.validation_failed),
                 extraction_provider="native_pdfium_text", native_text_detected=1, textract_attempted=0,
             )
