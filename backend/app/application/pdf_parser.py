@@ -799,7 +799,7 @@ def _parse_pdf_transactions_strict(
         )
         if native_layout_result is not None:
             return _with_parse_observability(
-                native_layout_result,
+                _complete_native_histories(raw_bytes, native_layout_result),
                 native_layout_recovery=1,
                 textract_attempted=textract_attempted,
                 native_text_detected=native_text_detected,
@@ -819,6 +819,7 @@ def _parse_pdf_transactions_strict(
                                          native_text_detected=native_text_detected)
     if using_native_text and (context.source_extraction is None or primary_result.parse_metrics.get("selected_parser") == "grouped"):
         primary_result = _maybe_upgrade_native_parse_with_layout_text(raw_bytes=raw_bytes, baseline_result=primary_result)
+        primary_result = _complete_native_histories(raw_bytes, primary_result)
     primary_result = _with_parse_observability(
         primary_result,
         textract_attempted=textract_attempted,
@@ -4751,6 +4752,15 @@ def _resolve_tabular_column_positions(line_texts: list[str]) -> _TabularColumnPo
                 balance_start=balance_start,
             )
     return None
+
+
+def _complete_native_histories(raw_bytes, result):
+    if (raw_bytes.lstrip().startswith(b"%PDF-") and result.layout.layout_name == _ITAU_COMPLETE_TABLE_LAYOUT
+            and result.parse_metrics.get("selected_parser") == "layout_specific_itau"):
+        from app.application.parsers.pdf.itau_complete_rows import complete_posting_histories
+
+        return complete_posting_histories(raw_bytes, result)
+    return result
 
 
 def _try_parse_native_layout_text(

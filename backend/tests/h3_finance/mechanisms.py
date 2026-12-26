@@ -12,6 +12,8 @@ class Route:
 
 
 MECHANISMS = {
+    "celulas": Route("Perda de texto entre linhas da mesma célula", "PF20",
+                     tuple(f"{kind}-grid-{i}" for kind in ("cells", "neighbors") for i in range(3))),
     "abertura": Route("Abertura ou transporte vira crédito", "PF15", ("opening-csv-0", "opening-xlsx-0", "carry-pdf-1")),
     "saldo": Route("Posição substitui o valor movimentado", "PF16", ("balance-csv-1", "deposit-pdf-0", "sparse-pdf-1")),
     "escopo-saldo": Route("Abertura consolidada vira caixa", "PF21",
@@ -25,7 +27,7 @@ MECHANISMS = {
         "backend/tests/test_statement_optional_columns.py::test_optional_heading_preserves_type_and_excludes_detached_snapshot",
     ),
     "associacao": Route(
-        "Atributos migram entre ocorrências de igual valor", "PF19", ("links-xlsx-0", "reference-pdf-0"),
+        "Atributos migram entre ocorrências de igual valor", "PF19", ("links-xlsx-0", "reference-pdf-0", "neighbors-grid-2"),
         "backend/tests/test_statement_scope.py::test_reference_comes_from_printed_cell_in_download",
     ),
     "pagina": Route("Perda na retomada após quebra de página", "PF20",

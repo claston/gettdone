@@ -203,6 +203,10 @@ def build(s: Scenario) -> Document:
         return table(s)
     if s.fmt == "pdf" and s.kind in PROPERTIES and s.variant in (0, 1, 2):
         return statement(s)
+    if s.fmt == "grid" and s.kind in ("cells", "neighbors") and s.variant in (0, 1, 2):
+        from .multiline_cells import cells, neighbors
+
+        return (cells if s.kind == "cells" else neighbors)(s.variant)
     if s.fmt == "grid" and s.kind in ("cash", "combined", "conflicting") and not s.variant:
         from .balance_scope import UNKNOWN, cash_book
         from .balance_scope import table as cash_table
@@ -241,6 +245,7 @@ CASES = (
     Scenario("stream", "ocr"),
     Scenario("stream", "grid"),
     Scenario("stream", "grid", variant=1),
+    *(Scenario(kind, "grid", variant=i) for kind in ("cells", "neighbors") for i in range(3)),
     *(Scenario(kind, "grid", cents=8000) for kind in ("cash", "combined", "conflicting")),
     *(
         Scenario(kind, fmt, diagnostic=True)

@@ -80,6 +80,10 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
 
+### Histórico em células multilinha
+
+Em `backend`, execute `python -m tests.h3_finance quick --mechanism celulas`. Nos [livros de tabela nativa](../backend/tests/h3_finance/multiline_cells.py), `cells` desloca uma palavra em uma única coluna. `neighbors` combina fragmentos acima e abaixo, referências distintas no texto, valores iguais e campos vazios. PF04 compara cada variante com o controle em uma linha. PF09, PF19 e PF20 comparam o histórico de cada ocorrência com o livro anterior à renderização. PF13 sozinha não detecta texto perdido antes da seleção. A [verificação dos downloads](../backend/tests/test_itau_multiline_cells.py) distingue a grafia do MEMO da descrição normalizada em CSV e XLSX e cobre edição e restauração nos dois produtos.
+
 ### Escopo e publicação de saldos
 
 Em `backend`, execute `python -m tests.h3_finance quick --pf PF21` ou `quick --pf PF22` com o ambiente do projeto. Localize os testes adicionais com `list --mechanism saldo-exportado`. Os [livros fictícios](../backend/tests/h3_finance/balance_scope.py) variam o papel da abertura e introduzem um conflito de um centavo sem mudar os movimentos. PF13 e PF20 continuam comparando as ocorrências. Um líquido correto, sozinho, não demonstra PF21 nem PF22.
