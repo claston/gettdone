@@ -12,6 +12,10 @@ class Route:
 
 
 MECHANISMS = {
+    "componentes": Route("Perda de parcelas repetidas no grupo diário", "PF20",
+                         ("components-pdf-0", "components-pdf-1"),
+                         "backend/tests/test_statement_components.py::test_signed_components_repetitions_and_independent_partials"),
+    "compensacao": Route("Erros de intervalos distintos se anulam no total", "PF12", ("compensating-pdf-0",)),
     "celulas": Route("Perda de texto entre linhas da mesma célula", "PF20",
                      tuple(f"{kind}-grid-{i}" for kind in ("cells", "neighbors") for i in range(3))),
     "abertura": Route("Abertura ou transporte vira crédito", "PF15", ("opening-csv-0", "opening-xlsx-0", "carry-pdf-1")),

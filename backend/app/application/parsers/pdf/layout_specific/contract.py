@@ -20,6 +20,8 @@ class LayoutSpecificParseResult:
     selected_parser: str
     selection_reason: str
     metrics: dict[str, int | float | str] = field(default_factory=dict)
+    # Physical rows proved to be controls, never part of a posting's provenance.
+    checked_nonpostings: frozenset[tuple[int, int]] = frozenset()
 
 
 class PdfLayoutParser(Protocol):

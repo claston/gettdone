@@ -98,6 +98,10 @@ Execute `quick --mechanism competencia` para confrontar a mesma ocorrência em f
 
 Os [testes de competência](../backend/tests/test_statement_year.py) cobrem também ordem inversa, datas completas, limites de bloco, continuação, horários e arquivos baixados. O ano acompanha a linha antes da validação civil. Uma data de emissão ou citada no histórico não desloca janeiro. A escolha do ano não autoriza atribuir dia ou direção a outra parcela. Reimportar um período com datas corrigidas pode duplicar lançamentos porque o dia participa do FITID V2.
 
+### Componentes do grupo diário
+
+Em `quick --mechanism componentes`, PF04 compara a repetição da data em cada linha com o mesmo grupo sob um título diário. PF09, PF10, PF19 e PF20 exigem preservar cada parcela na ordem do livro, inclusive repetições idênticas. PF13 só observa perdas posteriores à seleção. Em `quick --mechanism compensacao`, PF12 exige suspensão quando um centavo se anula no intervalo seguinte. A equação confere as parcelas já identificadas. Ela não determina sua data, natureza ou quantidade. Os [testes de células e saldos parciais](../backend/tests/test_statement_components.py) também deslocam uma cifra entre Valor e Saldo com duas ordens de objetos.
+
 ### Valor e sinal em extratos PDF
 
 Os [casos de extrato](../backend/tests/h3_finance/statements.py) entram em `quick` e no pytest obrigatório. Para investigar uma mudança de sinal, execute `quick --pf PF17` e confira `retype` e `empty_type`. Para perdas de linhas, comece por `quick --pf PF20`. Inclua os [testes de escopo](../backend/tests/test_statement_scope.py) na seleção de impacto.
