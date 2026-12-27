@@ -140,7 +140,7 @@
   const balanceMessage = document.createElement("p");
   balanceMessage.className = "review-warning-card";
   balanceMessage.setAttribute("role", "note");
-  balanceMessage.textContent = "Saldo final não confirmado. Alguns sistemas contábeis podem recusar o OFX sem esse saldo. Confira o extrato ou use Excel ou CSV.";
+  balanceMessage.textContent = "O saldo final não foi confirmado. Alguns sistemas contábeis podem recusar o OFX sem esse saldo. Confira o extrato ou use Excel ou CSV.";
   ofxBalanceNotice.appendChild(balanceMessage);
   const outputFormat = hasDualDownloadButtons
     ? "ofx"
@@ -464,7 +464,10 @@
       }
       quotaLockOverlay.classList.remove("hidden");
       quotaLockOverlay.classList.add("is-open");
-      if (!quotaLockOverlay.open) quotaLockOverlay.showModal();
+      if (!quotaLockOverlay.open) {
+        if (typeof quotaLockOverlay.showModal === "function") quotaLockOverlay.showModal();
+        else quotaLockOverlay.setAttribute("open", "");
+      }
       quotaLockSignupLink.focus();
     }
     document.body.classList.add("quota-locked");
@@ -724,12 +727,18 @@
     openQuotaLockOverlay(QUOTA_LOCK_VARIANT_REGISTERED);
   }
 
+  function closeQuotaDialog() {
+    if (!quotaLockOverlay.open) return;
+    if (typeof quotaLockOverlay.close === "function") quotaLockOverlay.close();
+    else quotaLockOverlay.removeAttribute("open");
+  }
+
   function hideQuotaLockOverlay() {
     if (!quotaLockOverlay) {
       return;
     }
     const wasOpen = quotaLockOverlay.open;
-    quotaLockOverlay.close();
+    closeQuotaDialog();
     quotaLockOverlay.classList.remove("is-open");
     quotaLockOverlay.classList.add("hidden");
     delete quotaLockOverlay.dataset.variant;
@@ -741,7 +750,7 @@
 
   function forceUnlockUi() {
     if (quotaLockOverlay) {
-      quotaLockOverlay.close();
+      closeQuotaDialog();
       quotaLockOverlay.classList.remove("is-open");
       quotaLockOverlay.classList.add("hidden");
       delete quotaLockOverlay.dataset.variant;
@@ -1706,11 +1715,22 @@
   function buildReviewWarningsMarkup(analysis) {
     const codes = reviewCodes(analysis);
     const guidance = getReviewGuidance(analysis);
-    const { warnings, inferenceOnly } = collectReviewWarnings(analysis, codes, guidance);
+    const warnings = collectReviewWarnings(analysis, {
+      codes, guidance,
+      excluded: (n) => (n === 1 ? "Uma linha ficou de fora da leitura." : `${n} linhas ficaram de fora da leitura.`) +
+        " Os totais podem estar incompletos. Confira o PDF antes de baixar.",
+      inconsistent: (n) => n === 1 ? "O saldo de um lançamento não confere. Compare com o PDF."
+        : `Os saldos de ${n} lançamentos não conferem. Compare com o PDF.`,
+      sparse: (count, pages) =>
+        `Encontramos ${count === 1 ? "1 transação" : `${count} transações`} em ${pages} páginas. Confira se falta algum lançamento no PDF.`,
+      attachment: (pages, label, review) =>
+        `${pages.length === 1 ? "Página" : "Páginas"} ${pages.join(", ")}: ${label} ficam fora dos lançamentos do extrato.${review ? " Confira o PDF original." : ""}`,
+    });
+    const inferenceOnly = codes.length > 0 && codes.every(supportedInference) && codes.length === warnings.length;
     if (!warnings.length && isNoActivityStatement(analysis) && state.previewRows.length === 0) {
       return `<section class="review-warning-card" data-review-category="information" role="status">
         <h3 class="review-warning-title">Extrato sem movimentação no período.</h3>
-        <p>O OFX não terá lançamentos.</p>
+        <p>Você pode baixar o OFX sem lançamentos.</p>
       </section>`;
     }
     if (!warnings.length) {
@@ -1762,7 +1782,16 @@
     return guidance;
   }
 
-  function collectReviewWarnings(analysis, warningTypes, guidance) {
+  // Keep the plain list of findings available independently of the review UI.
+  function collectReviewWarnings(analysis, options = {}) {
+    const {
+      codes: warningTypes = reviewCodes(analysis), guidance = getReviewGuidance(analysis),
+      excluded = (n) => `${n} linha(s) ficaram fora da leitura. Os totais podem estar incompletos.`,
+      inconsistent = (n) => `Saldo linha a linha com inconsistências: ${n} lançamento(s) não bateram no cálculo de saldo.`,
+      sparse = (count, pages) => `Leitura parcial detectada: ${count} transações em ${pages} páginas. Confira o PDF.`,
+      attachment = (pages, label, review) =>
+        `Páginas ${pages.join(", ")}: ${label}, separados dos lançamentos do extrato.${review ? " Confira essas páginas no PDF original." : ""}`,
+    } = options;
     const list = [];
     const metrics = analysis && typeof analysis.pdf_processing_metrics === "object" && analysis.pdf_processing_metrics
       ? analysis.pdf_processing_metrics : {};
@@ -1776,7 +1805,7 @@
       if (analysis.pdf_processing_metrics && analysis.pdf_processing_metrics.export_recommendation_reason === "accounts_payable_filtered_report") {
         list.push("Os itens listados conferem com o subtotal de pagos, mas diferem do total geral impresso. Foram mantidos apenas os itens presentes no documento.");
       }
-      return { warnings: list };
+      return list;
     }
     const parts = analysis && Array.isArray(analysis.document_parts) ? analysis.document_parts : [];
     const documentNotices = [];
@@ -1787,8 +1816,7 @@
         continue;
       }
       const label = documentLabels[part.document_type] || "outros documentos";
-      const pageLabel = part.pages.length === 1 ? "Página" : "Páginas";
-      documentNotices.push(`${pageLabel} ${part.pages.join(", ")}: ${label} ficam fora dos lançamentos do extrato.${part.requires_review ? " Confira o PDF original." : ""}`);
+      documentNotices.push(attachment(part.pages, label, part.requires_review));
       if (part.requires_review) documentRequiresReview = true;
     }
     const txCount = Number((analysis && analysis.transactions_total) || 0);
@@ -1818,9 +1846,7 @@
         : "O saldo calculado difere do saldo final impresso. Os valores foram preservados. Confira os lançamentos no PDF.");
     }
     if (unresolvedRows > 0) {
-      const exclusion = unresolvedRows === 1 ? "Uma linha ficou de fora da leitura."
-        : `${unresolvedRows} linhas ficaram de fora da leitura.`;
-      list.unshift(`${exclusion} Os totais podem estar incompletos. Confira o PDF antes de baixar.`);
+      list.unshift(excluded(unresolvedRows));
     }
     if (Number(metrics.opening_balance_ambiguous || 0) > 0) {
       list.push(metrics.opening_balance_ambiguity_reason === "conflicting_printed_balances"
@@ -1845,15 +1871,10 @@
       txCount <= Math.max(3, pageCount) &&
       (layout === "generic_statement_ptbr" || parser === "grouped")
     ) {
-      list.push(
-        `Encontramos ${txCount === 1 ? "1 transação" : `${txCount} transações`} em ${pageCount} páginas. Confira se falta algum lançamento no PDF.`
-      );
+      list.push(sparse(txCount, pageCount));
     }
     if (balanceFailed > 0) {
-      list.push(
-        balanceFailed === 1 ? "O saldo de um lançamento não confere. Compare com o PDF."
-          : `Os saldos de ${balanceFailed} lançamentos não conferem. Compare com o PDF.`
-      );
+      list.push(inconsistent(balanceFailed));
     }
     if (!guidance && (Number(analysis.statement_balance_check?.difference) ||
         (!balanceFailed && warningTypes.includes("balance_consistency_failed")))) {
@@ -1870,10 +1891,9 @@
         list.push("Confira o documento original antes de baixar. Não foi possível detalhar o aviso de leitura.");
       }
     }
-    return {
-      warnings: [...list, ...documentNotices, ...inferences],
-      inferenceOnly: inferences.length > 0 && !list.length && !documentNotices.length,
-    };
+    const findings = unresolvedRows || balanceFailed || guidance?.category === "financial_discrepancy"
+      ? [...list, ...documentNotices] : [...documentNotices, ...list];
+    return [...findings, ...inferences];
   }
 
   function toPositiveMoneyString(value) {
@@ -2310,7 +2330,7 @@
 
   function focusSection(section, target) {
     target.focus({ preventScroll: true });
-    section.scrollIntoView({ block: "start", behavior: "instant" });
+    section.scrollIntoView?.({ block: "start", behavior: "instant" });
   }
 
   function focusReview() {
@@ -2346,7 +2366,7 @@
 
   function renderRows() {
     renderReviewTable();
-    syncReviewActions(state.analysisSnapshot);
+    if (state.analysisSnapshot) syncReviewActions(state.analysisSnapshot);
   }
 
   function renderReviewTable() {
@@ -2456,7 +2476,7 @@
         const accountMarkup = accountScope
           ? `<br><small>${escapeAttr(accountLabel(accountScope))}</small>`
           : "";
-        const supported = warningTypes.every(supportedInference);
+        const supported = Boolean(state.analysisSnapshot && hasWarning && warningTypes.every(supportedInference));
         const warningBadge = hasWarning
           ? `<span class="row-warning-badge">${escapeAttr(mapWarningTypeLabel(warningTypes[0]))}</span>
              <span class="row-warning-detail">${escapeAttr(warningTypes.map(mapWarningTypeExplanation).join(" "))}</span>`
