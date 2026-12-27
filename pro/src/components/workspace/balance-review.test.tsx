@@ -61,6 +61,30 @@ it("mantém um aviso geral quando só há recomendação genérica de revisão",
   ).not.toBeInTheDocument();
 });
 
+it("usa o aviso financeiro genérico apenas na ausência da orientação específica", () => {
+  const conversion = {
+    transactions: [],
+    reviewWarnings: ["financial_validation_failed"],
+  } as unknown as Conversion;
+  const { rerender } = render(
+    <BalanceReviewNotice
+      conversion={{
+        ...conversion,
+        reviewGuidance: {
+          category: "financial_discrepancy",
+          title: "Confira os saldos",
+          message: "Compare os lançamentos com os saldos impressos.",
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText(/Compare os lançamentos/)).toBeVisible();
+  const fallback = /Os controles financeiros do extrato/;
+  expect(screen.queryByText(fallback)).not.toBeInTheDocument();
+  rerender(<BalanceReviewNotice conversion={conversion} />);
+  expect(screen.getByText(fallback)).toBeVisible();
+});
+
 it("mostra o alcance da validação do documento sem afirmar erro financeiro", () => {
   render(
     <BalanceReviewNotice
