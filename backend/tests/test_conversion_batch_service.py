@@ -242,3 +242,52 @@ def test_batch_service_replays_transactional_outbox_after_sqs_failure() -> None:
 
     assert submitted.jobs[0].status == ConversionJobStatus.QUEUED
     assert repository.list_pending_outbox() == []
+
+
+def test_repeated_submit_during_worker_redelivery_does_not_publish_again():
+    repository = InMemoryConversionBatchRepository()
+    publisher = FakePublisher([])
+    service = ConversionBatchService(repository, FakeDirectUploadService(), publisher)
+    owner = IdentityContext(identity_type="user", identity_id="user_test", quota_limit=20)
+    prepared = service.create(identity=owner, files=_files(1), idempotency_key="same")
+    batch_id = prepared.snapshot.batch.batch_id
+    job_id = prepared.uploads[0].job_id
+    service.submit(batch_id=batch_id, identity=owner, trace_id="first")
+    repository.mark_running(job_id)
+    repository.mark_retrying(job_id, code="TimeoutError")
+    service.submit(batch_id=batch_id, identity=owner, trace_id="second")
+    assert publisher.calls == [(job_id, batch_id, "first")]
+
+
+def test_replay_restores_input_order_even_if_repository_returns_random_ids(monkeypatch):
+    from dataclasses import replace
+
+    repository = InMemoryConversionBatchRepository()
+    service = ConversionBatchService(repository, FakeDirectUploadService(), FakePublisher([]))
+    owner = IdentityContext(identity_type="user", identity_id="user_test", quota_limit=20)
+    files = [replace(item, filename="same.pdf") for item in _files(12)]
+    first = service.create(identity=owner, files=files, idempotency_key="key:1")
+    create = repository.create
+
+    def shuffled(**kwargs):
+        result = create(**kwargs)
+        return replace(result, snapshot=replace(result.snapshot, jobs=result.snapshot.jobs[::-1]))
+
+    monkeypatch.setattr(repository, "create", shuffled)
+    replay = service.create(identity=owner, files=files, idempotency_key="key:1")
+    assert replay.uploads == first.uploads
+    with pytest.raises(ValueError):
+        service.create(identity=owner, files=files[::-1], idempotency_key="key:1")
+
+
+def test_late_upload_failure_cannot_replace_running_work():
+    repository = InMemoryConversionBatchRepository()
+    service = ConversionBatchService(repository, FakeDirectUploadService(), FakePublisher([]))
+    owner = IdentityContext(identity_type="user", identity_id="user_test", quota_limit=20)
+    prepared = service.create(identity=owner, files=_files(1), idempotency_key="upload")
+    job_id = prepared.uploads[0].job_id
+    service.submit(batch_id=prepared.snapshot.batch.batch_id, identity=owner, trace_id="first")
+    repository.mark_running(job_id)
+    with pytest.raises(ValueError):
+        repository.mark_failed(job_id, code="upload_failed")
+    assert repository.get(job_id).status == ConversionJobStatus.RUNNING

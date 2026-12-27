@@ -24,6 +24,7 @@ from app.application import (
     CrossPageTransactionSplitError,
     FileTooLargeError,
     InvalidFileContentError,
+    InvalidUserTokenError,
     MaxPagesPerFileExceededError,
     QuotaExceededError,
     UnsupportedDocumentContentError,
@@ -31,12 +32,14 @@ from app.application import (
 )
 from app.application.conversion import document_preflight_service as document_preflight_service_module
 from app.application.conversion.contracts.payloads import ConvertResponse
+from app.conversion_journey import stream_outcome
 
 TEXT_PDF_MAX_UPLOAD_SIZE_BYTES = document_preflight_service_module.TEXT_PDF_MAX_UPLOAD_SIZE_BYTES
 OCR_PDF_MAX_UPLOAD_SIZE_BYTES = document_preflight_service_module.OCR_PDF_MAX_UPLOAD_SIZE_BYTES
 
 
 def _sse_event(event: str, data: dict) -> str:
+    stream_outcome(data)
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
@@ -54,7 +57,10 @@ def _build_failed_upload_streaming_response(exc: Exception) -> StreamingResponse
     def failed_stream(error: Exception = exc) -> Iterator[str]:
         code = "processing_failed"
         message = "Não foi possível ler este PDF."
-        if isinstance(error, FileTooLargeError):
+        if isinstance(error, InvalidUserTokenError):
+            code = "access_invalid"
+            message = "Não foi possível confirmar sua sessão. Confira seu acesso."
+        elif isinstance(error, FileTooLargeError):
             code = "file_too_large"
             max_bytes = int(getattr(error, "_max_upload_size_bytes", TEXT_PDF_MAX_UPLOAD_SIZE_BYTES))
             max_mb = max(1, int(max_bytes // (1024 * 1024)))
@@ -276,7 +282,10 @@ class _ConversionUploadSseMachine:
             "code": code,
             "retryable": retryable,
         }
-        if isinstance(error, FileTooLargeError):
+        if isinstance(error, InvalidUserTokenError):
+            code = "access_invalid"
+            message = "Não foi possível confirmar sua sessão. Confira seu acesso."
+        elif isinstance(error, FileTooLargeError):
             code = "file_too_large"
             max_bytes = int(
                 getattr(

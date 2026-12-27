@@ -67,6 +67,10 @@ class Journey:
         self.jobs = []
         self.batch = 0
         self.hold = None
+        self.lose_retry = False
+        self.lose_edit = False
+        self.late_receipt = None
+        self.retries = 0
         self.pending = []
         self.downloads = []
         self.errors = []
@@ -102,6 +106,8 @@ class Journey:
             self.pending.append(route)
             self.hold = None
             return
+        if path == "/auth/session/conversion":
+            return route.fulfill(json={"identity_type": "user" if self.plan else "anonymous", "binding": "a" * 32})
         if path == "/auth/me":
             return route.fulfill(status=200 if self.plan else 401, json={
                 "email": "test@example.invalid", "plan_code": self.plan,
@@ -134,17 +140,41 @@ class Journey:
         if path.endswith("/retry"):
             assert path.endswith(f"/{self.batch}/jobs/{self.jobs[-1]['job_id']}/retry")
             self.jobs[-1].update(status="completed", result=self.convert("retry.pdf", self.sources[1]))
+            self.retries += 1
+            if self.lose_retry:
+                return route.abort()
         if path.startswith("/api/conversion-batches/"):
             failed = sum(job["status"] == "failed" for job in self.jobs)
             status = "failed" if failed == len(self.jobs) else "completed_with_errors" if failed else "completed"
             return route.fulfill(json={"batch_id": str(self.batch), "status": status, "jobs": self.jobs[::-1]})
         if path.startswith("/convert-report/"):
+            if req.method == "HEAD":
+                return route.fulfill(status=204)
             response = self.client.get(path, params={**OWNER, "format": parse_qs(url.query)["format"][0]})
             assert response.status_code == 200
             return route.fulfill(body=response.content, content_type=response.headers["content-type"])
         if path.startswith("/convert-edits/"):
-            response = self.client.post(path, params=OWNER, json=req.post_data_json)
+            if "/operations/" in path:
+                assert path.endswith("/" + self.late_receipt)
+                if self.lose_edit:
+                    self.lose_edit = False
+                    return route.fulfill(status=503, json={})
+                receipt = self.client.get(path, params=OWNER)
+                assert receipt.status_code == 200
+                return route.fulfill(json=receipt.json())
+            changes = req.post_data_json
+            if self.direct:
+                assert changes.pop("batch_id") == str(self.batch)
+                assert changes.pop("job_id") in {job["job_id"] for job in self.jobs}
+            response = self.client.post(path, params=OWNER, json=changes)
             assert response.status_code == 200, response.text
+            if self.direct:
+                job_id = req.post_data_json["job_id"]
+                job = next(item for item in self.jobs if item["job_id"] == job_id)
+                job["result"]["analysis"].update(response.json())
+            if self.lose_edit:
+                self.late_receipt = changes["operation_id"]
+                return route.abort()
             return route.fulfill(json=response.json())
         route.fulfill(json={"items": []})
 
@@ -198,6 +228,13 @@ def exercise(journey):
         review = panel.get_by_role("button", name="Revisar")
         expect(review).to_have_count(2)
         expect(page.locator("#review-title")).to_contain_text("1 de 3 · extrato.pdf")
+        journey.hold = "/auth/session/conversion"
+        with page.expect_request("**/auth/session/conversion"):
+            review.last.click()
+        with page.expect_response("**/auth/session/conversion"):
+            review.first.click()
+        journey.release()
+        expect(rows).to_contain_text("ALFA")
         journey.hold = "/convert-edits/"
         rows.locator(".row-actions-menu summary").first.click()
         with page.expect_request("**/convert-edits/**"):
@@ -244,6 +281,46 @@ def exercise(journey):
         no_result(page)
         expect(panel).to_be_hidden()
         expect(page.locator("#dropzone-file-meta")).to_contain_text("outro.pdf")
+        # A saved edit must survive an unrelated retry with a lost response, even on reload.
+        journey.select(0, 1, 3)
+        convert.click()
+        expect(rows).to_contain_text("ALFA")
+        rows.locator(".row-actions-menu summary").first.click()
+        page.get_by_role("button", name="Apagar linha").first.click()
+        expect(rows.locator(".row-deleted")).to_have_count(1)
+        journey.lose_retry = True
+        panel.get_by_role("button", name="Tentar este arquivo novamente").click()
+        expect(convert).to_have_text("Consultar andamento")
+        page.reload()
+        expect(convert).to_have_text("Consultar andamento")
+        expect(rows.locator(".row-deleted")).to_have_count(1)
+        convert.click()
+        expect(review).to_have_count(3)
+        review.last.click()
+        expect(rows).to_contain_text("DELTA")
+        review.first.click()
+        expect(rows.locator(".row-deleted")).to_have_count(1)
+        expect(page.locator("#kpis")).to_contain_text("200,00")
+        assert journey.retries == 2
+        journey.lose_edit = True
+        page.locator("#add-row-btn").click()
+        editor = page.get_by_role("dialog", name="Novo lançamento")
+        editor.locator("#edit-transaction-date").fill("2023-11-06")
+        editor.locator("#edit-transaction-description").fill("Ajuste fictício")
+        editor.locator("#edit-transaction-credit").fill("15,00")
+        save = editor.get_by_role("button", name="Salvar edição")
+        save.click()
+        expect(editor).to_contain_text("Não foi possível confirmar")
+        page.reload()
+        expect(editor.locator("#edit-transaction-description")).to_have_value("Ajuste fictício")
+        save.click()
+        expect(editor).to_be_hidden()
+        inserted = rows.locator("tr").filter(has_text="Ajuste fictício")
+        expect(inserted).to_have_count(1)
+        inserted.locator(".row-actions-menu summary").click()
+        inserted.get_by_role("button", name="Apagar linha").click()
+        inserted.get_by_role("button", name="Voltar para valor original").click()
+        expect(inserted.get_by_role("button", name="Editar linha")).to_be_enabled()
     else:
         journey.select(0)
         journey.hold = "/api/conversion-batches/" if journey.direct else "/api/conversions/upload"

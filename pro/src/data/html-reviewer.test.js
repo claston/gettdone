@@ -31,6 +31,8 @@ describe("revisor HTML do OFX Simples", () => {
       ];
       dom.window.fetch = vi.fn(async () => new Response("[]"));
       dom.window.OfxSession = {
+        conversionIdentity: async () => Response.json({ identity_type: "user", binding: "a".repeat(32) }),
+        confirmPreview: async () => true,
         getCurrentUser: vi.fn(async () => ({
           quota_remaining: 10,
           quota_limit: 50,
@@ -128,6 +130,8 @@ describe("revisor HTML do OFX Simples", () => {
     const rows = [{ date: "2026-09-30", description: "PIX", amount: 100 }];
     dom.window.fetch = vi.fn(async () => new Response("[]"));
     dom.window.OfxSession = {
+      conversionIdentity: async () => Response.json({ identity_type: "user", binding: "a".repeat(32) }),
+      confirmPreview: async () => true,
       getCurrentUser: vi.fn(async () => ({
         email: "owner@test",
         quota_remaining: 10,
@@ -286,6 +290,8 @@ describe("revisor HTML do OFX Simples", () => {
           ),
       );
       dom.window.OfxSession = {
+        conversionIdentity: async () => Response.json({ identity_type: "user", binding: "a".repeat(32) }),
+        confirmPreview: async () => true,
         getCurrentUser: vi.fn(async () => ({
           email: "owner@test",
           quota_remaining: 10,
@@ -407,6 +413,8 @@ describe("revisor HTML do OFX Simples", () => {
     });
     dom.window.fetch = vi.fn(async () => new Response("[]"));
     dom.window.OfxSession = {
+      conversionIdentity: async () => Response.json({ identity_type: "user", binding: "a".repeat(32) }),
+      confirmPreview: async () => true,
       getCurrentUser: vi.fn(async () => ({
         email: "owner@test",
         quota_remaining: 10,
@@ -512,6 +520,8 @@ describe("revisor HTML do OFX Simples", () => {
       const writes = [];
       dom.window.fetch = vi.fn(async () => new Response("[]"));
       dom.window.OfxSession = {
+        conversionIdentity: async () => Response.json({ identity_type: "user", binding: "a".repeat(32) }),
+        confirmPreview: async () => true,
         getCurrentUser: vi.fn(async () => ({
           email: "owner@test",
           quota_remaining: 10,

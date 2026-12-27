@@ -9,8 +9,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.application.converter_team import TeamError
+from app.conversion_journey import JourneyMiddleware, observe_http_error
 from app.dependencies import (
     close_access_control_service,
     close_conversion_capacity_controller,
@@ -113,7 +115,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["ETag"],
+    expose_headers=["ETag", "X-Request-ID"],
 )
 app.add_middleware(UploadBodyLimitMiddleware)
 app.add_middleware(AnalyticsMiddleware)
@@ -166,7 +168,7 @@ async def security_headers_middleware(request: Request, call_next):
         response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     if request.url.path.startswith(("/auth/", "/admin/", "/client/", "/report/", "/convert-report/",
-                                    "/reconcile-report/", "/api/")) or request.url.path in {"/convert", "/reconcile"}:
+                                    "/convert-edits/", "/reconcile-report/", "/api/")) or request.url.path in {"/convert", "/reconcile"}:
         if "no-store" not in response.headers.get("Cache-Control", "").lower():
             response.headers["Cache-Control"] = "private, no-store"
     if request.url.path in {"/primeiro-acesso.html", "/pagamento.html", "/auth/initial-access", "/checkout/payment-page"}:
@@ -198,6 +200,10 @@ async def early_convert_upload_size_guard(request: Request, call_next):
                     content={"detail": "File exceeds maximum size of 10 MB."},
                 )
     return await call_next(request)
+
+
+app.add_middleware(JourneyMiddleware)
+app.add_exception_handler(StarletteHTTPException, observe_http_error)
 
 
 @app.exception_handler(TeamError)

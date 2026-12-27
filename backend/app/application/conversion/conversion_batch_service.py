@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.application.conversion.contracts.batches import ConversionBatchRepository, ConversionBatchSnapshot, ConversionOutboxEvent
 from app.application.conversion.contracts.documents import ConversionDocumentReference
@@ -101,7 +101,15 @@ class ConversionBatchService:
                 raise ValueError('Este envio já existe em outro fluxo. Inicie um novo envio.')
             if any(record.job.ocr_mode != ocr_mode for record in submission.snapshot.jobs):
                 raise ValueError("Idempotency key was already used with a different conversion mode.")
-            self._validate_idempotent_files(submission.snapshot, files)
+            # Database order can break ties by random job ID. The persisted
+            # idempotency suffix is the original upload ordinal, even for homonyms.
+            indexed = {record.job.idempotency_key: record for record in submission.snapshot.jobs}
+            keys = [f"{normalized_idempotency_key}:{index}" for index in range(len(files))]
+            if len(submission.snapshot.jobs) != len(keys) or set(indexed) != set(keys):
+                raise ValueError("Cannot confirm the order of the original upload.")
+            ordered = replace(submission.snapshot, jobs=tuple(indexed[key] for key in keys))
+            submission = replace(submission, snapshot=ordered)
+            self._validate_idempotent_files(ordered, files)
             initially_prepared = [
                 uploads_service.prepare_reference(
                     document=record.job.document,
@@ -173,10 +181,8 @@ class ConversionBatchService:
             if current.status in {
                 ConversionJobStatus.UPLOADED,
                 ConversionJobStatus.SUBMITTED,
-                ConversionJobStatus.RETRYING,
-                ConversionJobStatus.QUEUED,
             }:
-                self.repository.stage_for_queue(current.job.job_id, trace_id=trace_id)
+                self.repository.stage_for_queue(current.job.job_id, trace_id=trace_id, initial_only=True)
 
         self.dispatch_pending_outbox()
 

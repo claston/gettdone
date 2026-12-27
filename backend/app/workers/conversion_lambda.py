@@ -22,6 +22,7 @@ from app.application.conversion.conversion_batch_service import dispatch_convers
 from app.application.conversion.conversion_job import ConversionExecutionHooks
 from app.application.conversion.conversion_pipeline_result import ConversionPipelineStatus
 from app.application.conversion.document_conversion_pipeline import DocumentConversionPipeline
+from app.application.conversion.journey import TRACE, quota_reason, reason, release
 from app.application.default_conversion_pipeline import build_default_conversion_pipeline
 from app.application.errors import UnsupportedDocumentContentError
 from app.application.report_service import ReportService
@@ -178,11 +179,14 @@ class ConversionLambdaProcessor:
             "conversion_worker_result",
             job_id=job.job_id,
             batch_id=job.batch_id,
-            trace_id=trace_id,
-            document_sha256=job.document.sha256_hex,
+            trace_id=trace_id if TRACE.fullmatch(trace_id or "") else None,
+            stage="processing",
+            release=release(),
+            reason=quota_reason(job.identity) if error_code in ("QuotaExceededError", "quota_exceeded")
+            else reason(error_code, outcome),
             outcome=outcome,
             duration_ms=duration_ms,
-            error_code=error_code,
+            error_code=reason(error_code, "processing_failed") if error_code else None,
         )
         _log_metric(outcome=outcome, duration_ms=duration_ms)
 

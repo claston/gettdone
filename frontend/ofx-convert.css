@@ -266,11 +266,11 @@ body {
 #dropzone-file-meta, #drop-hint, #upload-limits-text { grid-column: 1 / -1; }
 #dropzone-file-meta { overflow-wrap: anywhere; }
 .is-filled #drop-hint { font-size: 0.9rem; }
-.dropzone:not(.is-filled) + .upload-meta, .status:empty, .status.error:has(a) ~ .support-hint { display: none; }
+.dropzone:not(.is-filled) + .upload-meta:has(#convert-btn[hidden]), .status:empty, .status.error:has(a) ~ .support-hint { display: none; }
 .support-hint a, .quota-exit, .status a { display: inline-block; min-height: 24px; color: var(--primary); }
 .quota-exit { margin-top: 1rem; }
-#upload-section:has(.status.error) #choose-file-btn { color: white; background: var(--primary); text-decoration: none; padding-inline: clamp(0.5rem, 5vw - 0.5rem, 0.85rem); }
-#upload-section:has(.status.error) #convert-btn { background: #fff; border: 1px solid var(--primary); box-shadow: none; color: var(--primary); }
+#upload-section:has(.status.error):not(.has-pending) #choose-file-btn { color: white; background: var(--primary); text-decoration: none; padding-inline: clamp(0.5rem, 5vw - 0.5rem, 0.85rem); }
+#upload-section:has(.status.error):not(.has-pending) #convert-btn { background: #fff; border: 1px solid var(--primary); box-shadow: none; color: var(--primary); }
 
 .upload-meta {
   margin-top: 0.9rem;
