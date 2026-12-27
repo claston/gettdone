@@ -12,6 +12,8 @@ async function openReviewer({ draft, save } = {}) {
   const edits = [];
   dom.window.fetch = vi.fn(async () => new Response("[]"));
   dom.window.OfxSession = {
+    conversionIdentity: async () => Response.json({ identity_type: "user", binding: "a".repeat(32) }),
+    confirmPreview: async () => true,
     getCurrentUser: vi.fn(async () => ({ email: "owner@example.test", quota_remaining: 10, quota_limit: 50 })),
     request: vi.fn(async (url, init) => {
       if (!url.includes("/convert-edits/") || init?.method !== "POST") return new Response("{}");
@@ -91,12 +93,12 @@ describe("edição do Free fora da tabela", () => {
   });
 
   it("mantém o formulário e o rascunho quando o salvamento falha", async () => {
-    const { dom, document } = await openReviewer({ save: async () => new Response(JSON.stringify({ detail: "Conflito de edição" }), { status: 409 }) });
+    const { dom, document } = await openReviewer({ save: async () => new Response(JSON.stringify({ detail: "Analysis changed since last load. Refresh and try again." }), { status: 409 }) });
     try {
       document.querySelector('[data-action="edit-row"]').click();
       fill(dom, "document_number", "000PENDENTE");
       document.querySelector('#transaction-editor [data-action="save-row"]').click();
-      await vi.waitFor(() => expect(document.querySelector("#transaction-editor [role=alert]").textContent).toContain("Conflito de edição"));
+      await vi.waitFor(() => expect(document.querySelector("#transaction-editor [role=alert]").textContent).toContain("A revisão mudou"));
       expect(document.querySelector("#transaction-editor").open).toBe(true);
       expect(document.querySelector('#transaction-editor [data-edit-field="document_number"]').value).toBe("000PENDENTE");
       expect(document.querySelector('#transaction-editor [data-action="save-row"]').disabled).toBe(false);

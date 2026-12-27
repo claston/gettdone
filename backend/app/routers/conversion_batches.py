@@ -10,7 +10,6 @@ from io import BytesIO
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
-from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response
@@ -33,6 +32,8 @@ from app.application.conversion.conversion_runtime_config import (
     ConversionRuntimeConfig,
     ConversionUploadMode,
 )
+from app.application.conversion.journey import quota_reason
+from app.application.conversion.journey import trace_id as safe_trace_id
 from app.application.conversion.quota_rejection_history import record_batch_quota_rejection
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError
 from app.application.ofx_text import ExportTextError
@@ -53,6 +54,7 @@ from app.routers.auth_session import (
     resolve_user_token_with_session,
 )
 from app.routers.canonical_pro import canonical_display_record, export_canonical_record, resolve_canonical, validate_export_checks
+from app.routers.conversion_session import check_browser_owner, identity_error
 from app.routers.pro_security import require_pro_browser_request
 from app.routers.public_request_security import enforce_public_request
 from app.routers.workspace_refresh import unchanged_workspace
@@ -104,6 +106,7 @@ class ConversionBatchJobResponse(BaseModel):
     status: str
     ocr_mode: str = "standard"
     analysis_id: str | None = None
+    failure_reason: str | None = None
     error_code: str | None = None
     error_message: str | None = None
     result: dict[str, object] | None = None
@@ -213,6 +216,7 @@ def create_conversion_batch(
     service: ConversionBatchService | None = Depends(get_conversion_batch_service),
     access_control_service: AccessControlService = Depends(get_access_control_service),
 ) -> ConversionBatchResponse:
+    check_browser_owner(http_request, access_control_service, request.user_token, request.anonymous_fingerprint)
     identity = _resolve_identity(
         access_control_service=access_control_service,
         anonymous_cookie_token=anonymous_cookie_token,
@@ -291,16 +295,21 @@ def create_conversion_batch(
             idempotency_key=idempotency_key, quota_code=quota_code, ocr_mode=request.ocr_mode,
             exception_class=type(exc).__name__,
         )
+        try:
+            remaining = None if identity.plan_code == "equipe" else access_control_service.get_remaining_quota(identity)
+            reset_at = access_control_service.get_quota_reset_at(identity)
+        except QuotaExceededError:
+            remaining, reset_at = None, None
         raise HTTPException(
             status_code=429,
             detail={
-                "code": quota_code,
-                "message": "O limite do plano foi atingido.",
+                "code": quota_reason(identity),
+                "message": "O saldo do plano não é suficiente para esta conversão.",
                 "identity_type": identity.identity_type,
                 "quota_mode": identity.quota_mode,
                 "quota_limit": identity.quota_limit,
-                "quota_remaining": 0,
-                "reset_at": access_control_service.get_quota_reset_at(identity),
+                "quota_remaining": remaining,
+                "reset_at": reset_at,
             },
         ) from exc
     except ValueError as exc:
@@ -374,7 +383,7 @@ def submit_conversion_batch(
         pro_endpoint=_is_pro_batch_request(http_request) or any(item.job.product == 'pro' for item in existing.jobs),
         access=access_control_service,
     )
-    trace_id = (x_request_id or "").strip()[:128] or f"trace-{uuid4().hex}"
+    trace_id = getattr(http_request.state, "conversion_trace", None) or safe_trace_id(x_request_id)
     try:
         snapshot = active_service.submit(
             batch_id=batch_id, identity=identity, trace_id=trace_id,
@@ -396,7 +405,8 @@ def submit_conversion_batch(
             ) from exc
         raise HTTPException(
             status_code=503,
-            detail={"code": "conversion_queue_temporarily_unavailable", "message": "Tente enviar o lote novamente."},
+            detail={"code": "conversion_queue_temporarily_unavailable",
+                    "message": "Não foi possível confirmar o processamento. Consulte o andamento antes de reenviar."},
             headers={"Retry-After": "5"},
         ) from exc
     _log_batch_event(
@@ -504,6 +514,7 @@ def get_conversion_batch(
     )
     if snapshot is None:
         raise HTTPException(status_code=404, detail="Conversion batch not found.")
+    request.state.journey_reason = snapshot.batch.status.value
     return _snapshot_response(snapshot)
 
 
@@ -649,6 +660,7 @@ def review_conversion_job(
     dependencies=[Depends(require_pro_browser_request)],
 )
 def retry_conversion_job(
+    http_request: Request,
     batch_id: str,
     job_id: str,
     request: ConversionBatchIdentityRequest,
@@ -686,7 +698,7 @@ def retry_conversion_job(
             batch_id=batch_id,
             job_id=job_id,
             identity=identity,
-            trace_id=(x_request_id or "").strip()[:128] or f"trace-{uuid4().hex}",
+            trace_id=getattr(http_request.state, "conversion_trace", None) or safe_trace_id(x_request_id),
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Conversion job not found.") from exc
@@ -850,7 +862,9 @@ def _resolve_identity(
             access_cookie_token=access_cookie_token,
         )
     except InvalidUserTokenError as exc:
-        raise HTTPException(status_code=401, detail="A valid conversion identity is required.") from exc
+        if authorization or user_token or access_cookie_token:
+            raise identity_error("access_invalid") from exc
+        raise identity_error("anonymous_invalid" if anonymous_cookie_token else "identity_missing") from exc
 
 
 def _direct_batch_enabled(runtime: ConversionRuntimeConfig) -> bool:
@@ -1045,6 +1059,9 @@ def _snapshot_response(snapshot: ConversionBatchSnapshot) -> ConversionBatchResp
                 status=record.status.value,
                 ocr_mode=record.job.ocr_mode,
                 analysis_id=record.result.analysis_id if record.result else None,
+                failure_reason=(quota_reason(record.job.identity)
+                                if record.failure and record.failure.code in ("QuotaExceededError", "quota_exceeded")
+                                else None),
                 error_code=record.failure.code if record.failure else None,
                 error_message=record.failure.message if record.failure else None,
                 result=enrich_legacy_conversion_result(record.result.payload) if record.result else None,

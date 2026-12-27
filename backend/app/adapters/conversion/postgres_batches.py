@@ -454,7 +454,7 @@ class PostgresConversionBatchRepository:
         return self._transition(
             job_id,
             ConversionJobStatus.FAILED,
-            {
+            {ConversionJobStatus.UPLOADING} if code == "upload_failed" else {
                 ConversionJobStatus.UPLOADING,
                 ConversionJobStatus.UPLOADED,
                 ConversionJobStatus.SUBMITTED,
@@ -481,7 +481,7 @@ class PostgresConversionBatchRepository:
             with conn.cursor() as cursor:
                 cursor.execute(f"DELETE FROM {self._jobs_table} WHERE job_id = %s", (job_id,))
 
-    def stage_for_queue(self, job_id: str, *, trace_id: str) -> ConversionOutboxEvent | None:
+    def stage_for_queue(self, job_id: str, *, trace_id: str, initial_only: bool = False) -> ConversionOutboxEvent | None:
         now = self._normalize_datetime(self.clock())
         with self._connection() as conn:
             current_row = self._fetch_job(conn, job_id, for_update=True)
@@ -496,7 +496,8 @@ class PostgresConversionBatchRepository:
                 pending = cursor.fetchone()
             if pending is not None:
                 return self._outbox_from_row(pending)
-            if current.status == ConversionJobStatus.QUEUED:
+            # A stale submission may race a worker redelivery or an explicit retry.
+            if current.status == ConversionJobStatus.QUEUED or (initial_only and current.status == ConversionJobStatus.RETRYING):
                 return None
             if current.status not in {
                 ConversionJobStatus.UPLOADED,

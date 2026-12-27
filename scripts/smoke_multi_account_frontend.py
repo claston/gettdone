@@ -49,8 +49,12 @@ def main():
                     request.continue_()
                     return
                 headers = {"access-control-allow-origin": base, "access-control-allow-credentials": "true"}
-                headers.update({"access-control-allow-headers": "content-type,x-csrf-token,x-ofx-pro-client",
-                                "access-control-allow-methods": "GET,POST,OPTIONS"})
+                headers.update({"access-control-allow-headers": "content-type,x-csrf-token,x-ofx-pro-client,x-converter-version,x-request-id,x-conversion-owner",
+                                "access-control-allow-methods": "GET,HEAD,POST,OPTIONS"})
+                if path == "/auth/session/conversion":
+                    return request.fulfill(headers=headers, json={"identity_type": "anonymous", "binding": "a" * 32})
+                if request.request.method == "HEAD" and "/convert-report/" in path:
+                    return request.fulfill(status=204, headers=headers)
                 requests.append(path)
                 if "/convert-edits/" in path:
                     edits.append(path)

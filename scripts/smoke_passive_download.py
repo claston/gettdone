@@ -26,9 +26,13 @@ def check_passive_download(browser, base, root):
                 if request.resource_type not in {"fetch", "xhr"}:
                     return route.continue_() if request.url.startswith(base + "/") else route.abort()
                 headers = {"access-control-allow-origin": base, "access-control-allow-credentials": "true",
-                           "access-control-allow-headers": "content-type,x-csrf-token,x-ofx-pro-client",
-                           "access-control-allow-methods": "GET,POST,OPTIONS"}
+                           "access-control-allow-headers": "content-type,x-csrf-token,x-ofx-pro-client,x-converter-version,x-request-id,x-conversion-owner",
+                           "access-control-allow-methods": "GET,HEAD,POST,OPTIONS"}
                 if request.method == "OPTIONS":
+                    return route.fulfill(status=204, headers=headers)
+                if path == "/auth/session/conversion":
+                    return route.fulfill(headers=headers, json={"identity_type": "anonymous", "binding": "a" * 32})
+                if route.request.method == "HEAD" and "/convert-report/" in path:
                     return route.fulfill(status=204, headers=headers)
                 if path.endswith("/api/conversions/upload"):
                     response = client.post(path, data=owner, files={"file": (fixture.name, fixture.read_bytes(), "application/pdf")})

@@ -234,7 +234,7 @@ class InMemoryConversionBatchRepository:
         return self._transition(
             job_id,
             ConversionJobStatus.FAILED,
-            {
+            {ConversionJobStatus.UPLOADING} if code == "upload_failed" else {
                 ConversionJobStatus.UPLOADING,
                 ConversionJobStatus.UPLOADED,
                 ConversionJobStatus.SUBMITTED,
@@ -245,7 +245,7 @@ class InMemoryConversionBatchRepository:
             failure=self._failure(code, message),
         )
 
-    def stage_for_queue(self, job_id: str, *, trace_id: str) -> ConversionOutboxEvent | None:
+    def stage_for_queue(self, job_id: str, *, trace_id: str, initial_only: bool = False) -> ConversionOutboxEvent | None:
         with self._lock:
             current = self._jobs.get(job_id)
             if current is None:
@@ -253,7 +253,8 @@ class InMemoryConversionBatchRepository:
             existing_event_id = self._outbox_job.get(job_id)
             if existing_event_id is not None:
                 return self._outbox[existing_event_id]
-            if current.status == ConversionJobStatus.QUEUED:
+            # A stale submission may race a worker redelivery or an explicit retry.
+            if current.status == ConversionJobStatus.QUEUED or (initial_only and current.status == ConversionJobStatus.RETRYING):
                 return None
             if current.status not in {
                 ConversionJobStatus.UPLOADED,

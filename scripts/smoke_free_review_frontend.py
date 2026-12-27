@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from smoke_conversion_recovery import main as check_conversion_recovery
 from smoke_conversion_transitions import main as check_conversion_transitions
 from smoke_passive_download import check_passive_download
 from smoke_playwright_navigation import pick_free_port, wait_for_http_ready
@@ -189,6 +190,7 @@ def check_selection_and_risks(page, analysis, runtime):
 
 def main():
     check_conversion_transitions()
+    check_conversion_recovery()
     empty, compound = converted_review_cases()
     from app.application.pdf_review_guidance import build_pdf_review_guidance
 
@@ -225,8 +227,12 @@ def main():
                             request.continue_()
                             return
                         headers = {"access-control-allow-origin": base, "access-control-allow-credentials": "true",
-                                   "access-control-allow-headers": "content-type,x-csrf-token,x-ofx-pro-client",
-                                   "access-control-allow-methods": "GET,POST,OPTIONS"}
+                                   "access-control-allow-headers": "content-type,x-csrf-token,x-ofx-pro-client,x-converter-version,x-request-id,x-conversion-owner",
+                                   "access-control-allow-methods": "GET,HEAD,POST,OPTIONS"}
+                        if path == "/auth/session/conversion":
+                            return request.fulfill(headers=headers, json={"identity_type": "anonymous", "binding": "a" * 32})
+                        if request.request.method == "HEAD" and "/convert-report/" in path:
+                            return request.fulfill(status=204, headers=headers)
                         status = 401 if path.endswith(("/auth/me", "/auth/session/refresh")) else 200
                         body = {"quota_limit": 100, "quota_remaining": 99, **runtime}
                         if path.endswith("/banks"):

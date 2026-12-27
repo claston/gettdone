@@ -23,7 +23,11 @@ describe("avisos objetivos dos extratos recuperados", () => {
     const dom = new JSDOM(html, { url: "https://ofx.test/ofx-convert.html", runScripts: "outside-only" });
     const rows = [{ date: "2026-10-01", description: "EXEMPLO", amount: 20 }];
     dom.window.fetch = vi.fn(async () => new Response("[]"));
-    dom.window.OfxSession = { getCurrentUser: vi.fn(async () => ({ email: "owner@test", quota_remaining: 10 })) };
+    dom.window.OfxSession = {
+      conversionIdentity: async () => Response.json({ identity_type: "user", binding: "a".repeat(32) }),
+      confirmPreview: async () => true,
+      getCurrentUser: vi.fn(async () => ({ email: "owner@test", quota_remaining: 10 })),
+    };
     Object.defineProperty(dom.window.performance, "getEntriesByType", { value: () => [{ type: "reload" }] });
     dom.window.sessionStorage.setItem("ofxsimples_ofx_convert_view_state_ofx_v1", JSON.stringify({
       processing_id: "an_followup", analysis: {

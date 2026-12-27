@@ -43,6 +43,7 @@ def test_http_edit_operation_survives_lost_response_and_rejects_other_owner(tmp_
         denied = loopback_request("GET", f"{url}/operations/http-save-1", params={"anonymous_fingerprint": "fp-other"})
         report = loopback_request("GET", f"{base_url}/convert-report/an_receipt_http", params={**params, "format": "csv"})
     assert first.status_code == confirmed.status_code == repeated.status_code == report.status_code == 200
+    assert "no-store" in confirmed.headers["cache-control"]
     assert first.json() == confirmed.json() == repeated.json()
     assert first.json()["transactions_total"] == 2
     assert denied.status_code == 403

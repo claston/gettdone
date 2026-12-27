@@ -250,6 +250,44 @@ def _checked_balance(value):
         raise HTTPException(400, str(exc)) from exc
 
 
+@router.head("/convert-report/{processing_id}")
+def confirm_conversion_access(
+    processing_id: str,
+    request: Request,
+    service: ReportService = Depends(get_report_service),
+    async_service: ReportService | None = Depends(get_async_conversion_report_service),
+    runtime: ConversionRuntimeConfig = Depends(get_conversion_runtime_config),
+    rollout_policy: AsyncConversionRolloutPolicy = Depends(get_async_conversion_rollout_policy),
+    access: AccessControlService = Depends(get_access_control_service),
+):
+    """Authorize a cached preview without generating a report or counting a download."""
+    from app.routers.conversion_session import browser_identity, check_browser_owner
+
+    check_browser_owner(request, access, None, None)
+    kind = browser_identity(request, access)["identity_type"]
+    if kind == "missing":
+        raise HTTPException(401)
+    try:
+        token = resolve_user_token_with_session(
+            access_control_service=access, authorization=None, explicit_user_token=None,
+            access_cookie_token=request.cookies.get(SESSION_ACCESS_COOKIE_NAME),
+        )
+        fingerprint = resolve_anonymous_fingerprint_with_cookie(
+            access_control_service=access, anonymous_cookie_token=request.cookies.get(ANONYMOUS_IDENTITY_COOKIE_NAME),
+            legacy_fingerprint=None,
+        )
+        identity = access.resolve_identity(anonymous_fingerprint=fingerprint, user_token=token or None)
+        _select_convert_report_service(
+            analysis_id=processing_id, legacy_service=service, async_service=async_service, runtime=runtime,
+            rollout_policy=rollout_policy, identity=identity, access_control_service=access,
+        )
+    except InvalidUserTokenError:
+        raise HTTPException(401) from None
+    except (AnalysisAccessDeniedError, AnalysisNotFoundError):
+        raise HTTPException(404) from None
+    return Response(status_code=204)
+
+
 @router.get("/convert-report/{processing_id}", response_model=None)
 def get_convert_report(
     processing_id: str,

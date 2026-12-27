@@ -36,7 +36,13 @@ def check_review_session(browser, base):
             else:
                 route.abort()
             return
-        if path == "/auth/me":
+        if path == "/auth/session/conversion":
+            route.fulfill(status=200 if control["access"] else 401, json=(
+                {"identity_type": "user", "binding": "a" * 32} if control["access"] else {"detail": {"code": "access_invalid"}}
+            ))
+        elif request.method == "HEAD" and path.startswith("/convert-report/"):
+            route.fulfill(status=204 if control["access"] else 404)
+        elif path == "/auth/me":
             route.fulfill(status=200 if control["access"] else 401, json={"user_id": "reviewer"})
         elif path == "/auth/session/refresh":
             control["refreshes"] += 1
@@ -97,11 +103,11 @@ def check_review_session(browser, base):
 
         control.update(access=False, can_renew=False)
         page.reload(wait_until="domcontentloaded")
-        expect(table).to_contain_text("Pix conferido")
-        before = control["refreshes"]
-        download.click()
-        expect(page.locator("#download-status")).to_contain_text("Entre novamente na mesma conta")
-        assert control["refreshes"] == before + 1 and control["exports"] == 1
+        expect(page.locator("#status-msg")).to_contain_text("Entre novamente na mesma conta")
+        expect(table).not_to_be_visible()
+        assert control["exports"] == 1
+        control.update(access=True)
+        page.reload(wait_until="domcontentloaded")
         expect(table).to_contain_text("Pix conferido")
 
         control.update(access=True, can_export=False)
@@ -155,6 +161,10 @@ def main():
                             else:
                                 route.abort()
                             return
+                        if request.method == "HEAD" and path.startswith("/convert-report/"):
+                            return route.fulfill(status=204)
+                        if path == "/auth/session/conversion":
+                            return route.fulfill(json={"identity_type": "anonymous", "binding": "a" * 32})
                         status = 401 if path.endswith(("/auth/me", "/auth/session/refresh")) else 200
                         body = {"quota_limit": 100, "quota_remaining": 99, "batch_max_files": 1}
                         if path.endswith("/banks"):

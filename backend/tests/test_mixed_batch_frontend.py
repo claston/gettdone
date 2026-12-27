@@ -14,13 +14,15 @@ SOURCE = Path(__file__).resolve().parents[2] / "frontend" / "ofx-convert.js"
 @pytest.mark.skipif(NODE is None, reason="Node is required for frontend regressions")
 @pytest.mark.parametrize("scenario", [
     "initial_failure", "retry", "mixed_feedback", "next_upload_failure", "next_submit_failure", "next_poll_failure",
-    "next_results_loaded",
+    "next_results_loaded", "quota",
 ])
 def test_batch_failure_and_retry(scenario):
     source = SOURCE.read_text(encoding="utf-8")
     functions = []
     for name in ("isFiscalBatchJob", "batchFailureMessage", "jobLabel", "openBatchJob", "orderedBatchJobs", "retryBatchJob",
-                 "renderBatchResults", "runAsyncBatchConvert", "runConvert"):
+                 "renderBatchResults", "runAsyncBatchConvert", "runConvert", "formatResetAt", "quotaMessage",
+                 "publicMessage", "showBatchOutcome", "rememberBatch", "forgetPending", "reportInterruption",
+                 "journeyError", "supportCode", "sessionMessage"):
         match = re.search(r"(?m)^  (?:async )?function " + name + r"\(", source)
         assert match is not None
         end = source.index("\n  }", match.end()) + len("\n  }")
@@ -37,9 +39,17 @@ class Element {
 }
 const document = { createElement: () => new Element() };
 const batchResultsPanel = new Element();
-const state = { isLoading: false, activeBatchId: 'batch-test', batchResults: [], batchViews: new Map(),
+const state = { initialized: true, isLoading: false, activeBatchId: 'batch-test', batchResults: [], batchViews: new Map(),
   selectionVersion: 0, conversionRuntime: {directBatchEnabled: true, batchMaxFiles: 4} };
 const input = {};
+const owner = {binding: "fixture"};
+const confirmOwner = async () => {};
+const shieldResults = () => {};
+let reviewIntent = 0;
+const newTrace = () => "fixture";
+let trace = newTrace();
+const pendingKey = "pending";
+const writeTab = () => {};
 const isQuotaLocked = () => false;
 const getCapacityRetrySeconds = () => 0;
 const isPdfFile = () => true;
@@ -48,6 +58,7 @@ const resetConversionSession = () => {
   state.selectionVersion++;
   state.activeBatchId = null;
   state.activeJobId = null;
+  state.pendingBatch = null;
   renderBatchResults([]);
 };
 const convert = files => { input.files = files; return runConvert(); };
@@ -87,6 +98,19 @@ const fetchBatchJson = async (path, init) => {
 const rows = () => batchResultsPanel.children[1].children;
 """
     scenarios = {
+        "quota": """
+for (const [failure_reason, label] of [
+  ['weekly_quota_exceeded', /semanal/], ['monthly_pages_quota_exceeded', /páginas/],
+  ['team_pages_unavailable', /equipe/], ['monthly_document_quota_exceeded', /mensal/], [null, /limite/]]) {
+  const job = {...failed, error_code:'QuotaExceededError', failure_reason, error_message: null};
+  assert.match(batchFailureMessage(job), label);
+  renderBatchResults([job]);
+  assert.equal(rows()[0].children.length, 1, 'Do not offer retry for quota failures');
+}
+assert.match(journeyError({status: 429, code:'public_request_limit'}, 'create'), /solicitações/);
+assert.match(journeyError({status: 403, code:'batch_plan_required'}, 'create'), /por vez/);
+assert.doesNotMatch(journeyError({status: 401, message:'Invalid token'}, 'create'), /token/);
+""",
         "initial_failure": """
 await convert([{name: 'scan.pdf', type: 'application/pdf', size: 100}]);
 assert.equal(state.isLoading, false);
@@ -104,7 +128,7 @@ assert.equal(requests[0].init.method, 'POST');
 assert.equal(opened.length, 0, 'Retry must preserve the open review');
 assert.equal(batchResultsPanel.classes.has('hidden'), false, 'Single retried result must remain accessible');
 assert.equal(rows()[0].children[1].textContent, 'Revisar');
-rows()[0].children[1].events.click();
+await rows()[0].children[1].events.click();
 assert.deepEqual(opened, [ready.result]);
 """,
         "mixed_feedback": """
@@ -141,6 +165,16 @@ const pending = convert([{name: 'second.pdf', type: 'application/pdf', size: 100
 assert.equal(state.batchResults.length, 0, 'The previous selection must be retired before upload');
 await pending;
 assert.equal(state.activeBatchId, null);
+if (failAt !== "upload") {
+  assert.equal(state.pendingBatch.id, "second-batch");
+  const sent = requests.length;
+  failAt = null;
+  await runConvert();
+  assert.equal(requests.length, sent, "Recovery only polls, never replays a POST");
+  assert.equal(state.activeBatchId, "second-batch");
+  assert.equal(state.pendingBatch, null);
+  return;
+}
 assert.equal(state.batchResults.length, 0);
 assert.ok(batchResultsPanel.classes.has('hidden'));
 await retryBatchJob(failed);

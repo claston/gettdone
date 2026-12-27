@@ -40,6 +40,8 @@ def check(browser, filename, width, identity):
             if source.name == "course-promotion.js":
                 content = content.replace(b"const ENABLED = false;", b"const ENABLED = true;")
             request.fulfill(body=content, content_type=mime)
+        elif path == "/auth/session/conversion":
+            request.fulfill(json={"identity_type": "anonymous" if identity == "anonymous" else "user", "binding": "a" * 32})
         elif path == "/auth/me":
             request.fulfill(status=401 if identity == "anonymous" else 200, json={} if identity == "anonymous" else user)
         elif path == "/auth/session/refresh":
@@ -65,6 +67,8 @@ def check(browser, filename, width, identity):
             request.fulfill(json={"processing_id": "an_course", "answer": None})
         elif path.startswith("/convert-edits/"):
             request.fulfill(json={"updated_at": "2026-11-17T15:00:00Z"})
+        elif path.startswith("/convert-report/") and request.request.method == "HEAD":
+            request.fulfill(status=204)
         elif path.startswith("/convert-report/"):
             request.fulfill(body="OFXHEADER:100\n", content_type="application/x-ofx")
         elif path == "/banks":

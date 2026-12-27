@@ -29,6 +29,7 @@ const noop = () => {};
 const state = { previewRows: [], bankCodeOverride: '341' };
 const requests = [];
 const context = {
+  supportCode: () => " B-TEST", pendingWrite: () => null, confirmOwner: async () => {}, journeyHeaders: () => ({}),
   state, URLSearchParams, outputFormat: 'ofx', kpis: {}, bankCodeOptions: [], apiBase: 'http://local',
   hasStatementAccounts: () => false, financialDocument: () => null, isPayablesReport: () => false,
   resolveConvertedPages: () => 1, buildReviewWarningsMarkup: () => '', formatCurrency: n => `BRL ${n}`,

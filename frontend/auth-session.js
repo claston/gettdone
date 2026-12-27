@@ -50,24 +50,54 @@
     clearLegacyAuthArtifacts();
   }
 
-  async function refreshSession() {
+  function withSessionLock(callback) {
+    return global.navigator?.locks
+      ? global.navigator.locks.request("ofx-session-update", callback)
+      : callback();
+  }
+
+  // Serialize rotation across tabs as well as within a tab. Another caller
+  // may already have replaced the access cookie while we waited.
+  async function refreshSession(checkFirst = false, headers) {
     if (!refreshPromise) {
-      refreshPromise = global
-        .fetch(`${resolveApiBase()}/auth/session/refresh`, {
-          method: "POST",
-          credentials: "include",
-        })
-        .then(function (response) {
-          return response.ok;
-        })
-        .catch(function () {
-          return false;
-        })
-        .finally(function () {
-          refreshPromise = null;
+      refreshPromise = withSessionLock(async () => {
+        if (checkFirst) {
+          const check = await global.fetch(`${resolveApiBase()}/auth/me`, { credentials: "include", cache: "no-store" });
+          if (check.status !== 401) return check.status;
+        }
+        const response = await global.fetch(`${resolveApiBase()}/auth/session/refresh`, {
+          method: "POST", credentials: "include", headers,
         });
+        if (response.ok) clearCurrentUserCache();
+        return response.status;
+      }).catch(() => 503).finally(() => {
+        refreshPromise = null;
+      });
     }
     return refreshPromise;
+  }
+
+  async function conversionIdentity(headers) {
+    const probe = () => global.fetch(`${resolveApiBase()}/auth/session/conversion`, {
+      credentials: "include", cache: "no-store", headers,
+    });
+    let response = await probe();
+    if (response.status === 401) {
+      const detail = (await response.clone().json().catch(() => ({}))).detail;
+      if (["access_invalid", "access_missing"].includes(detail?.code)) {
+        const status = await refreshSession(true, headers);
+        if (status === 200) response = await probe();
+        else if (status !== 401) return new Response("{}", { status });
+      }
+    }
+    return response;
+  }
+
+  async function confirmPreview(processingId, headers) {
+    const response = await global.fetch(`${resolveApiBase()}/convert-report/${encodeURIComponent(processingId)}`, {
+      method: "HEAD", credentials: "include", cache: "no-store", headers,
+    });
+    return response.status === 204;
   }
 
   async function request(input, init, options) {
@@ -75,7 +105,13 @@
     const settings = options || {};
     const requestInit = Object.assign({}, init || {}, { credentials: "include" });
     let response = await global.fetch(input, requestInit);
-    if (response.status === 401 && settings.refresh !== false && (await refreshSession())) {
+    if (response.status !== 401 || settings.refresh === false) return response;
+    const original = new Headers(requestInit.headers);
+    const correlation = original.get("X-Request-ID");
+    const trace = original.get("X-Converter-Version") === "free-42" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(correlation)
+      ? { "X-Request-ID": correlation, "X-Converter-Version": "free-42" } : undefined;
+    if ((await refreshSession(true, trace)) === 200) {
       response = await global.fetch(input, requestInit);
     }
     return response;
@@ -130,10 +166,12 @@
       return resolveApiBase();
     },
     getCurrentUser,
-    login,
-    logout,
+    conversionIdentity,
+    confirmPreview,
+    login: (payload) => withSessionLock(() => login(payload)),
+    logout: () => withSessionLock(logout),
     ready,
-    refresh: refreshSession,
+    refresh: async () => (await refreshSession()) === 200,
     request,
   });
 })(window);

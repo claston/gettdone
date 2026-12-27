@@ -44,6 +44,7 @@ from app.routers.auth_session import (
     SESSION_ACCESS_COOKIE_NAME,
     resolve_anonymous_fingerprint_with_cookie,
 )
+from app.routers.conversion_session import check_browser_owner
 from app.routers.public_request_security import enforce_upload_budget
 
 router = APIRouter()
@@ -209,6 +210,7 @@ async def convert(
     access_control_service: AccessControlService = Depends(get_access_control_service),
     capacity_controller: ConversionCapacityController = Depends(get_conversion_capacity_controller),
 ) -> ConvertResponse:
+    check_browser_owner(request, access_control_service, user_token, anonymous_fingerprint)
     anonymous_fingerprint = resolve_anonymous_fingerprint_with_cookie(
         access_control_service=access_control_service,
         anonymous_cookie_token=anonymous_cookie_token,
@@ -265,12 +267,12 @@ async def conversion_upload_stream(
     access_control_service: AccessControlService = Depends(get_access_control_service),
     capacity_controller: ConversionCapacityController = Depends(get_conversion_capacity_controller),
 ):
+    check_browser_owner(request, access_control_service, user_token, anonymous_fingerprint)
     anonymous_fingerprint = resolve_anonymous_fingerprint_with_cookie(
         access_control_service=access_control_service,
         anonymous_cookie_token=anonymous_cookie_token,
         legacy_fingerprint=anonymous_fingerprint,
     )
-    logger.info("conversion_upload_received accept=%s", accept or "")
     wants_sse = _is_sse_request(accept)
     capacity_lease = _acquire_conversion_capacity_or_raise(
         capacity_controller,

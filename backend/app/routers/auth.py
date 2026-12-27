@@ -38,6 +38,7 @@ from app.routers.access_control_common import (
     set_anonymous_identity_cookie,
     set_session_cookies,
 )
+from app.routers.conversion_session import browser_identity, identity_error
 from app.routers.password_login_security import enforce_login_limit
 from app.routers.password_reset import router as password_reset_router
 from app.routers.pro_security import (
@@ -101,6 +102,11 @@ def _session_auth_response(*, service: AccessControlService, session_bundle: Ses
     return response
 
 
+@router.get("/auth/session/conversion")
+def conversion_session(request: Request, service: AccessControlService = Depends(get_access_control_service)):
+    return browser_identity(request, service)
+
+
 @router.post("/auth/anonymous-session", response_model=AnonymousSessionResponse)
 def anonymous_session(
     payload: AnonymousSessionRequest,
@@ -108,6 +114,11 @@ def anonymous_session(
     anonymous_cookie_token: str | None = Cookie(default=None, alias=ANONYMOUS_IDENTITY_COOKIE_NAME),
     service: AccessControlService = Depends(get_access_control_service),
 ) -> JSONResponse:
+    if anonymous_cookie_token is not None and request.headers.get("X-Converter-Version"):
+        try:
+            service.decode_anonymous_identity_token(token=anonymous_cookie_token)
+        except InvalidUserTokenError:
+            raise identity_error("anonymous_invalid") from None
     return _anonymous_session_response(
         payload=payload,
         anonymous_cookie_token=anonymous_cookie_token,
