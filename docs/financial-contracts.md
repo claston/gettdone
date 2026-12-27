@@ -78,6 +78,12 @@ Com investimentos, a abertura de caixa calculada pelo fechamento e pelos movimen
 
 ## CF-05 Independência
 
+**Fidelidade e conciliação** — Verifique a cobertura contra o documento antes de comparar saldos. Cada lançamento precisa de data, direção, valor e vínculo inequívocos com a conta, o histórico e a referência, quando impressa. Uma coluna opcional vazia não desloca as demais. Confira a sequência física, inclusive áreas gráficas, transições de página e a retomada de movimentos depois de controles. Uma operação pendente ou uma posição não ganha efeito financeiro por conter um número de documento.
+
+Em qualquer família com controles comparáveis, subtraia de cada posição impressa a anterior e o fluxo assinado entre elas, em centavos exatos. Sem posição anterior, a primeira apenas ancora o intervalo seguinte. Recomece em cada controle impresso, inclusive após uma divergência. Diferenças que se anulam no total continuam exigindo revisão. Uma posição posterior não substitui uma abertura ou um fechamento explícito.
+
+Entregue os movimentos comprovados com revisão quando faltar evidência de conciliação. Só descreva a diferença como observada entre informações impressas quando os dois controles tiverem o mesmo escopo e todos os movimentos intermediários estiverem cobertos, com valores independentes dos saldos. Se a origem permanecer incerta, informe a limitação. Ambiguidade material sobre a operação, o sinal ou o pertencimento suspende a entrega. Veja [PF23](h3-finance.md#intervalos-entre-controles) e os [testes de células assinadas](../backend/tests/test_bb_native_cells.py).
+
 **Produto** — Não ajuste movimentos para forçar conciliação.
 
 **Limite** — Na reconciliação circular da OFX-47, os saldos que reconstroem um valor não fornecem confirmação independente. [`_maybe_reconcile_single_token_balance_noise`](../backend/app/application/pdf_parser.py) pode reinterpretar um valor sem sinal explícito como saldo e derivar o movimento pela diferença.

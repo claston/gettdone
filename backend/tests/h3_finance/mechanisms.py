@@ -12,6 +12,9 @@ class Route:
 
 
 MECHANISMS = {
+    "intervalos": Route("Divergência entre controles altera movimentos ou desaparece no total", "PF23",
+                        tuple(f"{kind}-grid-{i}" for kind in ("anchored", "unanchored", "offsetting") for i in range(2)),
+                        "backend/tests/test_bb_native_cells.py::test_signed_cells"),
     "componentes": Route("Perda de parcelas repetidas no grupo diário", "PF20",
                          ("components-pdf-0", "components-pdf-1"),
                          "backend/tests/test_statement_components.py::test_signed_components_repetitions_and_independent_partials"),

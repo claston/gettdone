@@ -66,11 +66,24 @@ def build_pdf_review_guidance(analysis):
                     "Os saldos inicial e final da conta não foram confirmados.",
                 }
     if mismatch:
+        partial = metric("partial_statement") or "partial_statement" in warnings
+        if (metric("printed_interval_discrepancies") and not dependent and not partial
+                and not metric("ocr_unresolved_rows") and metric("statement_row_coverage_rate") == 1
+                and metric("statement_rows_expected") == metric("statement_rows_parsed") > 0):
+            missing = " Não identificamos o saldo inicial." if metric("balance_bounds_unavailable") else ""
+            return {
+                "category": "financial_discrepancy",
+                "title": "Confira os saldos do extrato",
+                "message": "Na leitura original, preservamos os valores impressos. A variação entre saldos do PDF "
+                "difere da soma dos lançamentos impressos no intervalo." + missing
+                + " Compare os lançamentos e os saldos no PDF antes de baixar." + _suffix(located),
+            }
         return {
             "category": "financial_discrepancy",
             "title": "Divergência financeira encontrada",
-            "message": "Os lançamentos e os saldos ou totais de referência não conferem. "
-            "Confira a comparação no PDF antes de alterar valores ou concluir a revisão." + _suffix(located),
+            "message": "Os lançamentos e os saldos ou totais de referência não conferem. Não foi possível confirmar a causa. "
+            + ("A cobertura do período não foi confirmada. " if partial else "")
+            + "Confira a comparação no PDF antes de alterar valores ou concluir a revisão." + _suffix(located),
         }
     grouped = next((part for part in _get(analysis, "document_parts") or []
                     if _get(part, "calculated_closing_balance") is not None), None)
@@ -174,7 +187,9 @@ def build_pdf_review_guidance(analysis):
             details.append("Na leitura original, uma verificação entre saldos conferiu." if count == 1 else
                            f"Na leitura original, {count} verificações entre saldos conferiram.")
         elif metric("printed_balance_checks"):
-            details.append(f"Na leitura original, foram conferidos {metric('printed_balance_checks')} controles impressos.")
+            count = metric("printed_balance_checks")
+            details.append("Na leitura original, foi conferido um controle impresso." if count == 1 else
+                           f"Na leitura original, foram conferidos {count} controles impressos.")
     if dependent or inferred_opening:
         details.append("Os mesmos saldos usados no cálculo não confirmam o resultado de forma independente.")
     elif (metric("balance_consistency_checked") or metric("printed_balance_checks")) and "financial_validation_failed" not in warnings:

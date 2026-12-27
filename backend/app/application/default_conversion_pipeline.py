@@ -351,7 +351,7 @@ def _build_pdf_processing_metrics(
         **{key: parse_metrics[key] for key in (
             "printed_opening_balance", "printed_closing_balance", "printed_net_yield",
             "statement_period_start", "statement_period_end",
-            "first_failed_control_date", "first_failed_control_page",
+            "first_failed_control_date", "first_failed_control_page", "printed_interval_discrepancies",
         ) if key in parse_metrics},
         "balance_validation_status": str(parse_metrics.get("balance_validation_status", "not_evaluated")),
         "statement_rows_expected": int(parse_metrics.get("statement_rows_expected", 0)),

@@ -27,6 +27,7 @@ CATALOG = {
     "PF19": "Vínculo entre histórico, referência e valor",
     "PF20": "Cobertura da origem até a prévia",
     "PF21": "Conservação do escopo financeiro dos saldos",
+    "PF23": "Fidelidade dos movimentos e conferência independente dos intervalos",
     "PF22": "Saldos publicados na entrega e na regeneração",
 }
 
@@ -63,6 +64,14 @@ class ScopedDocument(Document):
 
 
 @dataclass(frozen=True)
+class IntervalDocument(ScopedDocument):
+    # None means the source of a discrepancy cannot be established.
+    checks: int = 0
+    differences: int | None = None
+    validated: bool = False
+
+
+@dataclass(frozen=True)
 class Published:
     summary: tuple[int | None, ...]
     amounts: tuple[int, ...]
@@ -87,6 +96,9 @@ class Observation:
     opening: int | None = None
     closing: int | None = None
     published: tuple[Published, ...] = ()
+    checks: int = 0
+    differences: int | None = None
+    validated: bool = False
 
 
 @dataclass(frozen=True)
@@ -155,6 +167,10 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
             good = signature(out.parsed) == actual == signature(want)
         elif code == "PF21":
             good = not out.blocked and (out.opening, out.closing) == (doc.bounds.opening, doc.bounds.closing)
+        elif code == "PF23":
+            good = (good and not out.blocked and signature(out.parsed) == actual == signature(want)
+                    and (out.checks, out.differences, out.validated) == (doc.checks, doc.differences, doc.validated)
+                    and (doc.validated or out.advice == "review_recommended"))
         elif code == "PF22":
             good = len(out.published) == 3 and all(matches_bounds(doc.bounds, p) for p in out.published)
         if not good:

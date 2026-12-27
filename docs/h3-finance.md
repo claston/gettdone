@@ -77,12 +77,19 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 20 | T, P, G com fatos comprovados | Fatos de origem presentes tanto na seleção quanto na prévia, mesmo se ambas perderem a mesma ocorrência | Cobertura documental e S2 |
 | 21 | G `cash`, `combined`, `conflicting` | Abertura e fechamento da prévia pertencem ao livro de movimentos. Ausência esperada exige ambos vazios | CF-03/04/05 |
 | 22 | Mesmos livros, entrega e regeneração | Conferir o resumo XLSX, a presença de LEDGERBAL, BALAMT e DTASOF nos arquivos gravados antes e depois da revisão | CF-07/10/11 |
+| 23 | Livro independente com posições comparáveis | Exigir a sequência completa, o número de intervalos conferidos e divergentes, a revisão e a decisão global esperadas | CF-01/02/03/05/06 |
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
 
 ### Histórico em células multilinha
 
 Em `backend`, execute `python -m tests.h3_finance quick --mechanism celulas`. Nos [livros de tabela nativa](../backend/tests/h3_finance/multiline_cells.py), `cells` desloca uma palavra em uma única coluna. `neighbors` combina fragmentos acima e abaixo, referências distintas no texto, valores iguais e campos vazios. PF04 compara cada variante com o controle em uma linha. PF09, PF19 e PF20 comparam o histórico de cada ocorrência com o livro anterior à renderização. PF13 sozinha não detecta texto perdido antes da seleção. A [verificação dos downloads](../backend/tests/test_itau_multiline_cells.py) distingue a grafia do MEMO da descrição normalizada em CSV e XLSX e cobre edição e restauração nos dois produtos.
+
+### Intervalos entre controles
+
+Execute `quick --mechanism intervalos`. Os [livros de controle](../backend/tests/h3_finance/intervals.py) cruzam abertura presente ou ausente, histórico repartido, documento sem lote e diferenças que se compensam. PF20 verifica as ocorrências e PF21 verifica os extremos. PF23 falha também se o leitor omitir uma comparação, validar globalmente uma divergência ou dispensar a revisão exigida.
+
+Para outra família, declare em `IntervalDocument` os fatos, os limites publicáveis e os resultados esperados antes de renderizar. Conte apenas intervalos entre controles independentes do mesmo escopo. Use zero para nenhuma diferença observada e `None` quando não houver evidência para atribuí-la. Confira a origem no teste da mensagem e o conteúdo de cada download separadamente. A propriedade não prova sozinha a cobertura de uma nova representação.
 
 ### Escopo e publicação de saldos
 

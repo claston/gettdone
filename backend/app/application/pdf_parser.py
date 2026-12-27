@@ -639,6 +639,18 @@ def _parse_pdf_transactions_strict(
             from app.application.parsers.pdf.native_horizontal_text import read_horizontal_native_pages
 
             prepared = read_horizontal_native_pages(raw_bytes, word_gap_ratio=.2)
+            from app.application.parsers.pdf.bb_native_cells import parse_native_signed
+
+            positioned = parse_native_signed(raw_bytes, prepared)
+            if positioned is not None:
+                statement, source, differences = positioned
+                lines = tuple(tuple(page.lines) for page in source.pages)
+                pages = tuple("\n".join(line.text for line in page) for page in lines)
+                result = _build_verified_statement_result(statement, pages)
+                return _with_parse_observability(replace(result, source_extraction=source, source_layout_lines=lines),
+                    extraction_provider="native_pdfium_text", native_coordinates_used=1,
+                    parser_selection_reason="signed_native_statement_cells", printed_interval_discrepancies=differences,
+                    native_text_detected=1, textract_attempted=0)
             if identify_verified_statement("\n".join(prepared)) in bb_layouts:
                 try:
                     parsed = _parse_pdf_transactions_from_page_texts(prepared, preserve_layout_spacing=True,
