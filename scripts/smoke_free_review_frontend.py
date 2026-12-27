@@ -13,7 +13,7 @@ from smoke_playwright_navigation import pick_free_port, wait_for_http_ready
 from smoke_passive_download import check_passive_download
 
 ROOT = Path(__file__).resolve().parents[1]
-GUIDANCE = "Revise os lançamentos e confira os dados com o documento original antes de baixar o arquivo."
+GUIDANCE = "Compare os dados com o PDF antes de baixar."
 
 
 def converted_review_cases():
@@ -48,6 +48,133 @@ def converted_review_cases():
     return empty, compound
 
 
+def check_selection_and_risks(page, analysis, runtime):
+    picker = page.get_by_role("button", name="Escolher PDF", exact=True)
+    expect(picker).to_be_visible()
+    expect(picker).to_have_accessible_description("Arraste o arquivo aqui PDF com texto: até 10 MB.")
+    pdf = {"name": "x" * 117 + ".pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF"}
+    with page.expect_file_chooser() as chooser:
+        picker.press("Space")
+    chooser.value.set_files(pdf)
+    expect(page.locator("#convert-btn")).to_be_focused()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#clear-file-btn").press("Enter")
+    expect(picker).to_be_focused()
+    runtime.update(direct_batch_enabled=True, batch_max_files=4)
+    page.reload()
+    expect(page.get_by_role("button", name="Escolher PDFs", exact=True)).to_be_visible()
+    expect(page.locator("#drop-hint")).to_have_text("Arraste até 4 PDFs aqui")
+    assert page.locator("#file-input").evaluate("input => input.multiple")
+    page.locator("#dropzone").evaluate("""zone => {
+        const transfer = new DataTransfer();
+        for (let i = 0; i < 5; i++) transfer.items.add(new File(['pdf'], i + '.pdf', {type: 'application/pdf'}));
+        zone.dispatchEvent(new DragEvent('drop', {dataTransfer: transfer}));
+    }""")
+    expect(page.locator("#convert-btn")).to_be_disabled()
+    expect(page.locator("#status-msg")).to_contain_text("4")
+    batch = [{**pdf, "name": f"{i}.pdf"} for i in range(5)]
+    page.locator("#file-input").set_input_files(batch)
+    expect(page.locator("#convert-btn")).to_be_disabled()
+    page.locator("#file-input").set_input_files(batch[:4])
+    expect(page.locator("#dropzone-file-meta")).to_contain_text("4 PDFs")
+    runtime.update(direct_batch_enabled=False, batch_max_files=1)
+    page.reload()
+    expect(picker).to_be_visible()
+
+    def convert():
+        page.locator("#file-input").set_input_files(pdf)
+        page.locator("#convert-btn").click()
+        expect(page.locator("#review-title")).to_be_focused()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+    metrics = analysis["pdf_processing_metrics"]
+    analysis["closing_balance"] = None
+    for count in (0, 1, 2):
+        metrics["ocr_unresolved_rows"] = count
+        convert()
+        if not count:
+            expect(page.locator("#download-risk")).to_be_hidden()
+            page.locator("#jump-download").click()
+            expect(page.locator("#download-title")).to_be_focused()
+            continue
+        expect(page.locator("#jump-download")).to_be_hidden()
+        expect(page.locator("#kpis")).to_contain_text("Uma linha ficou de fora" if count == 1 else "2 linhas ficaram de fora")
+        expect(page.locator("#kpis")).not_to_contain_text("valor é incerto")
+        expect(page.locator("#download-risk")).to_contain_text("totais podem estar incompletos")
+        expect(page.locator("#ofx-balance-notice")).to_contain_text("duplicidades")
+    analysis["review_guidance"] = {"category": "financial_discrepancy", "title": "O saldo final não confere",
+                                   "message": "Saldo impresso R$ 867,00. Calculado R$ 857,00. Diferença de R$ 10,00."}
+    convert()
+    expect(page.locator("#jump-download")).to_be_hidden()
+    expect(page.locator("#download-risk")).to_contain_text("O saldo final não confere")
+    expect(page.locator("#download-risk")).to_contain_text("totais podem estar incompletos")
+    expect(page.locator("#kpis")).to_contain_text(analysis["review_guidance"]["message"])
+    metrics.clear()
+    analysis["review_guidance"] = {"category": "information", "title": "Confira o documento",
+                                   "message": "Compare os lançamentos com o PDF."}
+    rows = analysis["preview_transactions"]
+    rows.append({**rows[0], "description": "Segundo lançamento"})
+    convert()
+    expect(page.locator(".row-warning-badge")).to_have_count(0)
+    rows[1]["warning_types"] = ["ocr_amount_confidence_unconfirmed"]
+    convert()
+    page.locator("#jump-warning").click()
+    expect(page.locator("#review-rows tr").nth(1)).to_be_focused()
+    expect(page.locator(".row-warning-badge")).to_have_count(1)
+    expect(page.locator("#review-rows tr").nth(1)).to_contain_text("Confira o valor")
+    expect(page.locator("#jump-download")).to_be_hidden()
+    analysis.pop("review_guidance")
+    rows[1]["warning_types"] = ["date_year_from_statement_period"]
+    convert()
+    expect(page.locator(".row-has-warning")).to_have_attribute("data-supported", "true")
+    expect(page.locator(".review-warning-card[data-review-category]")).to_have_attribute("data-review-category", "inference")
+    rows[1]["warning_types"].append("ocr_amount_confidence_unconfirmed")
+    convert()
+    expect(page.locator(".row-has-warning")).to_have_attribute("data-supported", "false")
+    expect(page.locator(".review-warning-card[data-review-category]")).to_have_attribute("data-review-category", "validation_incomplete")
+    rows[1]["warning_types"] = []
+    metrics["canonical_warning_types_list"] = ["unrecognized_review_reason"]
+    convert()
+    expect(page.locator("#jump-download")).to_be_hidden()
+    expect(page.locator("#kpis")).not_to_contain_text("unrecognized_review_reason")
+    metrics.clear()
+    accounts = [{"block_id": f"b{i}", "account_number": f"00{i}"} for i in (1, 2)]
+    analysis["document_parts"] = [{"statement_account": account} for account in accounts]
+    for row, account in zip(rows, accounts, strict=True):
+        row["statement_account"] = account
+    convert()
+    expect(page.locator("#jump-download")).to_be_hidden()
+    for i, account in enumerate(accounts):
+        expect(page.locator("#review-rows tr").nth(i)).to_contain_text("Conta " + account["account_number"])
+    del analysis["document_parts"]
+    analysis["financial_document"] = {
+        "document_type": "fiscal_summary", "events": [], "observations": [], "validations": [],
+        "notice": "Emissão fiscal não comprova recebimento.",
+        "export": {"available_formats": ["csv", "xlsx"], "requires_destination_account": False},
+    }
+    analysis["preview_transactions"] = []
+    convert()
+    expect(page.get_by_role("button", name="Baixar OFX", exact=True)).to_be_disabled()
+    expect(page.locator("#download-excel-btn")).to_be_enabled()
+    expect(page.locator("#ofx-reimport-notice")).to_be_hidden()
+    expect(page.locator("#jump-download")).to_be_hidden()
+    del analysis["financial_document"]
+    runtime["quota_error"] = True
+    page.locator("#file-input").set_input_files(pdf)
+    page.locator("#convert-btn").click()
+    signup = page.locator("#quota-lock-signup-link")
+    exit_link = page.locator(".quota-exit")
+    expect(signup).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(exit_link).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(signup).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(exit_link).to_be_focused()
+    expect(exit_link).to_have_attribute("href", "./index.html")
+    expect(page.locator("#convert-btn")).to_be_disabled()
+
+
 def main():
     empty, compound = converted_review_cases()
     from app.application.pdf_review_guidance import build_pdf_review_guidance
@@ -61,7 +188,7 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             check_passive_download(browser, base, ROOT)
-            for width in (390, 1440):
+            for width in (320, 390, 1366):
                 for filename in ("ofx-convert.html", "converter-pdf-para-ofx.html", "converter-pdf-para-excel.html"):
                     context = browser.new_context(viewport={"width": width, "height": 900})
                     page = context.new_page()
@@ -77,6 +204,8 @@ def main():
                         "pdf_processing_metrics": {"export_recommendation": "safe_to_export"},
                     }
 
+                    runtime = {"direct_batch_enabled": False, "batch_max_files": 1}
+
                     def route(request):
                         path = urlparse(request.request.url).path
                         if request.request.resource_type not in {"fetch", "xhr"} and request.request.url.startswith(base):
@@ -86,11 +215,14 @@ def main():
                                    "access-control-allow-headers": "content-type,x-csrf-token,x-ofx-pro-client",
                                    "access-control-allow-methods": "GET,POST,OPTIONS"}
                         status = 401 if path.endswith(("/auth/me", "/auth/session/refresh")) else 200
-                        body = {"quota_limit": 100, "quota_remaining": 99, "direct_batch_enabled": False, "batch_max_files": 1}
+                        body = {"quota_limit": 100, "quota_remaining": 99, **runtime}
                         if path.endswith("/banks"):
                             body = {"items": []}
                         if path.endswith("/api/conversions/upload"):
                             body = {**body, "analysis": analysis, "processing_id": analysis["analysis_id"]}
+                            if runtime.get("quota_error"):
+                                status = 429
+                                body = {"detail": {"code": "weekly_quota_exceeded", "identity_type": "anonymous"}}
                         if "/convert-edits/" in path:
                             patch = request.request.post_data_json["edits"][0]
                             analysis["preview_transactions"][0]["document_number"] = patch["document_number"]
@@ -138,7 +270,7 @@ def main():
                     expect(page.locator(".review-warning-list li")).to_have_count(2)
                     # Exercise restored results through the real initialization path too.
                     page.reload(wait_until="domcontentloaded")
-                    expect(page.locator("#review-section").get_by_text(GUIDANCE, exact=True)).to_be_visible()
+                    expect(page.locator("#review-section").get_by_text(GUIDANCE, exact=True)).to_be_hidden()
                     expect(page.locator(".review-warning-title")).to_have_text("Atenção na revisão")
                     expect(page.locator(".review-warning-list li")).to_have_count(2)
                     expect(page.locator(".review-warning-list")).to_contain_text("Confira os saldos no PDF")
@@ -154,10 +286,11 @@ def main():
                             if restored:
                                 page.reload(wait_until="domcontentloaded")
                             expect(page.locator(".review-warning-title")).to_have_text(expected_title)
-                            expect(page.locator("#review-section").get_by_text(GUIDANCE, exact=True)).to_be_visible()
+                            expect(page.locator("#review-section").get_by_text(GUIDANCE, exact=True)).to_be_hidden()
                             expect(page.locator("#kpis")).not_to_contain_text("Leitura parcial detectada")
                             if case is compound:
-                                expect(page.locator(".review-warning-list")).to_contain_text("Páginas 2: comprovantes")
+                                expect(page.locator(".review-warning-list")).to_contain_text("Página 2: comprovantes")
+                                expect(page.locator("#download-risk")).to_be_hidden()
                                 expect(page.locator(".review-warning-list")).to_contain_text("recomendação de revisão manual")
                     analysis = {
                         **compound, "analysis_id": "an_itau_terminal", "opening_balance": None, "closing_balance": None,
@@ -178,12 +311,15 @@ def main():
                         expect(notice).to_contain_text("sistemas contábeis")
                         expect(notice).to_contain_text("Excel ou CSV")
                         ofx = page.get_by_role("button", name="Baixar OFX", exact=True)
-                        expect(ofx).to_have_attribute("aria-describedby", "ofx-balance-notice")
+                        expect(ofx).to_have_attribute("aria-describedby", "download-risk-text ofx-balance-notice")
+                        expect(ofx).to_have_accessible_description(
+                            page.locator("#download-risk-text").inner_text() + " " +
+                            " ".join(notice.inner_text().split()))
                         expect(ofx).to_be_enabled()
                         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                         # Sample both rectangles in the same frame while the page scrolls to the result.
                         assert ofx.evaluate("""button => {
-                            const notice = document.getElementById(button.getAttribute('aria-describedby'));
+                            const notice = document.getElementById("ofx-balance-notice");
                             return notice.getBoundingClientRect().bottom <= button.getBoundingClientRect().top;
                         }""")
                     for category, metrics in (
@@ -210,9 +346,14 @@ def main():
                             if restored:
                                 page.reload(wait_until="domcontentloaded")
                             expect(page.locator(".review-warning-title")).to_have_text(analysis["review_guidance"]["title"])
-                            expect(page.locator(".review-warning-card")).to_have_attribute("data-review-category", category)
+                            expect(page.locator(".review-warning-card[data-review-category]")).to_have_attribute("data-review-category", category)
                             expect(page.locator("#ofx-balance-notice")).to_be_hidden()
                             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Horizontal overflow"
+                    if width == 320 and filename == "converter-pdf-para-ofx.html":
+                        page.locator("#clear-file-btn").click()
+                        analysis.pop("review_guidance")
+                        analysis["pdf_processing_metrics"] = {}
+                        check_selection_and_risks(page, analysis, runtime)
                     assert not errors, errors
                     context.close()
             browser.close()

@@ -110,7 +110,7 @@ def check_passive_download(browser, base, root):
                 branch.fill("3434")
                 branch.blur()
                 ofx.click()
-                expect(page.locator("#status-msg")).to_contain_text("diverge da conta")
+                expect(page.locator("#download-status")).to_contain_text("diverge da conta")
                 assert json.loads(metadata.read_text(encoding="utf-8")) == initial
                 assert len(writes) == 1 and "opening_balance" not in writes[0] and "closing_balance" not in writes[0]
                 branch.fill("0001")

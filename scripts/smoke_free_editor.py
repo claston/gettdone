@@ -100,14 +100,14 @@ def check_review_session(browser, base):
         expect(table).to_contain_text("Pix conferido")
         before = control["refreshes"]
         download.click()
-        expect(page.locator("#status-msg")).to_contain_text("Entre novamente na mesma conta")
+        expect(page.locator("#download-status")).to_contain_text("Entre novamente na mesma conta")
         assert control["refreshes"] == before + 1 and control["exports"] == 1
         expect(table).to_contain_text("Pix conferido")
 
         control.update(access=True, can_export=False)
         before = control["refreshes"]
         download.click()
-        expect(page.locator("#status-msg")).to_contain_text("Access denied for this analysis.")
+        expect(page.locator("#download-status")).to_contain_text("não tem acesso ao arquivo")
         assert control["refreshes"] == before and control["exports"] == control["uploads"] == 1
     finally:
         context.close()

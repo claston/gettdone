@@ -4,6 +4,8 @@
   const session = window.OfxSession;
   const input = document.getElementById("file-input");
   const dropzone = document.getElementById("dropzone");
+  const chooseFileBtn = document.getElementById("choose-file-btn");
+  const emptyHint = document.getElementById("drop-hint");
   const dropzoneEmpty = document.getElementById("dropzone-empty");
   const dropzoneLoaded = document.getElementById("dropzone-loaded");
   const dropzoneFileMeta = document.getElementById("dropzone-file-meta");
@@ -34,14 +36,24 @@
 
   const reviewSection = document.getElementById("review-section");
   const downloadSection = document.getElementById("download-section");
+  const jumpWarning = document.getElementById("jump-warning");
+  const jumpDownload = document.getElementById("jump-download");
+  const downloadRisk = document.getElementById("download-risk");
+  const riskText = downloadRisk.querySelector("strong");
+  riskText.id = "download-risk-text";
+  const downloadStatus = document.createElement("p");
+  downloadStatus.className = "status";
+  downloadStatus.setAttribute("role", "status");
+  downloadStatus.id = "download-status";
+  downloadSection.querySelector(".download-actions").after(downloadStatus);
   const feedbackPanel = document.createElement("fieldset");
   feedbackPanel.id = "conversion-feedback";
   feedbackPanel.className = "conversion-feedback hidden";
   const feedbackQuestion = document.createElement("legend");
-  feedbackQuestion.textContent = "Na sua avaliação, a conversão foi realizada com sucesso?";
+  feedbackQuestion.textContent = "A conversão deu certo para você?";
   feedbackPanel.appendChild(feedbackQuestion);
   const feedbackHint = document.createElement("p");
-  feedbackHint.textContent = "Sua resposta é opcional e nos ajuda a melhorar. Você pode baixar o arquivo a qualquer momento.";
+  feedbackHint.textContent = "Responder é opcional.";
   feedbackPanel.appendChild(feedbackHint);
   const feedbackActions = document.createElement("div");
   feedbackActions.className = "feedback-actions";
@@ -128,7 +140,7 @@
   const balanceMessage = document.createElement("p");
   balanceMessage.className = "review-warning-card";
   balanceMessage.setAttribute("role", "note");
-  balanceMessage.textContent = "Não foi possível confirmar o saldo final. Alguns sistemas contábeis podem não aceitar o arquivo OFX sem essa informação. Confira o extrato original ou use Excel ou CSV.";
+  balanceMessage.textContent = "Saldo final não confirmado. Alguns sistemas contábeis podem recusar o OFX sem esse saldo. Confira o extrato ou use Excel ou CSV.";
   ofxBalanceNotice.appendChild(balanceMessage);
   const outputFormat = hasDualDownloadButtons
     ? "ofx"
@@ -141,7 +153,8 @@
   const ofxReimportNotice = document.createElement("p");
   ofxReimportNotice.id = "ofx-reimport-notice";
   ofxReimportNotice.setAttribute("role", "note");
-  ofxReimportNotice.textContent = "Já importou este período? Atualizamos a identificação dos lançamentos no OFX. Importar o mesmo período novamente pode gerar duplicidades no seu sistema contábil. Confira a conta e as datas antes de importar.";
+  ofxReimportNotice.textContent = "Já importou este período? A identificação dos lançamentos no OFX mudou. Importar de novo pode gerar duplicidades. Confira a conta e as datas.";
+  defaultDownloadBtn.classList.add("preferred-format");
   const requireAuthAccess = String(document.body.getAttribute("data-require-auth") || "").trim().toLowerCase() === "true";
   const PUBLIC_CONVERT_PATH = "./convert.html";
   const INTERNAL_LOGIN_URL = "./login.html?next=%2Fofx-convert.html&force_auth=1";
@@ -217,9 +230,8 @@
     const parsedRemaining = Number(remaining);
     const parsedLimit = Number(limit);
     const hasNumbers = Number.isFinite(parsedRemaining) && Number.isFinite(parsedLimit);
-    const quotaLabel = isPagesQuotaMode(state.quotaMode) ? "páginas" : "conversões";
     if (quotaRemainingNode) {
-      quotaRemainingNode.textContent = hasNumbers ? `${parsedRemaining} / ${parsedLimit} (${quotaLabel})` : "-";
+      quotaRemainingNode.textContent = hasNumbers ? `${parsedRemaining} / ${parsedLimit}` : "-";
     }
     updateQuotaRemainingLabel();
   }
@@ -270,11 +282,13 @@
     ofxBalanceNotice.remove();
     if (showBalance && showReimport) ofxBalanceNotice.appendChild(ofxReimportNotice);
     const notice = showBalance ? ofxBalanceNotice : showReimport ? ofxReimportNotice : null;
-    if (notice) {
-      downloadSection.querySelector(".download-row").before(notice);
-      ofxButton.setAttribute("aria-describedby", notice.id);
-    } else {
-      ofxButton.removeAttribute("aria-describedby");
+    if (notice) downloadSection.querySelector(".download-row").before(notice);
+    for (const button of downloadSection.querySelectorAll(".download-actions button")) {
+      const ids = [];
+      if (!downloadRisk.hidden) ids.push(riskText.id);
+      if (button === ofxButton && notice) ids.push(notice.id);
+      if (ids.length) button.setAttribute("aria-describedby", ids.join(" "));
+      else button.removeAttribute("aria-describedby");
     }
   }
 
@@ -326,12 +340,9 @@
         batchMaxFiles,
       };
       input.multiple = multiFileEnabled;
-      const emptyHint = dropzoneEmpty ? dropzoneEmpty.querySelector("strong") : null;
-      if (emptyHint) {
-        emptyHint.textContent = multiFileEnabled
-          ? `Arraste até ${state.conversionRuntime.batchMaxFiles} PDFs aqui`
-          : "Arraste o arquivo aqui";
-      }
+      emptyHint.textContent = multiFileEnabled
+        ? `Arraste até ${batchMaxFiles} PDFs aqui`
+        : "Arraste o arquivo aqui";
       setSelectedFileLabel();
     } catch (_error) {
       state.conversionRuntime = { directBatchEnabled: false, batchMaxFiles: 1 };
@@ -425,6 +436,24 @@
     }
   }
 
+  const quotaExit = quotaLockOverlay.querySelector(".quota-exit");
+  quotaLockOverlay.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    if (event.shiftKey && event.target === quotaLockSignupLink) {
+      event.preventDefault();
+      quotaExit.focus();
+    } else if (!event.shiftKey && event.target === quotaExit) {
+      event.preventDefault();
+      quotaLockSignupLink.focus();
+    }
+  });
+
+  // Escape offers a way out without changing the quota lock.
+  quotaLockOverlay.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    quotaExit.focus();
+  });
+
   function openQuotaLockOverlay(variant) {
     state.quotaLockVariant = variant || null;
     if (quotaLockOverlay) {
@@ -435,6 +464,8 @@
       }
       quotaLockOverlay.classList.remove("hidden");
       quotaLockOverlay.classList.add("is-open");
+      if (!quotaLockOverlay.open) quotaLockOverlay.showModal();
+      quotaLockSignupLink.focus();
     }
     document.body.classList.add("quota-locked");
     convertBtn.disabled = true;
@@ -697,16 +728,20 @@
     if (!quotaLockOverlay) {
       return;
     }
+    const wasOpen = quotaLockOverlay.open;
+    quotaLockOverlay.close();
     quotaLockOverlay.classList.remove("is-open");
     quotaLockOverlay.classList.add("hidden");
     delete quotaLockOverlay.dataset.variant;
     document.body.classList.remove("quota-locked");
     state.quotaLockVariant = null;
     setSelectedFileLabel();
+    if (wasOpen) chooseFileBtn.focus();
   }
 
   function forceUnlockUi() {
     if (quotaLockOverlay) {
+      quotaLockOverlay.close();
       quotaLockOverlay.classList.remove("is-open");
       quotaLockOverlay.classList.add("hidden");
       delete quotaLockOverlay.dataset.variant;
@@ -724,6 +759,7 @@
       (quotaLockOverlay && quotaLockOverlay.dataset ? quotaLockOverlay.dataset.variant : "") ||
       "";
     const sessionState = await getSessionValidationState();
+    if (quotaLockVariant === QUOTA_LOCK_VARIANT_ANONYMOUS && sessionState !== "valid") return;
     if (sessionState === "missing") {
       hideQuotaLockOverlay();
       clearUserSession();
@@ -731,27 +767,25 @@
       setStatus("Sua sessão expirou. Faça login novamente para continuar.", "error");
       return;
     }
-    if (quotaLockVariant !== QUOTA_LOCK_VARIANT_ANONYMOUS) {
-      return;
-    }
-    if (sessionState === "valid" || sessionState === "unknown") {
+    if (quotaLockVariant === QUOTA_LOCK_VARIANT_ANONYMOUS && sessionState === "valid") {
       hideQuotaLockOverlay();
       syncHeroAuthLinks();
-      setStatus("Conta detectada. Você já pode converter.", "success");
+      setStatus("Conta identificada. Confira o arquivo selecionado.", "success");
     }
   }
 
-  function setStatus(message, kind) {
-    if (rowEditor.open) {
+  function setStatus(message, kind, area) {
+    const destination = area === "download" ? downloadStatus : statusMsg;
+    if (rowEditor.open && destination === statusMsg) {
       const editorStatus = rowEditor.querySelector(".transaction-editor-status");
       editorStatus.textContent = message;
       editorStatus.hidden = !message;
       editorStatus.classList.toggle("is-error", kind === "error");
     }
-    statusMsg.textContent = message || "";
-    statusMsg.classList.remove("error", "success");
+    destination.textContent = message || "";
+    destination.classList.remove("error", "success");
     if (kind) {
-      statusMsg.classList.add(kind);
+      destination.classList.add(kind);
     }
   }
 
@@ -766,24 +800,17 @@
   function buildPagesLimitStatusHtml(detail) {
     const context =
       detail && typeof detail === "object" ? String(detail.ocr_context || "").trim().toLowerCase() : "";
-    if (context === "scanned_pdf") {
-      return (
-        "Identificamos que este arquivo parece ser um documento escaneado. " +
-        "Ele é um pouco grande para esse tipo de processamento. " +
-        'Você pode dividir o PDF em arquivos menores e tentar novamente, ou <a href="./contato.html">enviar o arquivo para analisarmos</a>.'
-      );
-    }
-    if (context === "unidentified_model_fallback") {
-      return (
-        "Não identificamos automaticamente o modelo deste extrato. " +
-        "Tentamos ler o arquivo como um documento escaneado, mas ele é um pouco grande para esse tipo de processamento. " +
-        'Você pode <a href="./contato.html">enviar o arquivo para analisarmos o modelo</a> ou dividir o PDF em arquivos menores e tentar novamente.'
-      );
-    }
-    return (
-      "Identificamos que o arquivo é um pouco grande para este processamento. " +
-      'Você pode <a href="./contato.html">enviar o arquivo para analisarmos</a> ou dividir o PDF em arquivos menores e tentar novamente.'
-    );
+    const reason = context === "scanned_pdf"
+      ? "O PDF parece escaneado e excede o limite de páginas para essa leitura."
+      : context === "unidentified_model_fallback"
+        ? "Não identificamos o modelo do extrato. O PDF excede o limite de páginas para a leitura alternativa."
+        : "O PDF excede o limite de páginas para essa leitura.";
+    const limit = detail?.max_pages_per_file;
+    const split = Number.isSafeInteger(limit) && limit > 0
+      ? `Divida o PDF em partes de até ${limit === 1 ? "1 página" : `${limit} páginas`}`
+      : "Divida o PDF em arquivos menores";
+    return `<strong>${reason}</strong> ${split} ou escolha outro arquivo.
+      <a href="./contato.html">Falar com o suporte</a> (anexo de até 2 MB).`;
   }
 
   function updateProgressBarUI(percent) {
@@ -906,9 +933,11 @@
         topAuthPrimaryLink.replaceChildren(avatar, label, caret);
         topAuthPrimaryLink.classList.add("top-account-trigger");
       } else {
-        topAuthPrimaryLink.textContent = "Converter agora";
+        topAuthPrimaryLink.textContent = "Conversor";
         topAuthPrimaryLink.classList.remove("top-account-trigger");
       }
+      const container = hasSession ? document.querySelector(".top-actions") : topLinks;
+      if (topAuthPrimaryLink.parentElement !== container) container.appendChild(topAuthPrimaryLink);
       topAuthPrimaryLink.setAttribute("href", hasSession ? "./client-area.html" : PUBLIC_CONVERT_PATH);
     }
   }
@@ -1067,12 +1096,15 @@
   function syncConvertButton() {
     const retrySeconds = getCapacityRetrySeconds();
     const hasFile = Boolean(input.files && input.files.length > 0);
+    chooseFileBtn.disabled = state.isLoading;
+    clearFileBtn.disabled = state.isLoading;
+    convertBtn.hidden = !hasFile;
     convertBtn.disabled = isQuotaLocked() || state.isLoading || retrySeconds > 0 || !hasFile;
     convertBtn.textContent = state.isLoading
       ? "Convertendo..."
       : retrySeconds > 0
         ? `Tentar novamente em ${retrySeconds}s`
-        : "Converter";
+        : hasDualDownloadButtons ? "Converter" : outputFormat === "excel" ? "Converter para Excel" : "Converter para OFX";
   }
 
   function startCapacityRetryCooldown(retryAfterSeconds) {
@@ -1099,7 +1131,7 @@
       state.capacityRetryUntil = 0;
       state.capacityRetryTimer = null;
       syncConvertButton();
-      setStatus('Já há capacidade disponível. Clique em "Converter" para tentar novamente.', null);
+      setStatus('Você já pode tentar converter novamente.', null);
     }
 
     updateCapacityRetryCountdown();
@@ -1110,6 +1142,7 @@
     syncConvertButton();
     if (!isLoading) {
       resetProgressBar();
+      if (statusMsg.classList.contains("error") && !isQuotaLocked()) statusMsg.focus();
     }
   }
 
@@ -1119,6 +1152,9 @@
     const filesCount = files.length;
     const restoredMeta = state.restoredFileMeta;
     const hasRestoredMeta = !file && restoredMeta && restoredMeta.name;
+    const multiple = input.multiple;
+    chooseFileBtn.textContent = (file || hasRestoredMeta ? "Trocar PDF" : "Escolher PDF") + (multiple ? "s" : "");
+    clearFileBtn.textContent = filesCount > 1 ? "Remover arquivos" : "Remover arquivo";
     selectedFile.textContent = filesCount > 1
       ? `${filesCount} arquivos selecionados`
       : file
@@ -1152,7 +1188,7 @@
 
   function resetConversionSession(options) {
     const silent = Boolean(options && options.silent);
-    input.value = "";
+    if (!options?.keepSelection) input.value = "";
     if (state.rowHighlightTimer) {
       window.clearTimeout(state.rowHighlightTimer);
       state.rowHighlightTimer = null;
@@ -1209,6 +1245,7 @@
 
   function clearSelectedFile() {
     resetConversionSession({ silent: false });
+    chooseFileBtn.focus();
   }
 
   function resolveConvertedPages(analysis) {
@@ -1483,11 +1520,10 @@
     const ofxMetaRow = isOfxFlow
       ? `
       <div class="ofx-meta-row">
-        <p class="kpi-hint">Banco, Agência e Conta</p>
         <div class="ofx-meta-fields">
-          <select id="bank-code-select" class="kpi-edit-input">${bankOptionsMarkup}</select>
-          <input id="bank-branch-input" class="kpi-edit-input" type="text" inputmode="numeric" placeholder="Agência (ex: 1234-5)" value="${bankBranchValue}" />
-          <input id="account-number-input" class="kpi-edit-input" type="text" inputmode="numeric" placeholder="Conta (ex: 123456-7)" value="${accountNumberValue}" />
+          <label>Banco<select id="bank-code-select" class="kpi-edit-input">${bankOptionsMarkup}</select></label>
+          <label>Agência<input id="bank-branch-input" class="kpi-edit-input" type="text" inputmode="numeric" placeholder="Agência (ex: 1234-5)" value="${bankBranchValue}" /></label>
+          <label>Conta<input id="account-number-input" class="kpi-edit-input" type="text" inputmode="numeric" placeholder="Conta (ex: 123456-7)" value="${accountNumberValue}" /></label>
         </div>
       </div>
       `
@@ -1516,7 +1552,7 @@
         <p class="kpi-label">Saldo anterior</p>
         ${
           isOfxFlow
-            ? `<p class="kpi-value-editable"><input id="opening-balance-input" class="kpi-edit-input" type="text" inputmode="decimal" placeholder="Não informado" value="${openingBalanceValue}"${balancesUnavailable ? " disabled" : ""} /></p>`
+            ? `<p class="kpi-value-editable"><input id="opening-balance-input" aria-label="Saldo anterior" class="kpi-edit-input" type="text" inputmode="decimal" placeholder="Não informado" value="${openingBalanceValue}"${balancesUnavailable ? " disabled" : ""} /></p>`
             : `<p class="kpi-value">${balancesUnavailable || openingBalance === null ? "Não informado" : formatCurrency(openingBalance)}</p>`
         }
       </article>
@@ -1524,7 +1560,7 @@
         <p class="kpi-label">Saldo final</p>
         ${
           isOfxFlow
-            ? `<p class="kpi-value-editable"><input id="closing-balance-input" class="kpi-edit-input" type="text" inputmode="decimal" placeholder="Não informado" value="${closingBalanceValue}"${balancesUnavailable ? " disabled" : ""} /></p>`
+            ? `<p class="kpi-value-editable"><input id="closing-balance-input" aria-label="Saldo final" class="kpi-edit-input" type="text" inputmode="decimal" placeholder="Não informado" value="${closingBalanceValue}"${balancesUnavailable ? " disabled" : ""} /></p>`
             : `<p class="kpi-value">${balancesUnavailable || closingBalance === null ? "Não informado" : formatCurrency(closingBalance)}</p>`
         }
       </article>
@@ -1598,7 +1634,7 @@
       <section class="review-warning-card" role="status">
         <h3>${escapeAttr(labels[report.document_type] || "Relatório financeiro")}</h3>
         <p>${escapeAttr(report.notice)}</p>
-        ${failed ? `<p>${failed} validação(ões) com diferença. Confira os detalhes no Excel.</p>` : ""}
+        ${failed ? `<p>${failed === 1 ? "Uma verificação apontou diferença" : `${failed} verificações apontaram diferenças`}. Confira os detalhes no Excel.</p>` : ""}
         <p>Os campos de origem são preservados. Confira datas, valores e situações no Excel.</p>
       </section>${fields}
       <article class="kpi"><p class="kpi-label">${hasPositionCount ? "Posições de CDB" : summaryOnly ? "Campos do resumo" : "Eventos listados"}</p><p class="kpi-value">${hasPositionCount ? positionCount : summaryOnly ? observations.length : report.events.length}</p></article>
@@ -1642,24 +1678,68 @@
       Number(analysis.pdf_processing_metrics.statement_no_activity) === 1);
   }
 
+  // A missing date, an unpaired amount or an unreadable column can all contribute.
+  // This count does not identify the cause or the number of missing movements.
+  function unresolvedRowCount(analysis) {
+    const raw = analysis?.pdf_processing_metrics?.ocr_unresolved_rows;
+    const count = typeof raw === "number" || typeof raw === "string" ? Number(raw) : 0;
+    return Number.isSafeInteger(count) && count > 0 ? count : 0;
+  }
+
+  function supportedInference(code) {
+    return [
+      "date_year_from_statement_period", "ocr_date_year_completed", "ocr_duplicate_sign_normalized",
+      "ocr_numeric_separator_normalized", "ocr_direction_normalized", "ocr_trailing_mark_confirmed",
+      "ocr_sign_stroke_overlap_confirmed", "ocr_amount_recovered_from_summary",
+    ].includes(code);
+  }
+
+  function reviewCodes(analysis) {
+    const codes = analysis.pdf_processing_metrics?.canonical_warning_types_list;
+    const rows = Array.isArray(analysis.preview_transactions) ? analysis.preview_transactions : [];
+    return [...new Set([
+      ...(Array.isArray(codes) ? codes : []),
+      ...rows.filter((row) => row && !row.is_deleted).flatMap((row) => Array.isArray(row.warning_types) ? row.warning_types : []),
+    ])];
+  }
+
   function buildReviewWarningsMarkup(analysis) {
-    const warnings = collectReviewWarnings(analysis);
+    const codes = reviewCodes(analysis);
+    const guidance = getReviewGuidance(analysis);
+    const { warnings, inferenceOnly } = collectReviewWarnings(analysis, codes, guidance);
     if (!warnings.length && isNoActivityStatement(analysis) && state.previewRows.length === 0) {
-      return `<section class="review-warning-card" role="status" aria-live="polite">
+      return `<section class="review-warning-card" data-review-category="information" role="status">
         <h3 class="review-warning-title">Extrato sem movimentação no período.</h3>
-        <p>A conversão foi concluída. Você pode baixar o OFX sem lançamentos.</p>
+        <p>O OFX não terá lançamentos.</p>
       </section>`;
     }
     if (!warnings.length) {
       return "";
     }
     const items = warnings.map((item) => `<li>${escapeAttr(item)}</li>`).join("");
-    const guidance = getReviewGuidance(analysis);
-    const specific = guidance && (guidance.category === "financial_discrepancy" ||
-      (warnings.length === 1 && warnings[0] === guidance.message));
+    const specific = guidance && warnings.length === 1 && warnings[0] === guidance.message;
+    const partial = !isPayablesReport(analysis) && unresolvedRowCount(analysis) > 0;
+    const metrics = analysis.pdf_processing_metrics || {};
+    const mismatch = Number(metrics.balance_consistency_failed) > 0 || Number(analysis.statement_balance_check?.difference) ||
+      codes.some((code) => ["balance_consistency_failed", "printed_summary_balance_mismatch",
+        "printed_totals_differ_from_extracted_movements"].includes(code));
+    let category = "validation_incomplete";
+    let title = "Atenção na revisão";
+    if (guidance?.category === "financial_discrepancy" || mismatch) {
+      category = "financial_discrepancy";
+      title = guidance?.category === category ? guidance.title : "Divergência financeira encontrada";
+    } else if (partial) {
+      title = "Resultado parcial";
+    } else if (specific) {
+      category = guidance.category;
+      title = guidance.title;
+    } else if (inferenceOnly) {
+      category = "inference";
+      title = "Dados completados na leitura";
+    }
     return `
-      <section class="review-warning-card" data-review-category="${specific ? guidance.category : "validation_incomplete"}" role="status" aria-live="polite">
-        <h3 class="review-warning-title">${escapeAttr(specific ? guidance.title : "Atenção na revisão")}</h3>
+      <section class="review-warning-card" data-review-category="${category}" role="status" aria-live="polite">
+        <h3 class="review-warning-title">${escapeAttr(title)}</h3>
         <ul class="review-warning-list">${items}</ul>
       </section>
     `;
@@ -1668,10 +1748,10 @@
   function getReviewGuidance(analysis) {
     const guidance = analysis && analysis.review_guidance;
     if (!guidance || !["information", "validation_incomplete", "financial_discrepancy"].includes(guidance.category) ||
-        typeof guidance.title !== "string" || typeof guidance.message !== "string") return null;
+        typeof guidance.title !== "string" || !guidance.title.trim() ||
+        typeof guidance.message !== "string" || !guidance.message.trim()) return null;
     const metrics = analysis.pdf_processing_metrics || {};
-    const warnings = [...(metrics.canonical_warning_types_list || []),
-      ...(analysis.preview_transactions || []).filter((row) => !row.is_deleted).flatMap((row) => row.warning_types || [])];
+    const warnings = reviewCodes(analysis);
     if (guidance.category !== "financial_discrepancy" &&
         (Number(metrics.balance_consistency_failed) > 0 || analysis.statement_balance_check ||
          warnings.some((code) => ["balance_consistency_failed", "printed_summary_balance_mismatch"].includes(code)))) return null;
@@ -1682,19 +1762,13 @@
     return guidance;
   }
 
-  function collectReviewWarnings(analysis) {
+  function collectReviewWarnings(analysis, warningTypes, guidance) {
     const list = [];
     const metrics = analysis && typeof analysis.pdf_processing_metrics === "object" && analysis.pdf_processing_metrics
       ? analysis.pdf_processing_metrics : {};
     const insights = analysis && Array.isArray(analysis.insights) ? analysis.insights : [];
-    const rows = analysis && Array.isArray(analysis.preview_transactions) ? analysis.preview_transactions : [];
-    const warningTypes = [...new Set([
-      ...(Array.isArray(metrics.canonical_warning_types_list) ? metrics.canonical_warning_types_list : []),
-      ...rows.filter((row) => row && !row.is_deleted).flatMap((row) => Array.isArray(row.warning_types) ? row.warning_types : []),
-    ])];
-    const manualReview = warningTypes.includes("manual_review_recommended") || rows.some((row) =>
-      row && !row.is_deleted && Array.isArray(row.warning_types) && row.warning_types.includes("manual_review_recommended"));
-    const reviewRecommended = Boolean(getReviewGuidance(analysis)) || String(metrics.export_recommendation || "").trim().toLowerCase() === "review_recommended" || manualReview ||
+    const reviewRecommended = String(metrics.export_recommendation || "").trim().toLowerCase() === "review_recommended" ||
+      warningTypes.includes("manual_review_recommended") ||
       insights.some((insight) => insight && insight.type === "pdf_export_review_recommended");
     if (isPayablesReport(analysis)) {
       list.push("Documento identificado: relatório de contas a pagar. Este documento não é um extrato bancário.");
@@ -1702,7 +1776,7 @@
       if (analysis.pdf_processing_metrics && analysis.pdf_processing_metrics.export_recommendation_reason === "accounts_payable_filtered_report") {
         list.push("Os itens listados conferem com o subtotal de pagos, mas diferem do total geral impresso. Foram mantidos apenas os itens presentes no documento.");
       }
-      return list;
+      return { warnings: list };
     }
     const parts = analysis && Array.isArray(analysis.document_parts) ? analysis.document_parts : [];
     const documentNotices = [];
@@ -1713,7 +1787,8 @@
         continue;
       }
       const label = documentLabels[part.document_type] || "outros documentos";
-      documentNotices.push(`Páginas ${part.pages.join(", ")}: ${label}, separados dos lançamentos do extrato.${part.requires_review ? " Confira essas páginas no PDF original." : ""}`);
+      const pageLabel = part.pages.length === 1 ? "Página" : "Páginas";
+      documentNotices.push(`${pageLabel} ${part.pages.join(", ")}: ${label} ficam fora dos lançamentos do extrato.${part.requires_review ? " Confira o PDF original." : ""}`);
       if (part.requires_review) documentRequiresReview = true;
     }
     const txCount = Number((analysis && analysis.transactions_total) || 0);
@@ -1721,14 +1796,14 @@
     const parser = String(metrics.selected_parser || "").trim().toLowerCase();
     const layout = String((analysis && analysis.layout_inference_name) || "").trim().toLowerCase();
     const balanceFailed = Number(metrics.balance_consistency_failed || 0);
-    const unresolvedRows = Number(metrics.ocr_unresolved_rows || 0);
-    if (warningTypes.includes("partial_statement")) {
+    const unresolvedRows = unresolvedRowCount(analysis);
+    if (warningTypes.includes("partial_statement") || Number(metrics.partial_statement) > 0) {
       list.push(mapWarningTypeExplanation("partial_statement"));
     }
     if (warningTypes.includes("financial_validation_failed")) {
       list.push(mapWarningTypeExplanation("financial_validation_failed"));
     }
-    if (warningTypes.includes("document_period_unavailable")) {
+    if (warningTypes.includes("document_period_unavailable") || Number(metrics.document_period_unavailable) > 0) {
       list.push(mapWarningTypeExplanation("document_period_unavailable"));
     }
     if (warningTypes.includes("statement_blocks_not_contiguous")) {
@@ -1738,23 +1813,30 @@
       list.push("Os saldos impressos incluem conta corrente e Rende Fácil. Eles não foram usados para conferir apenas a conta corrente. Não há saldo inicial ou final mensal confirmado.");
     }
     if (warningTypes.includes("printed_summary_balance_mismatch")) {
-      list.push("O saldo inicial mais as entradas menos as saídas difere do saldo final impresso. Os valores do documento foram preservados, sem ajustes para forçar o fechamento.");
+      list.push(guidance?.category === "financial_discrepancy"
+        ? "Os valores do documento foram preservados, sem ajustes para forçar o fechamento."
+        : "O saldo calculado difere do saldo final impresso. Os valores foram preservados. Confira os lançamentos no PDF.");
     }
     if (unresolvedRows > 0) {
-      list.push(`${unresolvedRows} linha(s) com valores ambíguos ficaram fora da conversão. Compare o resultado com o PDF original antes de exportar.`);
+      const exclusion = unresolvedRows === 1 ? "Uma linha ficou de fora da leitura."
+        : `${unresolvedRows} linhas ficaram de fora da leitura.`;
+      list.unshift(`${exclusion} Os totais podem estar incompletos. Confira o PDF antes de baixar.`);
     }
     if (Number(metrics.opening_balance_ambiguous || 0) > 0) {
       list.push(metrics.opening_balance_ambiguity_reason === "conflicting_printed_balances"
         ? "O extrato apresenta saldos iniciais diferentes. Confira qual saldo corresponde ao período antes de exportar."
         : "O saldo inicial pode incluir aplicações e não foi usado como saldo da conta corrente. Confira e informe o saldo correto antes de exportar.");
     }
+    const inferences = [];
     for (const warning of ["date_year_from_statement_period", "native_amount_recovered_from_balances",
       "ocr_control_confidence_unconfirmed", "ocr_controls_unavailable", "ocr_structure_review_required",
       "ocr_date_confidence_unconfirmed", "ocr_amount_confidence_unconfirmed",
+      "ocr_date_year_completed", "ocr_numeric_separator_normalized", "ocr_direction_normalized", "ocr_amount_recovered_from_summary",
       "scheduled_transactions_excluded", "pending_deposits_excluded", "ocr_duplicate_sign_normalized",
       "amount_sign_from_printed_balances", "amount_sign_from_explicit_payment_label", "ocr_sign_stroke_overlap_confirmed", "ocr_trailing_mark_confirmed",
       "printed_totals_differ_from_extracted_movements"]) {
-      if (warningTypes.includes(warning)) list.push(mapWarningTypeExplanation(warning));
+      if (!warningTypes.includes(warning)) continue;
+      (supportedInference(warning) ? inferences : list).push(mapWarningTypeExplanation(warning));
     }
 
     if (
@@ -1764,22 +1846,34 @@
       (layout === "generic_statement_ptbr" || parser === "grouped")
     ) {
       list.push(
-        `Leitura parcial detectada: ${txCount} transações em ${pageCount} páginas. Revise com atenção antes de exportar.`
+        `Encontramos ${txCount === 1 ? "1 transação" : `${txCount} transações`} em ${pageCount} páginas. Confira se falta algum lançamento no PDF.`
       );
     }
     if (balanceFailed > 0) {
       list.push(
-        `Saldo linha a linha com inconsistências: ${balanceFailed} lançamento(s) não bateram no cálculo de saldo.`
+        balanceFailed === 1 ? "O saldo de um lançamento não confere. Compare com o PDF."
+          : `Os saldos de ${balanceFailed} lançamentos não conferem. Compare com o PDF.`
       );
     }
-    const guidance = getReviewGuidance(analysis);
+    if (!guidance && (Number(analysis.statement_balance_check?.difference) ||
+        (!balanceFailed && warningTypes.includes("balance_consistency_failed")))) {
+      list.unshift("Há uma diferença de saldo. Compare os lançamentos e os saldos com o PDF.");
+    }
     if (guidance && guidance.category !== "information" && !list.includes(guidance.message)) {
-      list.unshift(guidance.message);
+      if (unresolvedRows && guidance.category !== "financial_discrepancy") list.push(guidance.message);
+      else list.unshift(guidance.message);
     }
-    if (!list.length && !documentRequiresReview && reviewRecommended) {
-      list.push(guidance ? guidance.message : "Revise os lançamentos e confira os dados no documento original antes de exportar. A conversão foi concluída com recomendação de revisão manual.");
+    if (!list.length && !documentRequiresReview) {
+      if (guidance) list.push(guidance.message);
+      else if (reviewRecommended) list.push("Revise os lançamentos com o PDF antes de baixar. Há uma recomendação de revisão manual.");
+      else if (analysis.review_guidance || warningTypes.some((code) => code !== "layout_fallback" && !supportedInference(code))) {
+        list.push("Confira o documento original antes de baixar. Não foi possível detalhar o aviso de leitura.");
+      }
     }
-    return [...documentNotices, ...list];
+    return {
+      warnings: [...list, ...documentNotices, ...inferences],
+      inferenceOnly: inferences.length > 0 && !list.length && !documentNotices.length,
+    };
   }
 
   function toPositiveMoneyString(value) {
@@ -1902,7 +1996,7 @@
     }
     syncBalancesFromPayload(payload);
     const check = analysis.statement_balance_check;
-    if (check?.difference) {
+    if (check?.difference && [check.expected_balance, check.reported_balance, check.difference].every(Number.isFinite)) {
       analysis.review_guidance = {
         category: "financial_discrepancy",
         title: "Confira o saldo final",
@@ -2214,7 +2308,48 @@
     focusEditingDateInput();
   }
 
+  function focusSection(section, target) {
+    target.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start", behavior: "instant" });
+  }
+
+  function focusReview() {
+    focusSection(reviewSection, document.getElementById("review-title"));
+  }
+
+  jumpDownload.addEventListener("click", () => focusSection(downloadSection, document.getElementById("download-title")));
+  document.getElementById("back-review").addEventListener("click", focusReview);
+  jumpWarning.addEventListener("click", () => {
+    const row = reviewRows.querySelector(".row-has-warning:not(.row-deleted)");
+    if (row) focusSection(row, row);
+  });
+
+  function syncReviewActions(analysis) {
+    const card = kpis.querySelector(".review-warning-card");
+    const field = reviewRows.querySelector(".row-has-warning:not(.row-deleted)");
+    const report = financialDocument(analysis);
+    const partial = !report && !isPayablesReport(analysis) && unresolvedRowCount(analysis) > 0;
+    const discrepancy = card?.dataset.reviewCategory === "financial_discrepancy";
+    const reminders = [];
+    if (partial) reminders.push("Resultado parcial. Os totais podem estar incompletos.");
+    if (discrepancy) reminders.push(card.querySelector("h3").textContent);
+    if (field && !partial && !discrepancy) reminders.push("Confira os lançamentos sinalizados antes de baixar.");
+    downloadRisk.hidden = !reminders.length;
+    downloadRisk.classList.toggle("is-discrepancy", discrepancy);
+    riskText.textContent = reminders.join(" ");
+    downloadStatus.textContent = "";
+    jumpWarning.hidden = !field;
+    jumpDownload.hidden = Boolean(card || field || hasStatementAccounts(analysis) || state.batchResults.length > 1);
+    document.getElementById("review-hint").hidden = Boolean(card || field);
+    updateOfxNotices();
+  }
+
   function renderRows() {
+    renderReviewTable();
+    syncReviewActions(state.analysisSnapshot);
+  }
+
+  function renderReviewTable() {
     syncRowEditor();
     const report = financialDocument(state.analysisSnapshot);
     if (addRowBtn) {
@@ -2321,8 +2456,10 @@
         const accountMarkup = accountScope
           ? `<br><small>${escapeAttr(accountLabel(accountScope))}</small>`
           : "";
+        const supported = warningTypes.every(supportedInference);
         const warningBadge = hasWarning
-          ? `<span class="row-warning-badge" title="${escapeAttr(warningTypes.map(mapWarningTypeExplanation).join(" | "))}">${escapeAttr(mapWarningTypeLabel(warningTypes[0]))}</span>`
+          ? `<span class="row-warning-badge">${escapeAttr(mapWarningTypeLabel(warningTypes[0]))}</span>
+             <span class="row-warning-detail">${escapeAttr(warningTypes.map(mapWarningTypeExplanation).join(" "))}</span>`
           : "";
         const secondaryActions = !isDraftRowId(row.rowId) && !rowDeleted
           ? `<details class="row-actions-menu">
@@ -2333,7 +2470,7 @@
               </div>
             </details>` : "";
         return `
-          <tr class="${rowClass} ${rowDeleted ? "row-deleted" : ""} ${hasWarning ? "row-has-warning" : ""}">
+          <tr class="${rowClass} ${rowDeleted ? "row-deleted" : ""} ${hasWarning ? "row-has-warning" : ""}" ${hasWarning ? `tabindex="-1" data-supported="${supported}"` : ""}>
             <td data-label="Data">${formatDate(row.date)}</td>
             <td data-label="Histórico"${descriptionTitleAttr}><span class="review-history-text">${escapeAttr(descriptionCellText)}</span>${warningBadge}${accountMarkup}</td>
             <td data-label="Documento"><span class="review-document-text" title="${escapeAttr(row.document_number || "")}">${escapeAttr(row.document_number || "—")}</span></td>
@@ -2376,8 +2513,10 @@
   }
 
   function mapWarningTypeLabel(value) {
+    if (value === "ocr_amount_confidence_unconfirmed") return "Valor a conferir";
+    if (value === "ocr_date_confidence_unconfirmed") return "Data a conferir";
     if (value === "statement_account_edited") return "Extrato editado";
-    if (value === "date_year_from_statement_period") return "Ano conferido no período";
+    if (value === "date_year_from_statement_period") return "Ano completado pelo período";
     if (value === "native_amount_recovered_from_balances") return "Centavos estimados";
     if (value === "amount_inferred_from_balances") return "Valor estimado";
     if (value === "scheduled_transactions_excluded") return "Agendamentos separados";
@@ -2429,8 +2568,8 @@
   function mapWarningTypeExplanation(value) {
     if (value === "statement_account_edited") return "Confira os lançamentos alterados com o extrato de origem antes de exportar.";
     if (value === "amount_sign_from_explicit_payment_label") return "A indicação de débito não foi lida. O lançamento foi tratado como saída pelo histórico de pagamento e pela conferência do saldo impresso. Confira a indicação no PDF antes de exportar.";
-    if (value === "ocr_date_confidence_unconfirmed") return "A leitura da data teve confiança abaixo do limite. Confira a data deste lançamento no PDF.";
-    if (value === "ocr_amount_confidence_unconfirmed") return "A leitura do valor teve confiança abaixo do limite. Confira o valor deste lançamento no PDF.";
+    if (value === "ocr_date_confidence_unconfirmed") return "A leitura da data é incerta. Confira a data no PDF.";
+    if (value === "ocr_amount_confidence_unconfirmed") return "A leitura do valor é incerta. Confira o valor no PDF.";
     if (value === "ocr_control_confidence_unconfirmed") return "Confira os saldos no PDF: a leitura desses valores teve confiança abaixo do limite. Esse aviso se refere aos controles do documento.";
     if (value === "ocr_controls_unavailable") return "Não foi possível identificar os saldos de abertura e fechamento para conferir o documento.";
     if (value === "ocr_structure_review_required") return "A organização de algumas linhas precisa de conferência no PDF. Esse aviso se refere ao documento.";
@@ -2438,7 +2577,7 @@
     if (value === "native_amount_recovered_from_balances") return "Os centavos cortados no PDF foram recuperados pela diferença entre dois saldos impressos, preservando todos os dígitos visíveis. Confira o valor no documento original.";
     if (value === "scheduled_transactions_excluded") return "Os movimentos agendados foram separados dos lançamentos já efetivados e não entraram no arquivo exportado.";
     if (value === "pending_deposits_excluded") return "Os depósitos identificados como bloqueados ou pendentes não entraram como dinheiro disponível na conta. Confira a liberação no banco.";
-    if (value === "ocr_duplicate_sign_normalized") return "O OCR repetiu o sinal de um valor. O sinal duplicado foi normalizado e conferido pelos dois saldos impressos da operação.";
+    if (value === "ocr_duplicate_sign_normalized") return "A leitura repetiu o sinal de um valor. O sinal duplicado foi normalizado e conferido pelos dois saldos impressos da operação.";
     if (value === "ocr_sign_stroke_overlap_confirmed") return "A leitura recuperou um caractere junto ao sinal do valor, confirmado pelo saldo impresso da linha. Confira o valor e o sinal no PDF original antes de exportar.";
     if (value === "ocr_trailing_mark_confirmed") return "A leitura encontrou uma marca após o valor. O número e o sinal foram preservados e conferidos pelo saldo da linha. Confira o lançamento no PDF original.";
     if (value === "printed_totals_differ_from_extracted_movements") return "Os totais impressos de créditos e débitos diferem da soma dos movimentos extraídos. Os lançamentos foram preservados; confira o período e os totais no documento original.";
@@ -2449,15 +2588,15 @@
     if (value === "printed_summary_balance_mismatch") return "O saldo inicial e os totais de entradas e saídas não fecham com o saldo final impresso. Os valores foram preservados para conferência no documento original.";
     if (value === "partial_statement") return "O arquivo pode estar incompleto por páginas ausentes ou limite de consulta do banco. Os movimentos disponíveis foram convertidos; confira o período e os saldos. Se o banco informar limite de consulta, baixe o extrato consolidado completo.";
     if (value === "shared_operation_reference") return "Há movimentos com a mesma referência de operação. Eles foram preservados como aparecem no extrato, pois podem representar retenções, liberações ou outros eventos relacionados. Confira os lançamentos antes de exportar.";
-    if (value === "ocr_date_year_completed") return "O OCR cortou o último dígito de um ano. A data foi completada com o único ano informado nas demais datas do extrato. Confira a data no documento original.";
+    if (value === "ocr_date_year_completed") return "A leitura cortou o último dígito de um ano. A data foi completada com o único ano informado nas demais datas do extrato. Confira a data no documento original.";
     if (value === "financial_validation_failed") return "Os movimentos legíveis foram convertidos, mas não foi possível confirmar todos os saldos e totais impressos. Confira os valores no documento original antes de exportar.";
     if (value === "document_period_unavailable") return "Não foi possível identificar o período completo do documento. Os movimentos legíveis foram convertidos; confira a cobertura no PDF original. As datas dos lançamentos não comprovam que o mês está completo.";
     if (value === "statement_blocks_not_contiguous") return "Os movimentos de todos os blocos foram convertidos. Não foi possível confirmar uma sequência contínua de períodos e saldos entre eles. Confira cada bloco no documento original; não há saldo global confirmado.";
     if (value === "invoice_due_date_used_for_undated_fee") return "Esta anuidade não tem data impressa. Foi usada a data de vencimento da fatura. Confira ou ajuste a data antes de exportar.";
     if (value === "partial_statement_unpaired_credit") return "A tarifa associada ao primeiro crédito está fora deste trecho. O valor bruto foi preservado; a conferência dos saldos começa no próximo par completo de tarifa e crédito.";
-    if (value === "ocr_numeric_separator_normalized") return "O OCR trocou ou omitiu um separador numérico. A escrita foi normalizada e conferida pelos saldos das linhas vizinhas, sem alterar os dígitos.";
+    if (value === "ocr_numeric_separator_normalized") return "A leitura trocou ou omitiu um separador numérico. A escrita foi normalizada e conferida pelos saldos das linhas vizinhas, sem alterar os dígitos.";
     if (value === "ocr_balance_sign_validated_from_ledger" || value === "balance_indicator_from_independent_controls") return "Estimamos o sinal do saldo a partir dos lançamentos. Confira o sinal no PDF.";
-    if (value === "ocr_direction_normalized") return "O OCR trocou um caractere na coluna Entrada/Saída. O tipo foi normalizado pela coluna e conferido pelos saldos.";
+    if (value === "ocr_direction_normalized") return "A leitura trocou um caractere na coluna Entrada/Saída. O tipo foi normalizado pela coluna e conferido pelos saldos.";
     if (value === "ocr_amount_recovered_from_balances") return "O valor ilegível da tarifa foi recuperado pela conferência dos saldos e movimentos vizinhos. Confira no documento original antes de exportar.";
     if (value === "ocr_amount_recovered_from_summary") return "O valor foi recuperado pela conferência independente do resumo mensal e do saldo diário. Confira no documento original antes de exportar.";
     if (value === "ocr_balance_recovered_from_context") return "Um dígito ilegível do saldo foi recuperado pela conferência dos saldos e movimentos vizinhos. Confira no documento original antes de exportar.";
@@ -2474,10 +2613,10 @@
       return "Esta linha foi marcada para revisão manual antes da exportação.";
     }
     if (key === "textract_layout_inferred") {
-      return "Esta linha veio de uma inferencia automatica de layout e pode precisar de conferencia.";
+      return "O formato desta linha foi estimado. Confira os dados no PDF.";
     }
     if (key === "textract_table_row_candidate") {
-      return "Esta linha foi montada a partir de uma extracao tabular automatica e deve ser conferida.";
+      return "Confira os campos desta linha com a tabela do PDF.";
     }
     return "Esta linha recebeu um alerta e precisa de revisão antes da exportação.";
   }
@@ -2741,6 +2880,15 @@
     }
   }
 
+  function reviewError(status, detail, fallback) {
+    if (status === 403) return state.conversionIdentityType === "user"
+      ? "Esta conta não tem acesso ao arquivo. Entre na conta usada para converter."
+      : "Esta sessão não tem acesso ao arquivo. Volte à sessão usada para converter.";
+    if (status === 404) return "O arquivo não está disponível. Confira se você está na sessão usada para converter.";
+    if (status === 401) return "Sua sessão expirou. Entre novamente para continuar.";
+    return (typeof detail === "string" ? detail : detail?.message) || fallback;
+  }
+
   async function postConvertEdit(processingId, editPatch) {
     const expectedUpdatedAt = state.analysisSnapshot?.updated_at || null;
     await ensureReviewSession();
@@ -2757,7 +2905,7 @@
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw buildApiError(response.status, payload.detail || "Falha ao salvar edição.");
+      throw buildApiError(response.status, reviewError(response.status, payload.detail, "Falha ao salvar edição."));
     }
     if (Object.prototype.hasOwnProperty.call(editPatch, "document_number")) {
       const index = state.previewRows.findIndex((row) => row.rowId === editPatch.row_id);
@@ -2937,9 +3085,9 @@
       });
       applyConversionPayload(payload);
 
-      setStatus("Conversão concluída. Revise os dados e baixe o relatório.", "success");
+      setStatus("Leitura concluída.", "success");
       setProgressTarget(100);
-      reviewSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      focusReview();
     } catch (error) {
       const message = error instanceof Error ? error.message : "Erro inesperado.";
       const detail = error && typeof error === "object" ? error.detail : null;
@@ -3146,7 +3294,7 @@
           state.activeBatchFilename = job.filename;
           applyConversionPayload(job.result);
           setStatus(`Exibindo o resultado de ${job.filename}.`, "success");
-          reviewSection.scrollIntoView({ behavior: "smooth", block: "start" });
+          focusReview();
         });
         row.appendChild(reviewButton);
       } else if (job.status === "failed" && !isFiscalBatchJob(job) && job.ocr_mode !== "pro" &&
@@ -3191,7 +3339,7 @@
   async function runAsyncBatchConvert(files) {
     setLoading(true);
     renderBatchResults(state.batchResults);
-    setStatus(`Preparando ${files.length} arquivo(s)...`, null);
+    setStatus(files.length === 1 ? "Preparando o PDF…" : `Preparando ${files.length} PDFs…`, null);
     showProgressBar();
     setProgressTarget(3);
     startProgressDrift();
@@ -3258,18 +3406,25 @@
         completed.jobs.length === 1
           ? "Arquivo convertido. Confira a prévia e baixe o resultado."
           : failedCount > 0
-          ? `${successfulJobs.length} arquivo(s) concluído(s) e ${failedCount} com falha. Escolha um resultado para revisar.`
-          : `${successfulJobs.length} arquivo(s) convertido(s). Escolha o resultado que deseja revisar.`,
+          ? `${successfulJobs.length} de ${completed.jobs.length} arquivos convertidos. Confira as falhas e escolha um resultado para revisar.`
+          : `${successfulJobs.length} arquivos convertidos. Escolha o resultado que deseja revisar.`,
         failedCount > 0 ? null : "success",
       );
-      reviewSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      focusReview();
     } catch (error) {
       if (Number(error && error.status) === 409 && String(error && error.code) === "async_conversion_disabled") {
         state.conversionRuntime = { directBatchEnabled: false, batchMaxFiles: 1 };
         input.multiple = false;
+        emptyHint.textContent = "Arraste o arquivo aqui";
         setLoading(false);
-        setStatus("O processamento assíncrono foi desativado. Usando o modo de compatibilidade.", null);
-        return runLegacyConvert(files[0]);
+        setSelectedFileLabel();
+        if (files.length > 1) {
+          input.value = "";
+          setSelectedFileLabel();
+          setStatus("A conversão em lote está indisponível. Escolha um PDF por vez.", "error");
+          return;
+        }
+        return await runLegacyConvert(files[0]);
       }
       setStatus(error instanceof Error ? error.message : "Falha ao processar o lote.", "error");
     } finally {
@@ -3279,6 +3434,7 @@
   }
 
   async function runConvert() {
+    if (state.isLoading) return;
     if (isQuotaLocked()) {
       globalThis.OfxAnalytics?.capture('quota_notice_viewed');
       setStatus("Limite semanal atingido. Crie sua conta para continuar.", "error");
@@ -3298,7 +3454,7 @@
       return;
     }
     if (files.length > state.conversionRuntime.batchMaxFiles) {
-      setStatus(`Selecione no máximo ${state.conversionRuntime.batchMaxFiles} arquivos por lote.`, "error");
+      setStatus(selectionLimitMessage(), "error");
       return;
     }
     globalThis.OfxAnalytics?.capture('upload_started');
@@ -3343,16 +3499,17 @@
   }
 
   async function runDownloadReport(formatOverride) {
+    const notify = (message, kind) => setStatus(message, kind, "download");
     const selectedFormat = String(formatOverride || outputFormat).trim().toLowerCase();
     const requestedFormat = ["excel", "csv"].includes(selectedFormat) ? selectedFormat : "ofx";
     const downloadConfig = resolveDownloadConfig(requestedFormat);
     const report = financialDocument(state.analysisSnapshot);
     if (report && !report.export.available_formats.includes(downloadConfig.reportFormat)) {
-      setStatus(report.export.reason, "error");
+      notify(report.export.reason, "error");
       return;
     }
     if (!downloadConfig.targetId) {
-      setStatus("Converta um arquivo antes de baixar.", "error");
+      notify("Converta um arquivo antes de baixar.", "error");
       return;
     }
     const notices = new Map();
@@ -3368,7 +3525,7 @@
       await ensureReviewSession();
       if (downloadConfig.targetId !== (state.processingId || state.analysisId)) return;
       const query = buildIdentityQueryParams();
-      setStatus("Preparando download...", null);
+      notify("Preparando download...", null);
       if (downloadConfig.reportFormat) {
         query.set("format", downloadConfig.reportFormat);
       }
@@ -3377,7 +3534,7 @@
         const branch = normalizeDigits(state.bankBranchOverride || "");
         const account = normalizeDigits(state.accountNumberOverride || "");
         if (!bankCode || !branch || !account) {
-          setStatus("Informe banco, agência e conta de destino para exportar os recebimentos em OFX.", "error");
+          notify("Informe banco, agência e conta de destino para exportar os recebimentos em OFX.", "error");
           return;
         }
         query.set("bank_code", bankCode);
@@ -3401,8 +3558,8 @@
         if (!settingsResponse.ok) {
           const settingsPayload = await settingsResponse.json().catch(() => ({}));
           const detail = settingsPayload && typeof settingsPayload === "object" ? settingsPayload.detail : null;
-          const message = String(detail || "Falha ao atualizar os dados do OFX.");
-          setStatus(message, "error");
+          const message = reviewError(settingsResponse.status, detail, "Falha ao atualizar os dados do OFX.");
+          notify(message, "error");
           return;
         }
         const settingsPayload = await settingsResponse.json().catch(() => ({}));
@@ -3425,8 +3582,8 @@
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
         const detail = payload && typeof payload === "object" ? payload.detail : null;
-        const message = String(detail || downloadConfig.errorMessage);
-        setStatus(message, "error");
+        const message = reviewError(response.status, detail, downloadConfig.errorMessage);
+        notify(message, "error");
         return;
       }
 
@@ -3441,13 +3598,17 @@
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(objectUrl);
-      setStatus("Download iniciado.", "success");
+      notify("Download iniciado.", "success");
     } catch (error) {
-      setStatus(error?.status ? error.message : downloadConfig.networkErrorMessage, "error");
+      notify(error?.status ? error.message : downloadConfig.networkErrorMessage, "error");
     }
   }
 
   function bindDropzone() {
+    chooseFileBtn.addEventListener("click", () => input.click());
+    dropzone.addEventListener("click", (event) => {
+      if (!state.isLoading && !event.target.closest("button, input")) input.click();
+    });
     dropzone.addEventListener("dragover", (event) => {
       event.preventDefault();
       dropzone.classList.add("is-dragover");
@@ -3460,7 +3621,7 @@
     dropzone.addEventListener("drop", (event) => {
       event.preventDefault();
       dropzone.classList.remove("is-dragover");
-      if (!event.dataTransfer || !event.dataTransfer.files || event.dataTransfer.files.length === 0) {
+      if (state.isLoading || !event.dataTransfer || !event.dataTransfer.files || event.dataTransfer.files.length === 0) {
         return;
       }
       const droppedFiles = Array.from(event.dataTransfer.files);
@@ -3468,21 +3629,18 @@
         setStatus("Este conversor aceita somente arquivos PDF.", "error");
         return;
       }
-      const acceptedFiles = state.conversionRuntime.directBatchEnabled
-        ? droppedFiles.slice(0, state.conversionRuntime.batchMaxFiles)
-        : droppedFiles.slice(0, 1);
-      const transfer = new DataTransfer();
-      acceptedFiles.forEach((file) => transfer.items.add(file));
-      input.files = transfer.files;
+      if (droppedFiles.length > state.conversionRuntime.batchMaxFiles) {
+        setStatus(selectionLimitMessage(), "error");
+        return;
+      }
+      input.files = event.dataTransfer.files;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
+  }
 
-    dropzone.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        input.click();
-      }
-    });
+  function selectionLimitMessage() {
+    const limit = state.conversionRuntime.batchMaxFiles;
+    return limit === 1 ? "Escolha apenas um PDF por vez." : `Selecione no máximo ${limit} arquivos por lote.`;
   }
 
   input.addEventListener("change", () => {
@@ -3496,11 +3654,13 @@
     if (files.length > state.conversionRuntime.batchMaxFiles) {
       input.value = "";
       setSelectedFileLabel();
-      setStatus(`Selecione no máximo ${state.conversionRuntime.batchMaxFiles} arquivos por lote.`, "error");
+      setStatus(selectionLimitMessage(), "error");
       return;
     }
+    if (files.length && state.analysisId && !state.activeBatchId) resetConversionSession({ silent: true, keepSelection: true });
     setSelectedFileLabel();
     setStatus("", null);
+    if (files.length) convertBtn.focus();
   });
 
   reviewRows.addEventListener("click", (event) => {
@@ -3725,6 +3885,12 @@
     }
   });
   if (menuToggle && topLinks) {
+    menuToggle.closest("header").addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && topLinks.classList.contains("is-open")) {
+        menuToggle.click();
+        menuToggle.focus();
+      }
+    });
     menuToggle.addEventListener("click", function () {
       const open = topLinks.classList.toggle("is-open");
       menuToggle.setAttribute("aria-expanded", open ? "true" : "false");
