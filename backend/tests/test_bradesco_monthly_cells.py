@@ -22,9 +22,9 @@ def render(monkeypatch, *, label="Ag: 4321 | CC: 00976-1", late=False, replace=N
         x, y, header = p[1]
         p[1] = (x, y, header.replace("Ag: 4321 | CC: 00976-1 | ", ""))
         p.insert(len(p) if late else 2, (x, 750, label))
-        p.extend(extra)
         pages[0] = [(x, y, (replace or {}).get((x, y), text)) for x, y, text in p
                     if (replace or {}).get((x, y), text)]
+        pages[0].extend(extra)
         return positioned_pdf(pages)
 
     with monkeypatch.context() as patch:
