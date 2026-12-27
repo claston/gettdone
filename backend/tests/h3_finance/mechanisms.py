@@ -12,6 +12,9 @@ class Route:
 
 
 MECHANISMS = {
+    "paginacao": Route("Vínculo e fechamento após redistribuir um livro entre páginas", "PF23",
+                       (*[f"pagination-pdf-{i}" for i in range(1, 10)], "offsetting-pdf-5"),
+                       "backend/tests/test_grouped_pagination.py::test_downloads_through_review"),
     "componentes": Route("Perda de parcelas repetidas no grupo diário", "PF20",
                          ("components-pdf-0", "components-pdf-1"),
                          "backend/tests/test_statement_components.py::test_signed_components_repetitions_and_independent_partials"),

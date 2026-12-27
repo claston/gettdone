@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 22
+    assert len(CATALOG) == 23
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -64,6 +64,20 @@ def test_oracle_catches_association_and_compensating_losses():
     lost_before_read = judge(doc, Observation((), ()))
     assert "PF20" in lost_before_read.failed
     assert "PF13" in lost_before_read.unknown
+
+
+def test_pagination_requires_correct_control_ownership_and_both_stages():
+    doc = build(Scenario("pagination", "pdf", variant=5))
+    book = doc.expected
+    out = Observation(book, book, doc.account, opening=10000, closing=13137, pages=doc.pages)
+    peer = replace(out, pages=(1,) * len(book))
+    assert judge(doc, out, peer).ok
+    assert judge(doc, out).unknown == {"PF23"}
+    missing = book[:3] + book[5:]
+    for mutant in (peer, replace(out, account="other"), replace(out, closing=13138), replace(out, mismatch=True),
+                   replace(out, parsed=missing, entries=missing), replace(out, parsed=book[::-1])):
+        assert "PF23" in judge(doc, mutant, peer).failed
+    assert "PF23" in judge(doc, out, replace(peer, parsed=missing)).failed
 
 
 def test_refusal_and_ambiguity_are_distinct():

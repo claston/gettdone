@@ -28,6 +28,7 @@ CATALOG = {
     "PF20": "Cobertura da origem até a prévia",
     "PF21": "Conservação do escopo financeiro dos saldos",
     "PF22": "Saldos publicados na entrega e na regeneração",
+    "PF23": "Invariância financeira e documental à paginação",
 }
 
 
@@ -63,6 +64,12 @@ class ScopedDocument(Document):
 
 
 @dataclass(frozen=True)
+class PaginatedDocument(ScopedDocument):
+    pages: tuple[int, ...] = ()
+    mismatch: bool = False
+
+
+@dataclass(frozen=True)
 class Published:
     summary: tuple[int | None, ...]
     amounts: tuple[int, ...]
@@ -87,6 +94,8 @@ class Observation:
     opening: int | None = None
     closing: int | None = None
     published: tuple[Published, ...] = ()
+    pages: tuple[int | None, ...] = ()
+    mismatch: bool = False
 
 
 @dataclass(frozen=True)
@@ -146,6 +155,15 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                 unknown.add(code)
                 continue
             good = good and (peer.blocked, peer.account, signature(peer.entries)) == (out.blocked, out.account, actual)
+        elif code == "PF23":
+            if peer is None or not doc.pages or not want:
+                unknown.add(code)
+                continue
+            good = (good and not peer.blocked and out.pages == doc.pages
+                    and peer.pages == (1,) * len(want)
+                    and peer.mismatch == out.mismatch == doc.mismatch
+                    and (peer.account, peer.opening, peer.closing) == (out.account, out.opening, out.closing)
+                    and signature(peer.entries) == signature(peer.parsed) == signature(out.parsed) == actual)
         elif code == "PF11":
             good = out.advice != "safe_to_export"
         elif code == "PF18" and isinstance(doc, ScopedDocument):
