@@ -636,6 +636,17 @@ tr[data-supported="true"] .row-warning-detail { color: #244c6b; }
   background: #f8fafc;
 }
 
+.batch-result-row .btn {
+  min-height: 44px;
+  max-width: 100%;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.panel-head h2, .status, .batch-result-row {
+  overflow-wrap: anywhere;
+}
+
 .batch-results-list {
   display: grid;
   gap: 0.5rem;

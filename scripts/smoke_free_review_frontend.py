@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from smoke_conversion_transitions import main as check_conversion_transitions
 from smoke_passive_download import check_passive_download
 from smoke_playwright_navigation import pick_free_port, wait_for_http_ready
 
@@ -187,6 +188,7 @@ def check_selection_and_risks(page, analysis, runtime):
 
 
 def main():
+    check_conversion_transitions()
     empty, compound = converted_review_cases()
     from app.application.pdf_review_guidance import build_pdf_review_guidance
 

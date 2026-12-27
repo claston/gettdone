@@ -47,12 +47,12 @@ def check_converter(browser, width, count, filename):
         elif path == "/api/conversion-runtime":
             request.fulfill(json={"direct_batch_enabled": True, "batch_max_files": count})
         elif path == "/api/conversion-batches":
-            request.fulfill(json={"batch_id": "synthetic", "uploads": [{"url": "http://127.0.0.1:8099/upload-mock"}] * count})
+            request.fulfill(json={"batch_id": "synthetic", "uploads": [{"job_id": str(i), "url": "http://127.0.0.1:8099/upload-mock"} for i in range(count)]})
         elif path == "/upload-mock" or path.endswith("/submit"):
             request.fulfill(json={})
         elif path == "/api/conversion-batches/synthetic":
-            request.fulfill(json={"status": "completed", "jobs": [
-                {"filename": f"arquivo-{index}.pdf", "status": "completed", "result": conversion(f"an_{index}")}
+            request.fulfill(json={"batch_id": "synthetic", "status": "completed", "jobs": [
+                {"job_id": str(index), "filename": f"arquivo-{index}.pdf", "status": "completed", "result": conversion(f"an_{index}")}
                 for index in range(count)]})
         elif path.startswith("/conversion-feedback/"):
             identifier = path.rsplit("/", 1)[-1]

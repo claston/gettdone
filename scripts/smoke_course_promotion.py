@@ -49,14 +49,14 @@ def check(browser, filename, width, identity):
         elif path == "/api/conversion-runtime":
             request.fulfill(json={"direct_batch_enabled": True, "batch_max_files": 1})
         elif path == "/api/conversion-batches":
-            request.fulfill(json={"batch_id": "synthetic", "uploads": [{"url": BASE + "/upload-mock"}]})
+            request.fulfill(json={"batch_id": "synthetic", "uploads": [{"job_id": "one", "url": BASE + "/upload-mock"}]})
         elif path == "/upload-mock" or path.endswith("/submit"):
             request.fulfill(json={})
         elif path == "/api/conversion-batches/synthetic":
             result = conversion("an_course")
             result["quota_mode"] = user["quota_mode"]
-            request.fulfill(json={"status": "completed", "jobs": [
-                {"filename": "synthetic.pdf", "status": "completed", "result": result}]})
+            request.fulfill(json={"batch_id": "synthetic", "status": "completed", "jobs": [
+                {"job_id": "one", "filename": "synthetic.pdf", "status": "completed", "result": result}]})
         elif path == "/telemetry/events":
             events.append(request.request.post_data_json)
             request.fulfill(status=503 if scenario["telemetry_down"] else 202, body="")

@@ -19,7 +19,8 @@ SOURCE = Path(__file__).resolve().parents[2] / "frontend" / "ofx-convert.js"
 def test_batch_failure_and_retry(scenario):
     source = SOURCE.read_text(encoding="utf-8")
     functions = []
-    for name in ("isFiscalBatchJob", "batchFailureMessage", "retryBatchJob", "renderBatchResults", "runAsyncBatchConvert"):
+    for name in ("isFiscalBatchJob", "batchFailureMessage", "jobLabel", "openBatchJob", "orderedBatchJobs", "retryBatchJob",
+                 "renderBatchResults", "runAsyncBatchConvert", "runConvert"):
         match = re.search(r"(?m)^  (?:async )?function " + name + r"\(", source)
         assert match is not None
         end = source.index("\n  }", match.end()) + len("\n  }")
@@ -28,6 +29,7 @@ def test_batch_failure_and_retry(scenario):
 const assert = require('node:assert/strict');
 class Element {
   constructor() { this.children = []; this.events = {}; this.classes = new Set(); }
+  setAttribute(name, value) { this[name] = value; }
   set innerHTML(value) { this.children = []; }
   appendChild(child) { this.children.push(child); }
   addEventListener(name, callback) { this.events[name] = callback; }
@@ -35,9 +37,23 @@ class Element {
 }
 const document = { createElement: () => new Element() };
 const batchResultsPanel = new Element();
-const state = { isLoading: false, activeBatchId: 'batch-test', batchResults: [] };
+const state = { isLoading: false, activeBatchId: 'batch-test', batchResults: [], batchViews: new Map(),
+  selectionVersion: 0, conversionRuntime: {directBatchEnabled: true, batchMaxFiles: 4} };
+const input = {};
+const isQuotaLocked = () => false;
+const getCapacityRetrySeconds = () => 0;
+const isPdfFile = () => true;
+const setEditorBusy = () => {};
+const resetConversionSession = () => {
+  state.selectionVersion++;
+  state.activeBatchId = null;
+  state.activeJobId = null;
+  renderBatchResults([]);
+};
+const convert = files => { input.files = files; return runConvert(); };
 const setLoading = value => { state.isLoading = value; };
-const setStatus = () => {};
+let statusMessage = "";
+const setStatus = message => { statusMessage = message; };
 const setProgressTarget = () => {};
 const showProgressBar = () => {};
 const startProgressDrift = () => {};
@@ -55,27 +71,28 @@ const applyConversionPayload = value => opened.push(value);
 const focusReview = () => {};
 const failed = { job_id: 'failed-id', filename: 'scan.pdf', status: 'failed',
   error_code: 'OcrFinancialAmbiguityError', error_message: 'Confira as páginas 2, 3.' };
-const ready = { ...failed, status: 'completed', result: {analysis: {id: 'result'}} };
+const ready = { ...failed, status: 'completed', result: {analysis: {analysis_id: 'result'}} };
 const requests = [];
 let polled = { status: 'failed', jobs: [failed] };
 const pollConversionBatch = async id => {
   assert.ok(['batch-test', 'second-batch'].includes(id));
   if (failAt === 'poll' && id === 'second-batch') throw new Error('Synthetic polling failure');
-  return polled;
+  return {batch_id: id, ...polled};
 };
 const fetchBatchJson = async (path, init) => {
   requests.push({path, init});
   if (failAt === 'submit' && path.endsWith('/submit')) throw new Error('Synthetic submit failure');
-  return {batch_id: nextBatchId, jobs: polled.jobs, uploads: []};
+  return {batch_id: nextBatchId, jobs: polled.jobs, uploads: polled.jobs.map(({job_id}) => ({job_id}))};
 };
 const rows = () => batchResultsPanel.children[1].children;
 """
     scenarios = {
         "initial_failure": """
-await runAsyncBatchConvert([{name: 'scan.pdf', type: 'application/pdf', size: 100}]);
+await convert([{name: 'scan.pdf', type: 'application/pdf', size: 100}]);
 assert.equal(state.isLoading, false);
 assert.equal(rows()[0].children[1].disabled, false, 'Retry must be enabled after initial processing ends');
-assert.equal(rows()[0].children[0].children[1].textContent, 'Confira as páginas 2, 3.');
+assert.equal(statusMessage, 'Confira as páginas 2, 3.');
+assert.equal(rows()[0].children[0].children.length, 1, 'Do not repeat the single error in the list');
 """,
         "retry": """
 renderBatchResults([failed]);
@@ -104,10 +121,10 @@ assert.equal(isFiscalBatchJob({...failed, error_code: 'UnsupportedDocumentConten
   error_message: 'Este arquivo é uma nota fiscal eletrônica (NF-e ou NFS-e), não um extrato.'}), true);
 """,
         "next_results_loaded": """
-await runAsyncBatchConvert([{name: 'first.pdf', type: 'application/pdf', size: 100}]);
+await convert([{name: 'first.pdf', type: 'application/pdf', size: 100}]);
 nextBatchId = 'second-batch';
 polled = {status: 'failed', jobs: [{...failed, job_id: 'second-job', filename: 'second.pdf'}]};
-await runAsyncBatchConvert([{name: 'second.pdf', type: 'application/pdf', size: 100}]);
+await convert([{name: 'second.pdf', type: 'application/pdf', size: 100}]);
 assert.equal(state.activeBatchId, 'second-batch');
 assert.equal(state.batchResults[0].job_id, 'second-job');
 assert.equal(rows()[0].children[1].disabled, false);
@@ -117,18 +134,17 @@ assert.equal(requests.find(item => item.path.endsWith('/retry')).path,
 """,
     }
     failure_scenario = """
-await runAsyncBatchConvert([{name: 'first.pdf', type: 'application/pdf', size: 100}]);
+await convert([{name: 'first.pdf', type: 'application/pdf', size: 100}]);
 nextBatchId = 'second-batch';
 failAt = 'FAILURE_STAGE';
-const pending = runAsyncBatchConvert([{name: 'second.pdf', type: 'application/pdf', size: 100}]);
-assert.equal(rows()[0].children[1].disabled, true, 'Disable retry while another batch is running');
+const pending = convert([{name: 'second.pdf', type: 'application/pdf', size: 100}]);
+assert.equal(state.batchResults.length, 0, 'The previous selection must be retired before upload');
 await pending;
-assert.equal(state.activeBatchId, 'batch-test', 'Displayed jobs must keep their original batch after another upload fails');
-assert.equal(state.batchResults[0].job_id, 'failed-id');
-assert.equal(rows()[0].children[1].disabled, false);
-await retryBatchJob(state.batchResults[0]);
-assert.equal(requests.find(item => item.path.endsWith('/retry')).path,
-  '/api/conversion-batches/batch-test/jobs/failed-id/retry');
+assert.equal(state.activeBatchId, null);
+assert.equal(state.batchResults.length, 0);
+assert.ok(batchResultsPanel.classes.has('hidden'));
+await retryBatchJob(failed);
+assert.ok(!requests.some(item => item.path.endsWith('/retry')));
 """
     scenarios.update({f"next_{stage}_failure": failure_scenario.replace("FAILURE_STAGE", stage)
                       for stage in ("upload", "submit", "poll")})

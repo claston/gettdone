@@ -198,6 +198,12 @@
       directBatchEnabled: false,
       batchMaxFiles: 1,
     },
+    selectionVersion: 0,
+    reviewVersion: 0,
+    reviewSaving: false,
+    restoredBatchLabel: "",
+    batchViews: new Map(),
+    activeJobId: null,
     batchResults: [],
     activeBatchFilename: null,
     activeBatchId: null,
@@ -986,10 +992,12 @@
   }
 
   function saveViewState(payload) {
+    if (state.activeJobId) state.batchViews.set(state.activeJobId, payload);
     try {
       sessionStorage.setItem(VIEW_STATE_KEY, JSON.stringify(payload));
     } catch (_error) {
-      // Ignore storage failures.
+      // A full storage quota must not leave the previous job restorable.
+      clearViewState();
     }
   }
 
@@ -1037,9 +1045,8 @@
   function getCurrentFileMeta() {
     const file = input.files && input.files[0];
     if (state.activeBatchFilename) {
-      const activeFile = input.files
-        ? Array.from(input.files).find((item) => item.name === state.activeBatchFilename)
-        : null;
+      const index = state.batchResults.findIndex((item) => item.job_id === state.activeJobId);
+      const activeFile = input.files?.[index];
       return {
         file_name: state.activeBatchFilename,
         file_size: activeFile ? Number(activeFile.size || 0) : null,
@@ -1090,6 +1097,7 @@
       bank_code_override: state.bankCodeOverride,
       file_name,
       file_size,
+      batch_label: batchLabel(),
       preview_rows: previewRowsNoRowId,
       original_rows: originalRowsNoRowId,
       editing_row_id: state.editingRowId,
@@ -1117,6 +1125,7 @@
   }
 
   function startCapacityRetryCooldown(retryAfterSeconds) {
+    const version = state.selectionVersion;
     const parsedRetrySeconds = Number(retryAfterSeconds);
     const safeRetrySeconds = Number.isFinite(parsedRetrySeconds)
       ? Math.max(1, Math.min(300, parsedRetrySeconds))
@@ -1130,7 +1139,7 @@
       const remainingSeconds = getCapacityRetrySeconds();
       syncConvertButton();
       if (remainingSeconds > 0) {
-        setStatus(
+        if (version === state.selectionVersion) setStatus(
           `Estamos processando outros arquivos. Tente novamente em ${remainingSeconds}s. Seu arquivo continua selecionado.`,
           "error",
         );
@@ -1140,7 +1149,7 @@
       state.capacityRetryUntil = 0;
       state.capacityRetryTimer = null;
       syncConvertButton();
-      setStatus('Você já pode tentar converter novamente.', null);
+      if (version === state.selectionVersion) setStatus('Você já pode tentar converter novamente.', null);
     }
 
     updateCapacityRetryCountdown();
@@ -1197,6 +1206,12 @@
 
   function resetConversionSession(options) {
     const silent = Boolean(options && options.silent);
+    state.selectionVersion += 1;
+    if (state.reviewSaving) setReviewSaving(false);
+    state.batchViews.clear();
+    state.activeJobId = null;
+    state.restoredBatchLabel = "";
+    setStatus("", null, "download");
     if (!options?.keepSelection) input.value = "";
     if (state.rowHighlightTimer) {
       window.clearTimeout(state.rowHighlightTimer);
@@ -1215,10 +1230,10 @@
     state.editingRowId = null;
     state.editDraft = null;
     state.analysisSnapshot = null;
+    setEditorBusy(false);
+    syncRowEditor();
     state.lastChangedRowId = null;
     state.lastChangedRowKind = null;
-    state.quotaRemaining = null;
-    state.quotaLimit = null;
     state.pendingSettings = {};
     state.openingBalanceOverride = null;
     state.openingBalanceManuallyEdited = false;
@@ -1241,7 +1256,6 @@
     downloadSection.classList.add("hidden");
     if (analysisIdNode) analysisIdNode.textContent = "-";
     if (processingIdNode) processingIdNode.textContent = "-";
-    updateQuotaRemainingValue(null, null);
     setLoading(false);
     setSelectedFileLabel();
     clearViewState();
@@ -2076,7 +2090,23 @@
     );
   }
 
+  // Keep the confirmed review and its exports together while a write is in flight.
+  // Replacing the whole selection is still allowed and retires this snapshot.
+  function setReviewSaving(saving) {
+    state.reviewSaving = saving;
+    if (saving) state.reviewVersion += 1;
+    reviewRows.inert = saving;
+    kpis.inert = saving;
+    if (addRowBtn) addRowBtn.disabled = saving || Boolean(financialDocument(state.analysisSnapshot));
+    setDownloadButtonsDisabled(saving);
+    batchResultsPanel.querySelectorAll(".batch-result-completed button").forEach((button) => {
+      button.disabled = saving;
+    });
+  }
+
   async function revertRowToOriginal(rowId) {
+    const snapshot = state.analysisSnapshot;
+    if (state.reviewSaving) return;
     const original = getOriginalRow(rowId);
     if (!original) {
       setStatus("Não há versão original para esta linha.", "error");
@@ -2087,19 +2117,25 @@
       return;
     }
     try {
+      setReviewSaving(true);
       setStatus("Voltando para versão original...", null);
       const payload = await postConvertEdit(state.processingId, buildPatchFromHistoryRow(rowId, original, "restore"));
+      if (snapshot !== state.analysisSnapshot) return;
       applySavedReview(payload);
       markChangedRow(rowId);
       renderRows();
       persistCurrentViewState();
       setStatus("Linha voltou ao valor original.", "success");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Falha ao voltar linha.", "error");
+      if (snapshot === state.analysisSnapshot) setStatus(error instanceof Error ? error.message : "Falha ao voltar linha.", "error");
+    } finally {
+      if (snapshot === state.analysisSnapshot) setReviewSaving(false);
     }
   }
 
   async function deleteRow(rowId) {
+    const snapshot = state.analysisSnapshot;
+    if (state.reviewSaving) return;
     if (!state.processingId || !state.analysisSnapshot) {
       setStatus("Converta um arquivo antes de apagar linhas.", "error");
       return;
@@ -2110,16 +2146,20 @@
       return;
     }
     try {
+      setReviewSaving(true);
       const payload = await postConvertEdit(state.processingId, {
         row_id: rowId,
         action: "delete",
       });
+      if (snapshot !== state.analysisSnapshot) return;
       applySavedReview(payload);
       markChangedRow(rowId);
       renderRows();
       persistCurrentViewState();
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Falha ao apagar linha.", "error");
+      if (snapshot === state.analysisSnapshot) setStatus(error instanceof Error ? error.message : "Falha ao apagar linha.", "error");
+    } finally {
+      if (snapshot === state.analysisSnapshot) setReviewSaving(false);
     }
   }
 
@@ -2207,7 +2247,8 @@
   }
 
   async function saveEditingRow(rowId) {
-    if (!state.editDraft || editorSaving) {
+    const snapshot = state.analysisSnapshot;
+    if (!state.editDraft || editorSaving || state.reviewSaving) {
       return;
     }
     const normalizedDate = normalizeDateInput(state.editDraft.date);
@@ -2247,6 +2288,7 @@
     }
 
     try {
+      setReviewSaving(true);
       setEditorBusy(true);
       setStatus("Salvando edição...", null);
       const isDraft = isDraftRowId(rowId);
@@ -2271,6 +2313,7 @@
               debit,
             },
       );
+      if (snapshot !== state.analysisSnapshot) return;
 
       state.editingRowId = null;
       state.editDraft = null;
@@ -2286,9 +2329,12 @@
       persistCurrentViewState();
       setStatus("Linha atualizada na prévia.", "success");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Falha ao salvar edição.", "error");
+      if (snapshot === state.analysisSnapshot) setStatus(error instanceof Error ? error.message : "Falha ao salvar edição.", "error");
     } finally {
-      setEditorBusy(false);
+      if (snapshot === state.analysisSnapshot) {
+        setEditorBusy(false);
+        setReviewSaving(false);
+      }
     }
   }
 
@@ -2367,6 +2413,12 @@
   }
 
   function renderRows() {
+    const label = batchLabel();
+    for (const id of ["review-title", "download-title"]) {
+      const title = document.getElementById(id);
+      title.dataset.heading ||= title.textContent;
+      title.textContent = title.dataset.heading + (label ? " · " + label : "");
+    }
     renderReviewTable();
     if (state.analysisSnapshot) syncReviewActions(state.analysisSnapshot);
   }
@@ -2644,6 +2696,7 @@
   }
 
   function restoreViewFromState(viewState) {
+    state.restoredBatchLabel = viewState.batch_label || "";
     const analysis = viewState.analysis;
     if (!analysis || !analysis.analysis_id) {
       return;
@@ -2685,9 +2738,9 @@
     const restoredOriginalRows = Array.isArray(viewState.original_rows)
       ? viewState.original_rows
       : analysis.preview_transactions || [];
-    renderKpis(analysis);
     setPreviewRows(restoredRows);
     setOriginalRows(restoredOriginalRows);
+    renderKpis(analysis);
     markChangedRow(null);
     if (viewState.editing_row_id && viewState.edit_draft && state.previewRows.some((row) => row.rowId === viewState.editing_row_id)) {
       state.editingRowId = viewState.editing_row_id;
@@ -2912,8 +2965,10 @@
   }
 
   async function postConvertEdit(processingId, editPatch) {
-    const expectedUpdatedAt = state.analysisSnapshot?.updated_at || null;
+    const snapshot = state.analysisSnapshot;
+    const expectedUpdatedAt = snapshot?.updated_at || null;
     await ensureReviewSession();
+    if (snapshot !== state.analysisSnapshot) return;
     const query = buildIdentityQueryParams().toString();
     const response = await session.request(`${apiBase}/convert-edits/${processingId}?${query}`, {
       method: "POST",
@@ -2929,6 +2984,7 @@
     if (!response.ok) {
       throw buildApiError(response.status, reviewError(response.status, payload.detail, "Falha ao salvar edição."));
     }
+    if (snapshot !== state.analysisSnapshot) return;
     if (Object.prototype.hasOwnProperty.call(editPatch, "document_number")) {
       const index = state.previewRows.findIndex((row) => row.rowId === editPatch.row_id);
       const previous = index >= 0 ? state.previewRows[index] : null;
@@ -3045,6 +3101,7 @@
   }
 
   async function runLegacyConvert(fileOverride) {
+    const version = state.selectionVersion;
     if (isQuotaLocked()) {
       setStatus("Limite semanal atingido. Crie sua conta para continuar.", "error");
       return;
@@ -3074,6 +3131,7 @@
       formData.append("file", file);
       if (hasUserSession()) {
         const sessionState = await getSessionValidationState();
+        if (version !== state.selectionVersion) return;
         if (sessionState === "missing") {
           hideQuotaLockOverlay();
           clearUserSession();
@@ -3085,8 +3143,10 @@
         await ensureAnonymousSession();
       }
 
+      if (version !== state.selectionVersion) return;
       const payload = await postConvert(formData, {
         onStatusEvent: function (event) {
+          if (version !== state.selectionVersion) return;
           const stage = String((event && event.stage) || "").trim();
           const message = String((event && event.message) || "").trim();
           const progress = Number((event && event.progress) || 0);
@@ -3105,12 +3165,14 @@
           setStatusSmooth(message, null);
         },
       });
+      if (version !== state.selectionVersion) return;
       applyConversionPayload(payload);
 
       setStatus("Leitura concluída.", "success");
       setProgressTarget(100);
       focusReview();
     } catch (error) {
+      if (version !== state.selectionVersion) return;
       const message = error instanceof Error ? error.message : "Erro inesperado.";
       const detail = error && typeof error === "object" ? error.detail : null;
       const status = error && typeof error === "object" ? Number(error.status || 0) : 0;
@@ -3171,7 +3233,7 @@
       }
       setStatus(message, "error");
     } finally {
-      setLoading(false);
+      if (version === state.selectionVersion) setLoading(false);
     }
   }
 
@@ -3197,6 +3259,7 @@
   }
 
   async function uploadPreparedBatchFiles(files, uploads) {
+    const version = state.selectionVersion;
     if (!Array.isArray(uploads) || uploads.length !== files.length) {
       throw new Error("O servidor não retornou instruções de upload para todos os arquivos.");
     }
@@ -3215,6 +3278,7 @@
         });
         body.append("file", file);
         const response = await fetch(upload.url, { method: "POST", body });
+        if (version !== state.selectionVersion || !state.isLoading) return;
         if (!response.ok) {
           throw new Error(`Não foi possível enviar ${file.name} para o armazenamento seguro.`);
         }
@@ -3223,7 +3287,9 @@
         setStatus(`Enviando arquivos diretamente: ${uploadedCount} de ${files.length}...`, null);
       }
     });
-    await Promise.all(workers);
+    const results = await Promise.allSettled(workers);
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure) throw failure.reason;
   }
 
   function isFiscalBatchJob(job) {
@@ -3247,9 +3313,49 @@
     return message || "Não foi possível concluir este arquivo. Confira o original antes de tentar novamente.";
   }
 
+  function jobLabel(job) {
+    const index = state.batchResults.indexOf(job);
+    return state.batchResults.length > 1 ? `${index + 1} de ${state.batchResults.length} · ${job.filename}` : job.filename;
+  }
+
+  function batchLabel() {
+    const job = state.batchResults.find((item) => item.job_id === state.activeJobId);
+    return job ? (state.batchResults.length > 1 ? jobLabel(job) : "") : state.restoredBatchLabel || "";
+  }
+
+  function openBatchJob(job) {
+    if (!state.batchResults.includes(job) || job.status !== "completed" || !job.result?.analysis?.analysis_id) return;
+    if (state.activeJobId === job.job_id) return;
+    state.activeJobId = job.job_id;
+    state.activeBatchFilename = job.filename;
+    state.editingRowId = null;
+    state.editDraft = null;
+    setEditorBusy(false);
+    const saved = state.batchViews.get(job.job_id);
+    if (saved && saved.analysis_id === job.result.analysis.analysis_id) {
+      restoreViewFromState(saved);
+      persistCurrentViewState();
+    } else {
+      applyConversionPayload(job.result);
+    }
+  }
+
+  // The server can return jobs in a different order. Upload IDs preserve the
+  // input order even when two different PDFs share the same filename.
+  function orderedBatchJobs(payload, batchId, expected) {
+    const jobs = new Map((payload.jobs || []).map((job) => [job.job_id, job]));
+    if (!batchId || payload.batch_id !== batchId || jobs.size !== expected.length || jobs.size !== payload.jobs?.length ||
+        new Set(expected.map((item) => item.job_id)).size !== expected.length ||
+        !expected.length || expected.some((item) => !item.job_id || !jobs.has(item.job_id))) {
+      throw new Error("Não foi possível confirmar os arquivos desta conversão. Tente novamente.");
+    }
+    return expected.map((item) => jobs.get(item.job_id));
+  }
+
   async function retryBatchJob(job) {
     const batchId = state.activeBatchId;
-    if (state.isLoading || !batchId) return;
+    if (state.isLoading || !batchId || !state.batchResults.includes(job)) return;
+    const version = state.selectionVersion;
     setLoading(true);
     renderBatchResults(state.batchResults);
     setStatus(`Processando novamente ${job.filename}...`, null);
@@ -3257,20 +3363,26 @@
       const queued = await fetchBatchJson(`/api/conversion-batches/${encodeURIComponent(batchId)}/jobs/${encodeURIComponent(job.job_id)}/retry`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
       });
-      if (state.activeBatchId !== batchId) return;
-      renderBatchResults(queued.jobs);
+      if (version !== state.selectionVersion || state.activeBatchId !== batchId) return;
+      renderBatchResults(orderedBatchJobs(queued, batchId, state.batchResults));
       const completed = await pollConversionBatch(batchId);
-      if (state.activeBatchId !== batchId) return;
-      renderBatchResults(completed.jobs);
+      if (version !== state.selectionVersion || state.activeBatchId !== batchId) return;
+      renderBatchResults(orderedBatchJobs(completed, batchId, state.batchResults));
       const retried = completed.jobs.find((item) => item.job_id === job.job_id);
+      if (completed.jobs.length === 1 && retried && retried.status !== "completed") {
+        setStatus(batchFailureMessage(retried), "error");
+        return;
+      }
       setStatus(retried && retried.status === "completed"
         ? `${job.filename} foi convertido. Escolha Revisar para abrir o resultado.`
         : `${job.filename} ainda precisa de atenção. Confira o motivo na lista.`, null);
     } catch (error) {
-      if (state.activeBatchId === batchId) setStatus(error instanceof Error ? error.message : "Não foi possível repetir o processamento.", "error");
+      if (version === state.selectionVersion && state.activeBatchId === batchId) setStatus(error instanceof Error ? error.message : "Não foi possível repetir o processamento.", "error");
     } finally {
-      setLoading(false);
-      if (state.activeBatchId === batchId) renderBatchResults(state.batchResults);
+      if (version === state.selectionVersion) {
+        setLoading(false);
+        renderBatchResults(state.batchResults);
+      }
     }
   }
 
@@ -3298,23 +3410,26 @@
         : job.status === "failed" || job.status === "expired"
           ? "Falhou"
           : "Processando";
-      label.textContent = `${job.filename}: ${statusLabel}`;
+      label.textContent = `${jobLabel(job)}: ${statusLabel}`;
+      label.id = "batch-item-" + state.batchResults.indexOf(job);
       details.appendChild(label);
-      if (["failed", "expired"].includes(job.status)) {
+      if (state.batchResults.length > 1 && ["failed", "expired"].includes(job.status)) {
         const message = document.createElement("p");
         message.textContent = batchFailureMessage(job);
         details.appendChild(message);
       }
       row.appendChild(details);
       if (isFiscalBatchJob(job)) row.classList.add("batch-result-fiscal");
-      if (job.result && job.result.analysis) {
+      if (job.status === "completed" && job.result?.analysis?.analysis_id) {
         const reviewButton = document.createElement("button");
         reviewButton.type = "button";
         reviewButton.className = "btn btn-inline btn-ghost";
         reviewButton.textContent = "Revisar";
+        reviewButton.disabled = state.reviewSaving;
+        reviewButton.setAttribute("aria-describedby", label.id);
         reviewButton.addEventListener("click", function () {
-          state.activeBatchFilename = job.filename;
-          applyConversionPayload(job.result);
+          if (state.reviewSaving || !state.batchResults.includes(job)) return;
+          openBatchJob(job);
           setStatus(`Exibindo o resultado de ${job.filename}.`, "success");
           focusReview();
         });
@@ -3327,6 +3442,7 @@
         retry.className = "btn btn-inline btn-ghost";
         retry.textContent = "Tentar este arquivo novamente";
         retry.disabled = state.isLoading || !state.activeBatchId;
+        retry.setAttribute("aria-describedby", label.id);
         retry.addEventListener("click", () => void retryBatchJob(job));
         row.appendChild(retry);
       }
@@ -3337,11 +3453,13 @@
   }
 
   async function pollConversionBatch(batchId) {
+    const version = state.selectionVersion;
     const deadline = Date.now() + 15 * 60 * 1000;
-    while (Date.now() < deadline) {
+    while (version === state.selectionVersion && Date.now() < deadline) {
       const payload = await fetchBatchJson(`/api/conversion-batches/${encodeURIComponent(batchId)}`, {
         method: "GET",
       });
+      if (version !== state.selectionVersion) return;
       const jobs = Array.isArray(payload.jobs) ? payload.jobs : [];
       const terminalCount = jobs.filter(function (job) {
         return ["completed", "failed", "expired"].includes(String(job.status || ""));
@@ -3359,8 +3477,8 @@
   }
 
   async function runAsyncBatchConvert(files) {
+    const version = state.selectionVersion;
     setLoading(true);
-    renderBatchResults(state.batchResults);
     setStatus(files.length === 1 ? "Preparando o PDF…" : `Preparando ${files.length} PDFs…`, null);
     showProgressBar();
     setProgressTarget(3);
@@ -3368,6 +3486,7 @@
     try {
       if (hasUserSession()) {
         const sessionState = await getSessionValidationState();
+        if (version !== state.selectionVersion) return;
         if (sessionState === "missing") {
           clearUserSession();
           syncHeroAuthLinks();
@@ -3377,6 +3496,7 @@
       } else {
         await ensureAnonymousSession();
       }
+      if (version !== state.selectionVersion) return;
       const fileContracts = [];
       for (let index = 0; index < files.length; index += 1) {
         const file = files[index];
@@ -3387,6 +3507,7 @@
           size_bytes: file.size,
           sha256_hex: await sha256File(file),
         });
+        if (version !== state.selectionVersion) return;
       }
       const idempotencyKey = window.crypto && typeof window.crypto.randomUUID === "function"
         ? window.crypto.randomUUID()
@@ -3401,7 +3522,9 @@
         },
         body: JSON.stringify({ files: fileContracts }),
       });
+      if (version !== state.selectionVersion) return;
       await uploadPreparedBatchFiles(files, created.uploads || []);
+      if (version !== state.selectionVersion) return;
       setStatus(files.length === 1 ? "Arquivo enviado. Iniciando processamento..." : "Uploads concluídos. Enviando o lote para processamento...", null);
       setProgressTarget(48);
       await fetchBatchJson(`/api/conversion-batches/${encodeURIComponent(created.batch_id)}/submit`, {
@@ -3409,19 +3532,22 @@
         headers: { "Content-Type": "application/json" },
         body: "{}",
       });
+      if (version !== state.selectionVersion) return;
       const completed = await pollConversionBatch(created.batch_id);
-      // Keep displayed jobs paired with their batch if upload, submit or polling fails.
+      if (version !== state.selectionVersion) return;
+      const ordered = orderedBatchJobs(completed, created.batch_id, created.uploads);
       state.activeBatchId = created.batch_id;
-      renderBatchResults(completed.jobs);
-      const successfulJobs = completed.jobs.filter(function (job) {
-        return job.status === "completed" && job.result && job.result.analysis;
+      renderBatchResults(ordered);
+      const successfulJobs = ordered.filter(function (job) {
+        return job.status === "completed" && job.result?.analysis?.analysis_id;
       });
       if (!successfulJobs.length) {
-        const firstFailure = completed.jobs.find((job) => job.error_message);
-        throw new Error(firstFailure ? batchFailureMessage(firstFailure) : "Nenhum arquivo do lote pôde ser convertido.");
+        setStatus(completed.jobs.length === 1
+          ? batchFailureMessage(completed.jobs[0])
+          : "Nenhum arquivo foi convertido. Confira os motivos abaixo.", "error");
+        return;
       }
-      state.activeBatchFilename = successfulJobs[0].filename;
-      applyConversionPayload(successfulJobs[0].result);
+      openBatchJob(successfulJobs[0]);
       setProgressTarget(100);
       const failedCount = completed.jobs.length - successfulJobs.length;
       setStatus(
@@ -3434,6 +3560,7 @@
       );
       focusReview();
     } catch (error) {
+      if (version !== state.selectionVersion) return;
       if (Number(error && error.status) === 409 && String(error && error.code) === "async_conversion_disabled") {
         state.conversionRuntime = { directBatchEnabled: false, batchMaxFiles: 1 };
         input.multiple = false;
@@ -3450,8 +3577,10 @@
       }
       setStatus(error instanceof Error ? error.message : "Falha ao processar o lote.", "error");
     } finally {
-      setLoading(false);
-      renderBatchResults(state.batchResults);
+      if (version === state.selectionVersion) {
+        setLoading(false);
+        renderBatchResults(state.batchResults);
+      }
     }
   }
 
@@ -3479,6 +3608,7 @@
       setStatus(selectionLimitMessage(), "error");
       return;
     }
+    resetConversionSession({ silent: true, keepSelection: true });
     globalThis.OfxAnalytics?.capture('upload_started');
     if (state.conversionRuntime.directBatchEnabled) {
       return runAsyncBatchConvert(files);
@@ -3521,7 +3651,13 @@
   }
 
   async function runDownloadReport(formatOverride) {
-    const notify = (message, kind) => setStatus(message, kind, "download");
+    const snapshot = state.analysisSnapshot;
+    if (!snapshot || state.reviewSaving) return;
+    let version = state.reviewVersion;
+    const isCurrent = () => snapshot === state.analysisSnapshot && version === state.reviewVersion;
+    const notify = (message, kind) => {
+      if (isCurrent()) setStatus(message, kind, "download");
+    };
     const selectedFormat = String(formatOverride || outputFormat).trim().toLowerCase();
     const requestedFormat = ["excel", "csv"].includes(selectedFormat) ? selectedFormat : "ofx";
     const downloadConfig = resolveDownloadConfig(requestedFormat);
@@ -3545,7 +3681,7 @@
     if (notices.size && !window.confirm([...notices.values(), "Deseja baixar o arquivo mesmo assim?"].join("\n"))) return;
     try {
       await ensureReviewSession();
-      if (downloadConfig.targetId !== (state.processingId || state.analysisId)) return;
+      if (!isCurrent() || downloadConfig.targetId !== (state.processingId || state.analysisId)) return;
       const query = buildIdentityQueryParams();
       notify("Preparando download...", null);
       if (downloadConfig.reportFormat) {
@@ -3564,6 +3700,8 @@
         query.set("account_number", account);
       } else if (requestedFormat === "ofx" && !isPayablesReport(state.analysisSnapshot) &&
           !hasStatementAccounts(state.analysisSnapshot) && Object.keys(state.pendingSettings).length) {
+        setReviewSaving(true);
+        version = state.reviewVersion;
         const settings = { ...state.pendingSettings };
         const settingsQuery = buildIdentityQueryParams();
         const settingsResponse = await session.request(`${apiBase}/convert-edits/${downloadConfig.targetId}?${settingsQuery.toString()}`, {
@@ -3585,7 +3723,7 @@
           return;
         }
         const settingsPayload = await settingsResponse.json().catch(() => ({}));
-        if (downloadConfig.targetId !== state.processingId) return;
+        if (!isCurrent() || downloadConfig.targetId !== state.processingId) return;
         for (const [field, value] of Object.entries(settings)) {
           if (state.pendingSettings[field] === value) delete state.pendingSettings[field];
         }
@@ -3596,6 +3734,7 @@
           state.analysisSnapshot.updated_at = settingsPayload.updated_at;
         }
         persistCurrentViewState();
+        setReviewSaving(false);
       }
       const url = `${downloadConfig.endpoint}?${query.toString()}`;
       const response = await session.request(url, {
@@ -3610,6 +3749,7 @@
       }
 
       const blob = await response.blob();
+      if (!isCurrent()) return;
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = objectUrl;
@@ -3623,6 +3763,8 @@
       notify("Download iniciado.", "success");
     } catch (error) {
       notify(error?.status ? error.message : downloadConfig.networkErrorMessage, "error");
+    } finally {
+      if (isCurrent() && state.reviewSaving) setReviewSaving(false);
     }
   }
 
@@ -3648,10 +3790,12 @@
       }
       const droppedFiles = Array.from(event.dataTransfer.files);
       if (droppedFiles.some((file) => !isPdfFile(file))) {
+        resetConversionSession({ silent: true });
         setStatus("Este conversor aceita somente arquivos PDF.", "error");
         return;
       }
       if (droppedFiles.length > state.conversionRuntime.batchMaxFiles) {
+        resetConversionSession({ silent: true });
         setStatus(selectionLimitMessage(), "error");
         return;
       }
@@ -3666,6 +3810,7 @@
   }
 
   input.addEventListener("change", () => {
+    resetConversionSession({ silent: true, keepSelection: true });
     const files = input.files ? Array.from(input.files) : [];
     if (files.some((file) => !isPdfFile(file))) {
       input.value = "";
@@ -3679,7 +3824,6 @@
       setStatus(selectionLimitMessage(), "error");
       return;
     }
-    if (files.length && state.analysisId && !state.activeBatchId) resetConversionSession({ silent: true, keepSelection: true });
     setSelectedFileLabel();
     setStatus("", null);
     if (files.length) convertBtn.focus();
@@ -3944,7 +4088,7 @@
     void syncUploadLimitsBySession();
     syncQuotaAuthLinks();
     const navigationType = getNavigationType();
-    const shouldRestoreState = navigationType === "reload";
+    const shouldRestoreState = navigationType === "reload" && !state.selectionVersion && !input.files.length;
     if (!shouldRestoreState) {
       clearViewState();
     }

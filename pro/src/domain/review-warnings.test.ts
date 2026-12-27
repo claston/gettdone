@@ -30,6 +30,9 @@ it("Free renderiza 42 linhas sem alertas repetidos e conserva uma divergência l
     amount: 10,
     warning_types: ["manual_review_recommended"],
   }));
+  const page = document.implementation.createHTMLDocument();
+  page.body.innerHTML =
+    '<h2 id="review-title">Revisão</h2><h2 id="download-title">Baixar</h2>';
   const reviewRows = document.createElement("tbody");
   const render = runInNewContext(
     `${source.slice(
@@ -38,6 +41,8 @@ it("Free renderiza 42 linhas sem alertas repetidos e conserva uma divergência l
     )}; renderRows;`,
     {
       state: { previewRows: rows },
+      document: page,
+      batchLabel: () => "2 de 3 · extrato.pdf",
       reviewRows,
       addRowBtn: null,
       syncRowEditor: () => {},
@@ -60,6 +65,12 @@ it("Free renderiza 42 linhas sem alertas repetidos e conserva uma divergência l
   expect(reviewRows.querySelectorAll(".row-has-warning")).toHaveLength(0);
   rows[8].warning_types.push("balance_consistency_failed");
   render();
+  expect(page.getElementById("review-title")?.textContent).toBe(
+    "Revisão · 2 de 3 · extrato.pdf",
+  );
+  expect(page.getElementById("download-title")?.textContent).toBe(
+    "Baixar · 2 de 3 · extrato.pdf",
+  );
   expect(reviewRows.querySelectorAll(".row-has-warning")).toHaveLength(1);
   expect(reviewRows.querySelector(".row-has-warning")).toHaveTextContent(
     "Movimento 8",

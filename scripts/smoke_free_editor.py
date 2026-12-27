@@ -45,14 +45,14 @@ def check_review_session(browser, base):
         elif path == "/api/conversion-runtime":
             route.fulfill(json={"direct_batch_enabled": True, "batch_max_files": 1})
         elif path == "/api/conversion-batches":
-            route.fulfill(status=201, json={"batch_id": "batch_review_session", "uploads": [{"url": base + "/mock-upload"}]})
+            route.fulfill(status=201, json={"batch_id": "batch_review_session", "uploads": [{"job_id": "one", "url": base + "/mock-upload"}]})
         elif path == "/mock-upload":
             control["uploads"] += 1
             route.fulfill(status=204)
         elif path.endswith("/submit"):
             route.fulfill(status=202, json={})
         elif path == "/api/conversion-batches/batch_review_session":
-            route.fulfill(json={"status": "completed", "jobs": [{"status": "completed", "filename": "exemplo.pdf", "result": result}]})
+            route.fulfill(json={"batch_id": "batch_review_session", "status": "completed", "jobs": [{"job_id": "one", "status": "completed", "filename": "exemplo.pdf", "result": result}]})
         elif path.startswith("/convert-edits/") or path.startswith("/convert-report/"):
             if not control["access"] or not control["can_export"]:
                 route.fulfill(status=403, json={"detail": "Access denied for this analysis."})
