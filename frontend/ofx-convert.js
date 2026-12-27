@@ -3556,7 +3556,7 @@
     const quota = quotaMessage(job.failure_reason || job.error_code);
     if (quota) return quota;
     if (["TimeoutError", "ConnectionError", "ocr_service_unavailable"].includes(job.error_code)) {
-      return "O serviço de leitura está indisponível. Aguarde alguns minutos antes de tentar novamente.";
+      return "O serviço de leitura está indisponível. Aguarde alguns minutos antes de tentar novamente." + supportCode("processing");
     }
     if (job.error_code === "password_protected_pdf") return "O PDF está protegido por senha. Use uma cópia sem senha.";
     if (["FileTooLargeError", "file_too_large"].includes(job.error_code)) return "O arquivo ultrapassa o tamanho permitido. Escolha um PDF menor.";
@@ -3570,7 +3570,7 @@
     if (message.startsWith("PDF text was extracted")) return "O texto foi lido, mas não foi possível associar datas e valores aos lançamentos. Confira o PDF original.";
     return publicMessage(message) || (publicCodes.includes(job.error_code)
       ? "Não foi possível interpretar o documento. Confira as datas e os valores no PDF."
-      : "Não foi possível concluir o processamento. Aguarde um momento antes de tentar novamente.");
+      : "Não foi possível concluir o processamento. Aguarde um momento antes de tentar novamente." + supportCode("processing"));
   }
 
   function jobLabel(job) {

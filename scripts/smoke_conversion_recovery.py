@@ -106,6 +106,8 @@ class BrowserJourney:
             if self.failure == "poll-401":
                 return route.fulfill(status=401, json={"detail": "A valid conversion identity is required."})
             job = {"job_id": "one", "filename": "exemplo.pdf", "status": "completed", "result": self.result}
+            if self.failure == "worker-failed":
+                job.update(status="failed", result=None, error_code="InternalError", error_message="internal error")
             if self.failure == "worker-quota":
                 job.update(status="failed", result=None, error_code="QuotaExceededError", error_message=None,
                            failure_reason="weekly_quota_exceeded")
@@ -216,6 +218,15 @@ def check_recovery(browser):
 
 
 def check_limits(browser):
+    case = BrowserJourney(browser)
+    case.failure = "worker-failed"
+    case.open()
+    case.convert()
+    expect(case.status).to_contain_text("Código de atendimento L-")
+    expect(case.status).not_to_contain_text("internal")
+    assert case.sent[BATCH] == 1
+    case.close()
+
     for reason, guidance in [
         ("public_request_limit", "Aguarde alguns minutos"),
         ("monthly_pages_quota_exceeded", "saldo mensal"),
