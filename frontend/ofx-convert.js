@@ -1371,6 +1371,11 @@
   }
 
   function resolveConvertedPages(analysis) {
+    if (statementScope(analysis)) {
+      const pages = analysis.document_parts.filter((part) => part.included_in_statement)
+        .flatMap((part) => part.pages || []);
+      if (pages.length) return String(new Set(pages).size);
+    }
     const metrics = analysis && typeof analysis === "object" ? analysis.pdf_processing_metrics : null;
     const pageCount = metrics && typeof metrics === "object" ? Number(metrics.page_count) : NaN;
     if (Number.isFinite(pageCount) && pageCount > 0) {
@@ -1800,6 +1805,21 @@
       Number(analysis.pdf_processing_metrics.statement_no_activity) === 1);
   }
 
+  function statementScope(analysis) {
+    const parts = Array.isArray(analysis?.document_parts) ? analysis.document_parts : [];
+    const extra = parts.filter((p) => p.document_type === "additional_entries" && p.included_in_statement === false);
+    if (!extra.length) return "";
+    const included = parts.filter((p) => p.included_in_statement);
+    const period = included.length === 1 && included[0].period;
+    const range = period?.start_date && period.end_date
+      ? `Período convertido de ${formatDate(period.start_date).replaceAll("-", "/")} a ${formatDate(period.end_date).replaceAll("-", "/")}.`
+      : "A conversão inclui os períodos indicados no extrato.";
+    const names = { recent: "Últimos Lançamentos", future: "Lançamentos Futuros", scheduled: "Agendamentos" };
+    const title = extra.length === 1 && names[extra[0].role];
+    return range + (title ? ` Os lançamentos da seção “${title}” ficaram fora dos arquivos.`
+      : "Os lançamentos das seções adicionais ficaram fora dos arquivos.");
+  }
+
   // A missing date, an unpaired amount or an unreadable column can all contribute.
   // This count does not identify the cause or the number of missing movements.
   function unresolvedRowCount(analysis) {
@@ -1863,6 +1883,9 @@
       title = guidance?.category === category ? guidance.title : "Divergência financeira encontrada";
     } else if (partial) {
       title = "Resultado parcial";
+    } else if (warnings.length === 1 && warnings[0] === statementScope(analysis)) {
+      category = "information";
+      title = "Período dos arquivos";
     } else if (specific) {
       category = guidance.category;
       title = guidance.title;
@@ -1922,10 +1945,12 @@
     }
     const parts = analysis && Array.isArray(analysis.document_parts) ? analysis.document_parts : [];
     const documentNotices = [];
+    const scope = statementScope(analysis);
+    if (scope) documentNotices.push(scope);
     let documentRequiresReview = false;
     const documentLabels = { fiscal_invoice: "notas fiscais", bank_receipt: "comprovantes", unknown: "documentos não identificados", mixed: "conteúdo misturado na mesma página" };
     for (const part of parts) {
-      if (!part || part.included_in_statement || !Array.isArray(part.pages)) {
+      if (!part || part.included_in_statement || part.document_type === "additional_entries" || !Array.isArray(part.pages)) {
         continue;
       }
       const label = documentLabels[part.document_type] || "outros documentos";
@@ -1999,7 +2024,7 @@
       if (unresolvedRows && guidance.category !== "financial_discrepancy") list.push(guidance.message);
       else list.unshift(guidance.message);
     }
-    if (!list.length && !documentRequiresReview) {
+    if (!list.length && !documentRequiresReview && !(scope && guidance?.category === "information")) {
       if (guidance) list.push(guidance.message);
       else if (reviewRecommended) list.push("Revise os lançamentos com o PDF antes de baixar. Há uma recomendação de revisão manual.");
       else if (analysis.review_guidance || warningTypes.some((code) => code !== "layout_fallback" && !supportedInference(code))) {
@@ -2507,6 +2532,8 @@
     if (partial) reminders.push("Resultado parcial. Os totais podem estar incompletos.");
     if (discrepancy) reminders.push(card.querySelector("h3").textContent);
     if (field && !partial && !discrepancy) reminders.push("Confira os lançamentos sinalizados antes de baixar.");
+    const scope = statementScope(analysis);
+    if (scope) reminders.push(scope);
     downloadRisk.hidden = !reminders.length;
     downloadRisk.classList.toggle("is-discrepancy", discrepancy);
     riskText.textContent = reminders.join(" ");

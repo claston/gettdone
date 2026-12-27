@@ -160,6 +160,20 @@ def parse_native_blocks(raw, pages, parse):
     from app.application.parsers.pdf.native_cash_columns import BRADESCO_MONTHLY, _kind, parse_native_cash_columns
 
     inherited_kind = _kind(pages)
+    if inherited_kind == BRADESCO_MONTHLY:
+        from app.application.parsers.pdf.bradesco_monthly import section_transition
+
+        # Do not split a title from its own opening before the grid can
+        # distinguish an independent section from a continuation.
+        grouped = [blocks[0]]
+        for block in blocks[1:]:
+            if section_transition(pages[block.start - 1], pages[block.start]):
+                grouped[-1] = replace(grouped[-1], stop=block.stop)
+            else:
+                grouped.append(block)
+        if len(grouped) == 1:
+            return None
+        blocks = grouped
     results = []
     for block in blocks:
         writer = PdfWriter()
@@ -208,7 +222,8 @@ def combine_verified_blocks(statement, pages, build):
         blocks.append(StatementBlock(0, len(pages), period))
     combined = combine_statement_results(results, blocks, pages)
     # All scopes refer to the same original extraction, not copied PDF pages.
-    return replace(combined, extracted_text="\n".join(pages), source_page_texts=tuple(pages), source_layout_lines=None)
+    return replace(combined, extracted_text=statement.visual_text or "\n".join(pages),
+                   source_page_texts=tuple(pages), source_layout_lines=None)
 
 
 def combine_statement_results(results, blocks, pages, *, original_extraction=None, document_hash=""):
@@ -298,6 +313,7 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
         "count": len(result.transactions),
         "document_start": result.parse_metrics.get("document_start"),
         "document_end": result.parse_metrics.get("document_end"),
+        **({"posting_currency": result.parse_metrics["posting_currency"]} if result.parse_metrics.get("posting_currency") else {}),
         "validated": bool(result.parse_metrics.get("financial_controls_validated")
                           and not result.parse_metrics.get("statement_validation_failed")),
         "ledger_date": result.parse_metrics.get("ledger_date"),

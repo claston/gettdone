@@ -11,6 +11,7 @@ export function DocumentExportDialog({
   disabled = false,
   error,
   notice,
+  statementScope,
   ofxBalanceUnconfirmed,
   noActivity,
   close,
@@ -21,22 +22,25 @@ export function DocumentExportDialog({
   disabled?: boolean;
   error?: string;
   notice?: string;
+  statementScope?: string;
   ofxBalanceUnconfirmed?: boolean;
   noActivity?: boolean;
   close(): void;
   onDownload(format: "ofx" | "csv" | "xlsx"): void;
 }) {
   const noticeId = useId();
+  const scopeId = useId();
   const reimportId = useId();
   const offersOfx = !formats || formats.includes("ofx");
   const warnOfx = ofxBalanceUnconfirmed && offersOfx;
   const showReimport = offersOfx && !noActivity;
-  const descriptions = [warnOfx && noticeId, showReimport && reimportId]
+  const descriptions = [statementScope && scopeId, warnOfx && noticeId, showReimport && reimportId]
     .filter(Boolean)
     .join(" ");
   return (
     <Modal title="Exportar documento como" busy={busy} close={close}>
       <p>Exporte os dados da versão atual deste documento.</p>
+      {statementScope && <p role="note" id={scopeId}>{statementScope}</p>}
       {notice && <p>{notice}</p>}
       {warnOfx && (
         <div className="w-notice" id={noticeId} role="note">
@@ -62,7 +66,7 @@ export function DocumentExportDialog({
           .map(([type, label]) => (
             <button
               key={type}
-              aria-describedby={type === "ofx" && descriptions ? descriptions : undefined}
+              aria-describedby={type === "ofx" ? descriptions || undefined : statementScope ? scopeId : undefined}
               className="button"
               disabled={busy || disabled}
               onClick={() => onDownload(type)}

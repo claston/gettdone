@@ -1,0 +1,474 @@
+"""Physical rows and scope evidence for the native monthly cash grid."""
+import re
+from bisect import bisect_left, bisect_right
+from dataclasses import dataclass, field
+from datetime import date
+from statistics import median
+
+from app.application.normalization.text import normalize_upper_text as upper
+from app.application.parsers.pdf.native_unicred_grid import _TextBox
+from app.application.parsers.pdf.verified_statements import NUMBER, fail
+
+_TITLE = {"ULTIMOS LANCAMENTOS": "recent", "LANCAMENTOS FUTUROS": "future", "AGENDAMENTOS": "scheduled"}
+_AMOUNT = re.compile(rf"(?<![\d.,])[+-]?{NUMBER}-?(?![\d.,])")
+_DATE = re.compile(r"(\d{2})([./-])(\d{2})(?:\2(\d{2}|\d{4}))?")
+_CASH = re.compile(rf"([+-])?\s*({NUMBER})\s*([CD-])?", re.I)
+_ACCOUNT = re.compile(r"\bAG(?:ENCIA)?\.?\s*:?\s*(\d{3,8}(?:-\d)?)\s*\|?\s*"
+                      r"(?:C/?C|CONTA(?:[ -]CORRENTE)?)\s*:?\s*(\d{4,20}(?:[-.]\d)?)(?=\s|\||$)")
+_TOTAL = re.compile(rf"TOTAL(?: DA MOVIMENTACAO)?(?:\s+[+-]?\s*{NUMBER}\s*[CD-]?){{3}}")
+_HEADER = re.compile(r"^DATA\s+(?:LANCAMENTO|HISTORICO)\s+DCTO\.\s+CREDITOS?\b.*\bDEBITOS?\b.*\bSALDO\b")
+
+
+def ambiguous():
+    fail("Não foi possível associar todos os lançamentos à conta, às datas e aos valores. "
+         "Nenhum arquivo foi gerado. Confira esses dados no extrato.")
+
+
+def posting_day(token, start=None, end=None):
+    """Only an empty cell can inherit. A short date needs a unique civil day."""
+    match = _DATE.fullmatch(token)
+    if not match:
+        ambiguous()
+    day, _, month, year = match.groups()
+    if year and len(year) == 4:
+        try:
+            return date(int(year), int(month), int(day))
+        except ValueError:
+            ambiguous()
+    if not start or not end:
+        ambiguous()
+    choices = []
+    for candidate in range(start.year, end.year + 1):
+        if year and candidate % 100 != int(year):
+            continue
+        try:
+            value = date(candidate, int(month), int(day))
+        except ValueError:
+            continue
+        if start <= value <= end:
+            choices.append(value)
+            if len(choices) > 1:
+                ambiguous()
+    if not choices:
+        ambiguous()
+    return choices[0]
+
+
+def monthly_header(text):
+    """An undated continuation may start with a counterparty, never an issuer."""
+    lines = []
+    for line in text.splitlines():
+        if _HEADER.match(upper(line)):
+            return "\n".join(lines)
+        if _AMOUNT.search(line) and not lines:
+            return ""
+        lines.append(line)
+    return ""
+
+
+def bind_monthly_owner(header, facts):
+    """Check the published pair against the printed range and account summary."""
+    normalized = upper(header)
+    pairs = set(_ACCOUNT.findall(normalized))
+    if len(pairs) > 1 or {"bank_branch", "account_number", "bank_code"}.intersection(facts.get("conflicts", ())):
+        ambiguous()
+    if not pairs:
+        return
+    branch, number = pairs.pop()
+    observed_branch = facts.get("bank_branch")
+    if observed_branch and observed_branch != branch:
+        # A separate, labelled summary can pad the same numeric branch.
+        # Its literal spelling is authoritative only within this format.
+        if (not re.search(r"AGENCIA\s*\|\s*CONTA", normalized) or not branch.isdigit()
+                or not observed_branch.isdigit() or int(observed_branch) != int(branch)):
+            ambiguous()
+    if facts.get("account_number", number) != number:
+        ambiguous()
+    facts.setdefault("bank_branch", branch)
+    facts.setdefault("account_number", number)
+
+
+def section_transition(previous, current):
+    """A page break can fall on either side of the additional table title."""
+    before = [upper(s) for s in previous.splitlines() if s.strip()]
+    after = [upper(s) for s in current.splitlines() if s.strip()]
+    return (any(line in _TITLE for line in before + after)
+            and any(line.startswith("TOTAL") for line in before)
+            and not any("EXTRATO DE:" in line for line in after))
+
+
+class MonthlyPage:
+    """Order glyphs visually but keep PDFium indices for every bounding box."""
+
+    def __init__(self, tp, text):
+        self.source = tp
+        glyphs = []
+        for i, char in enumerate(text):
+            if char.isspace() or char == "\0":
+                continue
+            x, b, r, t = tp.get_charbox(i, loose=True)
+            glyphs.append((-(b + t) / 2, x, r, i, t - b))
+        # A fraction of one em separates baseline jitter from a new text row.
+        self.em = median(g[4] for g in glyphs) if glyphs else 0
+        bands = []
+        for glyph in sorted(glyphs):
+            if not bands or glyph[0] - bands[-1][0][0] > self.em / 5:
+                bands.append([])
+            bands[-1].append(glyph)
+        self.indices = []
+        self.lines = []
+        for band in bands:
+            chars = []
+            right = None
+            for _, x, r, index, height in sorted(band, key=lambda g: g[1]):
+                # A word space is wider than ordinary glyph tracking. Never
+                # concatenate across a visible gap such as a column gutter.
+                if right is not None and x - right > min(height, self.em) / 5:
+                    chars.append(" ")
+                    self.indices.append(index)
+                chars.append(text[index])
+                self.indices.append(index)
+                right = r
+            self.lines.append("".join(chars))
+            self.indices.append(index)
+
+    def get_charbox(self, index, *, loose=False):
+        return self.source.get_charbox(self.indices[index], loose=loose)
+
+    def cells(self, text, columns, top, boundaries):
+        """Account for the whole cell, including damaged fragments and stray signs."""
+        _, history, reference, credit, _, _ = columns
+        values, dates, refs = [], [], []
+        self.reference_indices = set()
+        offset = 0
+        for line in text.splitlines():
+            base = offset
+            offset += len(line) + 1
+            if not line or self.get_charbox(base)[3] >= top:
+                continue
+            label = upper(line)
+            if re.fullmatch(r"FOLHA\s+\d+\s*/\s*\d+", label):
+                continue
+            terminal = _TOTAL.fullmatch(label)
+            cells = [[] for _ in range(5)]
+            # Classify a reference as a whole. Cutting at the header margin
+            # could move its first digit into the adjacent history.
+            reference_edge = reference.left - self.em
+            for word in re.finditer(r"\S+", line):
+                x = self.get_charbox(base + word.start())[0]
+                if x < reference_edge <= self.get_charbox(base + word.end() - 1)[2]:
+                    if word[0].isdigit() and x >= reference.left - 2 * self.em:
+                        reference_edge = x
+                    elif x >= reference.left - 2 * self.em:
+                        ambiguous()
+                    else:
+                        reference_edge = reference.left - 3
+            for i, c in enumerate(line, base):
+                if c.isspace():
+                    continue
+                box = self.get_charbox(i)
+                x, _, right, _ = box
+                if x < history.left - self.em:
+                    role = 0
+                elif x < reference_edge:
+                    continue
+                elif x < credit.left - self.em * 2:
+                    role = 1
+                else:
+                    role = 2 + bisect_right(boundaries, x)
+                    if role != 2 + bisect_right(boundaries, right):
+                        ambiguous()
+                cells[role].append((i, box))
+            for role, items in enumerate(cells):
+                if not items:
+                    continue
+                first, last = items[0][0], items[-1][0]
+                token = text[first:last + 1]
+                left, bottom, right, high = zip(*(box for _, box in items))
+                bounds = min(left), min(bottom), max(right), max(high)
+                if role == 0:
+                    if terminal:
+                        continue
+                    if not _DATE.fullmatch(token):
+                        ambiguous()
+                    dates.append(_TextBox(token, *bounds))
+                elif role == 1:
+                    if not re.fullmatch(r"\d{1,12}", token):
+                        ambiguous()
+                    self.reference_indices.update(range(first, last + 1))
+                    refs.append(_TextBox(token, *bounds))
+                else:
+                    match = _CASH.fullmatch(token)
+                    if not match or (match[1] and match[3]):
+                        ambiguous()
+                    sign = (match[1] or match[3] or "").upper()
+                    if (sign in ("D", "-") and role == 2 or sign in ("C", "+") and role == 3):
+                        ambiguous()
+                    values.append(_TextBox(("-" if sign in ("D", "-") else "") + match[2], *bounds))
+            if terminal:
+                break
+        return values, dates, refs
+
+
+@dataclass
+class MonthlyScope:
+    """Keep posting coverage independent of the balance equation."""
+    header_accounts: set = field(default_factory=set)
+    accounts: set = field(default_factory=set)
+    account_numbers: set = field(default_factory=set)
+    units: set = field(default_factory=set)
+    incomplete_unit: bool = False
+    primary: list = field(default_factory=list)
+    closed: bool = False
+    role: str = ""
+    header: bool = False
+    opening: str | None = None
+    additional: list = field(default_factory=list)
+    finished: bool = False
+    active: bool = False
+    title_page: int = 0
+    date_edge: float = 0
+    cash_edge: float = 0
+    balance_edge: float = 0
+    additional_units: set = field(default_factory=set)
+
+    def inspect(self, page, number):
+        split = 0 if self.role else len(page.lines)
+        offset = 0
+        for i, raw in enumerate(page.lines):
+            pos = offset
+            offset += len(raw) + 1
+            line = upper(raw)
+            if self.closed and re.search(r"\b(?:EXTRATO DE:|ENTRE \d{2}/\d{2}/\d{4} E )", line):
+                ambiguous()
+            if self.closed and line in _TITLE:
+                if self.role:
+                    ambiguous()
+                split = i
+                self.role = _TITLE[line]
+                self.title_page = number
+                continue
+            if _HEADER.match(line):
+                self.date_edge = page.get_charbox(pos + raw.index(" ") + 1)[0] - page.em
+                self.cash_edge = page.get_charbox(pos + re.search(r"Cr[eé]ditos?", raw, re.I).start())[0] - 2 * page.em
+                labels = re.findall(r"(?:CREDITOS?|DEBITOS?|SALDO)\s*\((R\$|[A-Z]{3})\)", line)
+                units = {"BRL" if code == "R$" else code for code in labels}
+                if self.role:
+                    self.header = True
+                    self.additional_units.update(units)
+                else:
+                    self.active = True
+                    self.balance_edge = page.get_charbox(pos + line.index("SALDO"))[0] - 2 * page.em
+                    self.units.update(units)
+                    if len(self.units) > 1:
+                        ambiguous()
+                    if len(labels) != 3:
+                        self.incomplete_unit = True
+                continue
+            if not self.active or self.closed or line.startswith("EXTRATO DE:") or (
+                    page.get_charbox(pos)[0] < self.date_edge and not _AMOUNT.search(line)):
+                pairs = _ACCOUNT.findall(line)
+                if re.match(r"^(?:EXTRATO DE:\s*)?AG(?:ENCIA)?\.?\s*:?\s*\d", line) and not pairs:
+                    ambiguous()
+                if not self.active:
+                    self.header_accounts.update(pairs)
+                self.accounts.update(pairs)
+                self.account_numbers.update(account for _, account in pairs)
+                self.account_numbers.update(re.findall(r"^(?:C/?C|CONTA(?:[ -]CORRENTE)?)\s*:?\s*([\d.-]+)", line))
+                if len(self.accounts) > 1 or len(self.account_numbers) > 1:
+                    ambiguous()
+            if not self.role and (unit := re.search(r"(?:^|\|\s*)MOEDA(?: DE CONTABILIZACAO)?\s*:?\s*([A-Z]{3})$", line)):
+                self.units.add(unit[1])
+                if len(self.units) > 1:
+                    ambiguous()
+            if not self.active:
+                continue
+            if _TOTAL.fullmatch(line):
+                if self.finished or (self.closed and not self.role):
+                    ambiguous()
+                if self.role:
+                    self.finished = True
+                else:
+                    self.closed = True
+                continue
+            amounts = _AMOUNT.findall(line)
+            if not amounts:
+                if self.closed and (re.fullmatch(r"[\d.,+-]+", line) or re.match(r"^\d{2}[-/.]\d", line)):
+                    ambiguous()
+                continue
+            opening = re.match(r"^(?:\S+\s+)?SALDO ANTERIOR\b", line) and len(amounts) == 1
+            if not self.closed:
+                if not opening and any(self.cash_edge <= page.get_charbox(pos + m.start())[0] < self.balance_edge
+                                       for m in _AMOUNT.finditer(raw)):
+                    self.primary.append((number, i + 1))
+                continue
+            if not self.role:
+                if len(amounts) == 1 and re.match(r"^(?:[\d/]+\s+)?SALDO INVEST\b", line):
+                    continue
+                ambiguous()
+            if self.finished:
+                ambiguous()
+            # Never use the query, opening balance or previous table's date.
+            token = "".join(c for j, c in enumerate(raw, pos)
+                            if not c.isspace() and page.get_charbox(j)[0] < self.date_edge)
+            day = posting_day(token).isoformat() if token else None
+            if opening:
+                if not self.header or self.opening is not None or self.additional:
+                    ambiguous()
+                self.opening = day or ""
+            else:
+                self.additional.append({"page": number, "line": i + 1, "date": day})
+        return split
+
+    def parts(self, statement):
+        if not self.role:
+            return None
+        if not statement.document_period or not self.additional or not self.header_accounts or not self.primary:
+            ambiguous()
+        start, end = statement.document_period
+        if any(not start <= r.transaction.date <= end for r in statement.rows):
+            ambiguous()
+        dates = [r["date"] for r in self.additional if r["date"]]
+        if self.role == "recent":
+            if dates != sorted(dates) or self.opening and any(day < self.opening for day in dates):
+                ambiguous()
+            # A repeated table within the requested interval can be a
+            # continuation. Preserve both blocks under the continuity policy.
+            if any(day <= end for day in dates):
+                if self.header and self.opening is not None and all(start <= day <= end for day in dates):
+                    if len(self.units | self.additional_units) > 1:
+                        ambiguous()
+                    return "continue"
+                ambiguous()
+            if not (self.opening and self.opening > end or self.additional[0]["date"]):
+                ambiguous()
+        if not self.header and not self.additional[0]["date"]:
+            ambiguous()
+        if self.header and (self.opening is None or not self.finished):
+            ambiguous()
+        if statement.partial or statement.printed_balance_checks != len(statement.rows):
+            ambiguous()
+        return [
+            {"id": "statement-1", "document_type": "bank_statement", "included_in_statement": True,
+             "pages": list(range(1, self.primary[-1][0] + 1)),
+             "period": {"start_date": start, "end_date": end, "basis": "document_metadata"}},
+            {"id": "additional-1", "document_type": "additional_entries", "included_in_statement": False,
+             "role": self.role, "reason": "separate_table_after_period_totals",
+             "pages": sorted({self.title_page, *(r["page"] for r in self.additional)}),
+             "occurrences": self.additional},
+        ]
+
+
+def _center(box):
+    return (box.bottom + box.top) / 2
+
+
+_DOCUMENT = re.compile(r"\b(?:DOC|DCTO|DOCUMENTO)\.?\s*:?\s*(?:N[º°O]\s*)?(\d+)\b(?![.,/-]\d)", re.I)
+
+
+def _document_cut(lines, y1, y2, references, em, bands):
+    """Only detached lines between two postings can constrain their shared cut."""
+    start = bisect_right(lines, -y1 + em / 3, key=lambda line: -line[0])
+    end = bisect_left(lines, -y2 - em / 3, key=lambda line: -line[0])
+    between = [(y, _DOCUMENT.findall(text)) for y, _, text in lines[start:end]]
+    if not any(docs for _, docs in between):
+        return None
+
+    def reference(axis):
+        lo = bisect_right(references, axis - em / 3, key=_center)
+        hi = bisect_left(references, axis + em / 3, key=_center)
+        if hi - lo > 1:
+            ambiguous()
+        return references[lo].text if hi > lo else None
+
+    first, second = reference(y1), reference(y2)
+    if first == second:
+        ambiguous()
+    # PDF y decreases down the page. A cut must leave all documented
+    # continuations on their owner's side without reordering any lines.
+    above, below = y1, y2
+    for y, docs in between:
+        for doc in docs:
+            if doc == first:
+                above = min(above, y)
+            elif doc == second:
+                below = max(below, y)
+            else:
+                ambiguous()
+    if above <= below or any(y2 < low < below and high > y1 or low < y2 and above < high < y1
+                             for low, high in bands):
+        ambiguous()
+    mid = (y1 + y2) / 2
+    for y, docs in between:
+        if not docs and below < y < above:
+            if abs(y - mid) <= em / 8:
+                ambiguous()
+            if y > mid:
+                above = y
+            else:
+                below = y
+    return (above + below) / 2
+
+
+def history_cuts(groups, characters, left, right, balance_left, references, bands, em):
+    """Resolve a shared cut once, so a line cannot be claimed by both rows."""
+    # Keep the visual spaces from MonthlyPage so a suffix like ADOC is not a label.
+    glyphs = [c for c in characters if left <= (c.left + c.right) / 2 < right]
+    levels = []
+    for c in sorted(glyphs, key=lambda c: -_center(c)):
+        if not levels or _center(levels[-1][0]) - _center(c) > em / 5:
+            levels.append([])
+        levels[-1].append(c)
+    lines = [(_center(line[0]), min(c.left for c in line), "".join(c.text for c in sorted(line, key=lambda c: c.left)))
+             for line in levels]
+    references = sorted(references, key=_center)
+    row_bands = [(low, high) for x0, low, x1, high in bands if x0 < left and x1 > right]
+
+    def between(low, high):
+        lo = bisect_left(lines, -high, key=lambda line: -line[0])
+        hi = bisect_right(lines, -low, key=lambda line: -line[0])
+        return lines[lo:hi]
+
+    cuts = []
+    for prev, following in zip(groups, groups[1:]):
+        a, b = prev[0], following[0]
+        y1, y2 = _center(a), _center(b)
+        mid = (y1 + y2) / 2
+        old = (a.bottom + b.bottom) / 2
+        posting = all(sum((v.left + v.right) / 2 < balance_left for v in group) == 1 for group in (prev, following))
+        # A wrapped paragraph may straddle its own amount with no line on the axis.
+        nearby = between(mid - em / 2, mid + em / 2)
+        first = [x for _, x, _ in between(y1 - em / 3, y1 + em / 3)]
+        second = [x for _, x, _ in between(y2 - em / 3, y2 + em / 3)]
+        if posting:
+            cut = _document_cut(lines, y1, y2, references, em, row_bands)
+            if cut is not None:
+                cuts.append(cut)
+                continue
+        if posting and second and len(nearby) == 1:
+            y, x, text = nearby[0]
+            if any(y2 < low < y and high > y1 for low, high in row_bands):
+                cuts.append((y + y2) / 2)
+                continue
+            paragraph = [(h, edge) for h, edge, _ in between(y, 2 * y1 - y + em / 6)]
+            if x > paragraph[0][1] + em / 2:
+                # A centred multiline paragraph has an internal cadence and
+                # a wider break before the next posting.
+                paragraph = [h for h, _ in paragraph]
+                gaps = [p - q for p, q in zip(paragraph, paragraph[1:])]
+                centered = (len(gaps) >= 2 and abs((paragraph[0] + y) / 2 - y1) < em / 6
+                            and max(gaps) - min(gaps) < em / 6 and y - y2 > max(gaps))
+                # The next full-width line starts its own paragraph. Preserve
+                # the inset continuation inside the original row, barring a tie.
+                inset = (first and abs(first[0] - second[0]) < em / 3 and x > first[0] + em / 2
+                         and y > old and abs(y - mid) > em / 8)
+                if re.search(r"\d", text):
+                    ambiguous()
+                if centered or inset:
+                    cuts.append((y + y2) / 2)
+                    continue
+        if posting and any(abs(y - mid) <= em / 8 for y, _, _ in nearby):
+            ambiguous()
+        # Preserve an existing highlight if only whitespace moved.
+        cuts.append(mid if between(min(old, mid), max(old, mid)) else old)
+    return cuts
