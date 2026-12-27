@@ -238,13 +238,38 @@ body {
 .is-filled #choose-file-btn:hover:not(:disabled) { background: #e6efff; }
 .dropzone.is-filled { grid-template-columns: 1fr 1fr; gap: 0.25rem; }
 .is-filled .dropzone-loaded { display: contents; }
+.dropzone.is-filled button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  max-width: 100%;
+}
+/* Decorative icons follow the button color and leave the accessible name intact. */
+@supports (mask-image: none) {
+  .dropzone.is-filled button::before {
+    content: "";
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    background: currentColor;
+    mask: var(--file-action-icon) center / contain no-repeat;
+    forced-color-adjust: none;
+  }
+  .is-filled #choose-file-btn {
+    --file-action-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7h18m-4-4 4 4-4 4M21 17H3m4-4-4 4 4 4'/%3E%3C/svg%3E");
+  }
+  .is-filled .clear-file-btn {
+    --file-action-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'/%3E%3C/svg%3E");
+  }
+}
 #dropzone-file-meta, #drop-hint, #upload-limits-text { grid-column: 1 / -1; }
 #dropzone-file-meta { overflow-wrap: anywhere; }
 .is-filled #drop-hint { font-size: 0.9rem; }
 .dropzone:not(.is-filled) + .upload-meta, .status:empty, .status.error:has(a) ~ .support-hint { display: none; }
 .support-hint a, .quota-exit, .status a { display: inline-block; min-height: 24px; color: var(--primary); }
 .quota-exit { margin-top: 1rem; }
-#upload-section:has(.status.error) #choose-file-btn { color: white; background: var(--primary); text-decoration: none; padding-inline: 0.85rem; }
+#upload-section:has(.status.error) #choose-file-btn { color: white; background: var(--primary); text-decoration: none; padding-inline: clamp(0.5rem, 5vw - 0.5rem, 0.85rem); }
 #upload-section:has(.status.error) #convert-btn { background: #fff; border: 1px solid var(--primary); box-shadow: none; color: var(--primary); }
 
 .upload-meta {
