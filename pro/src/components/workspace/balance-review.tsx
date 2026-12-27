@@ -236,12 +236,13 @@ export function BalanceReviewNotice({
           </strong>
         </p>
       )}
-      {financialWarning && (
-        <p>
-          Os controles financeiros do extrato não fecharam com os lançamentos
-          convertidos.
-        </p>
-      )}
+      {financialWarning &&
+        reviewGuidance?.category !== "financial_discrepancy" && (
+          <p>
+            Os controles financeiros do extrato não fecharam com os lançamentos
+            convertidos.
+          </p>
+        )}
       {conversion.statementBalanceCheck && (
         <>
           <p>

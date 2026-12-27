@@ -112,6 +112,7 @@ class PdfProcessingMetrics(BaseModel):
     non_cash_entries_excluded: int = 0
     financial_controls_validated: int = 0
     printed_balance_checks: int = 0
+    printed_interval_discrepancies: int | None = None
     printed_opening_balance: float | None = None
     printed_closing_balance: float | None = None
     printed_net_yield: float | None = None

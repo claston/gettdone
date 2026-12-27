@@ -203,6 +203,10 @@ def build(s: Scenario) -> Document:
         return table(s)
     if s.fmt == "pdf" and s.kind in PROPERTIES and s.variant in (0, 1, 2):
         return statement(s)
+    if s.fmt == "grid" and s.kind in ("anchored", "unanchored", "offsetting") and s.variant in (0, 1):
+        from .intervals import ledger
+
+        return ledger(s.kind, s.variant)
     if s.fmt == "grid" and s.kind in ("cells", "neighbors") and s.variant in (0, 1, 2):
         from .multiline_cells import cells, neighbors
 
@@ -226,6 +230,7 @@ def build(s: Scenario) -> Document:
 # Promote a diagnostic by moving it into the mandatory group, keeping the same contract.
 CASES = (
     Scenario("posted"),
+    *(Scenario(kind, "grid", variant=i) for kind in ("anchored", "unanchored", "offsetting") for i in range(2)),
     Scenario("pair"),
     Scenario("twins", "xlsx"),
     Scenario("admin"),

@@ -9,8 +9,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
-from smoke_playwright_navigation import pick_free_port, wait_for_http_ready
 from smoke_passive_download import check_passive_download
+from smoke_playwright_navigation import pick_free_port, wait_for_http_ready
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDANCE = "Compare os dados com o PDF antes de baixar."
@@ -109,6 +109,17 @@ def check_selection_and_risks(page, analysis, runtime):
     expect(page.locator("#download-risk")).to_contain_text("O saldo final não confere")
     expect(page.locator("#download-risk")).to_contain_text("totais podem estar incompletos")
     expect(page.locator("#kpis")).to_contain_text(analysis["review_guidance"]["message"])
+    metrics.clear()
+    metrics.update(printed_interval_discrepancies=1, canonical_warning_types_list=["financial_validation_failed"])
+    analysis["review_guidance"] = {"category": "financial_discrepancy", "title": "Confira os saldos do extrato",
+                                   "message": "A variação dos saldos difere dos lançamentos impressos. Confira o PDF."}
+    convert()
+    expect(page.locator(".review-warning-list li")).to_have_text([analysis["review_guidance"]["message"]])
+    expect(page.locator("#download-risk")).to_contain_text(analysis["review_guidance"]["title"])
+    expect(page.locator("#ofx-balance-notice")).to_contain_text("duplicidades")
+    analysis.pop("review_guidance")
+    convert()
+    expect(page.locator(".review-warning-list")).to_contain_text("não foi possível confirmar todos os saldos")
     metrics.clear()
     analysis["review_guidance"] = {"category": "information", "title": "Confira o documento",
                                    "message": "Compare os lançamentos com o PDF."}
@@ -346,7 +357,8 @@ def main():
                             if restored:
                                 page.reload(wait_until="domcontentloaded")
                             expect(page.locator(".review-warning-title")).to_have_text(analysis["review_guidance"]["title"])
-                            expect(page.locator(".review-warning-card[data-review-category]")).to_have_attribute("data-review-category", category)
+                            card = page.locator(".review-warning-card[data-review-category]")
+                            expect(card).to_have_attribute("data-review-category", category)
                             expect(page.locator("#ofx-balance-notice")).to_be_hidden()
                             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Horizontal overflow"
                     if width == 320 and filename == "converter-pdf-para-ofx.html":

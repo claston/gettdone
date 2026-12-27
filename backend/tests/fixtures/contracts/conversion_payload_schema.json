@@ -1313,6 +1313,18 @@
           "title": "Canonical Source Parser Types List",
           "type": "array"
         },
+        "printed_interval_discrepancies": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Printed Interval Discrepancies"
+        },
         "printed_opening_balance": {
           "anyOf": [
             {

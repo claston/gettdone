@@ -107,6 +107,7 @@ def observe(fmt, rows, *, publish=False):
     out = result.analysis_data
     # Mixed tables still contain controls at parse time. Observe eligible S2
     # occurrences separately from both the independent facts and the preview.
+    metrics = out.pdf_processing_metrics or {}
     selected = result.publication.by_sequence if result.publication else ()
     return Observation(
         facts(out.preview_transactions),
@@ -115,6 +116,9 @@ def observe(fmt, rows, *, publish=False):
         (out.pdf_processing_metrics or {}).get("export_recommendation", ""),
         opening=exact_cents(out.opening_balance) if out.opening_balance is not None else None,
         closing=exact_cents(out.closing_balance) if out.closing_balance is not None else None,
+        checks=metrics.get("printed_balance_checks", 0),
+        differences=metrics.get("printed_interval_discrepancies"),
+        validated=bool(metrics.get("financial_controls_validated")),
         published=publication_cycle(out) if publish else (),
     )
 

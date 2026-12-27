@@ -1828,7 +1828,9 @@
     if (warningTypes.includes("partial_statement") || Number(metrics.partial_statement) > 0) {
       list.push(mapWarningTypeExplanation("partial_statement"));
     }
-    if (warningTypes.includes("financial_validation_failed")) {
+    const intervalWarning = Number(metrics.printed_interval_discrepancies) > 0 &&
+      guidance?.category === "financial_discrepancy" && !Number(analysis.statement_balance_check?.difference);
+    if (warningTypes.includes("financial_validation_failed") && !intervalWarning) {
       list.push(mapWarningTypeExplanation("financial_validation_failed"));
     }
     if (warningTypes.includes("document_period_unavailable") || Number(metrics.document_period_unavailable) > 0) {

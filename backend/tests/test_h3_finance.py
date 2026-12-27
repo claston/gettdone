@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 22
+    assert len(CATALOG) == 23
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -64,6 +64,17 @@ def test_oracle_catches_association_and_compensating_losses():
     lost_before_read = judge(doc, Observation((), ()))
     assert "PF20" in lost_before_read.failed
     assert "PF13" in lost_before_read.unknown
+
+
+def test_exact_movements_do_not_prove_independent_controls():
+    doc = build(Scenario("offsetting", "grid"))
+    out = Observation(doc.expected, doc.expected, advice="review_recommended", opening=1000, closing=1500,
+                      checks=2, differences=2)
+    assert judge(doc, out).ok
+    for changed in (replace(out, differences=0), replace(out, validated=True), replace(out, advice="safe_to_export")):
+        assert judge(doc, changed).failed == {"PF23"}
+    uncertain = replace(doc, differences=None)
+    assert judge(uncertain, out).failed == {"PF23"}
 
 
 def test_refusal_and_ambiguity_are_distinct():
