@@ -128,6 +128,7 @@ def test_downloads(tmp_path, pro):
                 assert [(t["date"], round(float(t["amount"])*100), t["description"]) for t in rows] == EXPECTED
             assert s["opening_balance"] is None and s["closing_balance"] is None
             assert s["pdf_processing_metrics"]["financial_controls_validated"] == 0
+            assert a["pdf_processing_metrics"]["printed_interval_discrepancies"] == 1
             assert a["review_guidance"]["category"] == "financial_discrepancy"
             assert "preservamos" in a["review_guidance"]["message"].lower()
             sheet = export("xlsx")
