@@ -46,13 +46,13 @@ def check_converter(browser, width, filename, identity="anonymous"):
         elif path == "/api/conversion-runtime":
             request.fulfill(json={"direct_batch_enabled": True, "batch_max_files": 1})
         elif path == "/api/conversion-batches":
-            request.fulfill(json={"batch_id": "synthetic", "uploads": [{"url": BASE + "/upload-mock"}]})
+            request.fulfill(json={"batch_id": "synthetic", "uploads": [{"job_id": "one", "url": BASE + "/upload-mock"}]})
         elif path == "/upload-mock" or path.endswith("/submit"):
             request.fulfill(json={})
         elif path == "/api/conversion-batches/synthetic":
             result = conversion("an_research")
             result["quota_mode"] = user["quota_mode"]
-            request.fulfill(json={"status": "completed", "jobs": [{"filename": "synthetic.pdf", "status": "completed", "result": result}]})
+            request.fulfill(json={"batch_id": "synthetic", "status": "completed", "jobs": [{"job_id": "one", "filename": "synthetic.pdf", "status": "completed", "result": result}]})
         elif path.startswith("/acquisition-survey/"):
             if scenario["unavailable"]:
                 request.fulfill(status=503, json={})
