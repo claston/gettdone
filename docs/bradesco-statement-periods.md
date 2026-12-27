@@ -20,3 +20,18 @@ Free e PRO mostram o intervalo e a exclusão na revisão e junto ao download. A 
 ## Verificação
 
 Confira as [células e a identidade publicada](../backend/tests/test_bradesco_monthly_cells.py), [fronteiras temporais](../backend/tests/test_bradesco_statement_periods.py), [históricos](../backend/tests/test_bradesco_monthly_history.py), [associação](../backend/tests/test_bradesco_history_ownership.py) e [persistência e downloads](../backend/tests/test_bradesco_monthly_history_http.py). Compare também o OFX com a referência de integração e a referência congelada. Qualquer diferença protegida exige análise individual conforme o [procedimento financeiro](../.agents/skills/qualify-financial-change/SKILL.md).
+
+## Aceite H6
+
+Em 27/12/2026, o responsável pelo produto autorizou a inclusão de `CURDEF=BRL` comprovada nas colunas financeiras e a mudança decorrente em dez ocorrências de FITID V2. O algoritmo permanece igual. O responsável aceitou o risco de duplicação ao reimportar um período já incorporado com identificadores anteriores.
+
+O aceite vale para o commit qualificado `814d42dca2756027cab42ad471fc6f0797232040` e exclusivamente para a árvore `backend/app` igual a `c213a9270e6ef6325ee233956c007ceeec6f2ad3`. O [manifesto](transaction-document-approvals.json) registra os valores exatos de `$.artifacts.converted.ofx` contra a base direta `771516954e5a77e04b1882e42e2540f77081b544` e a referência congelada `26d1b7b231daa09d69d68ee0fcfed515cef8ec4b`.
+
+| Caso sintético | Ocorrências na ordem do OFX |
+| --- | --- |
+| `bradesco_missing_period` | 1 a 3 |
+| `bradesco_native_wrapped` | 1 a 3 |
+| `bradesco_printed_totals_diverge` | 1 e 2 |
+| `bradesco_reordered_header` | 1 e 2 |
+
+As duas comparações cobrem as mesmas dez ocorrências. As 115 diferenças herdadas conservam seus registros anteriores. O aceite não abrange outros campos, diferenças adicionais, outra árvore, mudanças de referência ou de tolerância.
