@@ -37,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./ofx-convert.css?v=19" />
+  <link rel="stylesheet" href="./ofx-convert.css?v=21" />
   <link rel="stylesheet" href="./acquisition-survey.css?v=1" />
   <link rel="stylesheet" href="./topbar-unified.css?v=1" />
   <script src="/privacy-consent.js?v=3" defer></script>
@@ -56,10 +56,10 @@
         <a href="./planos.html">Planos</a>
         <a href="./produtos.html">Produtos</a>
         <a href="./contato.html">Contato</a>
+        <a id="top-auth-primary-link" href="./convert.html">Conversor</a>
       </nav>
       <div class="top-actions">
         <a id="top-auth-login-link" class="link-plain" href="./login.html?next=%2Fconverter-pdf-para-excel.html">Entrar</a>
-        <a id="top-auth-primary-link" class="btn btn-primary" href="./convert.html">Converter agora</a>
       </div>
     </div>
   </header>
@@ -67,58 +67,52 @@
   <main class="page">
     <section class="hero">
       <h1>Converter PDF para Excel</h1>
-      <p class="lead">Envie o PDF, revise os lançamentos e baixe a planilha Excel para análise.</p>
+      <p class="lead">Confira os lançamentos antes de baixar. Sem cadastro.</p>
     </section>
 
     <section id="upload-section" class="panel" aria-labelledby="upload-title">
-      <div class="panel-head">
-        <h2 id="upload-title">1. Upload</h2>
-        <p id="upload-limits-text">PDF com texto: até 10 MB.</p>
-      </div>
-
-      <label id="dropzone" class="dropzone" for="file-input" tabindex="0">
+      <h2 id="upload-title" class="visually-hidden">Seleção de arquivo</h2>
+      <p id="status-msg" class="status" aria-live="polite" tabindex="-1"></p>
+      <div id="dropzone" class="dropzone">
         <input id="file-input" type="file" accept=".pdf,application/pdf" hidden />
-        <div id="dropzone-empty" class="dropzone-empty">
-          <div class="pdf-placeholder-icon" aria-hidden="true">PDF</div>
-          <strong>Arraste o arquivo aqui</strong>
-          <span>ou clique para selecionar</span>
+        <div id="dropzone-empty" class="dropzone-empty" aria-hidden="true">
+          <span class="file-sheet">PDF</span>
+          <svg width="32" height="24" viewBox="0 0 32 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 12h26m-9-9 9 9-9 9"/>
+          </svg>
+          <span class="file-sheet file-output">Excel</span>
         </div>
         <div id="dropzone-loaded" class="dropzone-loaded hidden">
-          <div class="loaded-icon" aria-hidden="true">OK</div>
-          <div class="loaded-text">
-            <strong>Arquivo PDF carregado</strong>
-            <span id="dropzone-file-meta">Pronto para conversão</span>
-          </div>
+          <strong id="dropzone-file-meta"></strong>
           <button id="clear-file-btn" class="clear-file-btn" type="button">Remover arquivo</button>
         </div>
-      </label>
-
+        <button id="choose-file-btn" class="btn btn-primary" type="button" aria-describedby="drop-hint upload-limits-text">Escolher PDF</button>
+        <strong id="drop-hint">Arraste o arquivo aqui</strong>
+        <span id="upload-limits-text">PDF com texto: até 10 MB.</span>
+      </div>
       <div class="upload-meta">
         <span id="selected-file" class="hidden-label">Nenhum arquivo selecionado</span>
-        <button id="convert-btn" class="btn btn-primary" type="button" disabled>Converter</button>
+        <button id="convert-btn" class="btn btn-primary" type="button" aria-describedby="dropzone-file-meta" disabled>Converter</button>
       </div>
-
-      <p id="status-msg" class="status" aria-live="polite"></p>
       <div id="processing-progress" class="processing-progress hidden" aria-hidden="true">
         <div id="processing-progress-fill" class="processing-progress-fill"></div>
       </div>
-      <p class="support-hint">Não conseguiu converter? <a href="./contato.html">Falar com suporte</a></p>
+      <p class="support-hint">Precisa de ajuda? <a href="./contato.html">Falar com suporte</a></p>
     </section>
 
     <section id="review-section" class="panel hidden" aria-labelledby="review-title">
       <div class="panel-head">
-        <div class="review-headline">
-          <div>
-            <h2 id="review-title">2. Revisão</h2>
-            <p>Revise os lançamentos e confira os dados com o documento original antes de baixar o arquivo.</p>
-          </div>
-          <button id="add-row-btn" class="btn btn-inline btn-ghost" type="button">
-            <span class="btn-icon" aria-hidden="true">+</span><span>Novo lançamento</span>
-          </button>
-        </div>
+        <h2 id="review-title" tabindex="-1">Confira os lançamentos</h2>
+        <p id="review-hint">Compare os dados com o PDF antes de baixar.</p>
       </div>
-
       <div class="kpis" id="kpis"></div>
+      <div class="review-headline">
+        <button id="jump-warning" type="button" class="text-action" hidden>Conferir primeiro lançamento sinalizado</button>
+        <button id="jump-download" type="button" class="text-action" hidden>Ver opções de download</button>
+        <button id="add-row-btn" class="btn btn-inline btn-ghost" type="button">
+          <span class="btn-icon" aria-hidden="true">+</span><span>Novo lançamento</span>
+        </button>
+      </div>
 
       <div class="table-wrap">
         <table>
@@ -139,8 +133,11 @@
 
     <section id="download-section" class="panel hidden" aria-labelledby="download-title">
       <div class="panel-head">
-        <h2 id="download-title">3. Download</h2>
-        <p>Baixe o relatório processado com um clique.</p>
+        <h2 id="download-title" tabindex="-1">Baixar arquivo</h2>
+      </div>
+      <div id="download-risk" hidden>
+        <strong></strong>
+        <button id="back-review" class="text-action" type="button">Voltar à revisão</button>
       </div>
 
       <div class="download-row">
@@ -156,7 +153,7 @@
     </section>
   </main>
 
-  <div id="quota-lock-overlay" class="quota-lock-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="quota-lock-title">
+  <dialog id="quota-lock-overlay" class="quota-lock-overlay hidden" aria-describedby="quota-lock-message" aria-labelledby="quota-lock-title">
     <div class="quota-lock-modal">
       <p id="quota-lock-badge" class="quota-lock-badge">Limite semanal atingido</p>
       <h2 id="quota-lock-title">Crie sua conta para continuar convertendo</h2>
@@ -167,13 +164,14 @@
         <a id="quota-lock-signup-link" class="btn btn-primary" href="./signup.html?next=%2Fclient-area.html&reason=quota">Criar conta</a>
         <a id="quota-lock-login-link" class="btn btn-ghost" href="./login.html?next=%2Fclient-area.html">Já tenho conta</a>
       </div>
+      <a class="quota-exit" href="./index.html">Voltar ao início</a>
     </div>
-  </div>
+  </dialog>
 
   <script src="/auth-session.js?v=20261125-security"></script>
   <script src="./course-promotion.js?v=8"></script>
   <script src="./acquisition-survey.js?v=1"></script>
-  <script src="./ofx-convert.js?v=39"></script>
+  <script src="./ofx-convert.js?v=40"></script>
 </body>
 </html>
 

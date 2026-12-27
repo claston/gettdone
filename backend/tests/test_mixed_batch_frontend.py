@@ -52,7 +52,7 @@ const uploadPreparedBatchFiles = async () => {
 const window = { crypto: { randomUUID: () => 'test-request' } };
 let opened = [];
 const applyConversionPayload = value => opened.push(value);
-const reviewSection = { scrollIntoView: () => {} };
+const focusReview = () => {};
 const failed = { job_id: 'failed-id', filename: 'scan.pdf', status: 'failed',
   error_code: 'OcrFinancialAmbiguityError', error_message: 'Confira as páginas 2, 3.' };
 const ready = { ...failed, status: 'completed', result: {analysis: {id: 'result'}} };
