@@ -167,6 +167,51 @@ def test_unresolved_detached_document_is_not_safe(refs):
         parse_pdf_transactions(statement(model, detail="DOC - 0047", wrap=14, indent=0))
 
 
+@pytest.mark.parametrize("above", [False, True])
+@pytest.mark.parametrize("conflict", [False, True])
+def test_document_at_page_break_cannot_be_exported_with_the_wrong_neighbor(monkeypatch, above, conflict):
+    from tests import test_bradesco_statement_periods as grid
+
+    render = grid.positioned_pdf
+    page = int(above)
+    detail = "DOC - " + MODEL[1 - page if conflict else page][3]
+
+    def add_detail(pages):
+        pages[page].append((99, 640 if above else 636, detail))
+        return render(pages)
+
+    monkeypatch.setattr(grid, "positioned_pdf", add_detail)
+    raw = statement(continuation=True)
+    if conflict:
+        with pytest.raises(PdfFinancialValidationError):
+            parse_pdf_transactions(raw)
+    else:
+        rows = parse_pdf_transactions(raw).canonical_transactions
+        assert [(r.description, r.source_page) for r in rows] == (
+            [("TAXA NORTE", 1), (detail + " RECEBIMENTO", 2)] if above else
+            [("TAXA NORTE " + detail, 1), ("RECEBIMENTO", 2)])
+
+
+@pytest.mark.parametrize("label,following", [("TARIFA DOC", "0047 BANCO AZUL"), ("DOC -", "0047")])
+def test_page_join_distinguishes_a_wrapped_label_from_a_narrative(monkeypatch, label, following):
+    from tests import test_bradesco_statement_periods as grid
+
+    render = grid.positioned_pdf
+
+    def wrap(pages):
+        pages[1].extend([(99, 650, label), (99, 640, following)])
+        return render(pages)
+
+    monkeypatch.setattr(grid, "positioned_pdf", wrap)
+    raw = statement(continuation=True)
+    if label == "DOC -":
+        with pytest.raises(PdfFinancialValidationError):
+            parse_pdf_transactions(raw)
+    else:
+        rows = parse_pdf_transactions(raw).canonical_transactions
+        assert rows[1].description == "TARIFA DOC 0047 BANCO AZUL RECEBIMENTO"
+
+
 def test_indent_preserves_both_exported_identities(tmp_path):
     pipeline = build_default_conversion_pipeline()
     storage = TempAnalysisStorage(tmp_path)

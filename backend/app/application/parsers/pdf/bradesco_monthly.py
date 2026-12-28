@@ -231,6 +231,7 @@ class MonthlyScope:
     cash_edge: float = 0
     balance_edge: float = 0
     additional_units: set = field(default_factory=set)
+    page_tail: tuple[str | None, set[str]] | None = None
 
     def inspect(self, page, number):
         split = 0 if self.role else len(page.lines)
@@ -382,6 +383,14 @@ def _document_lines(lines, em):
     return marked
 
 
+def _reference(references, axis, em):
+    lo = bisect_right(references, axis - em / 3, key=_center)
+    hi = bisect_left(references, axis + em / 3, key=_center)
+    if hi - lo > 1:
+        ambiguous()
+    return references[lo].text if hi > lo else None
+
+
 def _document_cut(lines, y1, y2, references, em, bands):
     """Only detached lines between two postings can constrain their shared cut."""
     start = bisect_right(lines, -y1 + em / 3, key=lambda line: -line[0])
@@ -390,14 +399,7 @@ def _document_cut(lines, y1, y2, references, em, bands):
     if not any(docs for _, docs in between):
         return None
 
-    def reference(axis):
-        lo = bisect_right(references, axis - em / 3, key=_center)
-        hi = bisect_left(references, axis + em / 3, key=_center)
-        if hi - lo > 1:
-            ambiguous()
-        return references[lo].text if hi > lo else None
-
-    first, second = reference(y1), reference(y2)
+    first, second = _reference(references, y1, em), _reference(references, y2, em)
     if first == second:
         ambiguous()
     # PDF y decreases down the page. A cut must leave all documented
@@ -430,7 +432,7 @@ def _document_cut(lines, y1, y2, references, em, bands):
     return (above + below) / 2
 
 
-def history_cuts(groups, characters, left, right, balance_left, references, bands, em, dates):
+def history_cuts(groups, characters, left, right, balance_left, references, bands, em, dates, scope):
     """Resolve a shared cut once, so a line cannot be claimed by both rows."""
     # Keep the visual spaces from MonthlyPage so a suffix like ADOC is not a label.
     glyphs = [c for c in characters if left <= (c.left + c.right) / 2 < right]
@@ -450,6 +452,26 @@ def history_cuts(groups, characters, left, right, balance_left, references, band
         hi = bisect_right(lines, -low, key=lambda line: -line[0])
         return lines[lo:hi]
 
+    def posting(group):
+        return sum((v.left + v.right) / 2 < balance_left for v in group) == 1
+
+    def documents(low, high):
+        return {doc for _, docs in _document_lines(between(low, high), em) for doc in docs}
+
+    # There is no shared axis across pages. Check for a contradiction
+    # with the adjacent posting, without moving text across the break.
+    if scope.page_tail is not None and groups and posting(groups[0]):
+        previous, trailing = scope.page_tail
+        anchor = groups[0][0]
+        current = _reference(references, _center(anchor), em)
+        if previous != current and (current in trailing or previous in documents(anchor.top, anchor.top + 3 * em)):
+            ambiguous()
+    scope.page_tail = None
+    if groups and posting(groups[-1]):
+        anchor = groups[-1][0]
+        scope.page_tail = (_reference(references, _center(anchor), em),
+                           documents(anchor.bottom - 12, anchor.bottom))
+
     cuts = []
     for prev, following in zip(groups, groups[1:]):
         a, b = prev[0], following[0]
@@ -458,12 +480,12 @@ def history_cuts(groups, characters, left, right, balance_left, references, band
         old = (a.bottom + b.bottom) / 2
         # Preserve an existing highlight if only whitespace moved.
         geometric = mid if between(min(old, mid), max(old, mid)) else old
-        posting = all(sum((v.left + v.right) / 2 < balance_left for v in group) == 1 for group in (prev, following))
+        adjacent = posting(prev) and posting(following)
         # A wrapped paragraph may straddle its own amount with no line on the axis.
         nearby = between(mid - em / 2, mid + em / 2)
         first = [x for _, x, _ in between(y1 - em / 3, y1 + em / 3)]
         second = [x for _, x, _ in between(y2 - em / 3, y2 + em / 3)]
-        if posting:
+        if adjacent:
             cut = _document_cut(lines, y1, y2, references, em, row_bands)
             if cut is not None:
                 # A history label cannot also transfer a date between
@@ -473,7 +495,7 @@ def history_cuts(groups, characters, left, right, balance_left, references, band
                     ambiguous()
                 cuts.append(cut)
                 continue
-        if posting and second and len(nearby) == 1:
+        if adjacent and second and len(nearby) == 1:
             y, x, text = nearby[0]
             if any(y2 < low < y and high > y1 for low, high in row_bands):
                 cuts.append((y + y2) / 2)
@@ -495,7 +517,7 @@ def history_cuts(groups, characters, left, right, balance_left, references, band
                 if centered or inset:
                     cuts.append((y + y2) / 2)
                     continue
-        if posting and any(abs(y - mid) <= em / 8 for y, _, _ in nearby):
+        if adjacent and any(abs(y - mid) <= em / 8 for y, _, _ in nearby):
             ambiguous()
         cuts.append(geometric)
     return cuts

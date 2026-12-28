@@ -9,6 +9,7 @@ Este perfil usa a posição das células para ler a grade de lançamentos. Ele m
 - As repetições mantêm ordem, multiplicidade, referência quando impressa e página de origem. Uma contraparte na continuação do histórico não identifica o emissor.
 - Entre dois lançamentos da mesma grade e página, uma referência explícita completa pode ligar o complemento ao documento impresso em uma só das linhas, mesmo além do ponto médio. Dois-pontos e traços são separadores válidos. Duas linhas próximas podem formar uma única marca documental. Números soltos, prefixos de documentos compostos e coincidências na narrativa não comprovam o vínculo.
 - O corte precisa preservar a ordem, as faixas impressas e o pertencimento das datas. Referências explícitas conflitantes ou sem dono único impedem a entrega automática. A [regressão de associação](../backend/tests/test_bradesco_history_ownership.py) confere também a estabilidade dos dois FITIDs quando só a apresentação muda.
+- Na quebra de página, se o complemento destacado aponta para o documento da operação vizinha e contradiz a associação da página, a leitura é suspensa. Não há eixo comum que justifique mover o texto de uma página para outra.
 - Agência e conta precisam ser compatíveis com os cabeçalhos do bloco. As unidades monetárias da grade devem concordar. A indicação de reais nas três colunas financeiras permite publicar BRL para aquele bloco. Uma moeda recém-comprovada altera o escopo do FITID V2 e pode provocar duplicação ao reimportar arquivos anteriores.
 
 ## Término do período

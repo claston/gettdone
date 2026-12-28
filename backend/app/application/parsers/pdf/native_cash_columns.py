@@ -328,7 +328,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 if monthly:
                     bands = [obj.get_bounds() for obj in page.get_objects() if obj.type == 2]
                     cuts = history_cuts(groups, characters, history_left, history_right, boundary[1],
-                                        references, bands, tp.em, dates)
+                                        references, bands, tp.em, dates, monthly)
                 used_references = set()
                 visual_lines = _source_lines(tp, text)
                 lines = source_lines if monthly else visual_lines
