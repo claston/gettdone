@@ -204,6 +204,10 @@ def build(s: Scenario) -> Document:
         from .ocr_columns import columns
 
         return columns(s.kind, s.variant, s.cents)
+    if s.fmt == "pdf" and s.kind in ("crossing", "gross_difference", "overlap") and s.variant in range(4):
+        from .mixed_periods import mixed_book
+
+        return mixed_book(s.kind, s.variant)
     if s.fmt == "pdf" and s.kind in ("pagination", "offsetting") and s.variant in range(10):
         from .pagination import daily_book
 
@@ -243,6 +247,9 @@ def build(s: Scenario) -> Document:
 # Promote a diagnostic by moving it into the mandatory group, keeping the same contract.
 CASES = (
     Scenario("posted"),
+    *(Scenario("crossing", "pdf", variant=i) for i in range(4)),
+    Scenario("gross_difference", "pdf"),
+    Scenario("overlap", "pdf"),
     *(Scenario(kind, "grid", variant=i) for kind in ("anchored", "unanchored", "offsetting") for i in range(2)),
     Scenario("pair"),
     Scenario("twins", "xlsx"),

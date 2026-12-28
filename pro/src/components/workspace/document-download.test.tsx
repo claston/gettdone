@@ -73,6 +73,29 @@ it("shows the declared period and excluded sections before download", () => {
   expect(screen.getByRole("button", { name: "CSV" })).toHaveAccessibleDescription(/Últimos Lançamentos/);
 });
 
+it("identifica somente a parcela posterior em cada opção de download", () => {
+  const notice = "1 lançamento posterior a 09/03/2032 ficou fora dos arquivos.";
+  const mapped = mapDocumentReview(
+    {
+      file_type: "pdf",
+      pdf_processing_metrics: { partial_statement: 1 },
+      document_parts: [
+        { included_in_statement: true },
+        { included_in_statement: false, document_type: "additional_entries", role: "recent",
+          reason: "post_period_entries", scope_notice: notice },
+      ],
+    },
+    { analysis_id: "a", batch_id: "b", job_id: "j", filename: "teste.pdf" },
+  );
+  expect(mapped.reviewWarnings).toContain("post_period_entries");
+  render(<DocumentDownload conversion={mapped} disabled={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "Baixar" }));
+  expect(screen.getByText(notice)).toHaveAttribute("role", "note");
+  for (const name of ["OFX", "CSV", "Excel"]) {
+    expect(screen.getByRole("button", { name })).toHaveAccessibleDescription(/1 lançamento posterior/);
+  }
+});
+
 it("offers only supported formats for financial reports", () => {
   const financialDocument = {
     export: { available_formats: ["csv", "xlsx"] },

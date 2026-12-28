@@ -624,7 +624,8 @@ def _parse_pdf_transactions_strict(
             return _with_parse_observability(
                 _build_verified_statement_result(statement, source_pages),
                 selected_parser="layout_specific_native_cash_columns",
-                parser_selection_reason="native_cash_columns_and_all_printed_totals_validated",
+                parser_selection_reason=("native_cash_columns_period_selection" if statement.excluded_rows
+                                         else "native_cash_columns_and_all_printed_totals_validated"),
                 extraction_provider="native_pdfium_text", native_text_detected=1, textract_attempted=0,
             )
         report_identity = detect_financial_report("\n".join(native_pages))

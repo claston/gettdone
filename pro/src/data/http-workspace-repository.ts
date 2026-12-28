@@ -110,6 +110,7 @@ export interface ApiAnalysis {
   closing_balance?: number | null;
   document_parts?: {
     terminal_comparison?: string;
+    scope_notice?: string;
     reason?: string;
     document_type?: string;
     role?: string;
@@ -1040,7 +1041,12 @@ function mapConversion({
   const range = period?.start_date && period.end_date
     ? `${toBrazilianDate(period.start_date)} a ${toBrazilianDate(period.end_date)}`
     : undefined;
-  const statementScope = extra.length === 1 && extra[0].reason === "undated_grid_excluded"
+  const laterEntries = extra.some((part) => part.reason === "post_period_entries");
+  const statementScope = laterEntries
+    ? extra.map((part) => part.reason === "post_period_entries"
+      ? part.scope_notice || "Os lançamentos posteriores ao período solicitado ficaram fora dos arquivos."
+      : "Outra seção adicional ficou fora dos arquivos. Confira o PDF.").join(" ")
+    : extra.length === 1 && extra[0].reason === "undated_grid_excluded"
     ? "Os arquivos incluem somente a primeira tabela. A outra contém um lançamento sem data confirmada. Confira possíveis repetições no PDF."
     : extra.length
     ? (range ? `Período convertido de ${range}.` : "A conversão inclui os períodos indicados no extrato.") +
@@ -1056,7 +1062,7 @@ function mapConversion({
     ...new Set(
       (analysis?.preview_transactions ?? []).flatMap(
         (row) => row.warning_types ?? [],
-      ),
+      ).concat(laterEntries ? ["post_period_entries"] : []),
     ),
   ];
   const statementBalanceCheck = mapBalanceCheck(

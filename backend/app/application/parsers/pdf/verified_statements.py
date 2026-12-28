@@ -44,6 +44,8 @@ class VerifiedStatement:
     visual_text: str | None = None
     visual_pages: tuple[str, ...] = ()
     excluded_grid_pages: tuple[int, ...] = ()
+    # Full postings retained only in the reader, outside the publication set.
+    excluded_rows: tuple = ()
 
 
 def fail(message="Não foi possível conferir todos os lançamentos e saldos impressos. Envie o extrato original completo."):

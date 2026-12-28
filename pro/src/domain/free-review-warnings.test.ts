@@ -38,6 +38,20 @@ function statement(metrics: Record<string, unknown> = {}) {
 }
 
 describe("free converter review findings", () => {
+  it("informa apenas os lançamentos posteriores e mantém a revisão da cobertura", () => {
+    const notice = "1 lançamento posterior a 09/03/2032 ficou fora dos arquivos.";
+    const messages = collect({
+      document_parts: [
+        { included_in_statement: true },
+        { included_in_statement: false, document_type: "additional_entries", role: "recent",
+          reason: "post_period_entries", scope_notice: notice },
+      ],
+      pdf_processing_metrics: { partial_statement: 1 },
+      review_guidance: { category: "validation_incomplete", title: "Confira", message: "Confira as duas tabelas." },
+    });
+    expect(messages).toEqual([notice, "Confira as duas tabelas."]);
+  });
+
   it("explica a tabela sem data sem atribuir a exclusão a páginas ausentes", () => {
     const messages = collect({
       document_parts: [

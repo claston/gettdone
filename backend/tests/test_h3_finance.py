@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 24
+    assert len(CATALOG) == 25
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -98,6 +98,20 @@ def test_pagination_requires_correct_control_ownership_and_both_stages():
     assert judge(conflict, flagged, control).ok
     for unsafe in (replace(flagged, validated=True), replace(flagged, advice="safe_to_export")):
         assert judge(conflict, unsafe, control).failed == {"PF24"}
+
+
+def test_mixed_period_requires_both_inventories_and_distinguishes_control_conflict():
+    doc = build(Scenario("crossing", "pdf"))
+    output = Observation(doc.expected, doc.expected, doc.account, "review_recommended",
+                         pages=doc.pages, excluded=doc.excluded)
+    assert judge(doc, output).ok
+    for changed in (replace(output, excluded=()), replace(output, excluded=doc.excluded * 2),
+                    replace(output, mismatch=True), replace(output, validated=True),
+                    replace(output, entries=doc.expected[:-1], parsed=doc.expected[:-1]),
+                    replace(output, entries=doc.expected * 2), Observation(blocked=True)):
+        assert "PF25" in judge(doc, changed).failed
+    assert judge(build(Scenario("gross_difference", "pdf")), output).failed == {"PF25"}
+    assert judge(build(Scenario("overlap", "pdf")), output).failed == {"PF12", "PF25"}
 
 
 def test_refusal_and_ambiguity_are_distinct():

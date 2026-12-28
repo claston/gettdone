@@ -1809,6 +1809,11 @@
     const parts = Array.isArray(analysis?.document_parts) ? analysis.document_parts : [];
     const extra = parts.filter((p) => p.document_type === "additional_entries" && p.included_in_statement === false);
     if (!extra.length) return "";
+    if (extra.some((part) => part.reason === "post_period_entries")) {
+      return extra.map((part) => part.reason === "post_period_entries"
+        ? part.scope_notice || "Os lançamentos posteriores ao período solicitado ficaram fora dos arquivos."
+        : "Outra seção adicional ficou fora dos arquivos. Confira o PDF.").join(" ");
+    }
     if (extra.length === 1 && extra[0].reason === "undated_grid_excluded") {
       return "Os arquivos incluem somente a primeira tabela. A outra contém um lançamento sem data confirmada. Confira possíveis repetições no PDF.";
     }
@@ -1968,7 +1973,8 @@
     const layout = String((analysis && analysis.layout_inference_name) || "").trim().toLowerCase();
     const balanceFailed = Number(metrics.balance_consistency_failed || 0);
     const unresolvedRows = unresolvedRowCount(analysis);
-    if (!undatedGrid && (warningTypes.includes("partial_statement") || Number(metrics.partial_statement) > 0)) {
+    const laterEntries = scope && parts.some((part) => part?.reason === "post_period_entries");
+    if (!undatedGrid && !laterEntries && (warningTypes.includes("partial_statement") || Number(metrics.partial_statement) > 0)) {
       list.push(mapWarningTypeExplanation("partial_statement"));
     }
     const intervalWarning = Number(metrics.printed_interval_discrepancies) > 0 &&

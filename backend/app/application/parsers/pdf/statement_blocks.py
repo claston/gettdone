@@ -110,9 +110,14 @@ def statement_blocks(pages, *, validate_identity=True):
         month_key = lot_date[1][3:] if positional == "lot_origin" and lot_date else None
         positional_reset = month_key and positional_month and month_key != positional_month
         changed = period is not None and current is not None and period != current
+        # A recent section belongs to its own query. Its title *after*
+        # a fresh monthly opening cannot invalidate that opening.
+        heading = normalized[:match.start()] if match else ""
+        new_query = ("EXTRATO DE:" in heading and "EXTRATO MENSAL" in heading
+                     and "ULTIMOS LANCAMENTOS" not in heading)
         dated_reset = (period is None and current is None and opening_date and opening
                        and opening_date != opening and opening_starts_ledger
-                       and "ULTIMOS LANCAMENTOS" not in normalized)
+                       and ("ULTIMOS LANCAMENTOS" not in normalized or new_query))
         if index and (changed or dated_reset or positional_reset):
             blocks.append(StatementBlock(start, index, current))
             start, opening = index, None
@@ -196,6 +201,12 @@ def parse_native_blocks(raw, pages, parse):
             results.append(_build_verified_statement_result(statement, source))
         else:
             results.append(parse(buffer.getvalue()))
+    if inherited_kind == BRADESCO_MONTHLY and (
+            any("ULTIMOS LANCAMENTOS" in upper(pages[b.start]) for b in blocks[1:])
+            or any(p.get("reason") == "post_period_entries" for result in results for p in result.document_parts or [])):
+        from app.application.parsers.pdf.bradesco_monthly import verify_monthly_owners
+
+        verify_monthly_owners(results)
     return combine_statement_results(results, blocks, pages, document_hash=sha256(raw).hexdigest())
 
 
@@ -256,6 +267,8 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
             parts[-1]["balance_controls"] = controls
         for annex in result.document_parts or []:
             if not annex.get("included_in_statement"):
+                if annex.get("reason") in {"post_period_entries", "separate_table_after_period_totals"}:
+                    annex = shift_pages(annex, block.start)
                 parts.append({**annex, "id": f"statement-{index}-{annex['id']}",
                               "pages": [page + block.start for page in annex["pages"]]})
     metrics = dict(results[0].parse_metrics)
@@ -286,6 +299,10 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
             result.parse_metrics.get("financial_controls_validated") for result in results)),
         statement_rows_expected=len(canonical), statement_rows_parsed=len(canonical), statement_row_coverage_rate=1.0,
         balance_bounds_unavailable=int(not contiguous))
+    excluded = sum(len(part["occurrences"]) for part in parts if part.get("reason") == "post_period_entries")
+    if excluded:
+        expected = len(canonical) + excluded
+        metrics.update(statement_rows_expected=expected, statement_row_coverage_rate=len(canonical) / expected)
     if contiguous:
         metrics.update(verified_opening_balance=float(balances[0][0]), verified_closing_balance=float(balances[-1][1]))
         last = results[-1].parse_metrics

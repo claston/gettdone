@@ -233,7 +233,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 if monthly:
                     source_lines = _source_lines(tp, text)
                     tp = MonthlyPage(tp, text)
-                    if opening is None and _section != "latest":
+                    if opening is None and not _section:
                         # A sequential PDF can contain the very same labels.
                         # Only inspect sections after establishing a physical grid.
                         full = "\n".join(tp.lines)
@@ -246,7 +246,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                                                  for v in _boxes(tp, full, _MONEY)):
                                 return None
                     split = monthly.inspect(tp, page_index + 1)
-                    if _section == "latest":
+                    if _section:
                         if not monthly.role:
                             continue
                         offset = sum(len(line) + 1 for line in tp.lines[:split])
@@ -283,11 +283,20 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     first_opening = max(openings, key=lambda box: box.bottom) if openings else None
                     opening_values = [box for box in _boxes(tp, text, _MONEY)
                                       if first_opening and abs(box.bottom-first_opening.bottom) < 3]
+                    if not _section:
+                        periods = _monthly_period_boxes(tp, text, columns)
+                        if periods or (not start and first_opening):
+                            bounds = unique_document_period(periods, parse_date=lambda value: _date(value, None))
+                            if start and (start, end) != bounds:
+                                ambiguous()
+                            start, end = bounds
+                    # The heading can be the last line before a page break.
+                    # Carry its geometry and query, never an opening date.
+                    if not first_opening and page_index + 1 < len(document) and not continued_monthly and not any(
+                            box.top < min(c.bottom for c in columns) for box in _boxes(tp, text, _MONEY)):
+                        continue
                     if not any((box.left+box.right)/2 >= (debit.right+balance.left)/2 for box in opening_values):
                         return None
-                    if _section != "latest":
-                        periods = _monthly_period_boxes(tp, text, columns)
-                        start, end = unique_document_period(periods, parse_date=lambda value: _date(value, None))
                 header_bottom = page.get_height() if continued_monthly else min(box.bottom for box in columns)
                 if continued_monthly:
                     # Repeated identity text above a top-of-page Folha counter
@@ -376,7 +385,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         if not santander and current is None and kind != BRADESCO_MONTHLY:
                             reject()
                         opening_date = start-timedelta(days=1) if santander else current
-                        if start and opening_date is not None and opening_date >= start and _section != "latest":
+                        if start and opening_date is not None and opening_date >= start and not _section:
                             reject()
                         if monthly:
                             current = None
@@ -455,7 +464,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                             reject()
                         row.transaction.confirmed_posting = True
                         visual = min(visual_lines, key=lambda value: abs(value[1]-anchor.bottom))[0]
-                        recognized.append((page_index + 1, visual))
+                        recognized.append((page_index + 1, visual + (split if _section else 0)))
                     rows.append(replace(row, source_regions=[region]))
                 terminal_y = anchor.bottom if finished else 0
                 if monthly and dates:
@@ -464,7 +473,9 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     reject()
     if not rows or opening is None:
         reject()
-    if monthly and _section != "latest" and (monthly.primary != recognized or len(recognized) != len(rows)):
+    if monthly and not _section and (monthly.primary != recognized or len(recognized) != len(rows)):
+        ambiguous()
+    if monthly and _section == "crossing" and recognized != [(r["page"], r["line"]) for r in monthly.additional]:
         ambiguous()
     if not finished:
         if kind != BRADESCO_MONTHLY:
@@ -491,18 +502,20 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     result = VerifiedStatement(rows, kind, opening, running, printed_balance_checks=checks, candidate_rows=len(rows),
                              document_period=(start.isoformat(), end.isoformat()) if start and end else None,
                              closing_date=end.isoformat() if santander and running == printed_closing else None)
-    if monthly and _section == "latest" and monthly.additional_units == {"BRL"}:
+    if monthly and _section and monthly.additional_units == {"BRL"}:
         result.posting_currency = "BRL"
     if monthly:
         result.visual_text = "\n".join(visual_pages)
-    if monthly and _section != "latest":
+    if monthly and not _section:
         if monthly.units == {"BRL"} and not monthly.incomplete_unit:
             result.posting_currency = "BRL"
         parts = monthly.parts(result)
-        if parts == "continue":
-            recent = parse_native_cash_columns(raw, page_texts, inherited_kind=inherited_kind, _section="latest")
+        if parts in ("continue", "crossing"):
+            recent = parse_native_cash_columns(raw, page_texts, inherited_kind=inherited_kind, _section=parts)
             if recent is None:
                 ambiguous()
+            if parts == "crossing":
+                return monthly.partition(result, recent[0], printed_closing), tuple(source_pages)
             return replace(result, blocks=[(result, None), (recent[0], None)],
                            visual_text=result.visual_text + "\n" + recent[0].visual_text), tuple(source_pages)
         result.document_parts = parts

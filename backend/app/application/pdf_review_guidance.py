@@ -65,6 +65,14 @@ def build_pdf_review_guidance(analysis):
                     "Confira no PDF as datas e se cada saldo inclui aplicações automáticas antes de exportar. "
                     "Os saldos inicial e final da conta não foram confirmados.",
                 }
+    if not mismatch and any(_get(part, "reason") == "post_period_entries"
+                            for part in _get(analysis, "document_parts") or []):
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira as tabelas do extrato",
+            "message": "Incluímos os lançamentos do período identificados nas tabelas. "
+                       "Confira as datas no PDF. Não foi possível confirmar a cobertura nem o saldo de todo o período.",
+        }
     if "undated_grid_excluded" in warnings:
         return {
             "category": "financial_discrepancy" if mismatch else "validation_incomplete",

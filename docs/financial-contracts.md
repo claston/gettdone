@@ -32,6 +32,10 @@ Para relacionar um sintoma aos testes, [localize o mecanismo no H3](h3-finance.m
 
 ## CF-02 Ordem e repetições
 
+**Tabela complementar com datas internas e posteriores** — Na [grade mensal nativa](../backend/app/application/parsers/pdf/bradesco_monthly.py), a consulta impressa delimita a seleção. Quando uma segunda tabela de lançamentos recentes atravessa o fim da consulta, confira as duas grades inteiras antes de separar as ocorrências. Exija conta e moeda compatíveis, posições individuais, totais próprios, abertura ligada à última posição impressa e primeiro dia explícito posterior ao último movimento da tabela principal. Preserve repetições e datas herdadas dentro da grade com origem comprovada. Suspenda a combinação se um título, a geometria, o vínculo de conta ou uma sobreposição deixarem dúvida material.
+
+Em CF-05, CF-06 e CF-10, uma diferença aritmética isolada exige revisão dos valores legíveis. Mantenha o recorte até o último dia solicitado inclusive e informe quantas operações posteriores ficaram fora. A data de consulta e os saldos das tabelas completas não comprovam a cobertura nem os extremos do recorte. Em CF-11, confira a ausência de janela global e de saldo final no OFX e de limites no resumo XLSX, inclusive após edição e restauração. Veja [PF25](h3-finance.md#uma-tabela-atravessa-o-fim-do-período).
+
 **Extrato agrupado com valores assinados** — Na [continuação diária](../backend/app/application/parsers/pdf/grouped_pagination.py), só uma linha compatível pode herdar o dia aberto na página anterior. Uma data nova, a troca de escopo ou uma posição de encerramento interrompe a associação. Um cabeçalho compatível pode repetir o período e o resumo. Vincule o complemento identificado à linha de origem e mantenha as referências de ambas as páginas. Confira a [invariância PF24](h3-finance.md#invariância-à-paginação).
 
 Uma referência ou um pagamento no início da página não identifica o emissor. Preserve a identificação institucional explícita. Distinga o estado da operação do nome da contraparte e confira o favorecido que introduz o próximo pagamento.
