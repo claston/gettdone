@@ -12,6 +12,9 @@ class Route:
 
 
 MECHANISMS = {
+    "paginacao": Route("Vínculo e fechamento após redistribuir um livro entre páginas", "PF24",
+                       (*[f"pagination-pdf-{i}" for i in range(1, 10)], "offsetting-pdf-5"),
+                       "backend/tests/test_grouped_pagination.py::test_downloads_through_review"),
     "intervalos": Route("Divergência entre controles altera movimentos ou desaparece no total", "PF23",
                         tuple(f"{kind}-grid-{i}" for kind in ("anchored", "unanchored", "offsetting") for i in range(2)),
                         "backend/tests/test_bb_native_cells.py::test_signed_cells"),

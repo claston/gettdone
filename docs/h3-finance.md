@@ -80,8 +80,17 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 21 | G `cash`, `combined`, `conflicting` | Abertura e fechamento da prévia pertencem ao livro de movimentos. Ausência esperada exige ambos vazios | CF-03/04/05 |
 | 22 | Mesmos livros, entrega e regeneração | Conferir o resumo XLSX, a presença de LEDGERBAL, BALAMT e DTASOF nos arquivos gravados antes e depois da revisão | CF-07/10/11 |
 | 23 | Livro independente com posições comparáveis | Exigir a sequência completa, o número de intervalos conferidos e divergentes, a revisão e a decisão global esperadas | CF-01/02/03/05/06 |
+| 24 | P `pagination`, `offsetting`, cortes em um livro diário | Mesmos fatos, conta, saldos e divergência nos dois percursos. A página de cada ocorrência acompanha a linha de valor | CF-02/03/06/11 |
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
+
+### Invariância à paginação
+
+A propriedade de paginação da PR #764 passou de PF23 para PF24. PF23 permanece com os intervalos.
+
+Execute `quick --pf PF24` em `backend`. O [gerador](../backend/tests/h3_finance/pagination.py) desloca a quebra entre cada par de linhas do corpo e combina três cortes. O controle contém o livro inteiro em uma página. A referência ordenada precede a renderização e declara as páginas das quantias. O observador confere a seleção S2 e a prévia em ambas as leituras. PF24 também exige que a divergência financeira permaneça visível quando duas diferenças de mesmo módulo se compensam. PF13 e PF21, isoladamente, podem aceitar a perda desse par.
+
+Para outro livro, descreva o gabarito em `PaginatedDocument`, use `paginate` com índices crescentes e declare as páginas a partir da posição das ocorrências na fonte. Mantenha a variante zero sem cortes. Use apenas transformações que conservem titular, período, seção, efetivação e significado dos controles. Uma mudança semântica exige um controle próprio. Os [testes de fronteira e downloads](../backend/tests/test_grouped_pagination.py) conferem também a origem do complemento, o isolamento de contas e os arquivos regenerados. Em `explore --pf PF24`, só variam os cortes cadastrados e o valor de um crédito com o respectivo resumo.
 
 ### Histórico em células multilinha
 
