@@ -3,6 +3,8 @@ import importlib.util
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -20,6 +22,27 @@ def test_reviewed_dependencies_reject_added_or_updated_packages(checker):
     for change in ({"aioquic": "1.0"}, {"urllib3": "99.0"}):
         with pytest.raises(RuntimeError):
             checker.verify_distributions(checker.REVIEWED_DISTRIBUTIONS | change)
+
+
+def test_worker_pins_every_reviewed_distribution_not_already_fixed_by_its_parent(checker):
+    # Pydantic and psycopg[binary] require these exact versions on CPython 3.12.
+    pins = {"pydantic-core": "==2.33.1", "psycopg-binary": "==3.2.9"}
+    for line in (ROOT / "backend/requirements-worker.txt").read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        dependency = Requirement(line)
+        assert dependency.marker is None
+        pins[canonicalize_name(dependency.name)] = str(dependency.specifier)
+    expected = {name: f"=={version}" for name, version in checker.REVIEWED_DISTRIBUTIONS.items()}
+    assert pins == expected
+
+
+def test_debian_worker_uses_the_same_reviewed_manifest():
+    manifest = (ROOT / "backend/requirements-worker-debian.txt").read_text(encoding="utf-8")
+    assert [line for line in manifest.splitlines() if line and not line.startswith("#")] == ["-r requirements-worker.txt"]
+    dockerfile = (ROOT / "Dockerfile.lambda.debian").read_text(encoding="utf-8")
+    assert "COPY backend/requirements-worker.txt " in dockerfile
+    assert "!backend/requirements-worker.txt" in (ROOT / "Dockerfile.lambda.debian.dockerignore").read_text().splitlines()
 
 
 @pytest.mark.parametrize("content", [b"OSSL_QUIC_server_method", b"SSL_new_listener", b"SSL_accept_connection"])

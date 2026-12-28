@@ -26,7 +26,7 @@ RUN set -eu; printf '%s\n' \
     && DEBIAN_FRONTEND=noninteractive dpkg -i /build/libc6_*.deb /build/libc-gconv-modules-extra_*.deb /build/libc-bin_*.deb /build/zlib1g_*.deb /build/libzstd1_*.deb \
          /build/libssl3t64_*.deb /build/openssl-provider-legacy_*.deb \
     && rm /tmp/zlib.list
-COPY backend/requirements-worker-debian.txt ./
+COPY backend/requirements-worker.txt backend/requirements-worker-debian.txt ./
 RUN python -m pip install --only-binary=:all: --target /build/site-packages -r requirements-worker-debian.txt
 # Keep compression, XML, ctypes and dbm support, including real package
 # metadata and licenses. No package database is deleted or rewritten to hide CVEs.
