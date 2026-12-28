@@ -8,6 +8,19 @@ pypdfium2==5.8.0
 Pillow==13.0.0
 urllib3==2.8.0
 psycopg[binary,pool]==3.2.9
-# Match the dependency inventory reviewed by the OpenSSL runtime check.
-psycopg-pool==3.3.3
 awslambdaric==4.2.2
+
+# Pin transitive ranges to the inventory reviewed by check_worker_openssl.py.
+# Pydantic and psycopg[binary] already pin pydantic-core and psycopg-binary.
+annotated-types==0.8.0
+botocore==1.39.17
+et-xmlfile==2.0.0
+jmespath==1.1.0
+psycopg-pool==3.3.3
+python-dateutil==2.9.0.post0
+s3transfer==0.13.1
+simplejson==4.3.0
+six==1.17.0
+snapshot-restore-py==1.0.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5
