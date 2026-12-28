@@ -239,6 +239,12 @@ def resolve_statement_issuer(extracted_text: str | None) -> StatementIssuerEvide
     for line in lines[:40]:
         if line not in header:
             break
+        # A continuation page may start inside a posting, before the next
+        # dated heading. Its memo and reference do not identify the issuer.
+        if (re.match(r"^(?:REFERENCIA|COMPLEMENTO|DETALHE|FAVORECIDO|PAGADOR)\b", line)
+                or (not line.startswith(("SALDO ", "ENTRADAS ", "SAIDAS ", "TOTAL "))
+                    and re.search(r"[+-]\s*R\$\s*[\d.]+,\d{2}$", line))):
+            break
         if re.match(r"^(?:PIX\b|TED\b|DOC\b|PAGAMENTO\b|TRANSFERENCIA\b|"
                     r"\d{1,2}\s+(?:DE\s+)?(?:JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|"
                     r"AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)\b)", line):

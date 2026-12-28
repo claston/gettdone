@@ -27,8 +27,9 @@ CATALOG = {
     "PF19": "Vínculo entre histórico, referência e valor",
     "PF20": "Cobertura da origem até a prévia",
     "PF21": "Conservação do escopo financeiro dos saldos",
-    "PF23": "Fidelidade dos movimentos e conferência independente dos intervalos",
     "PF22": "Saldos publicados na entrega e na regeneração",
+    "PF23": "Fidelidade dos movimentos e conferência independente dos intervalos",
+    "PF24": "Invariância financeira e documental à paginação",
 }
 
 
@@ -64,6 +65,12 @@ class ScopedDocument(Document):
 
 
 @dataclass(frozen=True)
+class PaginatedDocument(ScopedDocument):
+    pages: tuple[int, ...] = ()
+    mismatch: bool = False
+
+
+@dataclass(frozen=True)
 class IntervalDocument(ScopedDocument):
     # None means the source of a discrepancy cannot be established.
     checks: int = 0
@@ -96,6 +103,8 @@ class Observation:
     opening: int | None = None
     closing: int | None = None
     published: tuple[Published, ...] = ()
+    pages: tuple[int | None, ...] = ()
+    mismatch: bool = False
     checks: int = 0
     differences: int | None = None
     validated: bool = False
@@ -158,6 +167,16 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                 unknown.add(code)
                 continue
             good = good and (peer.blocked, peer.account, signature(peer.entries)) == (out.blocked, out.account, actual)
+        elif code == "PF24":
+            if peer is None or not doc.pages or not want:
+                unknown.add(code)
+                continue
+            good = (good and not peer.blocked and out.pages == doc.pages
+                    and peer.pages == (1,) * len(want)
+                    and peer.mismatch == out.mismatch == doc.mismatch
+                    and (not doc.mismatch or all(r.advice == "review_recommended" and not r.validated for r in (peer, out)))
+                    and (peer.account, peer.opening, peer.closing) == (out.account, out.opening, out.closing)
+                    and signature(peer.entries) == signature(peer.parsed) == signature(out.parsed) == actual)
         elif code == "PF11":
             good = out.advice != "safe_to_export"
         elif code == "PF18" and isinstance(doc, ScopedDocument):

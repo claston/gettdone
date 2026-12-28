@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 23
+    assert len(CATALOG) == 24
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -75,6 +75,29 @@ def test_exact_movements_do_not_prove_independent_controls():
         assert judge(doc, changed).failed == {"PF23"}
     uncertain = replace(doc, differences=None)
     assert judge(uncertain, out).failed == {"PF23"}
+
+
+def test_pagination_requires_correct_control_ownership_and_both_stages():
+    doc = build(Scenario("pagination", "pdf", variant=5))
+    book = doc.expected
+    out = Observation(book, book, doc.account, opening=10000, closing=13137, pages=doc.pages)
+    peer = replace(out, pages=(1,) * len(book))
+    assert judge(doc, out, peer).ok
+    assert judge(doc, out).unknown == {"PF24"}
+    missing = book[:3] + book[5:]
+    for mutant in (peer, replace(out, account="other"), replace(out, closing=13138), replace(out, mismatch=True),
+                   replace(out, parsed=missing, entries=missing), replace(out, parsed=book[::-1])):
+        assert "PF24" in judge(doc, mutant, peer).failed
+    assert "PF24" in judge(doc, out, replace(peer, parsed=missing)).failed
+    omission = judge(doc, replace(out, parsed=missing, entries=missing), peer)
+    assert {"PF20", "PF24"} <= omission.failed
+    assert not ({"PF13", "PF21"} & (omission.failed | omission.unknown))
+    conflict = build(Scenario("offsetting", "pdf", variant=5))
+    flagged = replace(out, opening=None, closing=None, mismatch=True, advice="review_recommended")
+    control = replace(flagged, pages=peer.pages)
+    assert judge(conflict, flagged, control).ok
+    for unsafe in (replace(flagged, validated=True), replace(flagged, advice="safe_to_export")):
+        assert judge(conflict, unsafe, control).failed == {"PF24"}
 
 
 def test_refusal_and_ambiguity_are_distinct():
