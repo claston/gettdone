@@ -16,9 +16,9 @@ _CASH = re.compile(rf"([+-])?\s*({NUMBER})\s*([CD-])?", re.I)
 _ACCOUNT = re.compile(r"\bAG(?:ENCIA)?\.?\s*:?\s*(\d{3,8}(?:-\d)?)\s*\|?\s*"
                       r"(?:C/?C|CONTA(?:[ -]CORRENTE)?)\s*:?\s*(\d{4,20}(?:[-.]\d)?)(?=\s|\||$)")
 _TOTAL = re.compile(rf"TOTAL(?: DA MOVIMENTACAO)?(?:\s+[+-]?\s*{NUMBER}\s*[CD-]?){{3}}")
-_HEADER = re.compile(r"^DATA\s+(?:LANCAMENTO|HISTORICO)\s+DCTO\.\s+CREDITOS?\b.*\bDEBITOS?\b.*\bSALDO\b")
+_HEADER = re.compile(r"^DATA\s+(?:LANCAMENTO|HISTORICO)\s+(?:DO?CTO|DOC(?:UMENTO)?)\.?\s+CREDITOS?\b.*\bDEBITOS?\b.*\bSALDO\b")
 _NOTICE = re.compile(r"OS DADOS ACIMA TEM COMO BASE \d{2}/\d{2}/\d{4} (?:AS )?\d{2}H\d{2} E ESTAO SUJEITOS A ALTERACOES\.?")
-_GRID = re.compile(r"DATA (?:LANCAMENTO|HISTORICO) DCTO\. CREDITOS? \((?:R\$|BRL)\) "
+_GRID = re.compile(r"DATA (?:LANCAMENTO|HISTORICO) (?:DO?CTO|DOC(?:UMENTO)?)\.? CREDITOS? \((?:R\$|BRL)\) "
                    r"DEBITOS? \((?:R\$|BRL)\) SALDO \((?:R\$|BRL)\)")
 _PAGINATION = re.compile(r"FOLHA \d+\s*/\s*\d+")
 _UNSETTLED = re.compile(r"\b(?:AGENDAD[OA]S?|PENDENTES?|A CONFIRMAR|A EFETIVAR|A COMPENSAR|FUTUROS?|"
@@ -26,6 +26,34 @@ _UNSETTLED = re.compile(r"\b(?:AGENDAD[OA]S?|PENDENTES?|A CONFIRMAR|A EFETIVAR|A
                         r"NAO (?:EFETIVAD|LIQUIDAD)[OA]S?)\b")
 _ACCOUNT_LABEL = re.compile(r"\b(?:CONTA|CTA|C\s*[./]?\s*C)\b[^\d|]*\d")
 _SCOPE_LABEL = re.compile(r"^(?:CONTA|CTA|AGENCIA|TITULAR|MOEDA|VALORES EM)\b|\b(?:USD|EUR)\b")
+_QUERY = re.compile(r"(?:\bENTRE\s+|\bPERIODO\s*:?\s*(?:DE\s+)?|(?:^|\|)\s*DE\s+)(\d{2}/\d{2}/\d{4})"
+                    r"\s+(?:E|A|ATE)\s+(\d{2}/\d{2}/\d{4})\b")
+UNATTRIBUTED_GRID = "scoped_cash_columns_native_v1"
+
+
+def monthly_candidate(compact):
+    """Request physical verification. A title cannot grant or withdraw scope."""
+    grid = (("DCTO" in compact or "DOC" in compact) and "SALDOANTERIOR" in compact
+            and ("LANCAMENTO" in compact or "HISTORICO" in compact))
+    if not grid:
+        return False
+    legacy = "EXTRATOMENSAL/PORPERIODO" in compact and "EXTRATODE:" in compact
+    scoped = ("CREDITO" in compact and "DEBITO" in compact
+              and ("EXTRATODE:" in compact or re.search(r"(?:ENTRE|PERIODO:?(?:DE)?|\|DE)\d{2}/\d{2}/", compact)
+                   and ("BRADESCO" in compact or "|CC:" in compact or "|CONTA:" in compact)))
+    return legacy or scoped
+
+
+def printed_queries(lines):
+    return set(_QUERY.findall(upper(" ".join(lines)))) | {p for line in lines for p in _QUERY.findall(upper(line))}
+
+
+def monthly_layout(header, layout):
+    # Preserve the established layout fingerprint. A generic query and
+    # matching columns alone cannot introduce a new bank into the FITID.
+    compact = upper(header).replace(" ", "")
+    known = "EXTRATOMENSAL/PORPERIODO" in compact and "EXTRATODE:" in compact
+    return layout if known or re.search(r"\bBRADESCO\b", upper(header)) else UNATTRIBUTED_GRID
 
 
 def ambiguous():
@@ -112,7 +140,7 @@ def section_transition(previous, current):
     after = [upper(s) for s in current.splitlines() if s.strip()]
     return (any(line in _TITLE for line in before + after)
             and any(line.startswith("TOTAL") for line in before)
-            and not any("EXTRATO DE:" in line for line in after))
+            and not printed_queries(after) and not any("EXTRATO DE:" in line for line in after))
 
 
 class MonthlyPage:
@@ -153,7 +181,7 @@ class MonthlyPage:
     def get_charbox(self, index, *, loose=False):
         return self.source.get_charbox(self.indices[index], loose=loose)
 
-    def cells(self, text, columns, top, boundaries):
+    def cells(self, text, columns, top, boundaries, *, excluded=False):
         """Account for the whole cell, including damaged fragments and stray signs."""
         _, history, reference, credit, _, _ = columns
         values, dates, refs = [], [], []
@@ -211,7 +239,7 @@ class MonthlyPage:
                         ambiguous()
                     dates.append(_TextBox(token, *bounds))
                 elif role == 1:
-                    if not re.fullmatch(r"\d{1,12}", token):
+                    if not re.fullmatch(r"[A-Za-z0-9]{1,12}" if excluded else r"\d{1,12}", token):
                         ambiguous()
                     self.reference_indices.update(range(first, last + 1))
                     refs.append(_TextBox(token, *bounds))
@@ -253,17 +281,27 @@ class MonthlyScope:
     header_page: int = 0
     leading_history: list[str] = field(default_factory=list)
     page_tail: tuple[str | None, set[str]] | None = None
+    preamble: list[str] = field(default_factory=list)
+    queries: set = field(default_factory=set)
 
     def inspect(self, page, number):
         split = 0 if self.role else len(page.lines)
         offset = 0
         continuation = self.active
         preamble = True
+        repeated_header = []
         for i, raw in enumerate(page.lines):
             pos = offset
             offset += len(raw) + 1
             line = upper(raw)
-            if self.closed and re.search(r"\b(?:EXTRATO DE:|ENTRE \d{2}/\d{2}/\d{4} E )", line):
+            if not self.active and not _HEADER.match(line):
+                self.preamble.append(line)
+            if self.active and preamble and not self.closed and not _AMOUNT.search(line):
+                repeated_header.append(line)
+                self.queries.update(printed_queries(repeated_header[-4:]))
+                if len(self.queries) > 1:
+                    ambiguous()
+            if self.closed and ("EXTRATO DE:" in line or _QUERY.search(line)):
                 ambiguous()
             if self.closed and line in _TITLE:
                 if self.role:
@@ -386,7 +424,7 @@ class MonthlyScope:
             # continuation. Preserve both blocks under the continuity policy.
             if any(day <= end for day in dates):
                 if self.header and self.opening is not None and all(start <= day <= end for day in dates):
-                    if len(self.units | self.additional_units) > 1:
+                    if len(self.units | self.additional_units) > 1 or dates[0] <= statement.rows[-1].transaction.date:
                         ambiguous()
                     return "continue"
                 last = statement.rows[-1].transaction.date
@@ -413,6 +451,27 @@ class MonthlyScope:
              "occurrences": self.additional},
         ]
 
+    def retain_later(self, main, recent):
+        """A complete later ledger has its own opening and closing, independent of the query."""
+        if recent.partial or len(recent.rows) != len(self.additional):
+            ambiguous()
+        day = None
+        for source, row in zip(self.additional, recent.rows, strict=True):
+            day = source["date"] or day
+            if day != row.transaction.date or day <= main.document_period[1]:
+                ambiguous()
+            source.update(date=day, line=row.source_line)
+        return replace(main, excluded_rows=tuple(recent.rows))
+
+    def trim_primary(self, main):
+        """A single controlled ledger can also run past the requested day."""
+        start, end = main.document_period
+        if (self.role or not self.header_accounts or main.partial or main.printed_balance_checks != len(main.rows)
+                or main.posting_currency != "BRL" or not start <= main.rows[0].transaction.date <= end):
+            ambiguous()
+        stop = next(i for i, row in enumerate(main.rows) if row.transaction.date > end)
+        return self.project(main, main.rows[:stop], main.rows[stop:])
+
     def partition(self, main, recent, printed_closing):
         """Classify only after both grids and every local posting have been read."""
         if (recent.opening != printed_closing or any(
@@ -435,7 +494,12 @@ class MonthlyScope:
             if day <= end:
                 selected.append(row)
             else:
-                excluded.append({"page": row.source_page, "line": row.source_line, "date": day})
+                excluded.append(row)
+        return self.project(main, selected, excluded)
+
+    def project(self, main, selected, later):
+        start, end = main.document_period
+        excluded = [{"page": row.source_page, "line": row.source_line, "date": row.transaction.date} for row in later]
         cutoff = date.fromisoformat(end).strftime("%d/%m/%Y")
         notice = (f"1 lançamento posterior a {cutoff} ficou fora dos arquivos." if len(excluded) == 1 else
                   f"{len(excluded)} lançamentos posteriores a {cutoff} ficaram fora dos arquivos.")
@@ -444,14 +508,14 @@ class MonthlyScope:
              "pages": sorted({row.source_line_refs[0][0] for row in selected}), "requires_review": True,
              "requested_period": {"start_date": start, "end_date": end}},
             {"id": "additional-1", "document_type": "additional_entries", "included_in_statement": False,
-             "role": self.role, "reason": "post_period_entries", "requires_review": True,
+             "role": self.role or "primary", "reason": "post_period_entries", "requires_review": True,
              "scope_notice": notice, "pages": sorted({item["page"] for item in excluded}), "occurrences": excluded},
         ]
         # Neither table's printed totals describe the projection. Keep the
         # individual positions, but never substitute a global balance or window.
         return replace(main, rows=selected, document_parts=parts, document_period=None, opening=None, closing=None,
                        balance_bounds_unavailable=True, partial=True, candidate_rows=len(selected) + len(excluded),
-                       printed_balance_checks=len(selected), excluded_rows=tuple(recent.rows[-len(excluded):]))
+                       printed_balance_checks=len(selected), excluded_rows=tuple(later))
 
 
 def _center(box):

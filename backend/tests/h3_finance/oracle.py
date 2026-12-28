@@ -31,6 +31,7 @@ CATALOG = {
     "PF23": "Fidelidade dos movimentos e conferência independente dos intervalos",
     "PF24": "Invariância financeira e documental à paginação",
     "PF25": "Separação de períodos na mesma seção complementar",
+    "PF26": "Preservação das restrições financeiras entre rotas de leitura",
 }
 
 
@@ -76,6 +77,8 @@ class PeriodDocument(ScopedDocument):
     pages: tuple[int, ...] = ()
     excluded: tuple[tuple[str, int], ...] = ()
     mismatch: bool = False
+    requested: tuple[str, ...] = ()
+    positions: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -117,6 +120,9 @@ class Observation:
     checks: int = 0
     differences: int | None = None
     validated: bool = False
+    requested: tuple[str, ...] = ()
+    positions: tuple[int | None, ...] = ()
+    bank: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -138,6 +144,20 @@ def signature(rows):
         return " ".join("".join(letters).upper().split())
 
     return tuple((r.day, r.cents, r.ref, text(r.memo)) for r in rows)
+
+
+def _preserves_scope(doc, observed, *, control=False):
+    if doc.expected is None:
+        return observed.blocked
+    certified = doc.bounds.closing is not None
+    return (not observed.blocked and signature(observed.entries) == signature(observed.parsed) == signature(doc.expected)
+            and observed.account == doc.account and observed.bank == ("237", "4321", "BRL")
+            and observed.positions == doc.positions and observed.requested == doc.requested
+            and (observed.opening, observed.closing) == (doc.bounds.opening, doc.bounds.closing)
+            and observed.pages == ((1,) * len(doc.pages) if control else doc.pages)
+            and observed.excluded == (tuple((d, 1) for d, _ in doc.excluded) if control else doc.excluded)
+            and observed.mismatch == doc.mismatch and observed.validated == certified
+            and observed.advice == ("safe_to_export" if certified else "review_recommended"))
 
 
 def judge(doc: Document, out: Observation, peer: Observation | None = None) -> Verdict:
@@ -176,6 +196,11 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                 unknown.add(code)
                 continue
             good = good and (peer.blocked, peer.account, signature(peer.entries)) == (out.blocked, out.account, actual)
+        elif code == "PF26":
+            if peer is None:
+                unknown.add(code)
+                continue
+            good = _preserves_scope(doc, out) and _preserves_scope(doc, peer, control=True)
         elif code == "PF25" and want is not None:
             good = (good and not out.blocked and signature(out.parsed) == actual == signature(want)
                     and out.pages == doc.pages and out.excluded == doc.excluded

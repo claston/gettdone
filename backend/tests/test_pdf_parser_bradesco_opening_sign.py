@@ -116,7 +116,8 @@ def test_later_real_discrepancy_in_latest_section_remains_visible() -> None:
 
 
 @pytest.mark.pdf_acceptance
-def test_native_pdf_and_pipeline_preserve_transactions_and_closing_balance_without_ocr(monkeypatch) -> None:
+@pytest.mark.parametrize("title", ["Extrato Mensal / Por Período", "Consulta"])
+def test_native_pdf_and_pipeline_keep_only_the_requested_closing_without_ocr(monkeypatch, title) -> None:
     monkeypatch.setattr(pdf_parser_module, "is_textract_enabled", lambda: True)
     monkeypatch.setattr(pdf_parser_module, "is_textract_forced", lambda: False)
     monkeypatch.setattr(pdf_parser_module, "is_pdf_ocr_enabled", lambda: True)
@@ -126,9 +127,12 @@ def test_native_pdf_and_pipeline_preserve_transactions_and_closing_balance_witho
 
     monkeypatch.setattr(pdf_parser_module, "_extract_pdf_page_texts_with_ocr", unexpected_ocr)
     monkeypatch.setattr(pdf_parser_module, "_parse_scanned_pdf_with_textract_gateway", unexpected_ocr)
-    raw = native_pdf(statement_pages())
+    pages = statement_pages()
+    pages[0] = pages[0].replace("Extrato Mensal / Por Período", title)
+    raw = native_pdf(pages)
     parsed = parse_pdf_transactions(raw)
-    assert len(parsed.transactions) == 4
+    assert [r.amount for r in parsed.transactions] == [100, -20]
+    assert [r["date"] for r in parsed.document_parts[-1]["occurrences"]] == ["2026-10-01"] * 2
     assert parsed.parse_metrics["balance_consistency_failed"] == 0
     assert parsed.parse_metrics["textract_attempted"] == 0
     data = (
@@ -136,7 +140,7 @@ def test_native_pdf_and_pipeline_preserve_transactions_and_closing_balance_witho
         .run(filename="bradesco-sintetico.pdf", raw_bytes=raw, analysis_id="synthetic-bradesco")
         .analysis_data
     )
-    assert data.transactions_total == 4
+    assert data.transactions_total == 2
     assert data.opening_balance == 1000
-    assert data.closing_balance == -2492.50
+    assert data.closing_balance == 1080
     assert all("balance_consistency_failed" not in row.warning_types for row in data.preview_transactions)

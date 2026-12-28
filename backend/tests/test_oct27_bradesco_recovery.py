@@ -64,12 +64,18 @@ def test_bradesco_continuation_header_is_not_a_transaction_reference(scale, unda
     assert all("027" not in row.description and "INVEST FÁCIL" not in row.description for row in result.transactions)
 
 
-@pytest.mark.parametrize("mutation", ["out_of_period", "wrong_total"])
-def test_bradesco_printed_inconsistencies_remain_readable_with_financial_warning(mutation):
-    result = pdf_parser.parse_pdf_transactions(bradesco_continuation(undated_opening=True, mutation=mutation))
+def test_bradesco_outside_query_keeps_evidence_but_not_the_full_table_balance():
+    result = pdf_parser.parse_pdf_transactions(bradesco_continuation(undated_opening=True, mutation="out_of_period"))
+    assert [row.amount for row in result.transactions] == [500, -150]
+    assert result.document_parts[-1]["occurrences"][0]["date"] == "2027-01-02"
+    assert result.parse_metrics["balance_bounds_unavailable"]
+    assert not result.parse_metrics["financial_controls_validated"]
+    assert not result.parse_metrics.get("statement_validation_failed")
+
+
+def test_bradesco_printed_inconsistencies_remain_readable_with_financial_warning():
+    result = pdf_parser.parse_pdf_transactions(bradesco_continuation(undated_opening=True, mutation="wrong_total"))
     assert [row.amount for row in result.transactions] == [500, -150, -150]
-    if mutation == "out_of_period":
-        assert result.transactions[-1].date == "2027-01-02"
     assert "financial_validation_failed" in result.canonical_transactions[0].warnings
     assert result.parse_metrics["financial_controls_validated"] == 0
 

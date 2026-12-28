@@ -7,6 +7,7 @@ from app.application.bank_catalog import load_bank_catalog, resolve_bank_code_fr
 from app.application.bank_identity import resolve_statement_issuer
 from app.application.errors import InvalidFileContentError, PdfFinancialValidationError
 from app.application.normalization.text import normalize_upper_text
+from app.application.parsers.pdf.bradesco_monthly import UNATTRIBUTED_GRID, bind_monthly_owner, monthly_header
 from app.application.parsers.pdf.empty_statement import CAIXA_PERSONAL_INACTIVE_LAYOUT
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES, extract_wise_metadata
 from app.application.parsers.pdf.statement_blocks import document_period
@@ -137,11 +138,9 @@ def statement_headers(parsed):
     for part in parts:
         numbers = part.get("pages") or (range(1, len(pages) + 1) if len(parts) == 1 else [])
         texts = [pages[n - 1] for n in numbers if 1 <= n <= len(pages)]
-        monthly = (parsed.layout_inference_name == "bradesco_net_empresa_extrato_mensal_por_periodo_v1"
+        monthly = (parsed.layout_inference_name in {"bradesco_net_empresa_extrato_mensal_por_periodo_v1", UNATTRIBUTED_GRID}
                    and (parsed.parse_metrics or {}).get("selected_parser") == "layout_specific_native_cash_columns")
         if monthly:
-            from app.application.parsers.pdf.bradesco_monthly import bind_monthly_owner, monthly_header
-
             if len(parts) == 1:
                 texts = [monthly_header(parsed.extracted_text)]
             else:

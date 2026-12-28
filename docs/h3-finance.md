@@ -82,8 +82,15 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 23 | Livro independente com posições comparáveis | Exigir a sequência completa, o número de intervalos conferidos e divergentes, a revisão e a decisão global esperadas | CF-01/02/03/05/06 |
 | 24 | P `pagination`, `offsetting`, cortes em um livro diário | Mesmos fatos, conta, saldos e divergência nos dois percursos. A página de cada ocorrência acompanha a linha de valor | CF-02/03/06/11 |
 | 25 | P `crossing`, `gross_difference`, `overlap`, uma tabela atravessa o fim da consulta | Conservar a seleção até o dia final inclusive e o inventário posterior separado. Distinguir revisão de controles de suspensão por sobreposição ambígua | CF-01/02/05/06/10/11 |
+| 26 | P `route_period`, `route_crossing`, `route_overlap`, título, página ou representação muda a rota elegível | Cada leitura deve manter a consulta, as ocorrências, a identidade, os limites publicáveis e a decisão de revisão ou suspensão | CF-01/02/03/05/06/10/11 |
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
+
+### Restrições financeiras entre rotas
+
+Em `backend`, execute `python -m tests.h3_finance quick --pf PF26`. O [gerador](../backend/tests/h3_finance/mixed_periods.py) mantém os fatos e varia o título, a paginação e a representação das células. A última variante imprime cada linha em um único objeto de texto. O controle e a transformação precisam satisfazer o mesmo gabarito independente. As páginas de origem acompanham a nova disposição. A ausência do controle deixa a propriedade inconclusiva.
+
+O oráculo compara seleção S2 e prévia, inclusive históricos, referências, repetições, posições, banco, agência, conta e moeda declarada. Confere a consulta e as exclusões ordenadas. Uma tabela posterior autônoma não altera o fechamento comprovado da principal. O recorte de uma tabela mista exige revisão sem extremos globais. A sobreposição incerta exige suspensão em ambas as rotas. Uma recusa em um caso legível também falha. Os [testes de fronteira](../backend/tests/test_statement_route_scope.py) conferem as ocorrências excluídas antes da publicação. A propriedade não certifica sozinha os downloads nem o FITID.
 
 ### Uma tabela atravessa o fim do período
 

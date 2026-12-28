@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 25
+    assert len(CATALOG) == 26
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -112,6 +112,27 @@ def test_mixed_period_requires_both_inventories_and_distinguishes_control_confli
         assert "PF25" in judge(doc, changed).failed
     assert judge(build(Scenario("gross_difference", "pdf")), output).failed == {"PF25"}
     assert judge(build(Scenario("overlap", "pdf")), output).failed == {"PF12", "PF25"}
+
+
+def test_route_scope_checks_the_control_as_well_as_the_variant():
+    doc = build(Scenario("route_period", "pdf", variant=1))
+    out = Observation(doc.expected, doc.expected, doc.account, "safe_to_export", opening=1500, closing=2000,
+                      bank=("237", "4321", "BRL"), validated=True, requested=doc.requested, positions=doc.positions,
+                      pages=doc.pages, excluded=doc.excluded)
+    held = Observation(blocked=True)
+    assert judge(doc, out, out).ok
+    assert judge(doc, out).unknown == {"PF26"}
+    wrong = replace(doc.expected[0], memo="VENDA AZUL 0010")
+    for mutation in (held, replace(out, excluded=()), replace(out, closing=9700), replace(out, requested=()),
+                     replace(out, positions=out.positions[::-1]), replace(out, bank=("237", "4321", "USD")),
+                     replace(out, entries=(wrong, doc.expected[1])), replace(out, parsed=doc.expected * 2),
+                     replace(out, entries=doc.expected[:1], parsed=doc.expected[:1])):
+        assert "PF26" in judge(doc, mutation, out).failed
+        assert "PF26" in judge(doc, out, mutation).failed
+    uncertain = build(Scenario("route_overlap", "pdf", variant=1))
+    assert judge(uncertain, held, held).ok
+    assert "PF26" in judge(uncertain, out, held).failed
+    assert "PF26" in judge(uncertain, held, out).failed
 
 
 def test_refusal_and_ambiguity_are_distinct():

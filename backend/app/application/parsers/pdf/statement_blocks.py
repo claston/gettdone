@@ -113,7 +113,7 @@ def statement_blocks(pages, *, validate_identity=True):
         # A recent section belongs to its own query. Its title *after*
         # a fresh monthly opening cannot invalidate that opening.
         heading = normalized[:match.start()] if match else ""
-        new_query = ("EXTRATO DE:" in heading and "EXTRATO MENSAL" in heading
+        new_query = ("EXTRATO DE:" in heading and "ENTRE " in heading
                      and "ULTIMOS LANCAMENTOS" not in heading)
         dated_reset = (period is None and current is None and opening_date and opening
                        and opening_date != opening and opening_starts_ledger
