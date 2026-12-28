@@ -130,6 +130,9 @@ def observe(fmt, rows, *, publish=False):
         validated=bool(metrics.get("financial_controls_validated")),
         published=publication_cycle(out) if publish else (),
         pages=tuple(row.source_page for row in out.preview_transactions),
+        excluded=tuple((row["date"], row["page"]) for part in out.document_parts or []
+                       if part.get("reason") == "post_period_entries" and part.get("included_in_statement") is False
+                       and part.get("requires_review") for row in part["occurrences"]),
         mismatch="financial_validation_failed" in (out.pdf_processing_metrics or {}).get("canonical_warning_types_list", []),
     )
 

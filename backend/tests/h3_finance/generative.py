@@ -16,6 +16,8 @@ def scenarios(draw, bases=CASES):
     base = draw(st.sampled_from(bases))
     if base.kind in ("sale", "position"):
         return base
+    if base.kind in ("crossing", "overlap", "gross_difference"):
+        return replace(base, variant=draw(st.integers(0, 3)))
     amount = draw(st.integers(1, 99999))
     if base.kind == "retype":
         return replace(base, cents=amount, variant=draw(st.integers(0, 1)),

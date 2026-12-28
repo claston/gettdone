@@ -182,7 +182,8 @@ def positioned(pages):
                 continue
             if isinstance(row, str):
                 row = (row,)
-            xs = {1: (28,), 4: (28, 120, 310, 470), 5: (28, 120, 270, 385, 485)}[len(row)]
+            xs = {1: (28,), 4: (28, 120, 310, 470), 5: (28, 120, 270, 385, 485),
+                  6: (24, 99, 264, 351, 433, 524)}[len(row)]
             cells.extend((x, 770 - 16 * i, text) for x, text in zip(xs, row, strict=True) if text)
         result.append(cells)
     return result

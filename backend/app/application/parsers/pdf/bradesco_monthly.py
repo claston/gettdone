@@ -1,7 +1,7 @@
 """Physical rows and scope evidence for the native monthly cash grid."""
 import re
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from statistics import median
 
@@ -17,6 +17,15 @@ _ACCOUNT = re.compile(r"\bAG(?:ENCIA)?\.?\s*:?\s*(\d{3,8}(?:-\d)?)\s*\|?\s*"
                       r"(?:C/?C|CONTA(?:[ -]CORRENTE)?)\s*:?\s*(\d{4,20}(?:[-.]\d)?)(?=\s|\||$)")
 _TOTAL = re.compile(rf"TOTAL(?: DA MOVIMENTACAO)?(?:\s+[+-]?\s*{NUMBER}\s*[CD-]?){{3}}")
 _HEADER = re.compile(r"^DATA\s+(?:LANCAMENTO|HISTORICO)\s+DCTO\.\s+CREDITOS?\b.*\bDEBITOS?\b.*\bSALDO\b")
+_NOTICE = re.compile(r"OS DADOS ACIMA TEM COMO BASE \d{2}/\d{2}/\d{4} (?:AS )?\d{2}H\d{2} E ESTAO SUJEITOS A ALTERACOES\.?")
+_GRID = re.compile(r"DATA (?:LANCAMENTO|HISTORICO) DCTO\. CREDITOS? \((?:R\$|BRL)\) "
+                   r"DEBITOS? \((?:R\$|BRL)\) SALDO \((?:R\$|BRL)\)")
+_PAGINATION = re.compile(r"FOLHA \d+\s*/\s*\d+")
+_UNSETTLED = re.compile(r"\b(?:AGENDAD[OA]S?|PENDENTES?|A CONFIRMAR|A EFETIVAR|A COMPENSAR|FUTUROS?|"
+                        r"EM (?:PROCESSAMENTO|ANALISE)|PROVISIONAD[OA]S?|PREVIST[OA]S?|"
+                        r"NAO (?:EFETIVAD|LIQUIDAD)[OA]S?)\b")
+_ACCOUNT_LABEL = re.compile(r"\b(?:CONTA|CTA|C\s*[./]?\s*C)\b[^\d|]*\d")
+_SCOPE_LABEL = re.compile(r"^(?:CONTA|CTA|AGENCIA|TITULAR|MOEDA|VALORES EM)\b|\b(?:USD|EUR)\b")
 
 
 def ambiguous():
@@ -86,6 +95,15 @@ def bind_monthly_owner(header, facts):
         ambiguous()
     facts.setdefault("bank_branch", branch)
     facts.setdefault("account_number", number)
+
+
+def verify_monthly_owners(results):
+    """A date reset is not evidence of a shared account or posting currency."""
+    if any(result.parse_metrics.get("posting_currency") != "BRL" for result in results):
+        ambiguous()
+    owners = [set(_ACCOUNT.findall(upper(monthly_header(result.extracted_text or "")))) for result in results]
+    if len(owners[0]) != 1 or any(owner != owners[0] for owner in owners[1:]):
+        ambiguous()
 
 
 def section_transition(previous, current):
@@ -231,11 +249,16 @@ class MonthlyScope:
     cash_edge: float = 0
     balance_edge: float = 0
     additional_units: set = field(default_factory=set)
+    uncertain_transition: bool = False
+    header_page: int = 0
+    leading_history: list[str] = field(default_factory=list)
     page_tail: tuple[str | None, set[str]] | None = None
 
     def inspect(self, page, number):
         split = 0 if self.role else len(page.lines)
         offset = 0
+        continuation = self.active
+        preamble = True
         for i, raw in enumerate(page.lines):
             pos = offset
             offset += len(raw) + 1
@@ -250,14 +273,20 @@ class MonthlyScope:
                 self.title_page = number
                 continue
             if _HEADER.match(line):
+                if not _GRID.fullmatch(line):
+                    self.uncertain_transition = True
                 self.date_edge = page.get_charbox(pos + raw.index(" ") + 1)[0] - page.em
                 self.cash_edge = page.get_charbox(pos + re.search(r"Cr[eé]ditos?", raw, re.I).start())[0] - 2 * page.em
                 labels = re.findall(r"(?:CREDITOS?|DEBITOS?|SALDO)\s*\((R\$|[A-Z]{3})\)", line)
                 units = {"BRL" if code == "R$" else code for code in labels}
                 if self.role:
+                    if len(labels) != 3 or self.header_page == number or self.finished:
+                        self.uncertain_transition = True
+                    self.header_page = number
                     self.header = True
                     self.additional_units.update(units)
                 else:
+                    preamble = False
                     self.active = True
                     self.balance_edge = page.get_charbox(pos + line.index("SALDO"))[0] - 2 * page.em
                     self.units.update(units)
@@ -278,6 +307,27 @@ class MonthlyScope:
                 self.account_numbers.update(re.findall(r"^(?:C/?C|CONTA(?:[ -]CORRENTE)?)\s*:?\s*([\d.-]+)", line))
                 if len(self.accounts) > 1 or len(self.account_numbers) > 1:
                     ambiguous()
+            # A supplemental grid may inherit the account only across a
+            # documented transition. Do not treat a new heading as a memo.
+            amounts = _AMOUNT.findall(line)
+            if self.active and _PAGINATION.fullmatch(line):
+                continue
+            if not amounts and (_ACCOUNT_LABEL.search(_ACCOUNT.sub("", line))
+                                or self.active and (_SCOPE_LABEL.search(line) or _UNSETTLED.search(line))):
+                self.uncertain_transition = True
+            # A detached label before the first amount can introduce an
+            # entirely different section, even inside the history column.
+            if continuation and preamble and not amounts:
+                self.uncertain_transition = True
+            if not amounts and self.opening is not None and not self.additional:
+                self.leading_history.append(line)
+            if amounts:
+                preamble = False
+            if self.closed and not _NOTICE.fullmatch(line) and (
+                    _UNSETTLED.search(line) or
+                    (self.opening is None or self.finished) and not re.fullmatch(r"(?:[\d./-]+ )?SALDO ANTERIOR .+", line)
+                    or not amounts and page.get_charbox(pos)[0] < self.date_edge):
+                self.uncertain_transition = True
             if not self.role and (unit := re.search(r"(?:^|\|\s*)MOEDA(?: DE CONTABILIZACAO)?\s*:?\s*([A-Z]{3})$", line)):
                 self.units.add(unit[1])
                 if len(self.units) > 1:
@@ -292,7 +342,6 @@ class MonthlyScope:
                 else:
                     self.closed = True
                 continue
-            amounts = _AMOUNT.findall(line)
             if not amounts:
                 if self.closed and (re.fullmatch(r"[\d.,+-]+", line) or re.match(r"^\d{2}[-/.]\d", line)):
                     ambiguous()
@@ -340,6 +389,11 @@ class MonthlyScope:
                     if len(self.units | self.additional_units) > 1:
                         ambiguous()
                     return "continue"
+                last = statement.rows[-1].transaction.date
+                if (self.header and self.finished and not self.uncertain_transition and self.opening == last
+                        and self.additional[0]["date"] and last < dates[0] <= end < dates[-1]
+                        and self.units == self.additional_units == {"BRL"} and not self.incomplete_unit):
+                    return "crossing"
                 ambiguous()
             if not (self.opening and self.opening > end or self.additional[0]["date"]):
                 ambiguous()
@@ -358,6 +412,46 @@ class MonthlyScope:
              "pages": sorted({self.title_page, *(r["page"] for r in self.additional)}),
              "occurrences": self.additional},
         ]
+
+    def partition(self, main, recent, printed_closing):
+        """Classify only after both grids and every local posting have been read."""
+        if (recent.opening != printed_closing or any(
+                book.partial or book.printed_balance_checks != len(book.rows) for book in (main, recent))
+                or len(recent.rows) != len(self.additional)):
+            ambiguous()
+        start, end = main.document_period
+        # A wrapped first history may begin above the amount. A line left
+        # on the opening's side of the physical cut has no proven owner.
+        prefix = " ".join(self.leading_history)
+        if prefix and not upper(recent.rows[0].transaction.description).startswith(prefix):
+            ambiguous()
+        day = None
+        selected = list(main.rows)
+        excluded = []
+        for source, row in zip(self.additional, recent.rows, strict=True):
+            day = source["date"] or day
+            if day != row.transaction.date:
+                ambiguous()
+            if day <= end:
+                selected.append(row)
+            else:
+                excluded.append({"page": row.source_page, "line": row.source_line, "date": day})
+        cutoff = date.fromisoformat(end).strftime("%d/%m/%Y")
+        notice = (f"1 lançamento posterior a {cutoff} ficou fora dos arquivos." if len(excluded) == 1 else
+                  f"{len(excluded)} lançamentos posteriores a {cutoff} ficaram fora dos arquivos.")
+        parts = [
+            {"id": "statement-1", "document_type": "bank_statement", "included_in_statement": True,
+             "pages": sorted({row.source_line_refs[0][0] for row in selected}), "requires_review": True,
+             "requested_period": {"start_date": start, "end_date": end}},
+            {"id": "additional-1", "document_type": "additional_entries", "included_in_statement": False,
+             "role": self.role, "reason": "post_period_entries", "requires_review": True,
+             "scope_notice": notice, "pages": sorted({item["page"] for item in excluded}), "occurrences": excluded},
+        ]
+        # Neither table's printed totals describe the projection. Keep the
+        # individual positions, but never substitute a global balance or window.
+        return replace(main, rows=selected, document_parts=parts, document_period=None, opening=None, closing=None,
+                       balance_bounds_unavailable=True, partial=True, candidate_rows=len(selected) + len(excluded),
+                       printed_balance_checks=len(selected), excluded_rows=tuple(recent.rows[-len(excluded):]))
 
 
 def _center(box):

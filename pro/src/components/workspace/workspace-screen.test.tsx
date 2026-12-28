@@ -77,13 +77,15 @@ const completedBatch: Batch = {
 };
 
 describe("WorkspaceScreen", () => {
-  it("mostra a exclusão sem sugerir que faltam páginas", async () => {
-    const statementScope = "Somente a primeira tabela. A outra contém um lançamento sem data.";
+  it.each([
+    ["undated_grid_excluded", "Somente a primeira tabela. A outra contém um lançamento sem data."],
+    ["post_period_entries", "1 lançamento posterior a 09/03/2032 ficou fora dos arquivos."],
+  ])("mostra a exclusão %s sem sugerir que faltam páginas", async (reason, statementScope) => {
     const fixture = {
       ...completedBatch,
       conversions: [{
         ...completedBatch.conversions[0], statementScope, partialStatement: true,
-        reviewWarnings: ["undated_grid_excluded", "partial_statement"],
+        reviewWarnings: [reason, "partial_statement"],
       }],
     };
     render(

@@ -12,6 +12,9 @@ class Route:
 
 
 MECHANISMS = {
+    "periodos-mistos": Route("Perda de lançamentos ou inclusão indevida em seção complementar", "PF25",
+                             (*(f"crossing-pdf-{i}" for i in range(4)), "gross_difference-pdf-0", "overlap-pdf-0"),
+                             "backend/tests/test_mixed_statement_periods.py::test_period_downloads"),
     "geometria": Route("Ordem dos blocos OCR altera o papel ou o dono da quantia", "PF16",
                        (*(f"columns-ocr-{i}" for i in range(4)), "missing_value-ocr-0", "additional-ocr-0"),
                        "backend/tests/test_ocr_positioned_ledger.py::test_downloads"),

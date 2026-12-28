@@ -81,8 +81,15 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 22 | Mesmos livros, entrega e regeneração | Conferir o resumo XLSX, a presença de LEDGERBAL, BALAMT e DTASOF nos arquivos gravados antes e depois da revisão | CF-07/10/11 |
 | 23 | Livro independente com posições comparáveis | Exigir a sequência completa, o número de intervalos conferidos e divergentes, a revisão e a decisão global esperadas | CF-01/02/03/05/06 |
 | 24 | P `pagination`, `offsetting`, cortes em um livro diário | Mesmos fatos, conta, saldos e divergência nos dois percursos. A página de cada ocorrência acompanha a linha de valor | CF-02/03/06/11 |
+| 25 | P `crossing`, `gross_difference`, `overlap`, uma tabela atravessa o fim da consulta | Conservar a seleção até o dia final inclusive e o inventário posterior separado. Distinguir revisão de controles de suspensão por sobreposição ambígua | CF-01/02/05/06/10/11 |
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
+
+### Uma tabela atravessa o fim do período
+
+Em `backend`, execute `python -m tests.h3_finance quick --mechanism periodos-mistos`. O [livro independente](../backend/tests/h3_finance/mixed_periods.py) declara duas tarifas iguais no último dia e uma operação posterior. Desloque a quebra de página entre as tabelas, dentro do dia herdado ou antes da primeira data posterior. A seleção S2 e a prévia devem coincidir com a sequência esperada, inclusive referências, multiplicidade e páginas. PF25 exige ainda a lista de exclusões sinalizadas por data e página, revisão sem validação global e a indicação correta de divergência. A abertura da tabela adicional nunca fornece o dia do primeiro lançamento.
+
+O controle de totais altera entradas e saídas pelo mesmo centavo. O líquido continua correto e a diferença precisa aparecer. A sobreposição no mesmo dia da última operação da primeira tabela, sem prova de independência, exige suspensão. PF13 sozinha pode aprovar duas listas igualmente truncadas. PF20 sozinha pode aprovar o recorte mesmo quando desaparece o aviso de exclusão. Os [testes de fronteira e de entrega](../backend/tests/test_mixed_statement_periods.py) conferem também a ocorrência posterior completa antes da seleção, os saldos individuais, as contas, a moeda, o histórico multilinha e as três saídas dos dois produtos.
 
 ### Colunas com saldo individual em OCR
 

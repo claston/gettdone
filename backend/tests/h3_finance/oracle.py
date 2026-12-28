@@ -30,6 +30,7 @@ CATALOG = {
     "PF22": "Saldos publicados na entrega e na regeneração",
     "PF23": "Fidelidade dos movimentos e conferência independente dos intervalos",
     "PF24": "Invariância financeira e documental à paginação",
+    "PF25": "Separação de períodos na mesma seção complementar",
 }
 
 
@@ -71,6 +72,13 @@ class PaginatedDocument(ScopedDocument):
 
 
 @dataclass(frozen=True)
+class PeriodDocument(ScopedDocument):
+    pages: tuple[int, ...] = ()
+    excluded: tuple[tuple[str, int], ...] = ()
+    mismatch: bool = False
+
+
+@dataclass(frozen=True)
 class IntervalDocument(ScopedDocument):
     # None means the source of a discrepancy cannot be established.
     checks: int = 0
@@ -104,6 +112,7 @@ class Observation:
     closing: int | None = None
     published: tuple[Published, ...] = ()
     pages: tuple[int | None, ...] = ()
+    excluded: tuple[tuple[str, int], ...] = ()
     mismatch: bool = False
     checks: int = 0
     differences: int | None = None
@@ -167,6 +176,10 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                 unknown.add(code)
                 continue
             good = good and (peer.blocked, peer.account, signature(peer.entries)) == (out.blocked, out.account, actual)
+        elif code == "PF25" and want is not None:
+            good = (good and not out.blocked and signature(out.parsed) == actual == signature(want)
+                    and out.pages == doc.pages and out.excluded == doc.excluded
+                    and out.mismatch == doc.mismatch and not out.validated and out.advice == "review_recommended")
         elif code == "PF24":
             if peer is None or not doc.pages or not want:
                 unknown.add(code)
