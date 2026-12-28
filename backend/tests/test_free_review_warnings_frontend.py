@@ -45,6 +45,8 @@ def test_free_review_banner_honors_document_review_signals(analysis, expected):
     functions = []
     for name in (
         "isNoActivityStatement",
+        "statementScope",
+        "formatDate",
         "unresolvedRowCount",
         "supportedInference",
         "reviewCodes",

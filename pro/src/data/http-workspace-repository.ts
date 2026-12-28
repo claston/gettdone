@@ -108,7 +108,13 @@ function publicFailureMessage(job: ApiJob): string | undefined {
 
 export interface ApiAnalysis {
   closing_balance?: number | null;
-  document_parts?: { terminal_comparison?: string }[];
+  document_parts?: {
+    terminal_comparison?: string;
+    document_type?: string;
+    role?: string;
+    included_in_statement?: boolean;
+    period?: { start_date: string; end_date: string };
+  }[];
   document_type?: string;
   document_type_history?: Conversion["documentTypeHistory"];
   review_guidance?: Conversion["reviewGuidance"];
@@ -1018,6 +1024,26 @@ function mapConversion({
       !transaction.isDeleted &&
       Object.values(transaction.fieldStates).includes("SUSPECTED"),
   ).length;
+  const parts = analysis?.document_parts ?? [];
+  const extra = parts.filter(
+    (part) => part.document_type === "additional_entries" && part.included_in_statement === false,
+  );
+  const labels: Record<string, string> = {
+    recent: "Últimos Lançamentos",
+    future: "Lançamentos Futuros",
+    scheduled: "Agendamentos",
+  };
+  const title = extra.length === 1 && labels[extra[0].role ?? ""];
+  const included = parts.filter((part) => part.included_in_statement);
+  const period = extra.length && included.length === 1 ? included[0].period : undefined;
+  const range = period?.start_date && period.end_date
+    ? `${toBrazilianDate(period.start_date)} a ${toBrazilianDate(period.end_date)}`
+    : undefined;
+  const statementScope = extra.length
+    ? (range ? `Período convertido de ${range}.` : "A conversão inclui os períodos indicados no extrato.") +
+      (title ? ` Os lançamentos da seção “${title}” ficaram fora dos arquivos.`
+        : " Os lançamentos das seções adicionais ficaram fora dos arquivos.")
+    : undefined;
   const partialStatement =
     analysis?.pdf_processing_metrics?.partial_statement === 1 ||
     (analysis?.preview_transactions ?? []).some((row) =>
@@ -1058,7 +1084,8 @@ function mapConversion({
           ? "Nota fiscal"
           : analysis?.bank_name?.trim() || "Instituição não identificada",
     bankCode: analysis?.bank_code?.trim() || undefined,
-    period: resolveTransactionPeriod(transactions),
+    period: range ?? resolveTransactionPeriod(transactions),
+    statementScope,
     status,
     errorCode: job.error_code,
     ocrMode: job.ocr_mode === "pro" ? "pro" : "standard",

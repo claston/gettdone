@@ -891,6 +891,7 @@ export function Review({
                     "Confira os dados extraídos antes de continuar."}
                 </p>
               ))}
+          {conversion.statementScope && <p role="note">{conversion.statementScope}</p>}
           <DocumentTypeControl
             conversion={conversion}
             disabled={busy || dirty || identityDirty || accepted || unresolved}
@@ -1248,6 +1249,7 @@ export function Review({
       )}
       {format && (
         <DocumentExportDialog
+          statementScope={conversion.statementScope}
           notice={ofxReviewNotices(conversion.transactions)
             .map((notice) => notice.text)
             .join(" ")}

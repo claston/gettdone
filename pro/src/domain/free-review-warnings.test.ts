@@ -13,6 +13,7 @@ const end = source.indexOf("  function toPositiveMoneyString(", start);
 if (start < 0 || end < 0)
   throw new Error("Free converter warning function missing");
 const context = {
+  formatDate: (day: string) => day.split("-").reverse().join("/"),
   isPayablesReport: () => false,
   mapWarningTypeExplanation: (code: string) => `finding:${code}`,
 };
@@ -37,6 +38,23 @@ function statement(metrics: Record<string, unknown> = {}) {
 }
 
 describe("free converter review findings", () => {
+  it.each([
+    ["recent", "Últimos Lançamentos"],
+    ["scheduled", "Agendamentos"],
+    ["future", "Lançamentos Futuros"],
+  ])("identifica a seção %s e mantém o alerta de saldo", (role, label) => {
+    const messages = collect({
+      document_parts: [
+        { included_in_statement: true, period: { start_date: "2030-12-24", end_date: "2031-01-08" } },
+        { included_in_statement: false, document_type: "additional_entries", role, pages: [1] },
+      ],
+      review_guidance: { category: "financial_discrepancy", title: "Confira", message: "O saldo não confere." },
+    });
+    expect(messages).toContain("O saldo não confere.");
+    expect(messages.join(" ")).toContain("24/12/2030 a 08/01/2031");
+    expect(messages.join(" ")).toContain(label);
+    expect(messages.join(" ")).not.toContain("outros documentos");
+  });
   it("mostra uma recomendação geral para 42 movimentos sem inventar erros individuais", () => {
     const warnings = collect({
       preview_transactions: Array.from({ length: 42 }, () => ({

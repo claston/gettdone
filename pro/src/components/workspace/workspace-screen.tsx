@@ -564,7 +564,9 @@ export function WorkspaceScreen({
   const batchHasOfx = batch.conversions.some(
     (item) => !item.financialDocument && item.transactionCount > 0,
   );
+  const scoped = batch.conversions.filter((item) => item.statementScope);
   const batchNotices = [
+    scoped.length > 0 && "batch-periods",
     unconfirmed > 0 && "batch-ofx-notice",
     batchHasOfx && "batch-ofx-reimport",
   ].filter(Boolean).join(" ");
@@ -687,6 +689,19 @@ export function WorkspaceScreen({
       </header>
 
       <div className="workspace-alerts">
+        {scoped.length > 0 && (
+          <div id="batch-periods" role="note">
+            {activeConversion?.statementScope}
+            {scoped.some((item) => item.id !== activeConversion?.id) && (
+              <details>
+                <summary>Conferir exclusões em outros arquivos do lote</summary>
+                {scoped.filter((item) => item.id !== activeConversion?.id).map((item) => (
+                  <p key={item.id}><strong>{item.fileName}</strong> — {item.statementScope}</p>
+                ))}
+              </details>
+            )}
+          </div>
+        )}
         {batchHasOfx && (
           <small id="batch-ofx-reimport" className="ofx-reimport-note">
             {ofxReimportNotice}

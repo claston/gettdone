@@ -137,12 +137,27 @@ def statement_headers(parsed):
     for part in parts:
         numbers = part.get("pages") or (range(1, len(pages) + 1) if len(parts) == 1 else [])
         texts = [pages[n - 1] for n in numbers if 1 <= n <= len(pages)]
+        monthly = (parsed.layout_inference_name == "bradesco_net_empresa_extrato_mensal_por_periodo_v1"
+                   and (parsed.parse_metrics or {}).get("selected_parser") == "layout_specific_native_cash_columns")
+        if monthly:
+            from app.application.parsers.pdf.bradesco_monthly import bind_monthly_owner, monthly_header
+
+            if len(parts) == 1:
+                texts = [monthly_header(parsed.extracted_text)]
+            else:
+                texts = [monthly_header(text) for text in texts]
         facts = _header_facts(texts, parsed.layout_inference_name, scoped=bool(part.get("statement_account")))
+        if monthly:
+            bind_monthly_owner("\n".join(texts), facts)
         if any(len(owners[n]) > 1 for n in numbers):
             # A shared physical page does not establish the owner of a heading.
             facts.pop("currencies", None)
             facts.pop("period", None)
-        if len(parts) == 1 and (unit := (parsed.parse_metrics or {}).get("posting_currency")):
+        evidence = getattr(parsed, "block_evidence", ())
+        unit = (parsed.parse_metrics or {}).get("posting_currency") if len(parts) == 1 else None
+        if len(parts) > 1 and len(evidence) == len(parts):
+            unit = evidence[len(headers)].get("posting_currency")
+        if unit:
             facts["currencies"] = sorted(set(facts.get("currencies", [])) | {unit})
             facts["currency_source"] = "reader.posting_column"
         headers[part["id"]] = facts
