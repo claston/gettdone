@@ -12,6 +12,10 @@ class Route:
 
 
 MECHANISMS = {
+    "geometria": Route("Ordem dos blocos OCR altera o papel ou o dono da quantia", "PF16",
+                       (*(f"columns-ocr-{i}" for i in range(4)), "missing_value-ocr-0", "additional-ocr-0"),
+                       "backend/tests/test_ocr_positioned_ledger.py::test_downloads"),
+    "apos-total": Route("Movimento sem controle após o fechamento", "PF12", ("after_total-ocr-0",)),
     "paginacao": Route("Vínculo e fechamento após redistribuir um livro entre páginas", "PF24",
                        (*[f"pagination-pdf-{i}" for i in range(1, 10)], "offsetting-pdf-5"),
                        "backend/tests/test_grouped_pagination.py::test_downloads_through_review"),

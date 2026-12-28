@@ -77,6 +77,25 @@ const completedBatch: Batch = {
 };
 
 describe("WorkspaceScreen", () => {
+  it("mostra a exclusão sem sugerir que faltam páginas", async () => {
+    const statementScope = "Somente a primeira tabela. A outra contém um lançamento sem data.";
+    const fixture = {
+      ...completedBatch,
+      conversions: [{
+        ...completedBatch.conversions[0], statementScope, partialStatement: true,
+        reviewWarnings: ["undated_grid_excluded", "partial_statement"],
+      }],
+    };
+    render(
+      <WorkspaceScreen
+        embedded
+        batchId={fixture.id}
+        repository={createMockWorkspaceRepository({ fixture, latencyMs: 0 })}
+      />,
+    );
+    expect(await screen.findByText(statementScope)).toHaveAttribute("role", "note");
+    expect(screen.queryByText(/páginas ausentes/)).not.toBeInTheDocument();
+  });
   it("shows the scope of the selected statement before exporting the batch", async () => {
     const statementScope = "Os lançamentos das seções adicionais ficaram de fora.";
     const fixture = {

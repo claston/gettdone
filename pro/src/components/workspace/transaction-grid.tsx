@@ -390,7 +390,8 @@ export function TransactionGrid({
           {text}
         </div>
       ))}
-      {conversion.partialStatement && (
+      {conversion.partialStatement &&
+        !(conversion.statementScope && conversion.reviewWarnings?.includes("undated_grid_excluded")) && (
         <div className="page-sync-notice" role="status">
           Extrato parcial: o arquivo pode ter páginas ausentes ou um limite de
           consulta do banco. Os movimentos disponíveis foram convertidos.

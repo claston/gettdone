@@ -84,6 +84,12 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
 
+### Colunas com saldo individual em OCR
+
+Em `backend`, rode `quick --mechanism geometria` e `quick --mechanism apos-total`. O [livro sintético](../backend/tests/h3_finance/ocr_columns.py) representa linhas reconhecidas, sem rede ou reconhecimento de pixels. A variante 1 intercala um fragmento antes de um saldo, a 2 permuta as linhas e inclina a página e a 3 também redistribui o livro com inclinação própria por página. PF04 compara conta e fatos com o controle. PF24 verifica a origem de cada valor. PF05, PF09, PF16 e PF19 protegem o papel das colunas e os vínculos. PF13 e PF20 confrontam a sequência física selecionada e a prévia com a referência anterior à renderização.
+
+O débito ausente e a continuação sem escopo após o total exigem suspensão (PF12). A tabela adicional com abertura própria sem data de lançamento exige manter o livro independente sob revisão (PF06, PF11, PF14 e PF18). Os [testes de fronteira e HTTP](../backend/tests/test_ocr_positioned_ledger.py) verificam a exclusão, a mensagem e a regeneração. A permutação é neutra apenas enquanto as coordenadas e o conteúdo das células forem preservados. A troca física de dois históricos completos pode ser indistinguível de um extrato diferente.
+
 ### Invariância à paginação
 
 A propriedade de paginação da PR #764 passou de PF23 para PF24. PF23 permanece com os intervalos.

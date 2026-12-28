@@ -4,6 +4,7 @@ export const ofxReimportNotice =
 export const documentReviewWarnings = new Set([
   "manual_review_recommended",
   "partial_statement",
+  "undated_grid_excluded",
   "document_period_unavailable",
   "statement_blocks_not_contiguous",
   "printed_summary_balance_mismatch",

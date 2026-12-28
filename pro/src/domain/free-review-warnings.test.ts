@@ -38,6 +38,19 @@ function statement(metrics: Record<string, unknown> = {}) {
 }
 
 describe("free converter review findings", () => {
+  it("explica a tabela sem data sem atribuir a exclusão a páginas ausentes", () => {
+    const messages = collect({
+      document_parts: [
+        { included_in_statement: true, pages: [1] },
+        { included_in_statement: false, document_type: "additional_entries", reason: "undated_grid_excluded", pages: [2] },
+      ],
+      pdf_processing_metrics: { partial_statement: 1 },
+      preview_transactions: [{ warning_types: ["undated_grid_excluded", "partial_statement"] }],
+    });
+    expect(messages.join(" ")).toContain("primeira tabela");
+    expect(messages.join(" ")).toContain("sem data");
+    expect(messages).not.toContain("finding:partial_statement");
+  });
   it.each([
     ["recent", "Últimos Lançamentos"],
     ["scheduled", "Agendamentos"],

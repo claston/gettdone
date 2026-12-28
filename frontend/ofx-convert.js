@@ -1809,6 +1809,9 @@
     const parts = Array.isArray(analysis?.document_parts) ? analysis.document_parts : [];
     const extra = parts.filter((p) => p.document_type === "additional_entries" && p.included_in_statement === false);
     if (!extra.length) return "";
+    if (extra.length === 1 && extra[0].reason === "undated_grid_excluded") {
+      return "Os arquivos incluem somente a primeira tabela. A outra contém um lançamento sem data confirmada. Confira possíveis repetições no PDF.";
+    }
     const included = parts.filter((p) => p.included_in_statement);
     const period = included.length === 1 && included[0].period;
     const range = period?.start_date && period.end_date
@@ -1946,7 +1949,9 @@
     const parts = analysis && Array.isArray(analysis.document_parts) ? analysis.document_parts : [];
     const documentNotices = [];
     const scope = statementScope(analysis);
-    if (scope) documentNotices.push(scope);
+    const undatedGrid = scope && parts.some((part) =>
+      part?.reason === "undated_grid_excluded" && part.included_in_statement === false);
+    if (scope && !(undatedGrid && guidance?.category === "validation_incomplete" && warningTypes.includes("undated_grid_excluded"))) documentNotices.push(scope);
     let documentRequiresReview = false;
     const documentLabels = { fiscal_invoice: "notas fiscais", bank_receipt: "comprovantes", unknown: "documentos não identificados", mixed: "conteúdo misturado na mesma página" };
     for (const part of parts) {
@@ -1963,7 +1968,7 @@
     const layout = String((analysis && analysis.layout_inference_name) || "").trim().toLowerCase();
     const balanceFailed = Number(metrics.balance_consistency_failed || 0);
     const unresolvedRows = unresolvedRowCount(analysis);
-    if (warningTypes.includes("partial_statement") || Number(metrics.partial_statement) > 0) {
+    if (!undatedGrid && (warningTypes.includes("partial_statement") || Number(metrics.partial_statement) > 0)) {
       list.push(mapWarningTypeExplanation("partial_statement"));
     }
     const intervalWarning = Number(metrics.printed_interval_discrepancies) > 0 &&
@@ -2710,7 +2715,7 @@
   // Parity with the PRO policy is exercised in review-warnings.test.ts.
   function fieldReviewWarnings(warnings) {
     const documentWarnings = new Set([
-      "manual_review_recommended", "partial_statement", "document_period_unavailable",
+      "manual_review_recommended", "partial_statement", "undated_grid_excluded", "document_period_unavailable",
       "statement_blocks_not_contiguous", "printed_summary_balance_mismatch",
       "financial_validation_failed", "ocr_control_confidence_unconfirmed",
       "ocr_controls_unavailable", "ocr_structure_review_required",

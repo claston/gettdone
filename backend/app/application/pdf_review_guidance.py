@@ -65,6 +65,14 @@ def build_pdf_review_guidance(analysis):
                     "Confira no PDF as datas e se cada saldo inclui aplicações automáticas antes de exportar. "
                     "Os saldos inicial e final da conta não foram confirmados.",
                 }
+    if "undated_grid_excluded" in warnings:
+        return {
+            "category": "financial_discrepancy" if mismatch else "validation_incomplete",
+            "title": "Conversão parcial do extrato",
+            "message": "Incluímos somente a primeira tabela. A outra tabela ficou de fora porque há lançamento sem data confirmada. "
+            + ("Os saldos ou totais também divergem. " if mismatch else "")
+            + "Confira as duas tabelas e possíveis repetições no PDF antes de usar os arquivos.",
+        }
     if mismatch:
         partial = metric("partial_statement") or "partial_statement" in warnings
         if (metric("printed_interval_discrepancies") and not dependent and not partial
