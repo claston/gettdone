@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from copy import deepcopy
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,33 @@ spec = importlib.util.spec_from_file_location("free_converter_guard", SCRIPT)
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 pytestmark = pytest.mark.pdf_acceptance
+
+
+@pytest.mark.parametrize("reference,digest", [
+    ("ffefd92961429d0832bab6f954aa53b4668eacef", "b8c529eb40c54ef868e5b334aadaded77e8e3260ccc4d3ef1b3d1ac733f4878a"),
+    ("26d1b7b231daa09d69d68ee0fcfed515cef8ec4b", "4e1cba978d40dc6c23d5dcfb3dc4555aa441e57dddeb237669eb77b1b781ff6e"),
+])
+def test_period_approval_is_limited_to_the_exact_ledger_and_reference(reference, digest):
+    tree = "dfd5529b579493e80f66cecda680137c3bf78416"
+    key = "bradesco_separate_section_opening"
+    manifest = json.loads((SCRIPT.parents[1] / "docs/transaction-document-approvals.json").read_bytes())
+    group, = [item for item in manifest if item["candidate_app_tree"] == tree and item["reference_commit"] == reference]
+    changes = group["differences"]
+    assert len(changes) == 50 and {d["case"] for d in changes} == {key}
+    encoded = json.dumps(changes, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    assert sha256(encoded).hexdigest() == digest
+
+    previous = {key: {"snapshot": {"closing_balance_cents": -249250}}}
+    selected = {key: {"snapshot": {"closing_balance_cents": 108000}}}
+    options = dict(approvals=[group], reference_commit=reference, candidate_app_tree=tree)
+    assert not guard.compare_snapshots(previous, selected, **options)["errors"]
+    for field in ("reference_commit", "candidate_app_tree"):
+        assert guard.compare_snapshots(previous, selected, **{**options, field: "0" * 40})["errors"]
+    for update in ({"closing_balance_cents": 108001}, {"extra": 1}):
+        changed = deepcopy(selected)
+        changed[key]["snapshot"].update(update)
+        assert guard.compare_snapshots(previous, changed, **options)["errors"]
+    assert guard.compare_snapshots({"other": previous[key]}, {"other": selected[key]}, **options)["errors"]
 
 
 @pytest.mark.parametrize("path,value", [

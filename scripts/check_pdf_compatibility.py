@@ -230,7 +230,12 @@ def make_corpus():
     add("bradesco_missing_period", bradesco_continuation(undated_opening=True, mutation="missing_period"),
         [["2026-12-01", 500], ["2026-12-01", -150], ["2026-12-02", -150]], bank_code="237", review=True)
     add("bradesco_separate_section_opening", native_pdf(statement_pages()),
-        [["2026-09-30", 100], ["2026-09-30", -20], ["2026-10-01", -12.5], ["2026-10-01", 20]], bank_code="237")
+        [["2026-09-30", 100], ["2026-09-30", -20]], bank_code="237",
+        balances=[100000, 108000], export_oracle=True)
+    cases[-1]["correction_reason"] = (
+        "The printed September query closes at 1080.00. Both October postings belong to a separate "
+        "ledger with its own opening and total. Retain them outside the requested exports."
+    )
     add("bb_header_period", bb_outside_header(), [["2026-09-28", -20], ["2026-10-01", -10]], bank_code="001", review=True)
     for mismatch in [False, True]:
         source = sicredi_combined(mismatch=mismatch)
