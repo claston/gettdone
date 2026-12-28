@@ -154,3 +154,13 @@ def test_lost_column_cannot_authorize_a_generic_merge(column):
     rows[2] = rows[8] = (*HEADER[:2], column, *HEADER[3:])
     with pytest.raises(PdfFinancialValidationError):
         parse_pdf_transactions(positioned_pdf(positioned([rows])))
+
+
+@pytest.mark.parametrize("opening", ["-2.500,00", "\n-2.500,00", "R$\n-2.500,00"])
+def test_damaged_labels_do_not_hide_a_wrapped_second_opening(opening):
+    from tests.test_pdf_parser_bradesco_opening_sign import native_pdf, statement_pages
+
+    pages = [page.replace("Dcto.", "Ident.").replace("Últimos Lançamentos", "Lançamentos recentes")
+             for page in statement_pages(opening)]
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(native_pdf(pages))
