@@ -97,6 +97,16 @@ def test_control_disagreement_is_review_not_inference(monkeypatch):
     assert result.parse_metrics["export_recommendation"] == "review_recommended"
 
 
+def test_wrapped_continuation_needs_a_first_line_at_the_financial_anchor(monkeypatch):
+    source = [c for c in cells() if c[3] <= .22]
+    continuation = (1, "NORTE", .19, .233)
+    assert parse(monkeypatch, [continuation, *source]).transactions[0].description == "PIX FAROL NORTE"
+    with pytest.raises(InvalidFileContentError):
+        parse(monkeypatch, [continuation, *(c for c in source if c[1] != "PIX FAROL")])
+    with pytest.raises(InvalidFileContentError):
+        parse(monkeypatch, [*source, (1, "SOLTO", .28, .233)])
+
+
 def test_fragments_on_same_baseline_need_distinct_horizontal_positions(monkeypatch):
     source = [r for r in cells() if r[1] not in ("PAGAMENTO", "LAGO")]
     source.extend([(1, "LAGO", .30, .25), (1, "PAGAMENTO", .19, .25)])

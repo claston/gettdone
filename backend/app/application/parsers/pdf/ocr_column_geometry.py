@@ -109,7 +109,7 @@ class Grid:
         for cell in cells:
             if cell.column < 5:
                 require(left(cell.line) + cell.line.bbox["width"] <= self.edges[cell.column] + .01)
-            i = self.owner(positions, cell.y, 1.12 if cell.column == 1 else .58)
+            i = self.owner(positions, cell.y, 1.75 if cell.column == 1 else .58)
             groups[i][cell.column].append(cell)
         for i, group in enumerate(groups):
             require(all(len(col) <= 1 for j, col in enumerate(group) if j != 1))
@@ -133,14 +133,18 @@ class Grid:
         return nearby[0][1]
 
     def order_memo(self, memo, position):
-        # One centered line, or two lines straddling the financial anchors.
+        # Two lines may straddle the anchors or wrap below an aligned first line.
         # Within a baseline the printed horizontal order wins over OCR order.
         bands = []
         for cell in memo:
             if not bands or cell.y - bands[-1][0].y > .35 * self.height:
                 bands.append([])
             bands[-1].append(cell)
-        require(len(bands) <= 2 and abs((memo[0].y + memo[-1].y) / 2 - position) <= .5 * self.height)
+        centered = (max(abs(c.y - position) for c in memo) <= 1.12 * self.height
+                    and abs((memo[0].y + memo[-1].y) / 2 - position) <= .5 * self.height)
+        wrapped = (len(bands) == 2 and abs(memo[0].y - position) <= .2 * self.height
+                   and abs(min(left(c.line) for c in bands[0]) - min(left(c.line) for c in bands[1])) <= self.height)
+        require(len(bands) <= 2 and (centered or wrapped))
         if len(bands) == 2:
             require(bands[1][0].y - bands[0][-1].y > .6 * self.height)
         for band in bands:
