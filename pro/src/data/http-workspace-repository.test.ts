@@ -875,15 +875,19 @@ describe("HttpWorkspaceRepository", () => {
     },
   );
 
-  it("preserva a indicação de extrato parcial recebida do worker", async () => {
+  it.each([false, true])("preserva a indicação de extrato parcial recebida do worker (tabela excluída %s)", async (excluded) => {
     const payload = structuredClone(batchPayload);
     const analysis = {
       ...payload.jobs[0].result!.analysis,
       pdf_processing_metrics: { partial_statement: 1 },
+      document_parts: excluded ? [
+        { included_in_statement: true, pages: [1] },
+        { included_in_statement: false, document_type: "additional_entries", reason: "undated_grid_excluded", pages: [2] },
+      ] : [],
       preview_transactions: [
         {
           ...payload.jobs[0].result!.analysis.preview_transactions[0],
-          warning_types: ["manual_review_recommended", "partial_statement"],
+          warning_types: ["manual_review_recommended", "partial_statement", ...(excluded ? ["undated_grid_excluded"] : [])],
         },
       ],
     };
@@ -901,6 +905,10 @@ describe("HttpWorkspaceRepository", () => {
       fetcher,
     }).getBatch("batch-real");
     expect(batch.conversions[0].partialStatement).toBe(true);
+    if (excluded) {
+      expect(batch.conversions[0].statementScope).toContain("primeira tabela");
+      expect(batch.conversions[0].statementScope).toContain("sem data");
+    }
     expect(batch.conversions[0].transactions.length).toBeGreaterThan(0);
     expect(batch.conversions[0].status).toBe("NEEDS_REVIEW");
     expect(batch.conversions[0].suspectedCount).toBe(0);

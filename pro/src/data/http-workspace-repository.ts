@@ -110,6 +110,7 @@ export interface ApiAnalysis {
   closing_balance?: number | null;
   document_parts?: {
     terminal_comparison?: string;
+    reason?: string;
     document_type?: string;
     role?: string;
     included_in_statement?: boolean;
@@ -1039,7 +1040,9 @@ function mapConversion({
   const range = period?.start_date && period.end_date
     ? `${toBrazilianDate(period.start_date)} a ${toBrazilianDate(period.end_date)}`
     : undefined;
-  const statementScope = extra.length
+  const statementScope = extra.length === 1 && extra[0].reason === "undated_grid_excluded"
+    ? "Os arquivos incluem somente a primeira tabela. A outra contém um lançamento sem data confirmada. Confira possíveis repetições no PDF."
+    : extra.length
     ? (range ? `Período convertido de ${range}.` : "A conversão inclui os períodos indicados no extrato.") +
       (title ? ` Os lançamentos da seção “${title}” ficaram fora dos arquivos.`
         : " Os lançamentos das seções adicionais ficaram fora dos arquivos.")
