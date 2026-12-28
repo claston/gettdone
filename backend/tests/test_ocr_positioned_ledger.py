@@ -27,6 +27,9 @@ def test_visual_coverage_requires_both_exclusion_and_review(monkeypatch):
     assert result.excluded_grid_pages == (2,)
     assert result.parse_metrics["statement_row_coverage_rate"] == .6
     assert [part["included_in_statement"] for part in result.document_parts] == [True, False]
+    excluded = result.document_parts[1]
+    assert excluded["document_type"] == "additional_entries"
+    assert [item["date"] for item in excluded["occurrences"]] == [None, "2032-06-06"]
     assert len(_original_visual_provenance(result, b"source", b"visual").transactions) == 3
     for unsafe in (replace(result, excluded_grid_pages=()), replace(result, parse_metrics={}),
                    replace(result, canonical_transactions=[replace(r, warnings=[]) for r in result.canonical_transactions])):
@@ -165,7 +168,7 @@ def test_geometric_order_and_evidence(monkeypatch, variant):
 @pytest.mark.parametrize("pro", [False, True])
 @pytest.mark.parametrize("partial", [False, True])
 def test_downloads(tmp_path, monkeypatch, pro, partial):
-    source = cells() + (second() if partial else [])
+    source = cells() + ([(2, "Últimos lançamentos", .07, .06), *second()] if partial else [])
     raw = configure_ocr(monkeypatch, extraction(source))
     with review(tmp_path, raw, pro) as (initial, save, export, reopen):
         first = initial["preview_transactions"][0]
@@ -173,6 +176,10 @@ def test_downloads(tmp_path, monkeypatch, pro, partial):
         def check(memo):
             state = reopen()
             if partial:
+                main, extra = state["document_parts"]
+                assert main["pages"] == [1] and extra["pages"] == [2]
+                assert extra["document_type"] == "additional_entries" and extra["role"] == "recent"
+                assert not extra["included_in_statement"] and extra["requires_review"]
                 assert state["pdf_processing_metrics"]["partial_statement"]
                 assert state["pdf_processing_metrics"]["statement_row_coverage_rate"] == .6
                 assert not state["pdf_processing_metrics"]["financial_controls_validated"]

@@ -67,6 +67,8 @@ def check_segmented_grid(extraction, segmentation):
 @dataclass
 class Ledger:
     pages: set[int] = field(default_factory=set)
+    occurrences: list[dict] = field(default_factory=list)
+    recent: bool = False
     rows: list = field(default_factory=list)
     opening: Decimal | None = None
     opening_day: str | None = None
@@ -112,11 +114,13 @@ class Ledger:
         self.previous = position
         self.credits += max(value, 0)
         self.debits += min(value, 0)
+        anchor = (group[3] or group[4])[0]
+        if self.undated or not self.date:
+            self.occurrences.append({"page": page, "line": anchor.line_index, "date": self.date})
         if not self.date:
             self.undated = True
             return
         source = [line for col in group for line in col]
-        anchor = (group[3] or group[4])[0]
         row = _row(page, anchor.line_index, self.date, memo, value, position, ref or None)
         self.rows.append(replace(row, source_regions=evidence_regions(page, source),
                                  source_line_refs=tuple(dict.fromkeys((page, line.line_index) for line in source))))
@@ -186,7 +190,7 @@ def parse_positioned_ledger(extraction):
         for group in grid.rows(body):
             if not books or books[-1].closed or (
                     books[-1].rows and any(label(line) in ("SALDO ANTERIOR", "SALDO INICIAL") for line in group[1])):
-                books.append(Ledger())
+                books.append(Ledger(recent=header and any(label(c.line) == "ULTIMOS LANCAMENTOS" for c in above)))
             books[-1].add(page.page_number, group)
             if period and books[-1].date:
                 require(period[0] <= books[-1].date <= period[1])
@@ -204,8 +208,14 @@ def parse_positioned_ledger(extraction):
         statement.rows[0] = replace(first, warnings=[*first.warnings, EXCLUSION])
         included = tuple(page_text if page.page_number in books[0].pages else ""
                          for page, page_text in zip(extraction.pages, visual, strict=True))
-        parts = [{"id": f"statement-{i}", "document_type": "bank_statement", "pages": sorted(book.pages),
-                  "included_in_statement": i == 1, "requires_review": True} for i, book in enumerate(books, 1)]
+        extra = books[1]
+        parts = [
+            {"id": "statement-1", "document_type": "bank_statement", "pages": sorted(books[0].pages),
+             "included_in_statement": True, "requires_review": True},
+            {"id": "additional-1", "document_type": "additional_entries", "pages": sorted(extra.pages),
+             "included_in_statement": False, "requires_review": True, "reason": EXCLUSION,
+             "occurrences": extra.occurrences, **({"role": "recent"} if extra.recent else {})},
+        ]
         return replace(statement, partial=True, visual_text="\n".join(included), posting_currency=currency,
                        document_parts=parts, candidate_rows=sum(book.checks for book in books),
                        visual_pages=included, excluded_grid_pages=tuple(sorted(books[1].pages)))
