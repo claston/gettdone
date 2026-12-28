@@ -1,11 +1,2 @@
-# Same worker dependencies; patched PDF reader is validated by the candidate suite.
-boto3==1.39.8
-openpyxl==3.1.5
-pydantic==2.11.3
-pypdf==7.4.2
-pypdfium2==5.8.0
-# Keep PDF rendering without the unused local OCR wrapper.
-Pillow==13.0.0
-urllib3==2.8.0
-psycopg[binary,pool]==3.2.9
-awslambdaric==4.2.2
+# Keep the alternate Debian build on the production worker inventory.
+-r requirements-worker.txt
