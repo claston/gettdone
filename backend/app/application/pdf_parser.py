@@ -90,6 +90,7 @@ from app.application.parsers.pdf.grouped_description import (
     extend_grouped_description,
     repeated_column_indexes,
 )
+from app.application.parsers.pdf.grouped_pagination import DailyGroups, attach_detail, daily_groups
 from app.application.parsers.pdf.late_statement_variants import (
     UNICRED_CARD,
     identify_late_statement,
@@ -1878,8 +1879,9 @@ def _parse_statement_page_texts(
     from app.application.parsers.pdf.statement_control_rows import movement_candidates
 
     grouped_controls = []
+    daily = daily_groups(lines, page_footer_indexes(lines) | repeated_column_indexes(lines)) if layout_profile is None else None
     grouped_rows = movement_candidates((_parse_grouped_statement_lines(
-        lines, layout_profile=layout_profile, controls=grouped_controls), 0))[0]
+        lines, layout_profile=layout_profile, controls=grouped_controls, daily=daily), 0))[0]
     selection = select_parsed_rows(
         lines=lines,
         grouped_rows=grouped_rows,
@@ -1895,7 +1897,7 @@ def _parse_statement_page_texts(
     parsed_rows = selection.rows
     if selection.selected_parser == "grouped" and preserve_layout_spacing and context and context.is_native_text:
         positioned_rows = _parse_grouped_statement_lines(
-            lines, layout_profile=layout_profile, has_native_layout_spacing=True,
+            lines, layout_profile=layout_profile, has_native_layout_spacing=True, daily=daily,
         )
         positioned_rows = movement_candidates((positioned_rows, 0))[0]
         parsed_rows = apply_positioned_descriptions(parsed_rows, positioned_rows)
@@ -1958,6 +1960,9 @@ def _parse_statement_page_texts(
         multiline_conflict_count=multiline_conflict_count,
         balance_checkpoints=balance_checkpoints,
     )
+    if selected_parser == "grouped" and daily and daily.inconsistent(result.transactions):
+        result = _with_parse_observability(result, statement_validation_failed=1, balance_bounds_unavailable=1,
+                                           financial_controls_validated=0)
     return mark_unscoped_dates(with_grouped_controls(result, grouped_controls), dated_lines)
 
 
@@ -2506,6 +2511,7 @@ def _parse_grouped_statement_lines(
     layout_profile: DeclarativeLayoutProfile | None = None,
     has_native_layout_spacing: bool = False,
     controls: list[dict] | None = None,
+    daily: DailyGroups | None = None,
 ) -> list[_ParsedTransaction]:
     transactions: list[_ParsedTransaction] = []
     current_date: str | None = None
@@ -2582,6 +2588,15 @@ def _parse_grouped_statement_lines(
                 )
             )
 
+        if daily:
+            if index in daily.closed:
+                current_date = current_section_hint = None
+                description_parts = []
+                continue
+            if index in daily.details and attach_detail(transactions, lines[daily.details[index]], line):
+                continue
+            if index in daily.skip:
+                continue
         if index in structural:
             continue
         normalized_line = _normalize_text(line.text)
@@ -2765,8 +2780,14 @@ def _parse_grouped_statement_lines(
                 description_parts = []
             continue
 
-        if current_date is None:
+        # A recovered day belongs to this signed row alone. Do not reopen
+        # the page cursor for a later section, balance or untyped amount.
+        row_date = current_date or (daily.inherited.get(index) if daily else None)
+        if row_date is None:
             continue
+        prefix = daily.prefixes.get(index) if daily else None
+        if prefix is not None:
+            description_parts = [lines[prefix].text.strip()]
 
         current_section_hint, description_parts, should_continue = _update_grouped_section_state(
             normalized_line=normalized_line,
@@ -2790,13 +2811,18 @@ def _parse_grouped_statement_lines(
         if layout_profile is None and description_parts and index > 0:
             grouped_value_line = _with_adjacent_grouped_amount_sign(grouped_value_line, previous=lines[index - 1])
         inherited_date_transaction = _parse_grouped_inherited_date_line(
-            current_date=current_date,
+            current_date=row_date,
             line=grouped_value_line,
             section_hint=current_section_hint,
             layout_profile=layout_profile,
             description_parts=description_parts,
         )
         if inherited_date_transaction is not None:
+            if prefix is not None:
+                party = lines[prefix]
+                inherited_date_transaction = replace(inherited_date_transaction, source_line_refs=(
+                    (party.page_number, party.line_number), (line.page_number, line.line_number),
+                ))
             previous_running_balance = _resolve_adjacent_grouped_running_balance(
                 transactions=transactions,
                 last_transaction_index=last_transaction_index,
@@ -2816,6 +2842,9 @@ def _parse_grouped_statement_lines(
             description_parts = []
             if inherited_date_transaction.running_balance is not None:
                 last_known_running_balance = inherited_date_transaction.running_balance
+            continue
+
+        if current_date is None:
             continue
 
         if (

@@ -120,6 +120,8 @@ def observe(fmt, rows, *, publish=False):
         differences=metrics.get("printed_interval_discrepancies"),
         validated=bool(metrics.get("financial_controls_validated")),
         published=publication_cycle(out) if publish else (),
+        pages=tuple(row.source_page for row in out.preview_transactions),
+        mismatch="financial_validation_failed" in (out.pdf_processing_metrics or {}).get("canonical_warning_types_list", []),
     )
 
 
@@ -128,7 +130,9 @@ def check(case):
     peer = None
     if case.variant:
         control = build(replace(case, variant=0))
-        if control.expected != doc.expected or control.account != doc.account:
+        if (control.expected != doc.expected or control.account != doc.account
+                or getattr(control, "bounds", None) != getattr(doc, "bounds", None)
+                or getattr(control, "mismatch", None) != getattr(doc, "mismatch", None)):
             raise ValueError("neutral transformation changed the reference")
         peer = observe(case.fmt, control.rows)
     return judge(doc, observe(case.fmt, doc.rows, publish="PF22" in doc.properties), peer)
