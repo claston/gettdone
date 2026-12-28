@@ -82,7 +82,8 @@ def statement(model=MODEL, *, issued="08/01/2031", section="", dated=True, other
 
         writer = PdfWriter(clone_from=PdfReader(BytesIO(raw)))
         stream = writer.pages[0]["/Contents"]
-        stream.set_data(b"q 0.9 g 15 634 565 23 re f Q\n" + stream.get_data())
+        bottom, height = (634, 23) if shade is True else shade
+        stream.set_data(f"q 0.9 g 15 {bottom} 565 {height} re f Q\n".encode() + stream.get_data())
         out = BytesIO()
         writer.write(out)
         return out.getvalue()

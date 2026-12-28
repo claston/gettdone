@@ -10,6 +10,30 @@ HEADER = [
 ]
 OPENING = [("31/05/2024", .05, .21), ("SALDO ANTERIOR", .17, .21), ("100,00", .90, .21)]
 PROPERTIES = frozenset({"PF09", "PF10", "PF13", "PF20"})
+
+
+def document(variant):
+    """Moving a labelled detail past the midpoint cannot change its posting."""
+    # The preview normalizes punctuation. The source and OFX retain the dash.
+    book = (Fact("2030-12-28", -123456, "TAXA NORTE DOC 0047", "0047"),
+            Fact("2031-01-02", 123456, "RECEBIMENTO", "0048"))
+    page = [("Bradesco net empresa Extrato Mensal / Por Período", .024, .025),
+            ("Extrato de: Ag: 4321 | CC: 00976-1 | Entre 24/12/2030 e 08/01/2031", .024, .05),
+            ("Data da operação: 08/01/2031", .024, .074)]
+    for y, row in [
+        (713, ("Data", "Lançamento", "Dcto.", "Crédito (R$)", "Débito (R$)", "Saldo (R$)")),
+        (685, ("23/12/2030", "SALDO ANTERIOR", "", "", "", "20,00")),
+        (650, ("28/12/2030", "TAXA NORTE", "0047", "", "-1.234,56", "-1.214,56")),
+        (626, ("02/01/2031", "RECEBIMENTO", "0048", "1.234,56", "", "20,00")),
+        (520, ("", "Total", "", "1.234,56", "-1.234,56", "20,00")),
+    ]:
+        page.extend((text, x / 1000, 1 - y / 800)
+                    for x, text in zip((24, 99, 264, 351, 433, 524), row, strict=True) if text)
+    page.append(("DOC - 0047", .099, 1 - (636 if variant else 640) / 800))
+    return Document(book, PROPERTIES | {"PF19"} | ({"PF04"} if variant else set()),
+                    tuple(page), account="00976-1", opening=2000)
+
+
 BOOK = (
     Fact("2024-06-03", -1275, "COMPRA LIVROS OFICINA AZUL 00 000 000 0000 00"),
     Fact("2024-06-03", 7300, "CREDITO OFICINA LARANJA 11 111 111 1111 11"),

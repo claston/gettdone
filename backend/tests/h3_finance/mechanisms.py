@@ -34,7 +34,8 @@ MECHANISMS = {
         "backend/tests/test_statement_optional_columns.py::test_optional_heading_preserves_type_and_excludes_detached_snapshot",
     ),
     "associacao": Route(
-        "Atributos migram entre ocorrências de igual valor", "PF19", ("links-xlsx-0", "reference-pdf-0", "neighbors-grid-2"),
+        "Atributos migram entre ocorrências", "PF19",
+        ("links-xlsx-0", "reference-pdf-0", "neighbors-grid-2", "document-grid-0", "document-grid-1"),
         "backend/tests/test_statement_scope.py::test_reference_comes_from_printed_cell_in_download",
     ),
     "pagina": Route("Perda na retomada após quebra de página", "PF20",
