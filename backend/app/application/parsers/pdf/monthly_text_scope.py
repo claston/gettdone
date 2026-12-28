@@ -113,7 +113,9 @@ def scoped_text_ledger(pages):
     queries = printed_queries(labels)
     # A damaged column label can make both layout classifiers miss. A
     # separate total and opening still prohibit flattening the two ledgers.
-    multiple = sum("SALDO ANTERIOR" in label for label in labels) > 1
+    # A heading such as "Saldo anterior / Aplicações / Resgates" is not
+    # another ledger opening. Require an amount on the opening line.
+    multiple = sum(1 for label in labels if "SALDO ANTERIOR" in label and _AMOUNT.search(label)) > 1
     if not queries or not any(_HEADER.match(label) for label in labels):
         if ((titles or multiple) and (queries or any("EXTRATO DE:" in s for s in labels))
                 and any(_TOTAL.fullmatch(s) for s in labels)
