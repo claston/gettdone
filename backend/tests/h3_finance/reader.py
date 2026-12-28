@@ -23,6 +23,8 @@ from .oracle import Fact, Observation, Published, judge
 
 
 def render(fmt, rows):
+    if fmt == "ocr" and len(rows[0]) == 4:
+        return generate_native_text_pdf((("Synthetic OCR",),) * max(r[0] for r in rows))
     if fmt == "csv":
         stream = StringIO()
         csv.writer(stream, delimiter=";").writerows(rows)
@@ -46,6 +48,13 @@ def render(fmt, rows):
 
 
 def ocr_parser(cells):
+    if len(cells[0]) == 4:
+        from app.application.pdf_parser import _parse_textract_text_pages
+
+        from .ocr_columns import extraction
+
+        return lambda *a, **kw: _parse_textract_text_pages(extraction(cells))
+
     lines = [
         ExtractedLine(f"h3-{i}", 1, i, t, 99.0, {"top": y, "left": x, "height": 0.009, "width": 0.05})
         for i, (t, x, y) in enumerate(sorted(cells, key=lambda c: (c[2], c[1])), 1)

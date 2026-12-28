@@ -199,6 +199,11 @@ def build(s: Scenario) -> Document:
         raise ValueError("missing synthetic field")
     if any(type(n) is not int or not 0 < n <= 999999 for n in (s.cents, *s.more)):
         raise ValueError("invalid synthetic movement")
+    if s.fmt == "ocr" and ((s.kind == "columns" and s.variant in range(4))
+                           or (s.kind in ("missing_value", "after_total", "additional") and not s.variant)):
+        from .ocr_columns import columns
+
+        return columns(s.kind, s.variant, s.cents)
     if s.fmt == "pdf" and s.kind in ("pagination", "offsetting") and s.variant in range(10):
         from .pagination import daily_book
 
@@ -261,6 +266,10 @@ CASES = (
     *(Scenario("pagination", "pdf", variant=i) for i in range(10)),
     Scenario("offsetting", "pdf", variant=5),
     Scenario("stream", "ocr"),
+    *(Scenario("columns", "ocr", variant=i) for i in range(4)),
+    Scenario("missing_value", "ocr"),
+    Scenario("after_total", "ocr"),
+    Scenario("additional", "ocr"),
     Scenario("stream", "grid"),
     Scenario("stream", "grid", variant=1),
     *(Scenario("document", "grid", variant=i) for i in range(2)),

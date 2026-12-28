@@ -42,6 +42,8 @@ class VerifiedStatement:
     document_parts: list[dict] | None = None
     posting_currency: str | None = None
     visual_text: str | None = None
+    visual_pages: tuple[str, ...] = ()
+    excluded_grid_pages: tuple[int, ...] = ()
 
 
 def fail(message="Não foi possível conferir todos os lançamentos e saldos impressos. Envie o extrato original completo."):

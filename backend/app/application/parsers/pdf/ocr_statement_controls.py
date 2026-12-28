@@ -113,7 +113,9 @@ def parse_controlled_ocr(extraction):
         return _itau(extraction)
     if "CAIXA" in text and "REM BASICA" in text and "CRED JUROS" in text:
         return _caixa(extraction)
-    return None
+    from app.application.parsers.pdf.ocr_positioned_ledger import parse_positioned_ledger
+
+    return parse_positioned_ledger(extraction)
 
 
 def _sicredi_fragment(extraction):

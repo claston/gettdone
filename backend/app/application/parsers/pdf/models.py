@@ -20,6 +20,7 @@ class PdfParseResult:
     financial_document: dict | None = None
     block_evidence: tuple[dict, ...] = ()
     cash_page_texts: tuple[str, ...] | None = None
+    excluded_grid_pages: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -237,6 +237,12 @@ def _original_visual_provenance(result, original, visual):
             dates = possible_movement_dates(text, source_pages.get(page))
             amounts = re.findall(r"\d[\d.]*,\d{2}\b", text)
             if len(dates) >= 2 and len(amounts) >= 2:
+                # An independently opened, balanced and closed table with
+                # unresolved dates is explicitly excluded, never a covered row.
+                if (page in result.excluded_grid_pages and result.parse_metrics.get("partial_statement")
+                        and not result.parse_metrics.get("financial_controls_validated")
+                        and any("undated_grid_excluded" in r.warnings for r in result.canonical_transactions)):
+                    continue
                 missing.append(page)
         if missing:
             error = OcrFinancialAmbiguityError(
@@ -1062,6 +1068,9 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
         segmentation = replace(segmentation, page_texts=_textract_page_texts(extraction), parts=[])
     statement_extraction = extraction
     if segmentation.parts:
+        from app.application.parsers.pdf.ocr_positioned_ledger import check_segmented_grid
+
+        check_segmented_grid(extraction, segmentation)
         statement_extraction = replace(extraction, pages=[
             page for page in extraction.pages if segmentation.page_texts[page.page_number - 1]
         ])
@@ -1265,6 +1274,9 @@ def _parse_scanned_pdf_with_textract_text_pages_strict(extraction) -> PdfParseRe
     segmentation = segment_pdf_pages(_textract_page_texts(extraction))
     statement_extraction = extraction
     if segmentation.parts:
+        from app.application.parsers.pdf.ocr_positioned_ledger import check_segmented_grid
+
+        check_segmented_grid(extraction, segmentation)
         statement_extraction = replace(extraction, pages=[
             page for page in extraction.pages if segmentation.page_texts[page.page_number - 1]
         ])
@@ -1423,6 +1435,9 @@ def _parse_textract_text_pages_impl(extraction) -> PdfParseResult:
                   else parse_controlled_ocr(extraction))
     if controlled is not None:
         result = _build_verified_statement_result(controlled, page_texts)
+        if controlled.visual_pages:
+            result = replace(result, cash_page_texts=controlled.visual_pages,
+                             excluded_grid_pages=controlled.excluded_grid_pages)
         return replace(result, source_extraction=extraction,
                        source_layout_lines=tuple(tuple(page.lines) for page in extraction.pages))
     if is_santander_consolidated_scan(extraction):
