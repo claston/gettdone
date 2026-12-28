@@ -207,6 +207,10 @@ def build(s: Scenario) -> Document:
         from .intervals import ledger
 
         return ledger(s.kind, s.variant)
+    if s.fmt == "grid" and s.kind == "document" and s.variant in (0, 1):
+        from .multiline_cells import document
+
+        return document(s.variant)
     if s.fmt == "grid" and s.kind in ("cells", "neighbors") and s.variant in (0, 1, 2):
         from .multiline_cells import cells, neighbors
 
@@ -253,6 +257,7 @@ CASES = (
     Scenario("stream", "ocr"),
     Scenario("stream", "grid"),
     Scenario("stream", "grid", variant=1),
+    *(Scenario("document", "grid", variant=i) for i in range(2)),
     *(Scenario(kind, "grid", variant=i) for kind in ("cells", "neighbors") for i in range(3)),
     *(Scenario(kind, "grid", cents=8000) for kind in ("cash", "combined", "conflicting")),
     *(

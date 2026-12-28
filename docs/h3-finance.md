@@ -47,6 +47,8 @@ Cada linha `quick` corresponde a uma regressão obrigatória em `test_h3_finance
 
 O índice cobre recortes. Em efetivação há proteção do bloco PDF e diagnóstico das tabelas. Para titulares incompatíveis o exemplo OCR é só diagnóstico. Em quebra de página, `daily` compara o mesmo livro em uma página e com cortes antes e depois de um complemento. Confere dia, sinal e vínculo entre movimentos de valor igual. Ausência de caso significa lacuna no índice. Confirme falha conhecida com `diagnose` e a mesma entrada na base. Nada aqui atribui [equivalência causal](../.agents/skills/investigate-financial-document/references/equivalence.md). Para complementar o índice aponte para casos existentes e sua propriedade principal, sem copiar os fatos ou o nível.
 
+Em `quick --mechanism associacao`, o par `document-grid` desloca uma referência explícita para mais perto do lançamento de outro dia. O histórico normalizado e a referência de cada operação devem permanecer juntos. PF19 e PF20 detectam uma troca anterior à seleção, mesmo quando PF13 e a soma do período continuam corretas.
+
 ## Catálogo executável
 
 Os [geradores](../backend/tests/h3_finance/cases.py) declaram fatos e efeitos antes de produzir bytes. O [observador](../backend/tests/h3_finance/reader.py) usa o pipeline padrão. OCR injeta linhas sintéticas ordenadas por posição no leitor real. A grade nativa inclui controles de reconciliação. O [oráculo](../backend/tests/h3_finance/oracle.py) não importa o produto. Cada caso exige a sequência completa de data, centavos assinados, referência e histórico, mais titular e abertura quando declarados. Apenas caixa, acentuação e espaços do histórico são neutros. Examine diferenças de pontuação antes de concluir dano financeiro.
@@ -73,7 +75,7 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 16 | T `balance`, P `deposit` | Comparar valor com o lançamento, mesmo com saldo adjacente | CF-01/03, posição de linha |
 | 17 | T `direction`, tipo crédito com palavra “pagamento” | Manter o crédito. Interpretação do sinal | CF-01, conflito de direção |
 | 18 | P `position`, carteira patrimonial | Nenhuma movimentação. Natureza da quantia | Posição e fluxo |
-| 19 | T `links`, valores iguais com referências distintas | Especialização de PF09 para histórico, valor e referência em conjunto | CF-02, fragmentação |
+| 19 | T `links`, G `neighbors` e `document`, referências distintas | Especialização de PF09 para histórico, valor e referência em conjunto | CF-02, fragmentação |
 | 20 | T, P, G com fatos comprovados | Fatos de origem presentes tanto na seleção quanto na prévia, mesmo se ambas perderem a mesma ocorrência | Cobertura documental e S2 |
 | 21 | G `cash`, `combined`, `conflicting` | Abertura e fechamento da prévia pertencem ao livro de movimentos. Ausência esperada exige ambos vazios | CF-03/04/05 |
 | 22 | Mesmos livros, entrega e regeneração | Conferir o resumo XLSX, a presença de LEDGERBAL, BALAMT e DTASOF nos arquivos gravados antes e depois da revisão | CF-07/10/11 |
