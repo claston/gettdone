@@ -441,9 +441,14 @@ def test_proxy_runtime_job_compatibility_and_rejection_before_publication(enable
         assert "franquia individual" in stale.json()["detail"]
         monkeypatch.setitem(app.dependency_overrides, get_conversion_job_repository, lambda: fs)
         assert c.post("/api/conversions/upload", files=files).status_code == 200
-        job = json.loads(next(fs.records_dir.glob("job_*.json")).read_text(encoding="utf8"))["job"]
+        payload = json.loads(next(fs.records_dir.glob("job_*.json")).read_text(encoding="utf8"))
+        job = payload["job"]
         assert "prepaid_subscription_id" not in job["identity"]
         assert fs.get(job["job_id"]).job.identity.prepaid_subscription_id == receipt["subscription_id"]
+        job["identity"]["prepaid_subscription_id"] = "stale"
+        assert fs._deserialize_record(payload).job.identity.prepaid_subscription_id == receipt["subscription_id"]
+        del job["prepaid_subscription_id"]
+        assert fs._deserialize_record(payload).job.identity.prepaid_subscription_id is None
         monkeypatch.setitem(app.dependency_overrides, get_conversion_job_repository, lambda: pg)
         result = c.post("/convert", files=files)
         assert result.status_code == 200 and result.json()["quota_remaining"] == 1198
@@ -451,6 +456,10 @@ def test_proxy_runtime_job_compatibility_and_rejection_before_publication(enable
             row = conn.execute("SELECT * FROM conversion_jobs WHERE prepaid_subscription_id IS NOT NULL").fetchone()
             assert "prepaid_subscription_id" not in row["identity"]
             assert pg.get(row["job_id"]).job.identity.prepaid_subscription_id == receipt["subscription_id"]
+            row["identity"]["prepaid_subscription_id"] = "stale"
+            assert pg._record_from_row(row).job.identity.prepaid_subscription_id == receipt["subscription_id"]
+            del row["prepaid_subscription_id"]
+            assert pg._record_from_row(row).job.identity.prepaid_subscription_id is None
         original = a.consume_quota
         failed_ids = []
         save = a.record_user_conversion

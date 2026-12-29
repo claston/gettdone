@@ -222,7 +222,7 @@ class FilesystemConversionJobRepository:
             job_id=job_payload["job_id"],
             idempotency_key=job_payload["idempotency_key"],
             document=ConversionDocumentReference(**job_payload["document"]),
-            identity=IdentityContext(**job_payload["identity"], prepaid_subscription_id=job_payload.get("prepaid_subscription_id")),
+            identity=IdentityContext.from_job(job_payload["identity"], job_payload.get("prepaid_subscription_id")),
             preflight_result=DocumentPreflightResult(**job_payload["preflight_result"]),
             batch_id=job_payload.get("batch_id"),
             ocr_mode=job_payload.get("ocr_mode", "standard"),

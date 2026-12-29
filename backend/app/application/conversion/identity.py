@@ -22,3 +22,8 @@ class IdentityContext:
     quota_anchor_at: str | None = None
     team_subscription_id: str | None = None
     prepaid_subscription_id: str | None = None
+
+    @classmethod
+    def from_job(cls, identity: dict, subscription_id: str | None) -> "IdentityContext":
+        # A full dataclass snapshot may include this key. Only job metadata can bind a period.
+        return cls(**{**identity, "prepaid_subscription_id": subscription_id})

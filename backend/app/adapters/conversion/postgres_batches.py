@@ -753,7 +753,7 @@ class PostgresConversionBatchRepository:
             idempotency_key=row["idempotency_key"],
             batch_id=row["batch_id"],
             document=ConversionDocumentReference(**document_payload),
-            identity=IdentityContext(**identity_payload, prepaid_subscription_id=row.get("prepaid_subscription_id")),
+            identity=IdentityContext.from_job(identity_payload, row.get("prepaid_subscription_id")),
             preflight_result=DocumentPreflightResult(**preflight_payload),
             ocr_mode=row.get("ocr_mode", "standard"),
             product=row.get('product', 'free'),
