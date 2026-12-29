@@ -4,7 +4,7 @@ import re
 from dataclasses import replace
 
 from app.application.normalization.text import normalize_upper_text as upper
-from app.application.parsers.pdf.row_geometry import bind_dates, row_slope
+from app.application.parsers.pdf.row_geometry import bind_dates, row_slope, supported_slope
 from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _row, day, fail, money
 from app.application.source_regions import evidence_regions
@@ -83,6 +83,7 @@ def parse_infinitepay(extraction):
         if len(times) != len(financial):
             fail("Um valor InfinitePay está sem horário associado. Envie o trecho completo e legível.")
         slope = row_slope([labels["HORA"], labels["VALOR (R$)"]])
+        slope = supported_slope(times, financial, slope)
         dated = bind_dates(times, [item for item in dates if table_top < item.bbox["top"] < footer],
                            slope=slope, headings=True)
         date_source = None

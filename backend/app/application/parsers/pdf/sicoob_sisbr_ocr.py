@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.followup_ocr import _headers, _source
-from app.application.parsers.pdf.row_geometry import bind_dates, row_slope
+from app.application.parsers.pdf.row_geometry import bind_dates, row_slope, supported_slope
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money
 
@@ -66,7 +66,10 @@ def parse_sicoob(extraction):
         headers = [line for line in lines if upper(line.text) in columns]
         financial.sort(key=lambda item: item.bbox["top"])
         dates = [item for item in dates if item.bbox["top"] < summary]
-        dated = bind_dates(financial, dates, slope=row_slope(headers))
+        docs = [line for line in lines if columns["DOCUMENTO"] - .03 <= line.bbox["left"] < columns["HISTORICO"] - .03
+                and line.bbox["top"] < summary and upper(line.text) not in columns and line not in dates]
+        slope = supported_slope(financial, [*labels, *docs], row_slope(headers))
+        dated = bind_dates(financial, dates, slope=slope)
         for index, value in enumerate(financial):
             top = value.bbox["top"]
             printed = dated.get(value.id)

@@ -6,7 +6,7 @@ from dataclasses import replace
 from statistics import median
 
 from app.application.normalization.text import normalize_upper_text as upper
-from app.application.parsers.pdf.row_geometry import baseline, bind_dates, row_slope
+from app.application.parsers.pdf.row_geometry import baseline, bind_dates, row_slope, supported_slope
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _row, day, fail, money
 from app.application.pdf_document_segmentation import _statement_identity
@@ -29,7 +29,7 @@ def _body_slope(lines, headers):
     if len(labels) == len(values) and len(values) >= 3:
         slopes = [row_slope([label, value]) for label, value in zip(labels, values)]
         return median(slopes)
-    return row_slope(list(headers.values()))
+    return supported_slope(values, labels, row_slope(list(headers.values())))
 
 
 def parse_bradesco_monthly(extraction):
@@ -82,7 +82,9 @@ def parse_bradesco_monthly(extraction):
             fail()
         # A memo such as FOLHA 13 SALARIO must never truncate the ledger.
         footer_y = min((ordinate(line) for line in body if ordinate(line) > ordinate(values[-1])
-                        and re.fullmatch(r"(?:PAGINA|FOLHA)\s*:?\s*\d+(?:(?:\s+DE\s+|\s*/\s*)\d+)?", upper(line.text))), default=2)
+                        and re.fullmatch(r"(?:PAGINA|FOLHA)\s*:?\s*\d+(?:(?:\s+DE\s+|\s*/\s*)\d+)?"
+                                         r"|(?:CENTRAL DE ATENDIMENTO|SAC BRADESCO|OUVIDORIA BRADESCO)(?:[ :].*)?",
+                                         upper(line.text))), default=2)
         body = [line for line in body if ordinate(line) < footer_y]
         positions = [ordinate(line) for line in body]
         date_edge = (date_x + description_x) / 2

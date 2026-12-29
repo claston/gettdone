@@ -8,7 +8,7 @@ from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction
 from app.application.parsers.pdf.models import _ParsedTransaction
-from app.application.parsers.pdf.row_geometry import bind_dates, row_slope
+from app.application.parsers.pdf.row_geometry import bind_dates, row_slope, supported_slope
 from app.application.source_regions import evidence_regions
 
 _AMOUNT = re.compile(r"^[+-]?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}[+-]?$")
@@ -53,12 +53,14 @@ def parse_itau_monthly_ocr(pages: list[ExtractedPage]) -> MonthlyOcrResult:
         descriptions = [line for line in descriptions if line.bbox["top"] < end_top]
         date_lines = [line for line in positioned if line.bbox["left"] < desc_left and _DATE.fullmatch(line.text.strip())]
         terminal = [line for line in terminal_rows if line.bbox["top"] == end_top]
-        dated = bind_dates([*descriptions, *terminal], [line for line in date_lines if line.bbox["top"] < end_top],
-                           slope=slope)
         # Words split OCR lines that accidentally merge credit, debit and handwritten notes.
         values = page.words if page.words else page.lines
         amounts = [value for value in values if value.bbox and header_y + 0.01 < value.bbox["top"] < end_top
                    and _AMOUNT.fullmatch(value.text.strip())]
+        movements = [item for item in amounts if credit_left <= item.bbox["left"] < balance_left]
+        slope = supported_slope(descriptions, movements, slope)
+        dated = bind_dates([*descriptions, *terminal], [line for line in date_lines if line.bbox["top"] < end_top],
+                           slope=slope)
         result.annotations_detected += sum(
             word.text_type == "HANDWRITING" or (
                 bool(word.bbox) and credit_left <= word.bbox["left"] < balance_left

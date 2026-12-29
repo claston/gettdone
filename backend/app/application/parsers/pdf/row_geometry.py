@@ -29,6 +29,28 @@ def baseline(line, slope=0):
     return box["top"] + box["height"] / 2 - slope * box["left"]
 
 
+def supported_slope(anchors, peers, slope):
+    """Check the heading against independent columns, without using dates.
+
+    A slanted title alone cannot move dates across dense, level body rows.
+    Compare the same cells under both projections even with merged OCR lines.
+    """
+    if not slope or not anchors or not peers:
+        return slope
+
+    def residual(tilt):
+        positions = sorted(baseline(line, tilt) for line in anchors)
+        distances = []
+        for line in peers:
+            y = baseline(line, tilt)
+            k = bisect_left(positions, y)
+            distance = min(abs(positions[i] - y) for i in (k - 1, k) if 0 <= i < len(positions))
+            distances.append(distance / line.bbox["height"])
+        return median(distances)
+
+    return 0 if residual(0) < residual(slope) else slope
+
+
 def bind_dates(anchors, dates, *, slope=0, headings=False, sparse=False):
     """Assign every printed date once, before applying any layout-specific carry.
 

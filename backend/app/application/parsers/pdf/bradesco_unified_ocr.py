@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.financial_reports import _check, _event
-from app.application.parsers.pdf.row_geometry import bind_dates, nearest_row, row_slope
+from app.application.parsers.pdf.row_geometry import bind_dates, nearest_row, row_slope, supported_slope
 from app.application.parsers.pdf.verified_statements import NUMBER, day, fail, money
 
 _MONEY = re.compile(rf"({NUMBER}|\d+(?:\.\d{{3}})*\.\d{{2}})(-?)(?:\s*BX)?")
@@ -95,6 +95,7 @@ def parse_bradesco_unified(source):
             history_left = min((line.bbox["left"] for line in opening_labels), default=0.14) - 0.012
             balances = [line for line in body if line.bbox["left"] >= balance_left and re.search(r"\d[,.]\d", line.text)]
             cash = [line for line in body if credit_x <= line.bbox["left"] < balance_left and re.search(r"\d[,.]\d", line.text)]
+            slope = supported_slope(docs, [line for line in cash if not total or y(line) < y(total) - .01], slope)
             anchors = [*docs, *opening_labels, *([total] if total else [])]
             assigned = {line.id: nearest_row(line, anchors, slope=slope, max_distance=0.018) for line in cash}
             if any(anchor is None for anchor in assigned.values()):
@@ -109,19 +110,24 @@ def parse_bradesco_unified(source):
                 ledger["opening"] = ledger["running"] = _value(values[0])
             if ledger["opening"] is None:
                 validations.append(_check(f"{product}_opening_missing", "não disponível", "saldo anterior impresso"))
-            # The opening can be indented differently from posting memos.
-            memo_start = min((line.bbox["left"] for line in body
-                              if labels["DATA"].bbox["left"] < line.bbox["left"] < doc_x - .035
-                              and re.search("[A-Z]", upper(line.text)) and line not in anchors),
-                             default=labels["HISTORICO"].bbox["left"])
-            date_edge = (labels["DATA"].bbox["left"] + memo_start) / 2
+            # A row can be indented independently of the opening and other
+            # memos. A date between columns must never disappear into a gap.
+            date_x = labels["DATA"].bbox["left"]
+            memos = [line for line in body if date_x < line.bbox["left"] < doc_x - .035
+                     and re.search("[A-Z]", upper(line.text)) and line not in anchors]
+            memo_start = min((line.bbox["left"] for line in memos), default=labels["HISTORICO"].bbox["left"])
             date_cells = []
             for line in body:
-                if line.bbox["left"] >= doc_x or not re.fullmatch(r"\d{2}/\d{2}", line.text):
+                x = line.bbox["left"]
+                if x >= doc_x or not re.fullmatch(r"\d{2}/\d{2}", line.text):
                     continue
-                if abs(line.bbox["left"] - date_edge) <= .3 * line.bbox["height"]:
+                height = line.bbox["height"]
+                aligned = [memo.bbox["left"] for memo in memos if abs(y(memo) - y(line)) < .65 * height]
+                start_x = min(aligned, default=memo_start)
+                edge = (date_x + start_x) / 2
+                if abs(x - edge) <= .3 * height or edge < x < max(history_left, start_x - .3 * height):
                     fail("Uma data está entre as colunas de data e histórico. Confira o extrato.")
-                if line.bbox["left"] < date_edge:
+                if x < edge:
                     date_cells.append(line)
             dated = bind_dates(anchors, date_cells, slope=slope)
             for index, anchor in enumerate(docs):
@@ -152,8 +158,7 @@ def parse_bradesco_unified(source):
                 if ledger["running"] is not None:
                     ledger["running"] += amount
                 ledger["credit" if amount >= 0 else "debit"] += abs(amount)
-                refs = [{"page": page.page_number, "line": line.line_index}
-                        for line in [anchor, *history, cell, *([printed] if printed else [])]]
+                refs = [{"page": page.page_number, "line": line.line_index} for line in [anchor, *history, cell]]
                 events.append(
                     _event(
                         "cash_movement",

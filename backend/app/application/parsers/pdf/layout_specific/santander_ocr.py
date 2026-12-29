@@ -11,7 +11,7 @@ from app.application.errors import InvalidFileContentError, OcrFinancialAmbiguit
 from app.application.normalization.date import FULL_MONTH_TO_NUMBER, parse_statement_date
 from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction
-from app.application.parsers.pdf.row_geometry import bind_dates, row_slope
+from app.application.parsers.pdf.row_geometry import bind_dates, row_slope, supported_slope
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.source_regions import evidence_regions
 
@@ -215,6 +215,7 @@ def _read_movements(extraction, cells, start, end, controls):
         if any(not re.fullmatch(r"\d{2}/\d{2}", cell.line.text.strip()) for cell in dates):
             raise PdfFinancialValidationError(_MESSAGE)
         slope = row_slope([headers[key].line for key in ("DATA", "DESCRICAO", "MOVIMENTOS (R$)", "SALDO (R$)")])
+        slope = supported_slope([cell.line for cell in anchors], [cell.line for cell in amounts], slope)
         dated = bind_dates([cell.line for cell in [*opening_labels, *anchors, *closing_labels]],
                            [cell.line for cell in dates], slope=slope)
         sources = {cell.line.id: cell for cell in dates}

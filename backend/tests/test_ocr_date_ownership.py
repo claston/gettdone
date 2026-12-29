@@ -82,6 +82,13 @@ def test_pagination_word_in_history_does_not_cut_off_a_neutral_pair(memo):
     assert observe("ocr", rows).entries == expected
 
 
+@pytest.mark.parametrize("label", ["CENTRAL DE ATENDIMENTO", "SAC BRADESCO"])
+def test_contact_footer_does_not_enter_the_last_posting(label):
+    out = observe("ocr", monthly(split=True, grouped=True, extra=[
+        (1, label, .18, .36), (1, "PAGINA: 1/2", .18, .367)])[0])
+    assert out.entries == out.parsed == BOOK
+
+
 def test_narrow_date_column_accepts_a_day_overlapping_the_heading_axis():
     doc = source(top=.335, left=.059)
     for line in doc.pages[0].lines:
@@ -111,16 +118,22 @@ def test_colliding_values_cannot_duplicate_a_posting_even_if_balance_agrees():
         parse_bradesco_monthly(doc)
 
 
-@pytest.mark.parametrize("perspective", [True, False])
-def test_header_slope_or_tall_date_must_not_reassign_a_close_pair(perspective):
+@pytest.mark.parametrize("perspective,merged", [(True, False), (True, True), (False, False)])
+def test_header_slope_or_tall_date_must_not_reassign_a_close_pair(perspective, merged):
     doc = source(grouped=True, extra=[(1, "04", .08, .40 if perspective else .4035), (1, "PIX CAFE", .18, .411),
                                      (1, "4000003", .55, .411), (1, "7,00", .79, .411)])
+    if merged:
+        page = doc.pages[0]
+        page.lines[:] = [replace(line, text="PIX FREVO 4000001") if line.text == "PIX FREVO" else line
+                         for line in page.lines if line.text != "4000001"]
     for line in doc.pages[0].lines:
         box = line.bbox
+        if merged and box["left"] == .18 and box["top"] > .16:
+            box["left"] = .26
         if perspective:
             box["height"] = .01
             if box["top"] == .14:
-                box["top"] += box["left"] * .01
+                box["top"] += box["left"] * .0101
         elif line.text == "04":
             box["height"] = .012
         elif box["top"] == .411:
@@ -181,6 +194,39 @@ def test_day_inside_a_memo_is_not_a_group_heading(x):
     assert event["description"] == "PIX ENVIADO 02/09"
 
 
+@pytest.mark.parametrize("x", [.1235, .124, .127, .129])
+def test_aligned_day_between_columns_cannot_disappear_on_an_indented_row(x):
+    doc = bradesco_unified_source()
+    page = doc.pages[0]
+    for line in page.lines:
+        if line.text == "PIX ENVIADO":
+            line.bbox["left"] = .18
+    add_date(page, "02/09", x, .30)
+    page.lines[-1].bbox.update(width=.032, height=.010)
+    event = parse_bradesco_unified(doc)["events"][-1]
+    assert event["dates"]["transaction"] == "2026-09-02"
+    assert event["description"] == "PIX ENVIADO"
+
+
+def test_unified_day_without_clear_column_cannot_be_consumed_as_history():
+    doc = bradesco_unified_source()
+    page = doc.pages[0]
+    for line in page.lines:
+        if line.text == "PIX ENVIADO":
+            line.bbox["left"] = .18
+    add_date(page, "02/09", .145, .30)
+    page.lines[-1].bbox.update(width=.032, height=.010)
+    with pytest.raises(InvalidFileContentError):
+        parse_bradesco_unified(doc)
+
+
+def test_aligned_unified_keeps_document_history_and_value_references():
+    doc = bradesco_unified_source()
+    lines = {line.line_index: line.text for line in doc.pages[0].lines}
+    event = parse_bradesco_unified(doc)["events"][0]
+    assert [lines[ref["line"]] for ref in event["source_refs"]] == ["0001234", "PIX RECEBIDO", "50,00"]
+
+
 def test_opening_does_not_supply_the_posting_date():
     doc = bradesco_unified_source()
     doc.pages[0].lines[:] = [line for line in doc.pages[0].lines if line.text != "01/09"]
@@ -224,6 +270,21 @@ def test_santander_terminal_day_is_not_a_posting():
                      if .28 <= line.bbox["top"] < .29 else line for line in page.lines]
     add_date(page, "31/07", .075, .249)
     assert [r.date for r in parse(doc).transactions][-2:] == ["2026-07-08"] * 2
+
+
+def test_itau_dense_rows_are_horizontal_even_if_header_is_tilted():
+    page = _page("20.000,00-")
+    for item in [*page.lines, *page.words]:
+        box = item.bbox
+        if box["top"] == .1:
+            box["top"] += .03 * box["left"]
+        if item.id in ("description-1", "description-2"):
+            box["left"] = .48
+        if abs(box["top"] - .26) < .001:
+            box["top"] = .24
+    result = parse_itau_monthly_ocr([page])
+    assert result.unresolved_rows == 0
+    assert [r.transaction.date for r in result.rows] == ["2026-06-08"] + ["2026-06-09"] * 5
 
 
 def test_itau_does_not_delay_group_change():
@@ -272,8 +333,8 @@ def test_infinitepay_supports_separate_heading_and_aligned_date(top):
     assert [r.transaction.date for r in parse_infinitepay(doc).rows] == ["2026-01-02", "2026-01-03"]
 
 
-@pytest.mark.parametrize("missing", [False, True])
-def test_sisbr_does_not_move_a_daily_control_or_split_the_history(missing):
+@pytest.mark.parametrize("missing,tilted", [(False, False), (True, False), (False, True)])
+def test_sisbr_does_not_move_a_daily_control_or_split_the_history(missing, tilted):
     doc = extraction([
         ("SICOOB SISBR EXTRATO DE CONTA CORRENTE", .1, .02), ("Periodo: 01/12/2025 31/12/2025", .1, .06),
         ("Data", .05, .10), ("Documento", .15, .10), ("Histórico", .3, .10), ("Valor", .9, .10),
@@ -284,6 +345,21 @@ def test_sisbr_does_not_move_a_daily_control_or_split_the_history(missing):
         ("LOJA", .3, .42), ("SALDO DO DIA", .3, .50), ("130,00C", .88, .50),
         ("RESUMO", .3, .60), ("Saldo em conta: R$ 130,00C", .3, .65),
     ])
+    if tilted:
+        page = doc.pages[0]
+        balances = {"130,00C": "120,00C", "Saldo em conta: R$ 130,00C": "Saldo em conta: R$ 120,00C"}
+        page.lines[:] = [replace(line, text=balances.get(line.text, line.text)) for line in page.lines if line.text != "LOJA"]
+        for line in page.lines:
+            if line.bbox["top"] == .10:
+                line.bbox["top"] += .01 * line.bbox["left"]
+            if line.text == "02/12":
+                line.bbox["top"] = .40
+        for text, x in (("1003", .15), ("TAXA", .3), ("10,00D", .88)):
+            page.lines.append(replace(page.lines[0], text=text, id=f"extra-{len(page.lines)}",
+                                      bbox={**page.lines[0].bbox, "left": x, "top": .412}))
+        rows = parse_sicoob(doc).rows
+        assert [r.transaction.date for r in rows] == ["2025-12-01", "2025-12-02", "2025-12-02"]
+        return
     if missing:
         page = doc.pages[0]
         page.lines[:] = [line for line in page.lines if line.text != "02/12"]
