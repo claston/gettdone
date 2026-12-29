@@ -1,5 +1,7 @@
 """Associate real cells with their nearest printed row, never with a balance gap."""
 
+from bisect import bisect_left
+from math import isfinite
 from statistics import median
 
 from app.application.parsers.pdf.verified_statements import fail
@@ -17,6 +19,65 @@ def row_slope(headers):
                     slopes.append(dy / dx)
     slope = median(slopes) if slopes else 0
     return slope if abs(slope) < 0.08 else 0
+
+
+def baseline(line, slope=0):
+    box = line.bbox
+    if (not box or not all(isfinite(box.get(key, -1)) and 0 <= box.get(key, -1) <= 1
+                           for key in ("left", "top", "height")) or not box["height"]):
+        fail("A posição de uma célula está ilegível. Confira as datas e os valores no extrato.")
+    return box["top"] + box["height"] / 2 - slope * box["left"]
+
+
+def bind_dates(anchors, dates, *, slope=0, headings=False, sparse=False):
+    """Assign every printed date once, before applying any layout-specific carry.
+
+    Include control rows as competitors. Only layouts with standalone group
+    headings may use an isolated label above the next row.
+    """
+    message = "Não foi possível associar uma data ao lançamento. Confira a coluna de datas no extrato."
+    ordered = sorted(anchors, key=lambda line: baseline(line, slope))
+    if len({line.id for line in ordered}) != len(ordered):
+        fail(message)
+    positions = [baseline(line, slope) for line in ordered]
+    if any(b - a <= .3 * min(first.bbox["height"], second.bbox["height"])
+           for a, b, first, second in zip(positions, positions[1:], ordered, ordered[1:])):
+        fail(message)
+    assigned = {}
+    for cell in dates:
+        if not cell.bbox or not ordered:
+            fail(message)
+        y = baseline(cell, slope)
+        k = bisect_left(positions, y)
+        distances = sorted((abs(positions[i] - y), i) for i in (k - 1, k) if 0 <= i < len(positions))
+        distance, index = distances[0]
+        height = ordered[index].bbox["height"]
+        if height <= 0 or not .4 * height <= cell.bbox["height"] <= 2 * height:
+            fail(message)
+        # A standalone group heading below a row cannot redate that row.
+        isolated = (sparse and distance <= 2 * height + 1e-9
+                    and (len(distances) == 1 or distances[1][0] > 2 * distance + .3 * height))
+        if (distance > 1.25 * height and not isolated
+                or headings and y - positions[index] >= (height + cell.bbox["height"]) / 2):
+            if not headings or k == len(positions):
+                fail(message)
+            index = k
+        elif len(distances) > 1 and distances[1][0] - distance <= .3 * height:
+            fail(message)
+        elif len(distances) > 1:
+            other = ordered[distances[1][1]]
+            # A tall box can shift the centre past a neighbour while its
+            # upper edge still favours the original row.
+            def top(line):
+                return line.bbox["top"] - slope * line.bbox["left"]
+
+            if abs(top(cell) - top(other)) <= abs(top(cell) - top(ordered[index])):
+                fail(message)
+        anchor = ordered[index]
+        if anchor.id in assigned or cell.page_number != anchor.page_number:
+            fail(message)
+        assigned[anchor.id] = cell
+    return assigned
 
 
 def local_row_slopes(anchors, descriptions, *, fallback=0):

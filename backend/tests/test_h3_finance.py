@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 28
+    assert len(CATALOG) == 29
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -176,6 +176,29 @@ def test_occurrence_oracle_rejects_compensated_errors_and_unproved_ownership():
                     replace(baseline, validated=True), replace(baseline, mismatch=True), replace(baseline, bank=())):
         assert judge(doc, changed).failed == {"PF27"}
     assert "PF27" in judge(build(Scenario("wrong_row", "ocr")), baseline).failed
+
+
+def test_day_oracle_detects_unanimously_wrong_dates_and_false_safety():
+    doc = build(Scenario("day", "ocr", variant=1))
+    control = build(Scenario("day", "ocr"))
+    exact = Observation(doc.expected, doc.expected, "000000-0", "safe_to_export", opening=100000, closing=104695,
+                        checks=2, validated=True, positions=(104695, None, 104695), pages=(1, 1, 1),
+                        cells=doc.cells, bank=("237", "0000"), day_boxes=doc.day_boxes)
+    peer = replace(exact, day_boxes=control.day_boxes)
+    assert judge(doc, exact, peer).ok
+    assert "PF29" in judge(doc, exact).unknown
+    a, b, c = doc.expected
+    shifted = (a, replace(b, day=a.day), c)
+    for bad in (replace(exact, entries=shifted, parsed=shifted), replace(exact, parsed=shifted),
+                replace(exact, day_boxes=doc.day_boxes[::-1]), replace(exact, cells=exact.cells[::-1]),
+                replace(exact, checks=1), replace(exact, mismatch=True),
+                replace(exact, positions=(None, 104695, 104695)), replace(exact, account="other"), Observation(blocked=True)):
+        assert "PF29" in judge(doc, bad, peer).failed
+        assert "PF29" in judge(doc, exact, replace(bad, day_boxes=control.day_boxes) if bad.day_boxes == doc.day_boxes else bad).failed
+    assert "PF29" in judge(build(Scenario("day_mismatch", "ocr", variant=1)), exact, peer).failed
+    tie = build(Scenario("day_tie", "ocr"))
+    for bad in (exact, Observation(blocked=True, parsed=shifted)):
+        assert "PF29" in judge(tie, bad).failed
 
 
 def test_monetary_evidence_requires_a_complete_control_and_no_partial_selection():

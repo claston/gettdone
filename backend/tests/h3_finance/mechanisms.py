@@ -15,6 +15,9 @@ class Route:
 
 
 MECHANISMS = {
+    "datas-ocr": Route("Dia impresso perdido antes da herança", "PF29",
+                       (*(f"day-ocr-{i}" for i in range(8)), "day_mismatch-ocr-1", "day_tie-ocr-0", "day_missing-ocr-0"),
+                       "backend/tests/test_ocr_date_ownership.py::test_explicit_day_survives_balanced_offset"),
     "valor": Route("Perda de dígito, sinal ou direção da coluna", "PF28",
                    tuple(f"{kind}-{fmt}-{i}" for fmt in ("csv", "xlsx") for kind in KINDS
                          for i in range(6 if kind == "money" else 1)),

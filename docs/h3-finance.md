@@ -85,8 +85,15 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 26 | P `route_period`, `route_crossing`, `route_overlap`, título, página ou representação muda a rota elegível | Cada leitura deve manter a consulta, as ocorrências, a identidade, os limites publicáveis e a decisão de revisão ou suspensão | CF-01/02/03/05/06/10/11 |
 | 27 | G `binding`, duas datas e posições na mesma coluna dos lançamentos | Cada ocorrência mantém sua quantia assinada e a linha de origem, inclusive quando uma permuta preserva todas as somas | CF-01/02/03/05/06/11 |
 | 28 | T `money`, `damaged`, `opposed`, `opposed_suffix`, `missing_direction` | Preservar centavos e direção entre grafias equivalentes ou suspender antes da seleção se os indícios se contradizem ou faltam | CF-01/02/11 |
+| 29 | G `day`, `day_mismatch`, `day_tie`, `day_missing` | Vincular dia e linha física antes de herdar. Preservar o grupo aberto, suspender dúvida material e conferir saldos separadamente | CF-02/03/06/11 |
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
+
+### Dia da movimentação em OCR
+
+Em `backend`, rode `python -m tests.h3_finance quick --mechanism datas-ocr`. O [livro](../backend/tests/h3_finance/temporal.py) tem dois fechamentos iguais e um débito compensado por um crédito. Mover apenas o dia do débito pode deixar S2, líquido e saldos de acordo entre si. A PF29 exige que o controle e a variante preservem os fatos de origem em S2 e na prévia, a página, a linha monetária, a caixa do dia explícito, a conta e a decisão financeira. A continuação sem novo dia mantém a data do grupo aberto. Uma diferença aritmética exige revisão. Dia entre duas linhas ou ausente após o fechamento exige suspensão sem seleção parcial.
+
+Os [testes geométricos](../backend/tests/test_ocr_date_ownership.py) exercitam outros perfis com regras próprias para títulos, controles e datas agrupadas. Os [testes HTTP](../backend/tests/test_ocr_date_downloads.py) conferem o dia nos arquivos e a mudança localizada de FITID após edição. A PF29 usa caixas sintéticas e não comprova a leitura óptica dos dígitos.
 
 ### Integridade monetária e direção
 

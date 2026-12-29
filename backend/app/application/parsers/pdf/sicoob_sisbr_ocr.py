@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.followup_ocr import _headers, _source
+from app.application.parsers.pdf.row_geometry import bind_dates, row_slope
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money
 
@@ -62,11 +63,15 @@ def parse_sicoob(extraction):
             for item in lines
             if item.bbox["left"] >= columns["VALOR"] - 0.1 and item.bbox["top"] < summary and re.search(rf"{NUMBER}", item.text)
         ]
-        for value in sorted(financial, key=lambda item: item.bbox["top"]):
+        headers = [line for line in lines if upper(line.text) in columns]
+        financial.sort(key=lambda item: item.bbox["top"])
+        dates = [item for item in dates if item.bbox["top"] < summary]
+        dated = bind_dates(financial, dates, slope=row_slope(headers))
+        for index, value in enumerate(financial):
             top = value.bbox["top"]
-            eligible = [item for item in dates if item.bbox["top"] <= top + 0.006]
-            if eligible:
-                token = max(eligible, key=lambda item: item.bbox["top"]).text
+            printed = dated.get(value.id)
+            if printed:
+                token = printed.text
                 year = int(end[:4]) - (int(token[3:5]) > int(end[5:7]))
                 current = day(token + f"/{year}")
             near_labels = [item for item in labels if abs(item.bbox["top"] - top) < 0.006]
@@ -86,16 +91,19 @@ def parse_sicoob(extraction):
                     fail()
                 opening = amount
                 ascending = not rows and not controls
+                current = None
             elif label == "SALDO DO DIA":
                 if current in controls and controls[current] != amount:
                     fail()
                 controls[current] = amount
+                current = None
             else:
                 if not start <= current <= end:
                     fail()
-                boundaries = [item.bbox["top"] for item in [*dates, *labels] if item.bbox["top"] > top + 0.006]
-                bottom = min(boundaries, default=summary) - 0.006
-                cells = [item for item in lines if top - 0.006 <= item.bbox["top"] < bottom]
+                bottom = financial[index + 1].bbox["top"] - .006 if index + 1 < len(financial) else summary
+                cells = [item for item in lines if top - .006 <= item.bbox["top"] < bottom and item not in dates]
+                if printed:
+                    cells.append(printed)
                 history = [item for item in cells if columns["HISTORICO"] - 0.03 <= item.bbox["left"] < columns["VALOR"] - 0.1]
                 docs = [
                     item

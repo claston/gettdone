@@ -8,7 +8,7 @@ from datetime import date as calendar_date
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.followup_ocr import _headers, _source
 from app.application.parsers.pdf.native_table_source import split_native_columns
-from app.application.parsers.pdf.row_geometry import nearest_row
+from app.application.parsers.pdf.row_geometry import bind_dates, nearest_row
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money
 
@@ -208,8 +208,11 @@ def parse_banrisul_month(source):
             key=lambda line: line.bbox["top"],
         )
         used = set()
-        events = sorted([(line, 0) for line in periods] + [(line, 1) for line in days] + [(line, 2) for line in anchors],
-                        key=lambda event: (event[0].bbox["top"] - (.006 if event[1] == 1 else 0), event[1]))
+        dated = bind_dates([*anchors, *periods], days)
+        if any(line.id in dated for line in periods):
+            fail("Um dia está junto à mudança de mês. Confira as datas no extrato.")
+        events = sorted([(line, 0) for line in periods] + [(line, 1) for line in anchors],
+                        key=lambda event: (event[0].bbox["top"], event[1]))
         for anchor, event_type in events:
             if event_type == 0:
                 new_period = period(anchor)
@@ -222,9 +225,9 @@ def parse_banrisul_month(source):
                     current_day = None
                 current_period, period_source = new_period, anchor
                 continue
-            if event_type == 1:
-                current_day = anchor
-                continue
+            printed = dated.get(anchor.id)
+            if printed and anchor in controls:
+                fail("Um dia está associado a um saldo. Confira as datas dos lançamentos.")
             values = [line for line in cash if assigned[line.id] is anchor]
             if len(values) != 1:
                 fail("Um lançamento ou saldo mensal está sem valor inequívoco.")
@@ -244,7 +247,10 @@ def parse_banrisul_month(source):
                     financial_mismatch()
                 closing = running = value
                 checks += 1
+                current_day = None
                 continue
+            if printed:
+                current_day = printed
             if current_day is None or current_period is None:
                 fail("Um movimento está sem o dia impresso de referência.")
             month, year = current_period

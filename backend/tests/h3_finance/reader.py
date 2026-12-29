@@ -129,6 +129,13 @@ def observe(fmt, rows, *, publish=False):
     owner = next(iter(blocks.values())) if len(blocks) == 1 else {}
     query = next((part.get("requested_period") or part.get("period") or {} for part in parts
                   if part.get("included_in_statement")), {})
+    day_boxes = ()
+    if fmt == "ocr" and rows[0] == "text":
+        days = {(b["Page"], box["Left"], box["Top"]) for b in rows[1] if re.fullmatch(r"\d{2}", b.get("Text", ""))
+                for box in [b["Geometry"]["BoundingBox"]]}
+        day_boxes = tuple(tuple((r.page, r.left, r.top) for r in row.source_regions if (r.page, r.left, r.top) in days)
+                          for row in out.preview_transactions)
+        day_boxes = tuple(matches[0] if len(matches) == 1 else matches or None for matches in day_boxes)
     return Observation(
         facts(out.preview_transactions),
         tuple(Fact(r.date, exact_cents(r.amount), r.description, r.reference or "") for r in selected if r is not None),
@@ -145,7 +152,7 @@ def observe(fmt, rows, *, publish=False):
                         for row in out.preview_transactions),
         bank=(out.bank_code, out.bank_branch, *owner.get("currencies", ())),
         requested=(query.get("start_date"), query.get("end_date")),
-        cells=tuple((row.source_page, row.source_line) for row in out.preview_transactions),
+        cells=tuple((row.source_page, row.source_line) for row in out.preview_transactions), day_boxes=day_boxes,
         excluded=tuple((row["date"], row["page"]) for part in out.document_parts or []
                        if part.get("included_in_statement") is False and (
                            part.get("reason") == "post_period_entries" and part.get("requires_review")

@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.financial_reports import _check, _event
-from app.application.parsers.pdf.row_geometry import nearest_row, row_slope
+from app.application.parsers.pdf.row_geometry import bind_dates, nearest_row, row_slope
 from app.application.parsers.pdf.verified_statements import NUMBER, day, fail, money
 
 _MONEY = re.compile(rf"({NUMBER}|\d+(?:\.\d{{3}})*\.\d{{2}})(-?)(?:\s*BX)?")
@@ -109,12 +109,29 @@ def parse_bradesco_unified(source):
                 ledger["opening"] = ledger["running"] = _value(values[0])
             if ledger["opening"] is None:
                 validations.append(_check(f"{product}_opening_missing", "não disponível", "saldo anterior impresso"))
-            date_cells = sorted([line for line in body if line.bbox["left"] < 0.13 and re.fullmatch(r"\d{2}/\d{2}", line.text)], key=y)
+            # The opening can be indented differently from posting memos.
+            memo_start = min((line.bbox["left"] for line in body
+                              if labels["DATA"].bbox["left"] < line.bbox["left"] < doc_x - .035
+                              and re.search("[A-Z]", upper(line.text)) and line not in anchors),
+                             default=labels["HISTORICO"].bbox["left"])
+            date_edge = (labels["DATA"].bbox["left"] + memo_start) / 2
+            date_cells = []
+            for line in body:
+                if line.bbox["left"] >= doc_x or not re.fullmatch(r"\d{2}/\d{2}", line.text):
+                    continue
+                if abs(line.bbox["left"] - date_edge) <= .3 * line.bbox["height"]:
+                    fail("Uma data está entre as colunas de data e histórico. Confira o extrato.")
+                if line.bbox["left"] < date_edge:
+                    date_cells.append(line)
+            dated = bind_dates(anchors, date_cells, slope=slope)
             for index, anchor in enumerate(docs):
-                for label in date_cells:
-                    if y(label) <= y(anchor) + 0.006:
-                        date_year = year - 1 if start[-4:] != end[-4:] and int(label.text[3:]) > int(end[3:5]) else year
-                        ledger["date"] = day(f"{label.text}/{date_year}")
+                printed = dated.get(anchor.id)
+                if printed:
+                    date_year = year - 1 if start[-4:] != end[-4:] and int(printed.text[3:]) > int(end[3:5]) else year
+                    date = day(f"{printed.text}/{date_year}")
+                    if not day(start) <= date <= day(end) or ledger["date"] and date < ledger["date"]:
+                        fail("Uma data está fora da sequência ou do período da conta. Confira o extrato.")
+                    ledger["date"] = date
                 values = [line for line in cash if assigned[line.id] is anchor]
                 if len(values) != 1 or ledger["date"] is None:
                     fail("Um lançamento está sem data, crédito ou débito próprios.")
@@ -127,7 +144,7 @@ def parse_bradesco_unified(source):
                     for line in body
                     if history_left <= line.bbox["left"] < doc_x - 0.035
                     and lower <= y(line) < upper_y
-                    and upper(line.text) != "SALDO ANTERIOR"
+                    and upper(line.text) != "SALDO ANTERIOR" and line not in date_cells
                 ]
                 if not history:
                     fail("O histórico de um lançamento está ilegível.")
@@ -135,7 +152,8 @@ def parse_bradesco_unified(source):
                 if ledger["running"] is not None:
                     ledger["running"] += amount
                 ledger["credit" if amount >= 0 else "debit"] += abs(amount)
-                refs = [{"page": page.page_number, "line": line.line_index} for line in [anchor, *history, cell]]
+                refs = [{"page": page.page_number, "line": line.line_index}
+                        for line in [anchor, *history, cell, *([printed] if printed else [])]]
                 events.append(
                     _event(
                         "cash_movement",
