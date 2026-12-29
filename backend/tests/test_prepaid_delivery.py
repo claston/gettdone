@@ -18,6 +18,30 @@ from app.application.prepaid import CODE, html_identity
 pg = pytest.mark.skipif(not DSN, reason="Requires disposable local PostgreSQL")
 
 
+def test_individual_result_retention_cannot_exceed_either_deadline(tmp_path):
+    from datetime import datetime, timezone
+
+    from app.adapters.conversion.filesystem_jobs import FilesystemConversionJobRepository
+    from app.application.conversion.contracts.documents import ConversionDocumentReference
+    from app.application.conversion.contracts.jobs import ConversionJobResultReference
+    from app.application.conversion.conversion_job import ConversionJob
+
+    now = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    repo = FilesystemConversionJobRepository(root_dir=tmp_path, clock=lambda: now, terminal_ttl_seconds=600)
+    for ttl in (300, 1200):
+        who = IdentityContext("user", "test", 1200, "pages", plan_code=CODE, prepaid_subscription_id="sub")
+        ref = ConversionDocumentReference("doc_" + "b" * 24, "test.pdf", "pdf", 1, "a" * 64)
+        job = ConversionJob.create(identity=who, document=ref, idempotency_key=str(ttl))
+        repo.submit(job)
+        repo.mark_running(job.job_id)
+        expires = (now + timedelta(seconds=ttl)).isoformat()
+        result = ConversionJobResultReference("an_paid_test", {"analysis": {"expires_at": expires}})
+        repo.mark_completed(job.job_id, result=result)
+        record = repo.get(job.job_id)
+        assert record.result == result
+        assert record.expires_at == now + timedelta(seconds=min(600, ttl))
+
+
 def test_preflight_edges_and_unknown_counts():
     service = DocumentPreflightService()
     user = IdentityContext("user", "test", 1200, "pages", max_upload_size_bytes=10 << 20,

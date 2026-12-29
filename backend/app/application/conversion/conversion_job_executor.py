@@ -99,9 +99,15 @@ class InlineConversionJobExecutor:
         payload = result.payload or {}
         if result.status == ConversionPipelineStatus.COMPLETED:
             analysis_id = str(payload.get("processing_id") or payload.get("analysis_id") or "").strip()
+            persisted = result.payload
+            if delivery.active():
+                from app.application.conversion.contracts.payloads import ConvertResponse
+
+                # Store only the HTTP response, without internal organization metadata.
+                persisted = ConvertResponse.model_validate(payload).model_dump(mode="json")
             self.job_repository.mark_completed(
                 job.job_id,
-                result=ConversionJobResultReference(analysis_id=analysis_id, payload=result.payload),
+                result=ConversionJobResultReference(analysis_id=analysis_id, payload=persisted),
             )
             return
         if result.status == ConversionPipelineStatus.REJECTED:

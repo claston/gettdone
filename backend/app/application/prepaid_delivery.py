@@ -194,6 +194,8 @@ def prepare(access, identity, key, digest):
         if conn.execute("""SELECT 1 FROM assisted_attempts WHERE user_id=%s
             AND state NOT IN ('delivered','released','compensated')""", (uid,)).fetchone():
             raise Unavailable
+        # A completed replay above is always free. A new PDF needs at least one page.
+        _require(prepaid.remaining(conn, period) > 0)
         policy = _policy(conn)
         _fund(conn, sub, policy["attempt_cost"], policy)
         job = "job_" + uuid4().hex[:24]

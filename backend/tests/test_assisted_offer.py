@@ -221,9 +221,19 @@ def test_concurrent_payments_retry_rollback_and_debits(enabled, monkeypatch):
     try:
         result = race(lambda: complete(a, who, "a"), lambda: complete(worker, who, "b"))
         assert result.count(0) == result.count(None) == 1
+        # A later arrival must not spend the cost of admission once exhausted.
+        with pytest.raises(QuotaExceededError):
+            delivery.prepare(a, who, "late", "a" * 64)
         clock[0] += timedelta(days=30)
         with pytest.raises(QuotaExceededError):
             worker.ensure_quota_available(who)
+        # The first conversion is still unpriced after 30 days. Closing the
+        # previous period alone cannot release new sales.
+        with pytest.raises(sale.Conflict):
+            reserve(a, user, "unsettled")
+        done = sale.status(a, admin, order, admin=True)["operations"]
+        assert len(done) == 1 and done[0]["actual"] is None
+        delivery.reconcile(a, admin, done[0]["job_id"], "settle", 5)
         renewed = race(lambda: reserve(a, user, "again"), lambda: reserve(a, user, "another"))
         assert renewed.count(None) == 1
     finally:

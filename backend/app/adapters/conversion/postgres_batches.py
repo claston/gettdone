@@ -650,7 +650,8 @@ class PostgresConversionBatchRepository:
                     (
                         target.value,
                         now,
-                        now + timedelta(seconds=ttl),
+                        result.retention_deadline(current.job, now + timedelta(seconds=ttl))
+                        if result else now + timedelta(seconds=ttl),
                         1 if increment_attempt else 0,
                         result.analysis_id if result else None,
                         self._jsonb(result.payload) if result and result.payload is not None else None,
