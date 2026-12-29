@@ -26,7 +26,7 @@ def test_parse_amount_accepts_supported_money_formats(raw: str, expected: float)
 
 
 def test_parse_amount_rejects_invalid_value() -> None:
-    with pytest.raises(InvalidFileContentError, match="Invalid amount value"):
+    with pytest.raises(InvalidFileContentError, match="identificar um valor"):
         parse_amount("not-money")
 
 

@@ -23,8 +23,9 @@ def offline(monkeypatch):
 
 
 @contextmanager
-def review(tmp_path, raw, pro):
-    with (worker_case(tmp_path, raw, include_batch_id=True) if pro else public_client(tmp_path)) as session:
+def review(tmp_path, raw, pro, *, filename="case.pdf", content_type="application/pdf"):
+    with (worker_case(tmp_path, raw, filename=filename, content_type=content_type, include_batch_id=True)
+          if pro else public_client(tmp_path)) as session:
         if pro:
             client, job, batch = session
             context = {"job_id": job["job_id"], "batch_id": batch}
@@ -34,7 +35,7 @@ def review(tmp_path, raw, pro):
             client = session
             context = {}
             owner = {"anonymous_fingerprint": "synthetic-rel023"}
-            response = client.post("/convert", data=owner, files={"file": ("case.pdf", raw, "application/pdf")})
+            response = client.post("/convert", data=owner, files={"file": (filename, raw, content_type)})
             assert response.status_code == 200
             initial = response.json()["analysis"]
         identifier = initial["analysis_id"]

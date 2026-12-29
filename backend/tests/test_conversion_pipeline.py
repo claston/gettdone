@@ -69,7 +69,7 @@ def test_conversion_pipeline_builds_analysis_data_without_storage() -> None:
 
 
 def test_conversion_pipeline_preserves_before_after_rows() -> None:
-    raw = b"date,description,amount,type\n2026-04-01, salario ,-2500.00,credito\n"
+    raw = b"date,description,amount,type\n2026-04-01, salario ,2500.00,credito\n"
 
     result = ConversionPipeline().run(
         filename="extrato.csv",
@@ -79,7 +79,7 @@ def test_conversion_pipeline_preserves_before_after_rows() -> None:
 
     assert result.analysis_data.preview_before_after[0].description_before == "salario"
     assert result.analysis_data.preview_before_after[0].description_after == "SALARIO"
-    assert result.analysis_data.preview_before_after[0].amount_before == -2500.0
+    assert result.analysis_data.preview_before_after[0].amount_before == 2500.0
     assert result.analysis_data.preview_before_after[0].amount_after == 2500.0
 
 

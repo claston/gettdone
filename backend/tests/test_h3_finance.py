@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 27
+    assert len(CATALOG) == 28
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -176,6 +176,25 @@ def test_occurrence_oracle_rejects_compensated_errors_and_unproved_ownership():
                     replace(baseline, validated=True), replace(baseline, mismatch=True), replace(baseline, bank=())):
         assert judge(doc, changed).failed == {"PF27"}
     assert "PF27" in judge(build(Scenario("wrong_row", "ocr")), baseline).failed
+
+
+def test_monetary_evidence_requires_a_complete_control_and_no_partial_selection():
+    doc = build(Scenario("money", variant=2))
+    a, b, c = doc.expected
+    exact = Observation(doc.expected, doc.expected)
+    assert judge(doc, exact, exact).ok
+    assert "PF28" in judge(doc, exact).unknown
+    for changed in ((replace(a, cents=c.cents), b, replace(c, cents=a.cents)),
+                    (replace(a, cents=a.cents + 1), replace(b, cents=b.cents - 1), c), (b, c)):
+        for bad in (Observation(changed, changed), replace(exact, parsed=changed), replace(exact, entries=changed)):
+            assert "PF28" in judge(doc, bad, exact).failed
+            assert "PF28" in judge(doc, exact, bad).failed
+    held = Observation(blocked=True)
+    assert "PF28" in judge(doc, held, exact).failed
+    damaged = build(Scenario("damaged"))
+    assert judge(damaged, held).ok
+    for bad in (exact, replace(held, parsed=(a,)), Observation()):
+        assert "PF28" in judge(damaged, bad).failed
 
 
 def test_wrong_pdf_pin_stops_preflight(monkeypatch):

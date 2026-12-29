@@ -21,7 +21,6 @@ from app.application import (
 from app.application.conversion.document_preflight_service import TEXT_PDF_MAX_PAGES_PER_FILE, DocumentPreflightService
 from app.application.document_classifier import classify_document
 from app.application.errors import FileTooLargeError, MaxPagesPerFileExceededError
-from app.application.models import NormalizedTransaction
 from app.application.normalization.transaction_normalizer import normalize_transactions
 from app.application.parsers.pdf.reader import open_pdf_reader
 from app.dependencies import get_access_control_service, get_conversion_capacity_controller, get_report_service
@@ -161,8 +160,9 @@ def _process_reconcile(*, bank_filename, sheet_filename, bank_bytes, sheet_bytes
             raise HTTPException(status_code=422, detail=detail)
         raise HTTPException(status_code=400, detail=detail)
 
-    normalized_bank_rows = normalize_transactions(_clear_type_hints(bank_rows))
-    normalized_sheet_rows = normalize_transactions(_clear_type_hints(parsed_sheet.rows))
+    # Removing the reader's direction here lets the memo reverse a signed posting.
+    normalized_bank_rows = normalize_transactions(bank_rows)
+    normalized_sheet_rows = normalize_transactions(parsed_sheet.rows)
     ledger_match_result = match_exact_then_date_tolerance_then_description_similarity_1to1(
         bank_rows=normalized_bank_rows,
         sheet_rows=normalized_sheet_rows,
@@ -301,15 +301,3 @@ def _process_reconcile(*, bank_filename, sheet_filename, bank_bytes, sheet_bytes
         summary=summary,
         expires_at=expires_at,
     )
-
-
-def _clear_type_hints(rows: list[NormalizedTransaction]) -> list[NormalizedTransaction]:
-    return [
-        NormalizedTransaction(
-            date=row.date,
-            description=row.description,
-            amount=row.amount,
-            type="",
-        )
-        for row in rows
-    ]

@@ -1,12 +1,21 @@
 import csv
+import re
 from collections.abc import Callable
 from datetime import datetime
 from io import StringIO
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
-from app.application.normalization.amount import parse_amount
-from app.application.parsers.column_mapping import FIELD_ALIASES, REQUIRED_FIELDS, normalize_header
+from app.application.parsers.column_mapping import (
+    DIRECTION_FIELDS,
+    FIELD_ALIASES,
+    REQUIRED_FIELDS,
+    bind_amount_qualifier,
+    bind_directions,
+    financial_role,
+    normalize_header,
+)
+from app.application.parsers.tabular_amount import TabularAmounts
 
 DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y")
 
@@ -24,7 +33,6 @@ def parse_csv_transactions_with_mapping(
 ) -> tuple[list[NormalizedTransaction], dict[str, str]]:
     field_resolver = resolver or _resolve_field_map
     required = required_fields or REQUIRED_FIELDS
-    resolve_amount = amount_resolver or _resolve_amount_from_amount_column
     text = _decode_csv_bytes(raw_bytes)
     delimiter = _detect_delimiter(text)
     reader = csv.DictReader(StringIO(text), delimiter=delimiter)
@@ -37,20 +45,32 @@ def parse_csv_transactions_with_mapping(
         raise InvalidFileContentError(f"CSV is missing required columns: {sorted(missing)}.")
 
     transactions: list[NormalizedTransaction] = []
+    amounts = TabularAmounts()
+    # A stray comma may fit the row exactly by filling a blank Tipo field.
+    after_amount = None
+    if delimiter == "," and "amount" in field_map:
+        index = reader.fieldnames.index(field_map["amount"]) + 1
+        if index < len(reader.fieldnames) and financial_role(normalize_header(reader.fieldnames[index])) in DIRECTION_FIELDS:
+            after_amount = reader.fieldnames[index]
     for row in reader:
+        if None in row and any(str(cell).strip() for cell in row[None]):
+            raise InvalidFileContentError("Há valores fora das colunas do CSV. Confira os separadores e as aspas do arquivo.")
+        if (after_amount and re.fullmatch(r"[0-9]{1,3}(?:\s*[DdCc+-])?", (row.get(after_amount) or "").strip())
+                and re.fullmatch(r"[+-]?[0-9]+", (row.get(field_map["amount"]) or "").strip())):
+            raise InvalidFileContentError("Confira a separação entre o valor e o tipo de lançamento no CSV.")
         date_raw = _require_value(row, field_map["date"], "date")
         description_raw = _require_value(row, field_map["description"], "description")
-        type_raw = row.get(field_map["type"], "") if "type" in field_map else ""
-
-        amount = resolve_amount(row, field_map)
-        txn_type = _normalize_type(type_raw, amount)
+        fields = {key: row.get(header) for key, header in field_map.items()}
+        if amount_resolver:
+            fields["amount"] = amount_resolver(row, field_map)
+        amount, txn_type = amounts.resolve(fields)
         transactions.append(
             NormalizedTransaction(
                 date=_parse_date(date_raw),
                 description=description_raw.strip(),
                 amount=amount,
                 type=txn_type,
-                document_number=(row.get(field_map.get("document_number"), "") or "").strip() or None,
+                document_number=(fields.get("document_number") or "").strip() or None,
             )
         )
 
@@ -80,17 +100,24 @@ def _detect_delimiter(text: str) -> str:
 
 def _resolve_field_map(fieldnames: list[str]) -> dict[str, str]:
     field_map: dict[str, str] = {}
+    roles = [(header, financial_role(normalize_header(header))) for header in fieldnames]
     for canonical, aliases in FIELD_ALIASES.items():
-        # Only Documento adds normalized aliases. Keep the existing financial
-        # vocabulary; e.g. valor_bruto must not newly compete with amount.
-        accepted = {_normalize_header(alias) for alias in aliases} if canonical == "document_number" else aliases
-        matches = [header for header in fieldnames if _normalize_header(header) in accepted]
-        preferred = [header for header in matches if _normalize_header(header) == _normalize_header(canonical)]
-        candidates = preferred or matches
+        # Keep the existing amount vocabulary; valor_bruto must not newly compete with amount.
+        if canonical in DIRECTION_FIELDS or canonical in {"debit", "credit"}:
+            candidates = [header for header, role in roles if role == canonical]
+            if canonical in DIRECTION_FIELDS:
+                bind_directions(field_map, canonical, candidates)
+                continue
+        else:
+            accepted = {_normalize_header(alias) for alias in aliases} if canonical == "document_number" else aliases
+            matches = [header for header in fieldnames if _normalize_header(header) in accepted]
+            preferred = [header for header in matches if _normalize_header(header) == _normalize_header(canonical)]
+            candidates = matches if canonical == "amount" else preferred or matches
         if len(candidates) > 1:
             raise InvalidFileContentError(f"CSV has ambiguous column mapping for '{canonical}': {candidates}.")
         if candidates:
             field_map[canonical] = candidates[0]
+    bind_amount_qualifier(field_map, fieldnames)
     return field_map
 
 
@@ -105,11 +132,6 @@ def _require_value(row: dict[str, str], key: str, field_name: str) -> str:
     return str(value)
 
 
-def _resolve_amount_from_amount_column(row: dict[str, str], field_map: dict[str, str]) -> float:
-    amount_raw = _require_value(row, field_map["amount"], "amount")
-    return _parse_amount(amount_raw)
-
-
 def _parse_date(raw: str) -> str:
     value = raw.strip()
     for fmt in DATE_FORMATS:
@@ -118,16 +140,3 @@ def _parse_date(raw: str) -> str:
         except ValueError:
             continue
     raise InvalidFileContentError(f"Invalid date value: {raw!r}.")
-
-
-def _parse_amount(raw: str) -> float:
-    return parse_amount(raw)
-
-
-def _normalize_type(raw_type: str, amount: float) -> str:
-    value = _normalize_header(raw_type)
-    if value in {"inflow", "credit", "entrada", "credito"}:
-        return "inflow"
-    if value in {"outflow", "debit", "saida", "debito"}:
-        return "outflow"
-    return "inflow" if amount >= 0 else "outflow"

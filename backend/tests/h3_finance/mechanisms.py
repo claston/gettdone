@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from .monetary import KINDS
 from .ownership import CASES as OWNERSHIP
 
 
@@ -14,6 +15,10 @@ class Route:
 
 
 MECHANISMS = {
+    "valor": Route("Perda de dígito, sinal ou direção da coluna", "PF28",
+                   tuple(f"{kind}-{fmt}-{i}" for fmt in ("csv", "xlsx") for kind in KINDS
+                         for i in range(6 if kind == "money" else 1)),
+                   "backend/tests/test_structured_amounts.py::test_direction_is_not_a_license_to_overwrite_sign"),
     "rotas-periodo": Route("O título não pode mudar o escopo financeiro", "PF26",
                            tuple(f"route_{name}-pdf-{i}" for name in ("period", "crossing", "overlap") for i in range(1, 5)),
                            "backend/tests/test_statement_route_scope.py::test_independent_closing"),

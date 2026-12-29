@@ -5,15 +5,14 @@ from itertools import chain, islice
 
 from app.application.errors import InvalidFileContentError
 from app.application.models import NormalizedTransaction
-from app.application.normalization.amount import parse_amount
 from app.application.parsers.column_mapping import (
     FIELD_ALIASES,
     REQUIRED_FIELDS,
     _score_header_for_field,
-    normalize_header,
     resolve_sheet_field_map,
 )
 from app.application.parsers.csv import DATE_FORMATS
+from app.application.parsers.tabular_amount import TabularAmounts
 from app.application.xlsx_safety import check_xlsx_deadline, iter_bounded_xlsx_rows, open_bounded_xlsx
 
 _HEADER_SCAN_LIMIT = 20
@@ -32,8 +31,8 @@ def parse_xlsx_transactions_with_mapping(
 ) -> tuple[list[NormalizedTransaction], dict[str, str]]:
     field_resolver = resolver or resolve_sheet_field_map
     required = required_fields or REQUIRED_FIELDS
-    resolve_amount = amount_resolver or _resolve_amount_from_amount_column
     transactions: list[NormalizedTransaction] = []
+    amounts = TabularAmounts()
     with open_bounded_xlsx(raw_bytes) as (workbook, deadline):
         iterator = iter_bounded_xlsx_rows(workbook, deadline)
         preview_cells = list(islice(iterator, _HEADER_SCAN_LIMIT))
@@ -47,12 +46,14 @@ def parse_xlsx_transactions_with_mapping(
                 continue
             date_raw = _require_value(row_values, fieldnames, field_map["date"], "date")
             description_raw = _require_value(row_values, fieldnames, field_map["description"], "description")
-            type_raw = _get_optional_value(row_values, fieldnames, field_map.get("type"))
-            amount = resolve_amount(row_values, fieldnames, field_map)
+            fields = {key: _extract_value(row_values, fieldnames, header) for key, header in field_map.items()}
+            if amount_resolver:
+                fields["amount"] = amount_resolver(row_values, fieldnames, field_map)
+            amount, txn_type = amounts.resolve(fields)
             document = _document_number(cells[document_column]) if document_column is not None and document_column < len(cells) else None
             transactions.append(NormalizedTransaction(
                 date=_parse_date(date_raw), description=str(description_raw).strip(), amount=amount,
-                type=_normalize_type(type_raw, amount), document_number=document,
+                type=txn_type, document_number=document,
             ))
 
     if not transactions:
@@ -79,11 +80,20 @@ def _locate_header_row(
 ) -> tuple[int, list[str], dict[str, str]]:
     best_candidate: tuple[int, list[str], dict[str, str], int] | None = None
     first_error: InvalidFileContentError | None = None
+    date_columns: set[int] = set()
 
     for row_index, raw_row in enumerate(rows[:_HEADER_SCAN_LIMIT]):
         fieldnames = [str(item).strip() if item is not None else "" for item in raw_row]
         if not any(fieldnames):
             continue
+
+        # Later headers may improve a preamble score, never skip postings
+        # under an earlier table (even if its amount columns were ambiguous).
+        if any(i < len(raw_row) and _is_transaction_date(raw_row[i]) for i in date_columns):
+            break
+        if any(_score_header_for_field(h, FIELD_ALIASES["description"], "description") for h in fieldnames):
+            date_columns.update(i for i, h in enumerate(fieldnames)
+                                if _score_header_for_field(h, FIELD_ALIASES["date"], "date") >= 80)
 
         try:
             field_map = field_resolver(fieldnames)
@@ -108,6 +118,14 @@ def _locate_header_row(
     return best_candidate[0], best_candidate[1], best_candidate[2]
 
 
+def _is_transaction_date(value: object) -> bool:
+    try:
+        _parse_date(value)
+    except InvalidFileContentError:
+        return False
+    return True
+
+
 def _score_header_row(field_map: dict[str, str]) -> int:
     score = 0
     for canonical in REQUIRED_FIELDS:
@@ -121,22 +139,6 @@ def _require_value(row_values: list[object], headers: list[str], mapped_header: 
     if value is None or str(value).strip() == "":
         raise InvalidFileContentError(f"XLSX row has empty '{field_name}' value.")
     return value
-
-
-def _get_optional_value(row_values: list[object], headers: list[str], mapped_header: str | None) -> str:
-    if not mapped_header:
-        return ""
-    value = _extract_value(row_values, headers, mapped_header)
-    return "" if value is None else str(value)
-
-
-def _resolve_amount_from_amount_column(
-    row_values: list[object],
-    headers: list[str],
-    field_map: dict[str, str],
-) -> float:
-    amount_raw = _require_value(row_values, headers, field_map["amount"], "amount")
-    return parse_amount(str(amount_raw))
 
 
 def _extract_value(row_values: list[object], headers: list[str], mapped_header: str) -> object | None:
@@ -166,12 +168,3 @@ def _parse_date(raw: object) -> str:
         except ValueError:
             pass
     raise InvalidFileContentError(f"Invalid date value: {raw!r}.")
-
-
-def _normalize_type(raw_type: str, amount: float) -> str:
-    value = normalize_header(raw_type)
-    if value in {"inflow", "credit", "entrada", "credito"}:
-        return "inflow"
-    if value in {"outflow", "debit", "saida", "debito"}:
-        return "outflow"
-    return "inflow" if amount >= 0 else "outflow"

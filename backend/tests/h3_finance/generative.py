@@ -8,6 +8,7 @@ from hypothesis import find, given, seed, settings
 from hypothesis import strategies as st
 
 from .cases import CASES, Scenario
+from .monetary import KINDS
 from .statements import OPERATIONS
 
 
@@ -21,6 +22,9 @@ def scenarios(draw, bases=CASES):
     if base.kind in ("crossing", "overlap", "gross_difference"):
         return replace(base, variant=draw(st.integers(0, 3)))
     amount = draw(st.integers(1, 99999))
+    if base.kind in KINDS:
+        return replace(base, cents=amount, day=draw(st.dates(date(2024, 1, 1), date(2026, 12, 31))),
+                       memo=draw(st.sampled_from(("Pix recebido", "Crédito avulso", "Ajuste anterior"))))
     if base.kind == "retype":
         return replace(base, cents=amount, variant=draw(st.integers(0, 1)),
                        memo=draw(st.sampled_from(("Debit refund", "Credit reversal", "Payment received"))))
