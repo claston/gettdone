@@ -172,6 +172,7 @@ def parse_banrisul_month(source):
         block_start, block_checks = len(rows), checks
 
     future = False
+    pending_day = None
     for page in source.pages:
         if page.page_number < seed_page.page_number:
             continue
@@ -208,11 +209,26 @@ def parse_banrisul_month(source):
             key=lambda line: line.bbox["top"],
         )
         used = set()
+        # A group can start at the bottom of a page, with its entire first
+        # posting on the next one. Keep the actual cell until it is consumed.
+        previous_day, pending_day = pending_day, None
+        last = max([*anchors, *periods], key=lambda line: line.bbox["top"], default=None)
+        if (days and last and (last in periods or last in controls) and stop == 1
+                and days[-1].bbox["top"] - last.bbox["top"] > 1.25 * max(last.bbox["height"], days[-1].bbox["height"])):
+            pending_day = days.pop()
         dated = bind_dates([*anchors, *periods], days)
         if any(line.id in dated for line in periods):
             fail("Um dia está junto à mudança de mês. Confira as datas no extrato.")
         events = sorted([(line, 0) for line in periods] + [(line, 1) for line in anchors],
                         key=lambda event: (event[0].bbox["top"], event[1]))
+        if previous_day:
+            if (previous_day.page_number + 1 != page.page_number or not anchors or anchors[0] not in docs
+                    or any(period(line) != current_period for line in periods if line.bbox["top"] <= anchors[0].bbox["top"])):
+                fail("Não foi possível confirmar a continuação do dia na página seguinte. Confira o período do extrato.")
+            first = anchors[0]
+            if first.id in dated and dated[first.id].text != previous_day.text:
+                fail("Há dias diferentes para o mesmo lançamento entre duas páginas. Confira a data no extrato.")
+            dated.setdefault(first.id, previous_day)
         for anchor, event_type in events:
             if event_type == 0:
                 new_period = period(anchor)
@@ -285,7 +301,7 @@ def parse_banrisul_month(source):
             closing = None
         if used != {line.id for line in cash}:
             fail("Há um valor mensal sem movimento ou controle associado.")
-    if not rows or closing is None:
+    if pending_day or not rows or closing is None:
         fail("O fechamento do extrato mensal não pode ser confirmado.")
     finish_block()
     blocks[-1][0].scheduled_entries_excluded = scheduled

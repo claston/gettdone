@@ -18,6 +18,7 @@ from tests.test_itau_monthly_ocr_separators import _page
 from tests.test_oct20_followup_ocr import bradesco
 from tests.test_oct28_new_statement_failures import banrisul_month_source
 from tests.test_oct28_reviewed_reports import bradesco_unified_source
+from tests.test_recovery_first_layout_batch import banrisul_two_months
 from tests.test_recovery_sweep_ocr import extraction, infinitepay
 from tests.test_santander_ocr_controls import parse, santander_extraction
 
@@ -359,6 +360,29 @@ def test_santander_preserves_neutral_day_and_its_details():
     doc = santander_extraction()
     shift(doc.pages[1], "03/07", .006)
     assert [r.date for r in parse(doc).transactions] == ["2026-07-01"] * 3 + ["2026-07-03"] * 2 + ["2026-07-08"] * 2
+
+
+@pytest.mark.parametrize("change", ["same", "repeated", "conflict", "next_month", "missing_page", "orphan"])
+def test_banrisul_standalone_day_needs_a_continuation_in_the_same_period(change):
+    doc = banrisul_two_months()
+    page = doc.pages[0]
+    first = replace(page, lines=[line for line in page.lines if line.bbox["top"] < .55
+                                 or line.bbox["top"] == .55 and line.text == "01"])
+    number = 3 if change == "missing_page" else 2
+    second = replace(page, page_number=number, lines=[
+        replace(line, id="next-" + line.id, page_number=number, bbox={**line.bbox, "top": line.bbox["top"] - .45})
+        for line in page.lines if line.bbox["top"] >= .55 and line.text != "01"])
+    if change in ("conflict", "same"):
+        add_date(second, "02" if change == "conflict" else "01", .06, .10)
+    if change in ("next_month", "repeated"):
+        add_date(second, "MOVIMENTOS JUN/2026" if change == "next_month" else "MOVIMENTOS MAI/2026", .11, .05)
+    source_doc = replace(doc, pages=[first] if change == "orphan" else [first, second])
+    if change in ("same", "repeated"):
+        block = parse_banrisul_month(source_doc)
+        assert block.blocks[-1][0].rows[-1].transaction.date == "2026-05-01"
+    else:
+        with pytest.raises(InvalidFileContentError):
+            parse_banrisul_month(source_doc)
 
 
 def test_banrisul_day_above_a_section_cannot_move_into_next_month():
