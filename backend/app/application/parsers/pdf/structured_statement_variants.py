@@ -29,10 +29,13 @@ SIGNED = rf"[+-]?\s*{NUMBER}"
 _BRANCH = r"AGENCIA:? *([\d.-]+)"
 _ACCOUNT = r"CONTA(?: CORRENTE)?:? *([\d.-]+)"
 _OWNER = re.compile(rf"(?:{_BRANCH} *(?:[|–—-] *)?)?{_ACCOUNT}")
-_ISSUE = re.compile(r"(?:EMITIDO|IMPRESSO|GERADO) EM (?:\d{1,2} DE [A-Z]+ DE 20\d{2}|\d{1,2}/\d{2}/20\d{2})(?: AS .+)?")
+_ISSUE = re.compile(
+    r"(?:EMITIDO|IMPRESSO|GERADO) EM *:? (?:\d{1,2} DE [A-Z]+ DE 20\d{2}|\d{1,2}/\d{2}/20\d{2})"
+    r"(?: AS(?: \d{1,2}:\d{2}(?::\d{2})?)?)?"
+)
 _FUTURE = re.compile(
     r"(?:AGENDAMENTOS(?: FUTUROS)?|[A-Z]+S (?:AGENDAD[AO]S|FUTUR[AO]S|PENDENTES|NAO EFETIVAD[AO]S))"
-    r"(?: (?:[-–] [^$]+|\([^()$]+\))|: *\d*)?"
+    r"(?: (?:[-–] [A-Z ]+|\([^()$]+\)))?(?:: *\d*)?"
 )
 _POSTED = re.compile(r"[A-Z]+S (?:EFETIVAD[AO]S|REALIZAD[AO]S):?")
 _GROUP_MOVEMENT = re.compile(rf"(?:(.+?)\s+)?(CR[EÉ]DITO|D[EÉ]BITO)\s+R\$\s*({NUMBER})", re.I)
@@ -46,12 +49,13 @@ def _ledger_lines(pages, *headings):
     """Recognize whole headings and scope evidence outside narrative cells."""
     lines = [(page, line, raw, upper(raw)) for page, line, raw in _lines(pages)]
     accounts, branches = set(), set()
-    in_header = True
     for _, _, _, label in lines:
-        if GROUP_HEADER.fullmatch(label) or re.match(r"^\d{1,2}/\d{2}/", label):
-            in_header = False
-        if in_header and " AGENCIA" in label:
-            label = label[label.index(" AGENCIA")+1:]
+        # The owner can be repeated after any page. A timed row may instead
+        # end with the recipient's branch and account in its description.
+        if re.match(r"^\d{1,2}/\d{2}/", label) or _OPERATION.match(label) or "R$" in label:
+            continue
+        if " AGENCIA" in label:
+            label = label[label.rindex(" AGENCIA") + 1:]
         if owner := _OWNER.fullmatch(label):
             accounts.add(owner[2].replace(".", ""))
             if owner[1]:
@@ -63,7 +67,8 @@ def _ledger_lines(pages, *headings):
     result = []
     i = 0
     while i < len(lines):
-        page, line, raw, label = lines[i]
+        start = i
+        page, _, _, label = lines[i]
         i += 1
         # Only combine fragments when the complete header grammar proves the
         # boundary. Never join across pages or consume an amount on its own.
@@ -76,7 +81,7 @@ def _ledger_lines(pages, *headings):
                 if any(pattern.fullmatch(joined) for pattern in headings):
                     label, i = joined, j + 1
                     break
-        result.append((page, line, raw, label))
+        result.append(([part[:3] for part in lines[start:i]], label))
     return result
 
 
@@ -109,7 +114,8 @@ def _sumup(pages, kind):
     continuation = False
     future = False
     scheduled = 0
-    for page, line, raw, normalized in lines:
+    for fragments, normalized in lines:
+        page, line, raw = fragments[0]
         if _FUTURE.fullmatch(normalized) or _POSTED.fullmatch(normalized):
             future = bool(_FUTURE.fullmatch(normalized))
             continuation = False
@@ -164,7 +170,8 @@ def _santander(pages, kind):
     future = False
     scheduled = 0
     pending = []
-    for page, line, raw, normalized in _ledger_lines(pages, GROUP_HEADER, _ISSUE, _FUTURE, _POSTED):
+    for fragments, normalized in _ledger_lines(pages, GROUP_HEADER, _ISSUE, _FUTURE, _POSTED):
+        page, line, raw = fragments[0]
         if _ISSUE.fullmatch(normalized):
             continue
         if _FUTURE.fullmatch(normalized) or _POSTED.fullmatch(normalized):
@@ -176,7 +183,7 @@ def _santander(pages, kind):
         date = GROUP_HEADER.fullmatch(normalized)
         if date:
             if pending and re.search(r"\b(?:REF\.?|REFERENCIA|REFERENTE A|VENCIMENTO)$", upper(pending[-1][2])):
-                pending.append((page, line, raw))
+                pending.extend(fragments)
                 continue
             if pending:
                 fail()

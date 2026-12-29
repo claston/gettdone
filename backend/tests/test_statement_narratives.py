@@ -131,7 +131,8 @@ def test_ocr_punctuation_or_padding_cannot_turn_a_position_into_cash(label, nois
 
 
 @pytest.mark.parametrize("title", ["Lançamentos futuros (não efetivados)", "Agendamentos", "Transações pendentes (a confirmar)",
-                                  "Pagamentos agendados", "Lançamentos\nfuturos", "Lançamentos futuros: 2"])
+                                  "Pagamentos agendados", "Lançamentos\nfuturos", "Lançamentos futuros: 2",
+                                  "Lançamentos futuros (não efetivados):", "Agendamentos futuros (2):"])
 def test_future_section_outlives_footer_until_posted_section(title):
     first, second = sumup_pages()
     first += "\nAinda com dúvidas?\n" + title
@@ -197,3 +198,32 @@ def test_wrapped_issue_or_reference_does_not_open_a_day(fragment):
     row = parse_verified_statement([first, second.replace("PIX ENVIADO", fragment)]).rows[-1]
     assert row.transaction.date == "2026-09-25"
     assert row.transaction.description == ("PIX ENVIADO" if fragment.startswith("Emitido") else "PIX ENVIADO REF. 02/10/2026")
+
+
+@pytest.mark.parametrize("issue", ["Emitido em:\n02/10/2026", "Impresso em 02/10/2026 às",
+                                  "Gerado em 02/10/2026 às 08:15:05", "Emitido em 02/10/2026 às\n08:15"])
+def test_issue_never_owns_a_posting_or_its_date(issue):
+    first, second = santander_pages()
+    rows = parse_verified_statement([first, second.replace("PIX ENVIADO", issue + "\nPIX ENVIADO")]).rows
+    assert len(rows) == 4
+    assert (rows[-1].transaction.date, rows[-1].transaction.amount, rows[-1].transaction.description) == (
+        "2026-09-25", -50, "PIX ENVIADO")
+
+
+def test_all_fragments_of_a_wrapped_reference_have_provenance():
+    first, second = santander_pages()
+    ref = "PIX ENVIADO REF.\n02 de outubro\nde 2026\nDEBITO"
+    row = parse_verified_statement([first, second.replace("PIX ENVIADO DEBITO", ref)]).rows[-1]
+    assert row.transaction.date == "2026-09-25"
+    assert row.transaction.description == "PIX ENVIADO REF. 02 de outubro de 2026"
+    assert row.source_line_refs == ((2, 5), (2, 6), (2, 7), (2, 8))
+
+
+@pytest.mark.parametrize("grouped", [True, False])
+def test_a_repeated_owner_after_contact_cannot_switch_accounts(grouped):
+    first, second = santander_pages() if grouped else sumup_pages()
+    header = "EMPRESA TESTE Agência: " + ("1234" if grouped else "0001") + " Conta: 123456"
+    second = header + "\n" + second if grouped else second + "\n" + header + "\n29/09/2026 09:00 - 8,00 Pix enviado"
+    assert len(parse_verified_statement([first, second]).rows) == (4 if grouped else 5)
+    with pytest.raises(InvalidFileContentError):
+        parse_verified_statement([first, second.replace("123456", "654321")])
