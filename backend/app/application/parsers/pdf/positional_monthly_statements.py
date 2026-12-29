@@ -197,11 +197,18 @@ def parse_banrisul_month(source):
                     or re.fullmatch(rf"SALDO ANT EM\s+{DATE}", upper(line.text))]
         anchors = sorted([*docs, *controls], key=lambda line: line.bbox["top"])
         header_end = anchors[0].bbox["top"] if anchors else stop
-        # PERIODO is page metadata only above the ledger. In a posting it
-        # can also be ordinary text, including on a continuation line.
-        periods = [line for line in page.lines if line.bbox and line.bbox["top"] < stop
-                   and (line.bbox["top"] < header_end or not upper(line.text).startswith("PERIODO"))
-                   and period(line)]
+        # A period can start the page or a new block after a control.
+        # Within an open history it may just be the subject of a fee.
+        periods = []
+        for line in page.lines:
+            if not line.bbox or line.bbox["top"] >= stop:
+                continue
+            if upper(line.text).startswith("PERIODO"):
+                previous = next((item for item in reversed(anchors) if item.bbox["top"] <= line.bbox["top"]), None)
+                if previous in docs:
+                    continue
+            if period(line):
+                periods.append(line)
         preamble = [line.text for line in sorted((line for line in page.lines if line.bbox and line.bbox["top"] < header_end),
                                                  key=lambda line: (line.bbox["top"], line.bbox["left"]))]
         for text in [" ".join(preamble), *preamble]:

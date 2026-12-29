@@ -18,7 +18,7 @@ from tests.test_itau_monthly_ocr_separators import _page
 from tests.test_oct20_followup_ocr import bradesco
 from tests.test_oct28_new_statement_failures import banrisul_month_source
 from tests.test_oct28_reviewed_reports import bradesco_unified_source
-from tests.test_recovery_first_layout_batch import banrisul_two_months
+from tests.test_recovery_first_layout_batch import banrisul_two_months, parse_banrisul
 from tests.test_recovery_sweep_ocr import extraction, infinitepay
 from tests.test_santander_ocr_controls import parse, santander_extraction
 
@@ -410,6 +410,22 @@ def test_banrisul_standalone_day_needs_a_continuation_in_the_same_period(change)
     else:
         with pytest.raises(InvalidFileContentError):
             parse_banrisul_month(source_doc)
+
+
+@pytest.mark.parametrize("representation", ["native", "ocr"])
+@pytest.mark.parametrize("label", ["PERIODO: MAIO/2026", "PERIODO : MAIO /2026", "PERIODO MAIO/2026"])
+@pytest.mark.parametrize("opening,day", [(True, "03"), (False, "01"), (False, "03")])
+def test_banrisul_period_after_balance_starts_month(representation, label, opening, day):
+    source_doc = banrisul_two_months(repeated_opening=opening)
+    for i, line in enumerate(source_doc.pages[0].lines):
+        if line.text.startswith("++ MOVIMENTOS"):
+            source_doc.pages[0].lines[i] = replace(line, text=label)
+        elif line.bbox["top"] == .55 and line.text == "01":
+            source_doc.pages[0].lines[i] = replace(line, text=day)
+    result = parse_banrisul(source_doc, representation)
+    assert len(result.document_parts) == 2
+    assert [(r.date, r.amount) for r in result.transactions] == [
+        ("2026-04-01", -20), ("2026-04-01", 50), ("2026-04-02", .01), ("2026-05-" + day, -10)]
 
 
 def test_banrisul_day_above_a_section_cannot_move_into_next_month():
