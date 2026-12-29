@@ -11,6 +11,7 @@ from app.application.parsers.pdf.document_period import (
     period_contains,
     unique_document_period,
 )
+from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _lines, _row, day, fail, money, optional_control_day
 from app.application.structured_statement_detection import (
@@ -163,6 +164,12 @@ def _sumup(pages, kind):
     # The header prints only a closing balance. The opening is derived, never
     # advertised as an independent printed financial validation.
     rows.reverse()
+    if validate_statement_completeness(pages):
+        # The missing entries may change every inferred position, including
+        # the opening. The dated header itself is an independent observation.
+        return VerifiedStatement(rows, kind, None, closing, partial=True, candidate_rows=len(rows),
+                                 balances_are_printed=True, closing_date=closing_date,
+                                 scheduled_entries_excluded=scheduled)
     opening = running = closing - sum((Decimal(str(row.transaction.amount)) for row in rows), Decimal(0))
     for index, row in enumerate(rows):
         running += Decimal(str(row.transaction.amount))
@@ -170,6 +177,17 @@ def _sumup(pages, kind):
     rows[0] = replace(rows[0], warnings=["manual_review_recommended"])
     return VerifiedStatement(rows, kind, opening, closing, candidate_rows=len(rows), opening_inferred_from="closing",
                              closing_date=closing_date, scheduled_entries_excluded=scheduled)
+
+
+def grouped_header_pages(pages):
+    """Only declarations before the ledger can identify its owner or opening."""
+    headers = [[] for _ in pages]
+    for fragments, label in _ledger_lines(pages, GROUP_HEADER, _ISSUE, _FUTURE, _POSTED):
+        if GROUP_HEADER.fullmatch(label) or _FUTURE.fullmatch(label) or _POSTED.fullmatch(label):
+            break
+        for page, _, raw in fragments:
+            headers[page - 1].append(raw)
+    return tuple("\n".join(lines) for lines in headers)
 
 
 def _santander(pages, kind):

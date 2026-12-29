@@ -25,6 +25,7 @@ from app.application.models import NormalizedTransaction
 from app.application.native_text_quality import assess_native_text_quality, prepare_visual_ocr_pdf
 from app.application.normalization.balance import (
     annotate_balance_consistency,
+    posting_bounds,
     resolve_ascending_running_balance_order,
     resolve_descending_running_balance,
     uses_descending_running_balance,
@@ -1715,6 +1716,8 @@ def _build_verified_statement_result(statement, pages):
               if statement.closing_date and statement.closing is not None else {})
     if statement.posting_currency:
         ledger["posting_currency"] = statement.posting_currency
+    if statement.balance_period_mismatch:
+        ledger["balance_period_mismatch"] = 1
     if statement.document_period:
         start, end = statement.document_period
         ledger.update(document_start=start, document_end=end)
@@ -2418,15 +2421,21 @@ def _build_pdf_parse_result(
         parsed_rows = [parsed_rows[index] for index in running_balance_order]
         canonical_transactions = [canonical_transactions[index] for index in running_balance_order]
     transactions = [item.transaction for item in parsed_rows]
-    column_order = None
+    column_order = comparison_order = None
     if parser_selection_reason == "printed_statement_columns" and transactions:
         dates = [row.date for row in transactions]
         if dates[0] != dates[-1] and dates == sorted(dates, reverse=dates[0] > dates[-1]):
-            column_order = dates[0] > dates[-1]
+            column_order = comparison_order = dates[0] > dates[-1]
+        elif len(dates) > 1 and not balance_checkpoints and dates[0] == dates[-1]:
+            # Reuse the exact, unique intraday chain for the comparison only.
+            # A checkpoint or an ambiguous chain retains the reader's rules.
+            chain = posting_bounds(canonical_transactions)
+            if chain is not None:
+                comparison_order = chain.descending
     balance_checked_count, balance_failed_count = annotate_balance_consistency(
         canonical_transactions,
         balance_checkpoints=balance_checkpoints,
-        descending=column_order,
+        descending=comparison_order,
     ) if validate_running_balances else (0, 0)
     canonical_quality_metrics = build_canonical_quality_metrics(canonical_transactions)
     parse_metrics = build_pdf_parse_metrics(

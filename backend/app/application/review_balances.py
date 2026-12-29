@@ -229,7 +229,7 @@ def review_statement_balances(content, original, preview, report, overrides):
     # individual running balances or grouped-statement calculations.
     period = part.get("period") or next((p.get("period") for p in content.get("document_parts") or []
                                          if p.get("opening_scope") in {"cash", "aggregate"}), None)
-    scoped = (not metrics.get("partial_statement") and dates == sorted(dates)
+    scoped = (not metrics.get("partial_statement") and not metrics.get("balance_period_mismatch") and dates == sorted(dates)
               and (not part or "calculated_closing_balance" in source["part"])
               and (not period or all(period["start_date"] <= day <= period["end_date"] for day in dates)))
     if not scoped or opening is None:

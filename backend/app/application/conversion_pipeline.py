@@ -70,6 +70,19 @@ class ProcessingResult:
     publication: Publication | None = None
 
 
+def _metadata_document(parsed: ParsedDocument) -> ParsedDocument:
+    from app.application.structured_statement_detection import SANTANDER_GROUPED
+
+    if parsed.layout_inference_name != SANTANDER_GROUPED or not parsed.source_page_texts:
+        return parsed
+    from app.application.parsers.pdf.structured_statement_variants import grouped_header_pages
+
+    # Keep source lines intact for S2. Posted and scheduled amounts belong
+    # exclusively to their rows, even when their memos quote a balance.
+    pages = grouped_header_pages(parsed.cash_page_texts or parsed.source_page_texts)
+    return replace(parsed, source_page_texts=pages, cash_page_texts=None, extracted_text="\n".join(pages))
+
+
 class ConversionPipeline:
     def __init__(
         self,
@@ -262,9 +275,10 @@ class ConversionPipeline:
         column_order = (parse_metrics or {}).get("column_dates_descending")
         balance_layout = layout_inference_name if column_order is None else None
         typed_grid = (parse_metrics or {}).get("parser_selection_reason") == "printed_statement_columns"
+        metadata = _metadata_document(parsed_document) if extension == "pdf" else parsed_document
         resolved = self.resolve_opening_balance(
             metadata_candidate_rows[::-1] if column_order else metadata_candidate_rows,
-            None if typed_grid and all(c.confirmed for c in candidates) else extracted_text,
+            None if typed_grid and all(c.confirmed for c in candidates) else metadata.extracted_text,
             balance_layout,
         )
         opening_balance, from_posting = resolved if isinstance(resolved, tuple) else (resolved, False)
@@ -325,7 +339,7 @@ class ConversionPipeline:
         if extension == "pdf" and not is_payables_report:
             from app.application.parsers.pdf.ofx_evidence import statement_headers
 
-            headers = statement_headers(parsed_document)
+            headers = statement_headers(metadata)
 
         reconcile_start = perf_counter()
         account_scopes = [row.statement_account for row in selected_canonical_transactions]
@@ -439,7 +453,7 @@ class ConversionPipeline:
         # institution. Keep issuer evidence, not a guess from the cash headings.
         issuer_layout = None if parsed_document.cash_page_texts else layout_inference_name
         bank_name = parsed_document.bank_name or self.resolve_bank_name(extension, issuer_layout, extracted_text)
-        bank_branch, account_number = self.extract_bank_account_metadata(extracted_text)
+        bank_branch, account_number = self.extract_bank_account_metadata(metadata.extracted_text)
         bank_branch = parsed_document.bank_branch or bank_branch
         account_number = parsed_document.account_number or account_number
         if (any(account_scopes) and extension != "ofx") or (parse_metrics or {}).get("statement_accounts_count", 0) > 1:

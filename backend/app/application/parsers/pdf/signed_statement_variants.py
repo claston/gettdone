@@ -204,7 +204,8 @@ def parse_bb_split(pages, kind):
         elif role:
             if pending or running is None or running != amount or not rows:
                 fail()
-            rows[-1] = replace(rows[-1], running_balance=float(amount), source_line_refs=(*rows[-1].source_line_refs, (page, line)))
+            if role == "SALDODODIA":
+                rows[-1] = replace(rows[-1], running_balance=float(amount), source_line_refs=(*rows[-1].source_line_refs, (page, line)))
             checks += 1
             if role in {"SALDO", "SALDOATUAL"}:
                 closing = amount
@@ -228,4 +229,5 @@ def parse_bb_split(pages, kind):
     if pending or not rows or closing is None:
         fail()
     return VerifiedStatement(rows, kind, opening, closing, printed_balance_checks=checks, non_cash_entries=blocked,
+                             balances_are_printed=True,
                              closing_date=closing_dates.pop() if len(closing_dates) == 1 else None)

@@ -357,11 +357,15 @@ class ReviewCommandService(LegacyAnalysisState):
         elif not projected and closing_balance is not None:
             self._set_legacy_closing(content, report_rows_raw, effective_overrides["closing_balance"])
 
-        if content.get("_legacy_balance_source") and effective_overrides["closing_balance"] is None:
-            effective_overrides["closing_balance"] = legacy_closing(content)
-        elif projected or (effective_overrides["closing_balance"] is None
-                         and not (content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable")):
-            effective_overrides["closing_balance"] = content.get("closing_balance")
+        configured = any(key in requested_overrides or content.get("convert_" + key)
+                         for key in ("bank_code", "bank_branch", "account_number"))
+        # Apply the same veto as a fresh download to a configured destination.
+        # Explicit manual choices are already present in effective_overrides.
+        if effective_overrides["closing_balance"] is None and not (configured and rejected_control(content, report_rows)):
+            if content.get("_legacy_balance_source"):
+                effective_overrides["closing_balance"] = legacy_closing(content)
+            elif projected or not (content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable"):
+                effective_overrides["closing_balance"] = content.get("closing_balance")
         self._apply_convert_overrides_to_content(content, requested_overrides)
         if recalculate or rows_changed:
             content["preview_transactions"] = [asdict(item) for item in preview_rows]
