@@ -7,7 +7,7 @@ from statistics import median
 from app.application.parsers.pdf.verified_statements import fail
 
 
-def row_slope(headers):
+def row_slope(headers, *, tops=False):
     """Measure scan skew from labels known to share a printed header baseline."""
     slopes = []
     for i, a in enumerate(headers):
@@ -15,6 +15,8 @@ def row_slope(headers):
             dx = b.bbox["left"] - a.bbox["left"]
             if abs(dx) > 0.05:
                 dy = (b.bbox["top"] + b.bbox["height"] / 2) - (a.bbox["top"] + a.bbox["height"] / 2)
+                if tops:
+                    dy = b.bbox["top"] - a.bbox["top"]
                 if abs(dy) < 0.03:
                     slopes.append(dy / dx)
     slope = median(slopes) if slopes else 0
@@ -39,16 +41,23 @@ def supported_slope(anchors, peers, slope):
         return slope
 
     def residual(tilt):
-        positions = sorted(baseline(line, tilt) for line in anchors)
-        distances = []
-        for line in peers:
-            y = baseline(line, tilt)
-            k = bisect_left(positions, y)
-            distance = min(abs(positions[i] - y) for i in (k - 1, k) if 0 <= i < len(positions))
-            distances.append(distance / line.bbox["height"])
-        return median(distances)
+        def ordinate(line, top):
+            center = baseline(line, tilt)
+            return center - line.bbox["height"] / 2 if top else center
 
-    return 0 if residual(0) < residual(slope) else slope
+        scores = []
+        for top in (False, True):
+            positions = sorted(ordinate(line, top) for line in anchors)
+            distances = []
+            for line in peers:
+                y = ordinate(line, top)
+                k = bisect_left(positions, y)
+                distance = min(abs(positions[i] - y) for i in (k - 1, k) if 0 <= i < len(positions))
+                distances.append(distance / line.bbox["height"])
+            scores.append(median(distances))
+        return min(scores)
+
+    return 0 if residual(0) <= residual(slope) else slope
 
 
 def bind_dates(anchors, dates, *, slope=0, headings=False, sparse=False):

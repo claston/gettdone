@@ -95,11 +95,11 @@ def parse_bradesco_unified(source):
             history_left = min((line.bbox["left"] for line in opening_labels), default=0.14) - 0.012
             balances = [line for line in body if line.bbox["left"] >= balance_left and re.search(r"\d[,.]\d", line.text)]
             cash = [line for line in body if credit_x <= line.bbox["left"] < balance_left and re.search(r"\d[,.]\d", line.text)]
-            slope = supported_slope(docs, [line for line in cash if not total or y(line) < y(total) - .01], slope)
             anchors = [*docs, *opening_labels, *([total] if total else [])]
             assigned = {line.id: nearest_row(line, anchors, slope=slope, max_distance=0.018) for line in cash}
             if any(anchor is None for anchor in assigned.values()):
                 fail("Há um valor de crédito ou débito sem documento associado.")
+            remaining_balances = {line.id for line in balances}
             if opening_labels:
                 if len(opening_labels) != 1 or ledger["opening"] is not None:
                     fail()
@@ -107,11 +107,20 @@ def parse_bradesco_unified(source):
                 values = [line for line in balances if abs(y(line) - y(label)) < 0.012]
                 if len(values) != 1:
                     fail("O saldo anterior da conta não pode ser separado.")
+                remaining_balances.remove(values[0].id)
                 ledger["opening"] = ledger["running"] = _value(values[0])
+            if total:
+                closing = [line for line in balances if abs(y(line) - y(total)) < 0.012]
+                if len(closing) != 1 or closing[0].id not in remaining_balances:
+                    fail("O saldo de encerramento da conta não pode ser separado.")
+                remaining_balances.remove(closing[0].id)
             if ledger["opening"] is None:
                 validations.append(_check(f"{product}_opening_missing", "não disponível", "saldo anterior impresso"))
             # A row can be indented independently of the opening and other
             # memos. A date between columns must never disappear into a gap.
+            # Reproject dates only. Cash and running controls retain their own
+            # row windows, independent of which day is being tested.
+            date_slope = supported_slope(docs, [line for line in cash if assigned[line.id] is not total], slope)
             date_x = labels["DATA"].bbox["left"]
             memos = [line for line in body if date_x < line.bbox["left"] < doc_x - .035
                      and re.search("[A-Z]", upper(line.text)) and line not in anchors]
@@ -129,7 +138,7 @@ def parse_bradesco_unified(source):
                     fail("Uma data está entre as colunas de data e histórico. Confira o extrato.")
                 if x < edge:
                     date_cells.append(line)
-            dated = bind_dates(anchors, date_cells, slope=slope)
+            dated = bind_dates(anchors, date_cells, slope=date_slope)
             for index, anchor in enumerate(docs):
                 printed = dated.get(anchor.id)
                 if printed:
@@ -173,8 +182,12 @@ def parse_bradesco_unified(source):
                     )
                 )
                 next_y = y(docs[index + 1]) - 0.005 if index + 1 < len(docs) else y(total) - 0.005 if total else high
-                controls = [line for line in balances if y(anchor) - 0.005 <= y(line) < next_y]
+                # There is no preceding posting for a slightly raised first
+                # balance. Do not drop it in the gap after the opening.
+                above = max(.005, anchor.bbox["height"]) if index == 0 else .005
+                controls = [line for line in balances if line.id in remaining_balances and y(anchor) - above <= y(line) < next_y]
                 for balance in controls:
+                    remaining_balances.remove(balance.id)
                     validations.append(
                         _check(
                             f"{product}_running_balance",
@@ -183,6 +196,8 @@ def parse_bradesco_unified(source):
                             refs=[{"page": page.page_number, "line": balance.line_index}],
                         )
                     )
+            if remaining_balances:
+                fail("Um saldo ficou sem lançamento associado. Confira a coluna de saldos no extrato.")
             if total:
                 cells = [line for line in cash if assigned[line.id] is total]
                 for role, left, right in (("credit", credit_x, debit_left), ("debit", debit_left, balance_left)):
@@ -190,17 +205,14 @@ def parse_bradesco_unified(source):
                     if len(values) != 1:
                         fail("O total de créditos ou débitos está ausente.")
                     validations.append(_check(f"{product}_{role}_total", ledger[role], abs(_value(values[0]))))
-                values = [line for line in balances if abs(y(line) - y(total)) < 0.012]
-                if len(values) != 1:
-                    fail("O saldo de encerramento da conta está ausente.")
-                validations.append(_check(f"{product}_closing_balance", ledger["running"], _value(values[0])))
+                validations.append(_check(f"{product}_closing_balance", ledger["running"], _value(closing[0])))
                 observations.append(
                     {
                         "observation_type": "product_balance",
                         "dates": {},
                         "amounts": {
                             **({"opening": str(ledger["opening"])} if ledger["opening"] is not None else {}),
-                            "closing": str(_value(values[0])),
+                            "closing": str(_value(closing[0])),
                         },
                         "attributes": {"product_account": product, "period_start": day(start), "period_end": day(end)},
                         "source_refs": [{"page": page.page_number, "line": total.line_index}],

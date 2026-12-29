@@ -118,8 +118,11 @@ def test_colliding_values_cannot_duplicate_a_posting_even_if_balance_agrees():
         parse_bradesco_monthly(doc)
 
 
-@pytest.mark.parametrize("perspective,merged", [(True, False), (True, True), (False, False)])
-def test_header_slope_or_tall_date_must_not_reassign_a_close_pair(perspective, merged):
+@pytest.mark.parametrize("perspective,merged,doc_x,short", [
+    (True, False, .55, None), (True, True, .55, None), (False, False, .55, None),
+    (True, False, .67, .0075), (True, False, .55, .005),
+])
+def test_header_slope_or_tall_date_must_not_reassign_a_close_pair(perspective, merged, doc_x, short):
     doc = source(grouped=True, extra=[(1, "04", .08, .40 if perspective else .4035), (1, "PIX CAFE", .18, .411),
                                      (1, "4000003", .55, .411), (1, "7,00", .79, .411)])
     if merged:
@@ -132,7 +135,11 @@ def test_header_slope_or_tall_date_must_not_reassign_a_close_pair(perspective, m
             box["left"] = .26
         if perspective:
             box["height"] = .01
-            if box["top"] == .14:
+            if short and box["left"] in (.18, .55) and box["top"] > .15:
+                box["height"] = short
+            if box["left"] == .55:
+                box["left"] = doc_x
+            if not short and box["top"] == .14:
                 box["top"] += box["left"] * .0101
         elif line.text == "04":
             box["height"] = .012
@@ -225,6 +232,30 @@ def test_aligned_unified_keeps_document_history_and_value_references():
     lines = {line.line_index: line.text for line in doc.pages[0].lines}
     event = parse_bradesco_unified(doc)["events"][0]
     assert [lines[ref["line"]] for ref in event["source_refs"]] == ["0001234", "PIX RECEBIDO", "50,00"]
+
+
+@pytest.mark.parametrize("tilt,top", [(-.01, .194), (-.008, .1949), (0, .194), (0, .20)])
+@pytest.mark.parametrize("amount,valid", [("150,00", True), ("151,00", False)])
+def test_date_alignment_never_hides_an_intermediate_balance(tilt, top, amount, valid):
+    doc = bradesco_unified_source()
+    page = doc.pages[0]
+    for line in page.lines:
+        if line.bbox["top"] == .1:
+            line.bbox["top"] += tilt * line.bbox["left"]
+    page.lines.append(replace(page.lines[0], id="control", line_index=501, text=amount,
+                              bbox={"left": .88, "top": top, "height": .010, "width": .065}))
+    result = parse_bradesco_unified(doc)
+    assert len(result["validations"]) == 5
+    assert result["validations"][0]["status"] == ("passed" if valid else "failed")
+    assert result["validations"][0]["source_refs"] == [{"page": 1, "line": 501}]
+    assert ("ofx" in result["export"]["available_formats"]) == valid
+
+
+def test_unified_balance_between_opening_and_postings_requires_review():
+    doc = bradesco_unified_source()
+    add_date(doc.pages[0], "151,00", .88, .17)
+    with pytest.raises(InvalidFileContentError):
+        parse_bradesco_unified(doc)
 
 
 def test_opening_does_not_supply_the_posting_date():
