@@ -9,6 +9,7 @@ from app.application.normalization.pdf_amount_tokens import (
     find_amount_tokens,
     has_amount_token_explicit_sign,
     parse_amount_token,
+    parse_pdf_amount,
 )
 from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.normalization.pdf_signed_amount_rules import compute_hint_signed_amount
@@ -299,7 +300,10 @@ def _extract_consolidated_description_and_reference(raw_prefix: str) -> tuple[st
 
 
 def _parse_consolidated_money(token: AmountToken) -> float:
-    value = abs(parse_amount_token(token))
+    # In this grid a standalone dash fills the empty document column in
+    # both credits and debits. Only the trailing minus belongs to the amount.
+    raw = re.sub(r"^-\s+", "", token.value)
+    value = abs(parse_pdf_amount(raw))
     return -value if _has_consolidated_negative_suffix(token) else value
 
 

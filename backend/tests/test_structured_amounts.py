@@ -27,7 +27,7 @@ def test_complete_monetary_cell(read, raw, expected):
 @pytest.mark.parametrize("read", [parse_amount, parse_pdf_amount])
 @pytest.mark.parametrize("raw", [
     "-1,0?", "1?2,34", "1,2O", "4_2", "1,23%", "–5,01", "1\u200b2,34", "1\n234,56",
-    "-1,23 C", "+1,23 D", "(1,23) C", "+1,23-", "1,23DC", "(1,23", "1,23)", "1(2)3",
+    "-1,23 C", "+1,23 D", "(1,23) C", "+1,23-", "- 20,00-", "1,23DC", "(1,23", "1,23)", "1(2)3",
     "1 23,45", "1.23,45", "7,8 1", "1,,23", "1.234.56,78", "1R$2,00", "1,2°", "1,23?",
 ])
 def test_reject_damaged_or_conflicting_cell(read, raw):
