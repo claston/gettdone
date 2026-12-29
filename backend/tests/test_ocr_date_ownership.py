@@ -158,6 +158,36 @@ def test_header_slope_or_tall_date_must_not_reassign_a_close_pair(perspective, m
         ("2026-09-04", "PIX CEDRO"), ("2026-09-04", "PIX CAFE")]
 
 
+@pytest.mark.parametrize("alignment", [0, .5, .96, 1, 1.04])
+@pytest.mark.parametrize("tilt", [-.01, 0, .01])
+@pytest.mark.parametrize("merged", [False, True])
+@pytest.mark.parametrize("printed_on", [.40, .411])
+def test_body_skew_with_mixed_font_sizes_and_dense_groups(alignment, tilt, merged, printed_on):
+    doc = source(grouped=True, extra=[(1, "04", .08, printed_on), (1, "PIX CAFE", .18, .411),
+                                     (1, "4000003", .55, .411), (1, "7,00", .79, .411)])
+    page = doc.pages[0]
+    cells = []
+    for line in page.lines:
+        if merged and line.text == "4000001":
+            continue
+        if merged and line.text == "PIX FREVO":
+            line = replace(line, text="PIX FREVO 4000001")
+        b = line.bbox
+        if b["top"] == .44:
+            line = replace(line, text={"03/09": "04/09", "1.046,95": "1.053,95"}.get(line.text, line.text))
+        b["height"] = .01
+        if b["top"] > .15:
+            b["top"] += tilt * b["left"]
+            if b["left"] in (.18, .55):
+                b["height"] = .0075
+                b["top"] += alignment * .0025
+        cells.append(line)
+    page.lines[:] = cells
+    result = parse_bradesco_monthly(doc)
+    assert [row.transaction.date[-2:] for row in result.rows] == ["02", "03", "04" if printed_on == .40 else "03", "04"]
+    assert result.printed_balance_checks == 2
+
+
 def test_date_on_continuation_page_beats_inheritance():
     doc = bradesco()
     assert parse_bradesco_columns(doc).rows[-1].transaction.date == "2026-05-04"
@@ -234,7 +264,7 @@ def test_aligned_unified_keeps_document_history_and_value_references():
     assert [lines[ref["line"]] for ref in event["source_refs"]] == ["0001234", "PIX RECEBIDO", "50,00"]
 
 
-@pytest.mark.parametrize("tilt,top", [(-.01, .194), (-.008, .1949), (0, .194), (0, .20)])
+@pytest.mark.parametrize("tilt,top", [(-.01, .194), (-.008, .1949), (0, .194), (0, .20), (.01, .194)])
 @pytest.mark.parametrize("amount,valid", [("150,00", True), ("151,00", False)])
 def test_date_alignment_never_hides_an_intermediate_balance(tilt, top, amount, valid):
     doc = bradesco_unified_source()

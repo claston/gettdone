@@ -26,10 +26,26 @@ def _body_slope(lines, headers):
     labels = [line for line in lines if upper(line.text) in ("SALDO EM", "SALDO ANTERIOR")
               or abs(line.bbox["left"] - reference_x) < .025 and re.fullmatch(r"\d{1,10}", line.text)]
     values = [line for line in lines if line.bbox["left"] >= value_x - .04 and VALUE.fullmatch(line.text)]
+    if len(labels) < len(values):
+        merged = [line for line in lines if headers["HISTORICO"].bbox["left"] - .02 <= line.bbox["left"] < reference_x - .025
+                  and re.fullmatch(r".+?\s+\d{1,10}", line.text)]
+        if len(labels) + len(merged) == len(values):
+            labels = sorted([*labels, *merged], key=baseline)
     if len(labels) == len(values) and len(values) >= 3:
-        # A shorter font in the document column is not a rotation of the scan.
-        slopes = [row_slope([label, value], tops=True) for label, value in zip(labels, values)]
-        return supported_slope(values, labels, median(slopes))
+        # Compare top, centre and bottom across both short and long spans.
+        # The wrong edge implies different tilts for controls and documents.
+        pairs = [(b.bbox["left"] - a.bbox["left"], b.bbox["top"] - a.bbox["top"],
+                  b.bbox["height"] - a.bbox["height"]) for a, b in zip(labels, values)
+                 if b.bbox["left"] - a.bbox["left"] > .05]
+        if len(pairs) >= 3:
+            candidates = []
+            for edge in (0, .5, 1):
+                tilt = median((dy + edge * dh) / dx for dx, dy, dh in pairs)
+                if abs(tilt) < .08:
+                    residual = sum(min(.01, abs(dy + edge * dh - dx * tilt)) for dx, dy, dh in pairs)
+                    candidates.append((round(residual, 9), abs(tilt), tilt))
+            if candidates:
+                return min(candidates)[2]
     return supported_slope(values, labels, row_slope(list(headers.values())))
 
 

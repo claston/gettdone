@@ -184,8 +184,9 @@ def parse_bradesco_unified(source):
                 next_y = y(docs[index + 1]) - 0.005 if index + 1 < len(docs) else y(total) - 0.005 if total else high
                 # There is no preceding posting for a slightly raised first
                 # balance. Do not drop it in the gap after the opening.
-                above = max(.005, anchor.bbox["height"]) if index == 0 else .005
-                controls = [line for line in balances if line.id in remaining_balances and y(anchor) - above <= y(line) < next_y]
+                controls = [line for line in balances if line.id in remaining_balances and y(line) < next_y
+                            and (y(line) >= y(anchor) - .005 or index == 0 and
+                                 min(abs(y(anchor) - y(line)), abs(anchor.bbox["top"] - line.bbox["top"])) <= anchor.bbox["height"])]
                 for balance in controls:
                     remaining_balances.remove(balance.id)
                     validations.append(
