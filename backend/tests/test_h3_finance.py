@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 26
+    assert len(CATALOG) == 27
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -153,6 +153,29 @@ def test_selection_and_replay_keep_the_contract():
         assert restore(encode(record)) == case
         with pytest.raises(ValueError, match="contract changed"):
             restore(encode(dict(record, expected={})))
+
+
+def test_occurrence_oracle_rejects_compensated_errors_and_unproved_ownership():
+    doc = build(Scenario("binding", "ocr"))
+    book = doc.expected
+    baseline = Observation(book, book, doc.account, "review_recommended", pages=(1, 1, 1),
+                           cells=doc.cells, checks=doc.checks)
+    assert judge(doc, baseline).ok
+    a, b, c = book
+    swapped = (a, replace(b, cents=c.cents), replace(c, cents=b.cents))
+    compensated = (a, replace(b, cents=b.cents + 1), replace(c, cents=c.cents - 1))
+    for mutation in (swapped, compensated, (a, replace(b, memo=c.memo), replace(c, memo=b.memo))):
+        # Same date, gross totals, daily reconciliation, closing and count.
+        assert sum(r.cents for r in mutation[1:]) == b.cents + c.cents
+        assert all(r.cents < 0 for r in mutation[1:])
+        for changed in (replace(baseline, entries=mutation), replace(baseline, parsed=mutation),
+                        replace(baseline, entries=mutation, parsed=mutation)):
+            assert "PF27" in judge(doc, changed).failed
+    for changed in (replace(baseline, pages=(1, 2, 1)), replace(baseline, cells=doc.cells[::-1]),
+                    replace(baseline, cells=doc.cells[:2] + doc.cells[1:2]), replace(baseline, checks=0),
+                    replace(baseline, validated=True), replace(baseline, mismatch=True)):
+        assert judge(doc, changed).failed == {"PF27"}
+    assert "PF27" in judge(build(Scenario("wrong_row", "ocr")), baseline).failed
 
 
 def test_wrong_pdf_pin_stops_preflight(monkeypatch):

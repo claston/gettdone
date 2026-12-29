@@ -133,6 +133,7 @@ from app.application.parsers.pdf.native_unicred_grid import UNICRED_NATIVE_COLUM
 from app.application.parsers.pdf.ocr_numeric_separator_recovery import parse_with_ocr_separator_recovery
 from app.application.parsers.pdf.ocr_statement_controls import parse_controlled_ocr
 from app.application.parsers.pdf.page_footers import page_footer_indexes
+from app.application.parsers.pdf.period_signed_tables import is_two_date_statement, parse_two_date_statement
 from app.application.parsers.pdf.statement_columns import (
     StatementColumns,
     ambiguous,
@@ -395,6 +396,11 @@ def _parse_pdf_transactions_strict(
         try:
             textract_result = _parse_scanned_pdf_with_textract_gateway(
                 visual_bytes if native_quality.requires_visual_extraction else raw_bytes)
+            if native_pages and is_two_date_statement("\n".join(native_pages)):
+                from app.application.parsers.pdf.native_table_source import read_native_table_source
+                from app.application.parsers.pdf.period_signed_tables import corroborate_layers
+
+                corroborate_layers(read_native_table_source(raw_bytes), textract_result)
             if native_quality.requires_visual_extraction:
                 textract_result = _original_visual_provenance(textract_result,raw_bytes,visual_bytes)
             return _with_parse_observability(
@@ -1072,7 +1078,8 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
     cash_report = detect_financial_report("\n".join(_textract_page_texts(extraction))) in {
         ("investment_statement", "btg_investment_cash_ledger"), ("investment_statement", "btg_cdb_positions_and_details"),
         ("cash_flow_report", "management_ledger_status_category_columns")}
-    if daily_fragment or cash_report:
+    two_dates = is_two_date_statement("\n".join(_textract_page_texts(extraction)))
+    if daily_fragment or cash_report or two_dates:
         segmentation = replace(segmentation, page_texts=_textract_page_texts(extraction), parts=[])
     statement_extraction = extraction
     if segmentation.parts:
@@ -1083,7 +1090,8 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
             page for page in extraction.pages if segmentation.page_texts[page.page_number - 1]
         ])
     is_monthly = infer_pdf_layout("\n".join(segmentation.page_texts)).layout_name == _ITAU_MONTHLY_AUTOMATIC_INVESTMENTS_LAYOUT
-    if (textract_mode == "text" or daily_fragment or is_monthly or is_bradesco_monthly_ocr("\n".join(_textract_page_texts(extraction)))
+    if (textract_mode == "text" or two_dates or daily_fragment or is_monthly
+            or is_bradesco_monthly_ocr("\n".join(_textract_page_texts(extraction)))
             or identify_final_ocr("\n".join(_textract_page_texts(extraction)))
             or is_sicredi_combined("\n".join(_textract_page_texts(extraction)))
             or identify_sweep_statement("\n".join(_textract_page_texts(extraction)))
@@ -1273,7 +1281,8 @@ def _parse_scanned_pdf_with_textract_text_pages_strict(extraction) -> PdfParseRe
                        source_layout_lines=tuple(tuple(page.lines) for page in extraction.pages))
     cash_report = detect_financial_report("\n".join(_textract_page_texts(extraction))) in {
         ("investment_statement", "btg_investment_cash_ledger"), ("investment_statement", "btg_cdb_positions_and_details")}
-    if is_bradesco_monthly_ocr("\n".join(_textract_page_texts(extraction))) or is_daily_cd_fragment(extraction) or cash_report:
+    if (is_two_date_statement("\n".join(_textract_page_texts(extraction)))
+            or is_bradesco_monthly_ocr("\n".join(_textract_page_texts(extraction))) or is_daily_cd_fragment(extraction) or cash_report):
         # An unreadable continuation is evidence of an incomplete ledger. Keep
         # every physical page for the strict reader, before appendix filtering.
         result = _parse_textract_text_pages(extraction)
@@ -1333,6 +1342,14 @@ def _parse_textract_text_pages_attempt(extraction) -> PdfParseResult:
         raise
 
 
+def _two_date_result(extraction, pages):
+    from app.application.parsers.pdf.statement_review import apply_statement_review
+
+    result = _build_verified_statement_result(parse_two_date_statement(pages, extraction), pages)
+    return replace(_with_parse_observability(apply_statement_review(result), physical_row_order=1), source_extraction=extraction,
+                   source_layout_lines=tuple(tuple(page.lines) for page in extraction.pages))
+
+
 def _parse_textract_text_pages_impl(extraction) -> PdfParseResult:
     from app.application.parsers.pdf.btg_pj_ocr import parse_btg_pj
     from app.application.sweep_statement_detection import PAGBANK, identify_sweep_statement
@@ -1342,6 +1359,8 @@ def _parse_textract_text_pages_impl(extraction) -> PdfParseResult:
     if not any(page_texts):
         raise InvalidFileContentError("Nao foi possivel extrair transacoes do OCR para revisao.")
     joined_text = "\n".join(page_texts)
+    if is_two_date_statement(joined_text):
+        return _two_date_result(extraction, page_texts)
     from app.application.parsers.pdf.period_report_source import EVIDENCES, parse_period_report_result
 
     report_identity = detect_financial_report(joined_text)

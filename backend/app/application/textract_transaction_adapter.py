@@ -10,6 +10,7 @@ from app.application.normalization.pdf_amount_tokens import find_amount_tokens, 
 from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.normalization.pdf_row_match_rules import is_date_only_row, match_tabular_date_prefix
 from app.application.normalization.text import normalize_upper_text
+from app.application.parsers.pdf.monetary_geometry import check_table_geometry, physical_rows
 from app.application.parsers.pdf.statement_columns import (
     TYPE_AFTER_AMOUNT,
     StatementColumns,
@@ -35,6 +36,12 @@ class TextractTransactionExtractionResult:
 
 
 def adapt_textract_extraction_to_transactions(extraction: RawDocumentExtraction) -> TextractTransactionExtractionResult:
+    from app.application.parsers.pdf.period_signed_tables import is_two_date_statement
+
+    if is_two_date_statement("\n".join(line.text for p in extraction.pages for line in p.lines)):
+        raise ambiguous(extraction.pages[0].page_number)
+    for page in extraction.pages:
+        check_table_geometry(page)
     canonical, confirmed = _from_header_tables(extraction)
     parser = "textract_table"
     if not canonical:
@@ -116,8 +123,9 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[Canonic
             mapping = _resolve_header_mapping(header)
             if mapping is None:
                 continue
+            recognized_page = page.page_number
             for row_index, row in enumerate(table.rows[1:], start=2):
-                if columns and len(row) != len(header):
+                if len(row) != len(header):
                     raise ambiguous(page.page_number)
                 date_raw = row[mapping["date"] - 1].text.strip()
                 description = row[mapping["description"] - 1].text.strip()
@@ -127,10 +135,10 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[Canonic
                         raise ambiguous(page.page_number)
                     if sections.popleft()[2]:
                         continue
-                if columns and is_statement_control(description):
+                if is_statement_control(description):
                     continue
                 if not date_raw or not description:
-                    if columns and any(cell.text.strip() for cell in row):
+                    if any(cell.text.strip() for cell in row):
                         raise ambiguous(page.page_number)
                     continue
                 if columns and columns.typed:
@@ -152,11 +160,9 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[Canonic
                         # The cell boundary is known. Keep the OCR reader's
                         # numeric grammar, including its grouped separators.
                         check_cell_signs(row[mapping["amount"] - 1].text, page.page_number)
-                    amount = _resolve_amount_from_row(row, mapping)
+                    amount = _resolve_amount_from_row(row, mapping, page.page_number)
                 if amount is None:
-                    if columns:
-                        raise ambiguous(page.page_number)
-                    continue
+                    raise ambiguous(page.page_number)
                 if columns and (columns.typed or "credit" in columns.roles):
                     confirmed.add(len(rows))
                 rows.append(
@@ -183,17 +189,33 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[Canonic
     return rows, confirmed
 
 
+_DATE = re.compile(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b")
+_BARRIER = re.compile(r"\b(?:SA[L1I]DO|LIMITE|TOTAL|POSICAO|AGENDAMENTOS?|CONTA|AGENCIA|PERIODO|LANCAMENTOS FUTUROS)\b")
+
+
+def _single_amount(text, page):
+    """Unlabelled evidence cannot distinguish multiple financial columns."""
+    tokens = find_amount_tokens(text)
+    if len(tokens) != 1 or len(_DATE.findall(text)) != 1:
+        raise ambiguous(page)
+    token = tokens[0]
+    before = normalize_upper_text(text[:token.start])
+    if (text[token.end:].strip() or _BARRIER.search(before) or re.search(r"[$?+\-−]$|\d[.,]\d", before)
+            or not re.search(r"[A-Z]", _DATE.sub("", before))):
+        raise ambiguous(page)
+    return checked_value(token.value, page)
+
+
 def _from_table_rows(extraction: RawDocumentExtraction) -> list[CanonicalTransaction]:
     rows: list[CanonicalTransaction] = []
     for page in extraction.pages:
         for table in page.tables:
             for row_index, row in enumerate(table.rows, start=1):
                 text = " ".join(cell.text.strip() for cell in row if cell.text.strip())
-                dates = re.findall(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b", text)
-                amounts = find_amount_tokens(text)
-                if not dates or not amounts:
+                dates = _DATE.findall(text)
+                if not dates:
                     continue
-                amount = parse_pdf_amount(amounts[-1].value)
+                amount = _single_amount(text, page.page_number)
                 rows.append(
                     CanonicalTransaction(
                         date=parse_row_date(dates[0], fallback_year=None),
@@ -215,25 +237,32 @@ def _from_line_windows(extraction: RawDocumentExtraction) -> list[CanonicalTrans
     rows: list[CanonicalTransaction] = []
     for page in extraction.pages:
         lines = sorted(page.lines, key=lambda value: value.line_index)
+        if any(pending_section(normalize_upper_text(c.text)) or
+               re.match(r"AGENDAMENTOS?|TRANSACOES PENDENTES", normalize_upper_text(c.text)) for c in lines):
+            raise ambiguous(page.page_number)
+        bands = physical_rows(page, two_dates=False)
+        if bands:
+            lines = [c for band in bands for c in band]
+        physical = {band[0].id: band for band in bands or ()}
         index = 0
         while index < len(lines):
             current = lines[index]
-            dates = re.findall(r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b", current.text)
+            dates = _DATE.findall(current.text)
             if not dates:
+                if find_amount_tokens(current.text) and (bands or rows):
+                    raise ambiguous(page.page_number)
                 index += 1
                 continue
-            window = [current]
-            for next_line in lines[index + 1 : index + 5]:
-                window.append(next_line)
+            window = physical.get(current.id, [current])
+            for next_line in (() if bands else lines[index + 1 : index + 5]):
                 joined = " ".join(item.text for item in window)
                 if find_amount_tokens(joined):
                     break
+                if _DATE.search(next_line.text) or _BARRIER.search(normalize_upper_text(next_line.text)):
+                    raise ambiguous(page.page_number)
+                window.append(next_line)
             joined = " ".join(item.text for item in window).strip()
-            amounts = find_amount_tokens(joined)
-            if not amounts:
-                index += 1
-                continue
-            amount = parse_pdf_amount(amounts[-1].value)
+            amount = _single_amount(joined, page.page_number)
             confidence_values = [line.confidence for line in window if isinstance(line.confidence, float)]
             rows.append(
                 CanonicalTransaction(
@@ -255,6 +284,8 @@ def _from_line_windows(extraction: RawDocumentExtraction) -> list[CanonicalTrans
 
 def _resolve_header_mapping(header: list[str]) -> dict[str, int] | None:
     normalized = [_normalize_header(value) for value in header]
+    if sum("data" in value for value in normalized) > 1:
+        return None
     columns = _table_columns(header)
     if columns and columns.typed and len(header) == 4:
         if columns.type_after_amount:
@@ -295,15 +326,14 @@ def _resolve_header_mapping(header: list[str]) -> dict[str, int] | None:
     return mapping
 
 
-def _resolve_amount_from_row(row, mapping: dict[str, int]) -> float | None:
-    if "credit" in mapping:
-        credit = row[mapping["credit"] - 1].text.strip()
-        if credit:
-            return abs(parse_pdf_amount(credit))
-    if "debit" in mapping:
-        debit = row[mapping["debit"] - 1].text.strip()
-        if debit:
-            return -abs(parse_pdf_amount(debit))
+def _resolve_amount_from_row(row, mapping: dict[str, int], page: int) -> float | None:
+    if "credit" in mapping or "debit" in mapping:
+        present = [(role, _optional_cell(row, mapping, role)) for role in ("credit", "debit")]
+        values = [directional_value(raw, role, page) for role, raw in present if raw]
+        nonzero = [v for v in values if v]
+        if len(nonzero) > 1:
+            return None
+        return nonzero[0] if nonzero else 0 if values else None
     if "amount" in mapping:
         raw = row[mapping["amount"] - 1].text.strip()
         if raw:

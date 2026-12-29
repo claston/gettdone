@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from .ownership import CASES as OWNERSHIP
+
 
 @dataclass(frozen=True)
 class Route:
@@ -22,6 +24,9 @@ MECHANISMS = {
                        (*(f"columns-ocr-{i}" for i in range(4)), "missing_value-ocr-0", "additional-ocr-0"),
                        "backend/tests/test_ocr_positioned_ledger.py::test_downloads"),
     "apos-total": Route("Movimento sem controle após o fechamento", "PF12", ("after_total-ocr-0",)),
+    "pertencimento": Route("Posição ou quantia de outra linha usada como movimento", "PF27",
+                           (*(f"{kind}-ocr-0" for kind in OWNERSHIP), *(f"binding-ocr-{i}" for i in range(1, 8))),
+                           "backend/tests/test_monetary_ownership.py::test_downloads"),
     "paginacao": Route("Vínculo e fechamento após redistribuir um livro entre páginas", "PF24",
                        (*[f"pagination-pdf-{i}" for i in range(1, 10)], "offsetting-pdf-5"),
                        "backend/tests/test_grouped_pagination.py::test_downloads_through_review"),

@@ -23,6 +23,8 @@ from .oracle import Fact, Observation, Published, judge
 
 
 def render(fmt, rows):
+    if fmt == "ocr" and isinstance(rows[0], str):
+        return generate_native_text_pdf((("Synthetic OCR",),) * max(b["Page"] for b in rows[1]))
     if fmt == "ocr" and len(rows[0]) == 4:
         return generate_native_text_pdf((("Synthetic OCR",),) * max(r[0] for r in rows))
     if fmt == "csv":
@@ -48,6 +50,10 @@ def render(fmt, rows):
 
 
 def ocr_parser(cells):
+    if isinstance(cells[0], str):
+        from .ownership import gateway_parser
+
+        return gateway_parser(cells)
     if len(cells[0]) == 4:
         from app.application.pdf_parser import _parse_textract_text_pages
 
@@ -139,6 +145,7 @@ def observe(fmt, rows, *, publish=False):
                         for row in out.preview_transactions),
         bank=(out.bank_code, out.bank_branch, *owner.get("currencies", ())),
         requested=(query.get("start_date"), query.get("end_date")),
+        cells=tuple((row.source_page, row.source_line) for row in out.preview_transactions),
         excluded=tuple((row["date"], row["page"]) for part in out.document_parts or []
                        if part.get("included_in_statement") is False and (
                            part.get("reason") == "post_period_entries" and part.get("requires_review")
@@ -151,7 +158,7 @@ def observe(fmt, rows, *, publish=False):
 def check(case):
     doc = build(case)
     peer = None
-    if case.variant:
+    if case.variant and (case.kind != "binding" or "PF04" in doc.properties):
         control = build(replace(case, variant=0))
         if (control.expected != doc.expected or control.account != doc.account
                 or getattr(control, "bounds", None) != getattr(doc, "bounds", None)

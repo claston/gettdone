@@ -81,7 +81,7 @@ def parse_followup_native_tables(raw, page_texts):
     if identify_period_signed_table("\n".join(page_texts)) == C6:
         source = read_native_table_source(raw)
         pages = ["\n".join(line.text for line in page.lines) for page in source.pages]
-        return parse_period_signed_table(pages, C6), source
+        return parse_period_signed_table(pages, C6, source), source
     from app.application.parsers.pdf.daily_balance_groups import is_daily_balance_groups, parse_daily_balance_groups
 
     if is_daily_balance_groups("\n".join(page_texts)):

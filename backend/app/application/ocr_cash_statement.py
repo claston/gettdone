@@ -7,6 +7,7 @@ from app.application.models import NormalizedTransaction
 from app.application.ocr_financial_interpretation import CashTablePolicy, interpret_cash_table
 from app.application.ocr_structure import OcrColumn, OcrTableSchema, reconstruct_ocr_table
 from app.application.parsers.pdf.models import _ParsedTransaction
+from app.application.parsers.pdf.monetary_geometry import check_table_geometry
 from app.application.parsers.pdf.verified_statements import VerifiedStatement
 from app.application.pdf_layout_inference import infer_pdf_layout
 
@@ -43,6 +44,8 @@ def project_shared_cash_extraction(extraction, *, layout=None):
         )
     )
     policy = CashTablePolicy(("Saldo inicial do período", "Saldo inicial"), ("Saldo final do período", "Saldo final"))
+    for page in extraction.pages:
+        check_table_geometry(page)
     structure = reconstruct_ocr_table(extraction, schema)
     interpreted = interpret_cash_table(extraction, structure, policy)
     if not interpreted.movements:

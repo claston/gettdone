@@ -32,6 +32,7 @@ CATALOG = {
     "PF24": "Invariância financeira e documental à paginação",
     "PF25": "Separação de períodos na mesma seção complementar",
     "PF26": "Preservação das restrições financeiras entre rotas de leitura",
+    "PF27": "Pertencimento da célula monetária por ocorrência",
 }
 
 
@@ -123,6 +124,7 @@ class Observation:
     requested: tuple[str, ...] = ()
     positions: tuple[int | None, ...] = ()
     bank: tuple[str, ...] = ()
+    cells: tuple[tuple[int | None, int | None], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -215,6 +217,15 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                     and (not doc.mismatch or all(r.advice == "review_recommended" and not r.validated for r in (peer, out)))
                     and (peer.account, peer.opening, peer.closing) == (out.account, out.opening, out.closing)
                     and signature(peer.entries) == signature(peer.parsed) == signature(out.parsed) == actual)
+        elif code == "PF27":
+            if want is None:
+                good = out.blocked and not out.parsed
+            else:
+                good = (good and signature(out.parsed) == actual == signature(want)
+                        and out.cells == doc.cells and len(set(out.cells)) == len(want)
+                        and out.pages == tuple(p for p, _ in doc.cells)
+                        and out.checks == doc.checks and out.mismatch == doc.mismatch
+                        and not out.validated and out.advice == "review_recommended")
         elif code == "PF11":
             good = out.advice != "safe_to_export"
         elif code == "PF18" and isinstance(doc, ScopedDocument):

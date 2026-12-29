@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from .oracle import Bounds, Document, Fact, ScopedDocument
+from .ownership import CASES as OWNERSHIP
 from .statements import PROPERTIES, statement
 
 DAY = date(2026, 3, 7)
@@ -199,6 +200,10 @@ def build(s: Scenario) -> Document:
         raise ValueError("missing synthetic field")
     if any(type(n) is not int or not 0 < n <= 999999 for n in (s.cents, *s.more)):
         raise ValueError("invalid synthetic movement")
+    if s.fmt == "ocr" and s.kind in OWNERSHIP:
+        from .ownership import ledger
+
+        return ledger(s.kind, s.variant, s.cents)
     if s.fmt == "ocr" and ((s.kind == "columns" and s.variant in range(4))
                            or (s.kind in ("missing_value", "after_total", "additional") and not s.variant)):
         from .ocr_columns import columns
@@ -279,6 +284,8 @@ CASES = (
     *(Scenario("pagination", "pdf", variant=i) for i in range(10)),
     Scenario("offsetting", "pdf", variant=5),
     Scenario("stream", "ocr"),
+    *(Scenario(kind, "ocr") for kind in OWNERSHIP),
+    *(Scenario("binding", "ocr", variant=i) for i in range(1, 8)),
     *(Scenario("columns", "ocr", variant=i) for i in range(4)),
     Scenario("missing_value", "ocr"),
     Scenario("after_total", "ocr"),
