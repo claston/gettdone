@@ -362,7 +362,10 @@ def test_santander_preserves_neutral_day_and_its_details():
     assert [r.date for r in parse(doc).transactions] == ["2026-07-01"] * 3 + ["2026-07-03"] * 2 + ["2026-07-08"] * 2
 
 
-@pytest.mark.parametrize("change", ["same", "repeated", "conflict", "next_month", "missing_page", "orphan"])
+@pytest.mark.parametrize("change", [
+    "same", "repeated", "conflict", "next_month", "missing_page", "orphan",
+    "account", "branch", "same_account", "spaced", "loose", "unclear", "single",
+])
 def test_banrisul_standalone_day_needs_a_continuation_in_the_same_period(change):
     doc = banrisul_two_months()
     page = doc.pages[0]
@@ -376,8 +379,16 @@ def test_banrisul_standalone_day_needs_a_continuation_in_the_same_period(change)
         add_date(second, "02" if change == "conflict" else "01", .06, .10)
     if change in ("next_month", "repeated"):
         add_date(second, "MOVIMENTOS JUN/2026" if change == "next_month" else "MOVIMENTOS MAI/2026", .11, .05)
+    if change in ("account", "branch", "same_account"):
+        add_date(first, "AGENCIA 0001 CONTA 111111-1", .11, .035)
+        header = {"account": "AGENCIA 0001 CONTA 222222-2", "branch": "AGENCIA 0002 CONTA 111111-1"}
+        add_date(second, header.get(change, "AGENCIA 0001 CONTA 111111-1"), .11, .03)
+    if change in ("spaced", "loose"):
+        add_date(second, "PERIODO : JUNHO/2026" if change == "spaced" else "PERIODO JUNHO/2026", .11, .05)
+    if change in ("unclear", "single"):
+        add_date(second, "O2" if change == "unclear" else "2", .06, .10)
     source_doc = replace(doc, pages=[first] if change == "orphan" else [first, second])
-    if change in ("same", "repeated"):
+    if change in ("same", "repeated", "same_account"):
         block = parse_banrisul_month(source_doc)
         assert block.blocks[-1][0].rows[-1].transaction.date == "2026-05-01"
     else:

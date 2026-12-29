@@ -11,6 +11,7 @@ from app.application.parsers.pdf.native_table_source import split_native_columns
 from app.application.parsers.pdf.row_geometry import bind_dates, nearest_row
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money
+from app.application.pdf_document_segmentation import _statement_identity
 
 _SIGNED = re.compile(rf"([+-]?)({NUMBER})([+-]?)")
 _LOT = re.compile(r"^(\d{6,8})\s+(\d{3}#?)\s+(\d{2}/\d{2}/(?:\d{4}|\d{2}))\s+(.+)$")
@@ -129,7 +130,7 @@ def parse_banrisul_month(source):
         return None
 
     def period(line):
-        match = re.search(r"(?:PERIODO:\s*|MOVIMENTOS\s+)([A-Z]+)/\s*(\d{4})", upper(line.text))
+        match = re.search(r"(?:PERIODO\s*:?\s*|MOVIMENTOS\s+)([A-Z]+)\s*/\s*(\d{4})", upper(line.text))
         if not match:
             if re.match(r"^[+\s]*MOVIMENTOS\s+(?!DA\b|FUTUROS\b)", upper(line.text)):
                 fail("O mês e o ano dos dias abreviados não podem ser confirmados.")
@@ -173,6 +174,7 @@ def parse_banrisul_month(source):
 
     future = False
     pending_day = None
+    branches, accounts = set(), set()
     for page in source.pages:
         if page.page_number < seed_page.page_number:
             continue
@@ -195,6 +197,17 @@ def parse_banrisul_month(source):
                     or re.fullmatch(rf"SALDO ANT EM\s+{DATE}", upper(line.text))]
         anchors = sorted([*docs, *controls], key=lambda line: line.bbox["top"])
         periods = [line for line in page.lines if line.bbox and line.bbox["top"] < stop and period(line)]
+        header_end = anchors[0].bbox["top"] if anchors else stop
+        preamble = [line.text for line in sorted((line for line in page.lines if line.bbox and line.bbox["top"] < header_end),
+                                                 key=lambda line: (line.bbox["top"], line.bbox["left"]))]
+        for text in [" ".join(preamble), *preamble]:
+            if identity := _statement_identity(text):
+                branch, account, _ = identity.split("|")
+                accounts.add(account)
+                if branch:
+                    branches.add(branch)
+        if len(branches) > 1 or len(accounts) > 1:
+            fail("Há contas diferentes no extrato. Confira a agência e a conta de cada página.")
         cash = [line for line in body if line.bbox["left"] > doc_x + 0.08 and _is_money(line)]
         # Anything financial-looking in the value column must be accounted for,
         # including malformed digits/signs which cannot be silently omitted.
@@ -204,8 +217,13 @@ def parse_banrisul_month(source):
         if invalid:
             fail("Há um valor mensal com dígitos ou sinal ilegíveis.")
         assigned = {line.id: nearest_row(line, anchors) for line in cash}
+        day_column = [line for line in body if line.bbox["left"] < history_x - .015 and line not in periods]
+        if any(not re.fullmatch(r"\d{1,2}", line.text)
+               and any(abs(line.bbox["top"] - doc.bbox["top"]) <= 1.25 * doc.bbox["height"] for doc in docs)
+               for line in day_column):
+            fail("Um dia está ilegível. Confira a data ao lado do lançamento.")
         days = sorted(
-            [line for line in body if line.bbox["left"] < history_x - 0.015 and re.fullmatch(r"\d{2}", line.text)],
+            [replace(line, text=line.text.zfill(2)) for line in day_column if re.fullmatch(r"\d{1,2}", line.text)],
             key=lambda line: line.bbox["top"],
         )
         used = set()
