@@ -21,3 +21,4 @@ class IdentityContext:
     batch_max_files: int = 1
     quota_anchor_at: str | None = None
     team_subscription_id: str | None = None
+    prepaid_subscription_id: str | None = None

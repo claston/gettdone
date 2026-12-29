@@ -58,6 +58,7 @@ from app.application.errors import (
 from app.application.layout_profiles.registry import layout_family_and_statement_type
 from app.application.parsers.service import ParsedDocument
 from app.application.pdf_representation_classifier import classify_pdf_representation
+from app.application.prepaid import CODE as PREPAID_INDIVIDUAL
 from app.application.report_service import ReportService
 from app.application.repositories import AnalysisRepository
 from app.application.statement_period_history import (
@@ -415,7 +416,14 @@ class DocumentConversionPipeline:
             setattr(exc, "_max_upload_size_bytes", preflight_policy.max_upload_size_bytes)
             raise
         billing_options = {'file_type': request.document.file_type, 'product': 'pro'} if request.job.product == 'pro' else {}
-        self.quota_validator_service.ensure_conversion_quota_available(identity=identity, **billing_options)
+        if getattr(identity, "plan_code", None) == PREPAID_INDIVIDUAL:
+            pages = request.preflight_result.estimated_pages_count
+            if (request.job.product != "free" or request.job.batch_id or request.job.ocr_mode != "standard"
+                    or request.document.file_type != "pdf" or not pages or pages < 1):
+                raise InvalidFileContentError("Confira se o arquivo é um PDF individual com páginas legíveis.")
+            self.access_control_service.ensure_quota_available(identity, required_units=pages)
+        else:
+            self.quota_validator_service.ensure_conversion_quota_available(identity=identity, **billing_options)
         if request.document.file_type == "pdf":
             try:
                 runtime.pdf_representation_classification = self.pdf_representation_classifier(
@@ -562,11 +570,17 @@ class DocumentConversionPipeline:
         else:
             persisted_result = None
             analysis = conversion_response
-        self.report_service.set_convert_owner(
-            analysis_id=analysis.analysis_id,
-            identity_type=identity.identity_type,
-            identity_id=identity.identity_id,
-        )
+        prepaid = getattr(identity, "plan_code", None) == PREPAID_INDIVIDUAL
+        if prepaid and self.quota_validator_service.resolve_consumed_units(
+            identity=identity, analysis=analysis
+        ) != request.preflight_result.estimated_pages_count:
+            raise QuotaExceededError
+        if not prepaid:
+            self.report_service.set_convert_owner(
+                analysis_id=analysis.analysis_id,
+                identity_type=identity.identity_type,
+                identity_id=identity.identity_id,
+            )
         pages_count = _resolve_processed_pages(analysis)
         warning_rows_count, balance_failed_count = _resolve_warning_metrics(analysis)
         parse_meta = _resolve_parse_observability_metrics(analysis)
@@ -622,6 +636,13 @@ class DocumentConversionPipeline:
             **({'product': 'pro'} if request.job.product == 'pro' else {}),
         )
         quota_remaining = quota_result.quota_remaining
+        if prepaid:
+            # A failed debit must not publish the stored result, even with a known processing ID.
+            self.report_service.set_convert_owner(
+                analysis_id=analysis.analysis_id,
+                identity_type=identity.identity_type,
+                identity_id=identity.identity_id,
+            )
         if identity.identity_type == "user":
             file_type = str(analysis.file_type or "").strip().lower()
             conversion_type = f"{file_type}-conversion" if file_type else "pdf-conversion"

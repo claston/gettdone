@@ -153,6 +153,8 @@ class ConversionBatchService:
         if snapshot is None:
             raise KeyError(f"Conversion batch not found: {batch_id}")
 
+        if any(getattr(record.job.identity, "prepaid_subscription_id", None) for record in snapshot.jobs):
+            raise ValueError("Use o conversor individual para processar este PDF.")
         failed_uploads = set(failed_upload_job_ids or ())
         owned_jobs = {record.job.job_id: record for record in snapshot.jobs}
         if not failed_uploads <= owned_jobs.keys():
@@ -211,6 +213,8 @@ class ConversionBatchService:
         record = next((record for record in snapshot.jobs if record.job.job_id == job_id), None) if snapshot else None
         if record is None:
             raise KeyError(f"Conversion job not found: {job_id}")
+        if getattr(record.job.identity, "prepaid_subscription_id", None):
+            raise ValueError("Use o conversor individual para processar este PDF.")
         if record.job.ocr_mode == "pro":
             raise ValueError("Para repetir a Conversão PRO, envie o PDF em uma nova conversão.")
         if record.failure is not None and record.failure.code == "upload_failed":

@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from app.application.black_friday import monthly_window
 from app.application.errors import QuotaExceededError
+from app.application.prepaid import has_commitment
 
 PLAN = "equipe"
 OFFER_PRICE_CENTS = 5990
@@ -208,6 +209,8 @@ def accept(access, user, seat, code=None, *, local_preview=False):
         actor, now = user.user_id, access.now_provider()
         # Serialize acceptances without conflicting with quota's actor FK KEY SHARE.
         conn.execute("SELECT id FROM users WHERE id=%s FOR NO KEY UPDATE", (actor,))
+        if has_commitment(conn, actor, now):
+            raise TeamError("Confira o pedido ou período individual em andamento antes de entrar na equipe.")
         invitation = conn.execute("SELECT subscription_id, user_id, email FROM converter_team_seats WHERE id=%s",
                                   (seat,)).fetchone()
         unavailable = "Este convite está indisponível. Peça um novo convite à pessoa titular."
