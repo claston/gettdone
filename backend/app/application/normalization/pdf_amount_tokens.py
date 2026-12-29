@@ -8,7 +8,7 @@ SIGN_TOKEN = r"[+\-\u2212]"
 CURRENCY_TOKEN = r"(?:(?:US|R)\$)"
 BR_GROUPED_NUMBER_TOKEN = r"\d{1,3}(?:\.\d{3})+,\d{2}"
 INTERNATIONAL_GROUPED_NUMBER_TOKEN = r"\d{1,3}(?:,\d{3})+\.\d{2}"
-SPACED_GROUPED_NUMBER_TOKEN = r"\d{1,3}(?:[ \u00a0]\d{3})+[,.]\d{2}"
+SPACED_GROUPED_NUMBER_TOKEN = r"\d{1,3}(?:[ \u00a0\u202f\u2009]\d{3})+[,.]\d{2}"
 UNGROUPED_DECIMAL_NUMBER_TOKEN = r"\d+[,.]\d{2}"
 NUMBER_TOKEN = (
     rf"(?:{BR_GROUPED_NUMBER_TOKEN}|{INTERNATIONAL_GROUPED_NUMBER_TOKEN}|"
@@ -21,7 +21,10 @@ AMOUNT_SUFFIX_TOKEN = (
     rf"(?:{SIGN_TOKEN}(?![ \u00a0]*{CURRENCY_TOKEN})|"
     rf"\s+{SIGN_TOKEN}(?!\s*(?:\d|{CURRENCY_TOKEN}))|\s*[CD](?!\w))?"
 )
-AMOUNT_VALUE_TOKEN = rf"\(?{AMOUNT_PREFIX_TOKEN}{NUMBER_TOKEN}{AMOUNT_SUFFIX_TOKEN}\)?"
+AMOUNT_VALUE_TOKEN = (
+    rf"(?:{CURRENCY_TOKEN}\s*\({NUMBER_TOKEN}{AMOUNT_SUFFIX_TOKEN}\)"
+    rf"|\(?{AMOUNT_PREFIX_TOKEN}{NUMBER_TOKEN}{AMOUNT_SUFFIX_TOKEN}\)?)"
+)
 # A monetary field cannot begin inside a reference such as UUID...B4 or
 # 080----85. Otherwise its numeric tail is swallowed as a spaced thousands group.
 AMOUNT_START_BOUNDARY = r"(?<![\w,./+\-\u2212])"
@@ -76,21 +79,11 @@ def has_amount_token_explicit_sign(token: AmountToken) -> bool:
 
 
 def parse_pdf_amount(raw: str) -> float:
-    cleaned = raw.replace("\u00a0", " ").strip()
-    suffix_match = re.search(r"\s*([CD])$", cleaned, flags=re.IGNORECASE)
-    suffix = suffix_match.group(1).upper() if suffix_match is not None else None
-    if suffix is not None:
-        cleaned = cleaned[: suffix_match.start()].rstrip()
-    amount = parse_amount(cleaned)
-    if suffix == "C":
-        return abs(amount)
-    if suffix == "D":
-        return -abs(amount)
-    return amount
+    return parse_amount(raw)
 
 
 def has_explicit_amount_sign(raw: str) -> bool:
-    value = raw.strip().upper()
+    value = re.sub(r"^(?:US|R)\$\s*", "", raw.strip().upper())
     if not value:
         return False
     if value.startswith("(") and value.endswith(")"):

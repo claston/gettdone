@@ -61,6 +61,13 @@ def test_replaced_grid_does_not_consume_memo(heading):
     assert rows[-1] == (-27.13, "PAGAMENTO CARTÃO 4321 CRÉDITO", None, 1, 11)
 
 
+@pytest.mark.parametrize("value", ["(10,87 D)", "R$ (10,87)"])
+def test_accounting_debit_after_repeated_header(value):
+    line = f"09/03/2025 ESTORNO AJUSTE 117 Débito {value} 67,13"
+    rows = read(generate_native_text_pdf([(*BUSINESS, HEADER, *BEFORE), (HEADER, line)]))
+    assert rows[-1][:4] == (-10.87, "ESTORNO AJUSTE", "117", 2)
+
+
 @pytest.mark.parametrize("repeat", [False, True])
 def test_adjacent_continuation_with_matching_fields(repeat):
     tail = ("09/03/2025 ESTORNO PAGAMENTO 555123 Crédito 27,13 105,13",)

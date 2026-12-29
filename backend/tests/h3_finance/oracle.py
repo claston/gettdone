@@ -33,6 +33,7 @@ CATALOG = {
     "PF25": "Separação de períodos na mesma seção complementar",
     "PF26": "Preservação das restrições financeiras entre rotas de leitura",
     "PF27": "Pertencimento da célula monetária por ocorrência",
+    "PF28": "Integridade do valor e concordância da direção na origem",
 }
 
 
@@ -217,6 +218,16 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                     and (not doc.mismatch or all(r.advice == "review_recommended" and not r.validated for r in (peer, out)))
                     and (peer.account, peer.opening, peer.closing) == (out.account, out.opening, out.closing)
                     and signature(peer.entries) == signature(peer.parsed) == signature(out.parsed) == actual)
+        elif code == "PF28":
+            if want is None:
+                good = out.blocked and not out.parsed
+            else:
+                stages = (out, peer) if "PF04" in doc.properties else (out,)
+                if None in stages:
+                    unknown.add(code)
+                    continue
+                good = all(not stage.blocked and signature(stage.parsed) == signature(stage.entries) == signature(want)
+                           for stage in stages)
         elif code == "PF27":
             if want is None:
                 good = out.blocked and not out.parsed

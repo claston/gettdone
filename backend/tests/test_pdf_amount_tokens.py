@@ -94,6 +94,13 @@ def test_parse_pdf_amount_supports_credit_debit_suffix() -> None:
     assert parse_pdf_amount("2.600,00 -") == -2600.0
 
 
+@pytest.mark.parametrize("raw,expected", [("−3\u202f141,25", -3141.25), ("R$ (10,87)", -10.87), ("1\u2009234,01 D", -1234.01)])
+def test_token_preserves_the_entire_group_and_sign(raw, expected):
+    token, = find_amount_tokens("PIX " + raw)
+    assert token.value == raw and is_amount_like(raw) and has_explicit_amount_sign(raw)
+    assert parse_amount_token(token) == expected
+
+
 def test_has_explicit_amount_sign_detects_supported_sign_forms() -> None:
     assert has_explicit_amount_sign("-10,00")
     assert has_explicit_amount_sign("(10,00)")

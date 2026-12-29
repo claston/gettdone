@@ -84,8 +84,15 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 25 | P `crossing`, `gross_difference`, `overlap`, uma tabela atravessa o fim da consulta | Conservar a seleção até o dia final inclusive e o inventário posterior separado. Distinguir revisão de controles de suspensão por sobreposição ambígua | CF-01/02/05/06/10/11 |
 | 26 | P `route_period`, `route_crossing`, `route_overlap`, título, página ou representação muda a rota elegível | Cada leitura deve manter a consulta, as ocorrências, a identidade, os limites publicáveis e a decisão de revisão ou suspensão | CF-01/02/03/05/06/10/11 |
 | 27 | G `binding`, duas datas e posições na mesma coluna dos lançamentos | Cada ocorrência mantém sua quantia assinada e a linha de origem, inclusive quando uma permuta preserva todas as somas | CF-01/02/03/05/06/11 |
+| 28 | T `money`, `damaged`, `opposed`, `opposed_suffix`, `missing_direction` | Preservar centavos e direção entre grafias equivalentes ou suspender antes da seleção se os indícios se contradizem ou faltam | CF-01/02/11 |
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
+
+### Integridade monetária e direção
+
+Em `backend`, rode `python -m tests.h3_finance quick --mechanism valor`. O [livro sintético](../backend/tests/h3_finance/monetary.py) fixa dois débitos iguais e um crédito antes de produzir CSV e XLSX. Varie parênteses, separação da moeda, sufixos, tipos abreviados e colunas documentais. Use `explore --pf PF28` com as dependências opcionais para variar os centavos, as datas e os históricos.
+
+A PF28 exige que o controle e a variante preservem tanto a seleção S2 quanto a prévia, por ocorrência. Na ambiguidade, exige suspensão sem seleção residual. PF04 compara a prévia com o controle, PF17 confronta a direção com o histórico e PF20 observa uma leitura por vez. Nenhuma isoladamente verifica os dois estágios do controle e a ausência de seleção parcial na recusa. Os [testes de mutação](../backend/tests/test_h3_finance.py) trocam sinais e deslocam centavos mantendo o líquido. Confira ainda a [conciliação e os arquivos baixados](../backend/tests/test_structured_amount_downloads.py). Os testes de PDF com coluna Tipo exercitam a sua própria estrutura física.
 
 ### Pertencimento monetário por ocorrência
 

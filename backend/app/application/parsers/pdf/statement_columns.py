@@ -92,8 +92,12 @@ def direction_for_type(kind: str, page: int) -> str:
     raise ambiguous(page)
 
 
+def _sign_text(raw: str) -> str:
+    return re.sub(r"^(?:US|R)\$\s*", "", raw.strip().upper().replace("−", "-"))
+
+
 def check_cell_signs(raw: str, page: int) -> None:
-    marks = raw.strip().upper().replace("\u2212", "-")
+    marks = _sign_text(raw)
     positive = "+" in marks or marks.endswith("C")
     negative = "-" in marks or marks.startswith("(") or marks.endswith("D")
     if positive and negative:
@@ -108,7 +112,7 @@ def checked_value(raw: str, page: int) -> float:
 
 
 def printed_sign(raw: str) -> bool:
-    return has_explicit_amount_sign(re.sub(r"^(?:US|R)\$\s*", "", raw.strip(), flags=re.I))
+    return has_explicit_amount_sign(raw)
 
 
 def posting_sign_agrees(description: str, raw: str) -> bool:
@@ -116,7 +120,7 @@ def posting_sign_agrees(description: str, raw: str) -> bool:
     label = normalize_upper_text(description)
     credit = re.match(r"^(?:ENTRADAS?|CREDITO|RECEBIMENTO|PIX RECEBIDO|TRANSFERENCIA RECEBIDA)\b", label)
     debit = re.match(r"^(?:SAIDAS?|DEBITO|PAGAMENTO|TARIFA|SAQUE|PIX ENVIADO|TRANSFERENCIA ENVIADA)\b", label)
-    marks = raw.strip().upper().replace("−", "-")
+    marks = _sign_text(raw)
     negative = "-" in marks or marks.startswith("(") or marks.endswith("D")
     if not single_sign(raw):
         return False
@@ -126,7 +130,7 @@ def posting_sign_agrees(description: str, raw: str) -> bool:
 
 
 def single_sign(raw: str) -> bool:
-    marks = raw.strip().upper().replace("−", "-")
+    marks = _sign_text(raw)
     return marks.startswith("(") == marks.endswith(")") and len(re.findall(r"[+(-]|[CD]$", marks)) <= 1
 
 

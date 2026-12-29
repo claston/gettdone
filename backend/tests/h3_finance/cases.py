@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import date
 
+from . import monetary
 from .oracle import Bounds, Document, Fact, ScopedDocument
 from .ownership import CASES as OWNERSHIP
 from .statements import PROPERTIES, statement
@@ -221,6 +222,8 @@ def build(s: Scenario) -> Document:
         from .pagination import daily_book
 
         return daily_book(s.cents, s.variant, mismatch=s.kind == "offsetting")
+    if s.fmt in ("csv", "xlsx") and s.kind in monetary.KINDS and s.variant in (range(6) if s.kind == "money" else (0,)):
+        return monetary.ledger(s)
     if s.fmt in ("csv", "xlsx") and s.kind in TABLE and s.variant in (0, 1, 2):
         return table(s)
     if s.fmt == "pdf" and s.kind in PROPERTIES and s.variant in (0, 1, 2):
@@ -256,6 +259,8 @@ def build(s: Scenario) -> Document:
 # Promote a diagnostic by moving it into the mandatory group, keeping the same contract.
 CASES = (
     Scenario("posted"),
+    *(Scenario(kind, fmt, variant=i) for fmt in ("csv", "xlsx") for kind in monetary.KINDS
+      for i in range(6 if kind == "money" else 1)),
     *(Scenario(kind, "pdf", variant=i) for kind in ("route_period", "route_crossing", "route_overlap")
       for i in range(5)),
     *(Scenario("crossing", "pdf", variant=i) for i in range(4)),

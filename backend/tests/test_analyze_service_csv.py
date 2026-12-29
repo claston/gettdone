@@ -79,7 +79,7 @@ def test_analyze_service_applies_single_normalizer_rules(tmp_path) -> None:
     raw = (
         b"date,description,amount,type\n"
         b"2026-04-01,  ifood   sao paulo  ,-58.90,debito\n"
-        b"2026-04-02,salario,-2500.00,credito\n"
+        b"2026-04-02,salario,+2500.00,credito\n"
     )
 
     result = _run_pipeline_preview(storage=storage, filename="sample.csv", raw_bytes=raw)
@@ -92,7 +92,7 @@ def test_analyze_service_applies_single_normalizer_rules(tmp_path) -> None:
     assert result.preview_transactions[1].amount == 2500.00
     assert result.preview_before_after[0].description_before == "ifood   sao paulo"
     assert result.preview_before_after[0].description_after == "IFOOD SAO PAULO"
-    assert result.preview_before_after[1].amount_before == -2500.00
+    assert result.preview_before_after[1].amount_before == 2500.00
     assert result.preview_before_after[1].amount_after == 2500.00
 
 

@@ -54,7 +54,8 @@ def public_client(tmp_path):
 
 
 @contextmanager
-def worker_case(tmp_path, raw, *, filename="synthetic.pdf", include_batch_id=False, expected_status="completed"):
+def worker_case(tmp_path, raw, *, filename="synthetic.pdf", content_type="application/pdf",
+                include_batch_id=False, expected_status="completed"):
     class OriginalStore:
         def load(self, reference):
             return ingest_uploaded_document(reference.filename, raw)
@@ -71,7 +72,7 @@ def worker_case(tmp_path, raw, *, filename="synthetic.pdf", include_batch_id=Fal
         with LoopbackClient(base_url=base_url, timeout=20, headers={"Authorization": f"Bearer {token}",
                 "Origin": "http://localhost:3000", "X-OFX-Pro-Client": "web"}) as client:
             created = client.post("/api/conversion-batches", headers={"Idempotency-Key": "synthetic-ocr"}, json={"files": [
-                {"filename": filename, "content_type": "application/pdf", "size_bytes": len(raw),
+                {"filename": filename, "content_type": content_type, "size_bytes": len(raw),
                  "sha256_hex": hashlib.sha256(raw).hexdigest()},
             ]})
             assert created.status_code == 201, created.text

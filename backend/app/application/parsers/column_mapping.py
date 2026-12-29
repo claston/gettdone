@@ -4,6 +4,8 @@ import unicodedata
 from app.application.errors import InvalidFileContentError
 
 REQUIRED_FIELDS = {"date", "description", "amount"}
+DIRECTION_FIELDS = ("type", "operation_type", "nature", "direction")
+
 
 FIELD_ALIASES = {
     "document_number": {"document_number", "document number", "documento", "document", "numero documento", "num doc", "n documento"},
@@ -56,15 +58,60 @@ FIELD_ALIASES = {
         "vlr_credito",
         "vlr_crédito",
     },
-    "type": {"type", "tipo", "operation_type", "natureza"},
+    "type": {"type", "tipo"},
+    "operation_type": {"operation type", "transaction type"},
+    "nature": {"natureza"},
+    "direction": {"direcao", "direction", "sinal"},
 }
+
+# These roles must match the entire title, including any qualifier.
+# Substrings like Crédito in Cartão de crédito do not identify an amount.
+_SUBJECT = r"(?:operacao|transacao|trans|movimento|movimentacao|mov|lancamento|lanc)"
+_QUALIFIER = rf" ?(?:(?:de|da|do) )?{_SUBJECT}(?: bancaria| conta)?"
+_PAIR = (r"(?:d ?c|c ?d|dr cr|cr dr|deb cred|cred deb|debito (?:ou )?credito|credito (?:ou )?debito|"
+         r"debit credit|credit debit|entrada saida|saida entrada|e s|s e)")
+_TITLE = rf"(?:tipo|natureza)(?:{_QUALIFIER})?|(?:(?:operation|transaction) ?)?type"
+_ROLE_HEADERS = {
+    "direction": rf"(?:(?:ind|indicador|movimento|{_TITLE}) )?{_PAIR}(?: {_PAIR}|{_QUALIFIER}| r)?",
+    "type": r"tipo|type",
+    "nature": rf"natureza(?:{_QUALIFIER})?",
+    "operation_type": rf"tipo{_QUALIFIER}|(?:operation|transaction) ?type",
+    "debit": r"(?:debits?|debitos?|saidas?|outflows?)(?: d)?",
+    "credit": r"(?:credits?|creditos?|entradas?|inflows?)(?: c)?",
+}
+
+
+def financial_role(header: str) -> str | None:
+    for role, pattern in _ROLE_HEADERS.items():
+        if role in ("debit", "credit"):
+            pattern = rf"(?:(?:valor|vlr|montante|total) ?(?:(?:de|do|da|dos|das) )?)?{pattern}(?: total)?(?: (?:em )?(?:r|brl))?"
+        if header in FIELD_ALIASES[role] or re.fullmatch(pattern, header):
+            return role
+    return None
+
+
+def bind_directions(field_map: dict[str, str], role: str, headers: list[str]) -> None:
+    """Keep independent columns for comparison. Identical names lose row identity in DictReader."""
+    if len(set(headers)) != len(headers):
+        raise InvalidFileContentError("Há colunas de direção com o mesmo título. Confira os cabeçalhos do arquivo.")
+    for i, header in enumerate(headers):
+        field_map[role if not i else f"{role}:{i}"] = header
+
+
+def bind_amount_qualifier(field_map: dict[str, str], headers: list[str]) -> None:
+    # A lone "Valor D/C" can be the amount itself. Only a separate amount
+    # column lets the adjacent field corroborate it as a direction.
+    if "amount" in field_map:
+        extra = [h for h in headers if h != field_map["amount"]
+                 and re.fullmatch(rf"(?:valor|vlr|amount) {_PAIR}", normalize_header(h))]
+        if extra:
+            bind_directions(field_map, "direction", [v for k, v in field_map.items() if k.startswith("direction")] + extra)
+
 
 _KEYWORD_HINTS = {
     "date": {"data", "date", "dt", "lancamento", "movimento", "posted", "pgto"},
     "description": {"descricao", "description", "historico", "memo", "hist", "narrativa"},
     "amount": {"valor", "amount", "vlr", "liquido", "bruto", "total", "value"},
-    "debit": {"debit", "debito", "débito", "saida", "outflow"},
-    "credit": {"credit", "credito", "crédito", "entrada", "inflow"},
 }
 
 
@@ -94,12 +141,16 @@ def resolve_sheet_field_map(fieldnames: list[str]) -> dict[str, str]:
     for canonical, matches in candidates.items():
         best_score = matches[0][0]
         top_matches = [header for score, header in matches if score == best_score]
+        if canonical in DIRECTION_FIELDS:
+            bind_directions(field_map, canonical, top_matches)
+            continue
         if len(top_matches) > 1:
             raise InvalidFileContentError(
                 f"Sheet has ambiguous column mapping for '{canonical}': {sorted(top_matches)}."
             )
         field_map[canonical] = matches[0][1]
 
+    bind_amount_qualifier(field_map, fieldnames)
     return field_map
 
 
@@ -109,9 +160,17 @@ def _score_header_for_field(raw_header: str, aliases: set[str], canonical: str) 
     if not header_norm:
         return 0
 
+    # Never infer financial direction by substring (e.g. Tipo de documento).
+    role = financial_role(header_norm)
+    if role or canonical in _ROLE_HEADERS:
+        return 100 if role == canonical else 0
+    if canonical == "document_number" and set(header_norm.split()) & {"tipo", "type", "natureza"}:
+        return 0
     if canonical == "amount":
-        header_tokens = set(header_norm.split(" "))
-        if header_tokens & {"debit", "debito", "débito", "credit", "credito", "crédito"}:
+        if set(header_norm.split()) & {
+            "documento", "document", "doc", "historico", "descricao", "description", "referencia", "ref", "memo", "tipo", "natureza",
+            "debit", "debito", "credit", "credito", "entrada", "saida", "inflow", "outflow", "saldo", "data", "codigo",
+        }:
             return 0
 
     best = 0

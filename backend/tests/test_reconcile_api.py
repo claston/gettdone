@@ -202,7 +202,7 @@ def test_reconcile_returns_422_for_ambiguous_sheet_mapping() -> None:
     assert "ambiguous column mapping" in response.json()["detail"]
 
 
-def test_reconcile_normalization_preview_aligns_sign_with_same_semantic_description() -> None:
+def test_reconcile_keeps_direction_despite_opposing_description() -> None:
     client = TestClient(app)
 
     response = client.post(
@@ -210,12 +210,12 @@ def test_reconcile_normalization_preview_aligns_sign_with_same_semantic_descript
         files={
             "bank_file": (
                 "bank.csv",
-                b"date,description,amount\n01/04/2026,pagamento fornecedor alfa,980.00",
+                b"date,description,amount,D/C\n01/04/2026,credito fornecedor alfa,980.00,D",
                 "text/csv",
             ),
             "sheet_file": (
                 "sheet.csv",
-                b"data,valor,descricao\n2026-04-01,-980.00,PAGAMENTO FORNECEDOR ALFA",
+                b"data,valor,descricao\n2026-04-01,-980.00,CREDITO FORNECEDOR ALFA",
                 "text/csv",
             ),
         },
