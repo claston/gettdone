@@ -197,10 +197,10 @@ def _lines(pages, extraction):
         bands = physical_rows(source) if source else None
         if bands is None:
             for line, raw in enumerate(text.splitlines(), 1):
-                yield page, line, upper(raw), None
+                yield page, line, raw, None
         else:
             for band in bands:
-                yield page, band[-1].line_index, upper(" ".join(c.text for c in band)), band
+                yield page, band[-1].line_index, " ".join(c.text for c in band), band
 
 
 def parse_two_date_statement(pages, extraction=None):
@@ -233,7 +233,10 @@ def parse_two_date_statement(pages, extraction=None):
                 financial_mismatch("O total mensal difere dos movimentos extraídos.")
             checks += 1
 
-    for page, line, text, band in _lines(pages, extraction):
+    visual_lines = []
+    for page, line, raw, band in _lines(pages, extraction):
+        visual_lines.append(raw)
+        text = upper(raw)
         if not text:
             continue
         if last_page != page and (pending or waiting_balance):
@@ -337,4 +340,4 @@ def parse_two_date_statement(pages, extraction=None):
     if not rows:
         fail()
     return VerifiedStatement(rows, C6, None, None, printed_balance_checks=checks, candidate_rows=len(rows),
-                             balance_bounds_unavailable=True, posting_currency="BRL")
+                             balance_bounds_unavailable=True, posting_currency="BRL", visual_text="\n".join(visual_lines))

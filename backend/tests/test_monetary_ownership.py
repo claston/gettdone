@@ -40,6 +40,17 @@ def test_value_column_rejects_partial_tokens(value):
         ocr(rows=[("Data", "Histórico", "Valor", "Saldo"), ("01/04/2035", "PIX A", value, "15,00")])
 
 
+@pytest.mark.parametrize("header, row", [
+    (("Data", "Tipo", "Descrição", "Valor"), ("01/04/2035", "DÉBITO", "PIX A", "-10,00-")),
+    (("Data", "Histórico", "Crédito", "Débito"), ("01/04/2035", "PIX A", "", "-10,00-")),
+])
+def test_type_cannot_repair_double_sign(header, row):
+    from tests.test_statement_ocr_roles import ocr
+
+    with pytest.raises(InvalidFileContentError):
+        ocr(rows=[header, row])
+
+
 @pytest.mark.parametrize("defect", ["control", "header", "empty", "position"])
 def test_cell_roles_require_consistent_columns(defect):
     from app.application.document_extraction_models import ExtractedCell, ExtractedTable

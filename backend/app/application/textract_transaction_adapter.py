@@ -143,6 +143,10 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[Canonic
                     if any(cell.text.strip() for cell in row):
                         raise ambiguous(page.page_number)
                     continue
+                for role in ("amount", "credit", "debit"):
+                    raw = _optional_cell(row, mapping, role)
+                    if raw and not single_sign(raw):
+                        raise ambiguous(page.page_number)
                 if columns and columns.typed:
                     kind = row[mapping["type"] - 1].text.strip()
                     direction = direction_for_type(kind, page.page_number)
@@ -337,8 +341,6 @@ def _resolve_amount_from_row(row, mapping: dict[str, int], page: int) -> float |
     if "amount" in mapping:
         raw = row[mapping["amount"] - 1].text.strip()
         if raw:
-            if not single_sign(raw):
-                raise ambiguous(page)
             return checked_value(normalize_ocr_numeric_separators(raw), page)
     return None
 
