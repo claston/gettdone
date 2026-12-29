@@ -8,6 +8,7 @@ from app.application.normalization.pdf_amount_tokens import (
     AmountToken,
     find_amount_tokens,
     has_amount_token_explicit_sign,
+    has_explicit_amount_sign,
     parse_amount_token,
     parse_pdf_amount,
 )
@@ -243,8 +244,9 @@ def _parse_consolidated_intelligent_rows(
             description_source = None
             continue
 
-        amount = _parse_consolidated_money(amount_token)
-        running_balance = _parse_consolidated_money(balance_token) if balance_token is not None else None
+        raw_amount = _consolidated_cell(amount_token)
+        amount = parse_pdf_amount(raw_amount)
+        running_balance = parse_amount_token(balance_token) if balance_token is not None else None
         source = description_source or line
         rows.append(
             build_parsed_transaction(
@@ -255,7 +257,7 @@ def _parse_consolidated_intelligent_rows(
                 source_line=source.line_number,
                 running_balance=running_balance,
                 external_reference_id=external_reference_id,
-                has_explicit_amount_sign=_has_consolidated_negative_suffix(amount_token),
+                has_explicit_amount_sign=has_explicit_amount_sign(raw_amount),
             )
         )
         description_parts = []
@@ -299,16 +301,10 @@ def _extract_consolidated_description_and_reference(raw_prefix: str) -> tuple[st
     return " ".join(prefix.split()), document_match.group("document")
 
 
-def _parse_consolidated_money(token: AmountToken) -> float:
+def _consolidated_cell(token: AmountToken) -> str:
     # In this grid a standalone dash fills the empty document column in
-    # both credits and debits. Only the trailing minus belongs to the amount.
-    raw = re.sub(r"^-\s+", "", token.value)
-    value = abs(parse_pdf_amount(raw))
-    return -value if _has_consolidated_negative_suffix(token) else value
-
-
-def _has_consolidated_negative_suffix(token: AmountToken) -> bool:
-    return token.value.strip().endswith("-")
+    # both credits and debits. Keep the signs on the monetary cell itself.
+    return re.sub(r"^-\s+", "", token.value)
 
 
 def _parse_movement_rows(

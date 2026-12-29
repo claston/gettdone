@@ -45,6 +45,15 @@ def test_incomplete_page_numbers_are_review_warnings_across_layouts(text, amount
     assert_review(pdf_parser.parse_pdf_transactions(raw), amounts)
 
 
+@pytest.mark.parametrize("debit", ["-20,00", "- 20,00 D", "- (20,00)", "- 20,00-"])
+def test_consolidated_document_placeholder_preserves_monetary_sign(debit, monkeypatch):
+    monkeypatch.setenv("TEXTRACT_ENABLED", "false")
+    monkeypatch.setenv("PDF_OCR_ENABLED", "false")
+    text = SANTANDER.replace("PIX ENVIADO - 20,00-", f"PIX ENVIADO {debit}")
+    raw = generate_native_text_pdf((text.splitlines(),))
+    assert_review(pdf_parser.parse_pdf_transactions(raw), [50, -20])
+
+
 def test_readable_financial_mismatch_converts_with_warning_without_changing_amounts(monkeypatch):
     monkeypatch.setenv("TEXTRACT_ENABLED", "false")
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
