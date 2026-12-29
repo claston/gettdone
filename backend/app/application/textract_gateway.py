@@ -5,6 +5,7 @@ import os
 import time
 from io import BytesIO
 
+from app.application import prepaid_delivery
 from app.application.errors import InvalidFileContentError
 
 DEFAULT_FEATURE_TYPES = ("TABLES", "LAYOUT")
@@ -37,14 +38,19 @@ class TextractGateway:
         self.timeout_seconds = _to_float_env(
             timeout_seconds, "TEXTRACT_JOB_TIMEOUT_SECONDS", default=600.0, min_value=5.0
         )
-        self.mode = _resolve_textract_mode(mode)
+        self.mode = TEXTRACT_TEXT_MODE if prepaid_delivery.active() else _resolve_textract_mode(mode)
         self.feature_types = feature_types or _resolve_feature_types()
 
     def analyze_pdf(self, *, raw_bytes: bytes) -> dict[str, object]:
+        expected = call_id = None
+        if prepaid_delivery.active():
+            if self.mode != TEXTRACT_TEXT_MODE:
+                raise InvalidFileContentError("A leitura avançada não está disponível para esta conversão.")
+            expected, call_id = prepaid_delivery.authorize_ocr(raw_bytes, remote=True)
         boto3 = _load_boto3()
         file_hash = hashlib.sha256(raw_bytes).hexdigest()
-        s3_key = _build_s3_key(prefix=self.prefix, file_hash=file_hash)
-        client_request_token = _build_client_request_token(
+        s3_key = _build_s3_key(prefix=self.prefix, file_hash=call_id or file_hash)
+        client_request_token = call_id or _build_client_request_token(
             file_hash=file_hash,
             mode=self.mode,
             feature_types=self.feature_types,
@@ -88,6 +94,8 @@ class TextractGateway:
                 job_id=job_id,
                 mode=self.mode,
             )
+            if expected is not None and expected != page_count:
+                raise InvalidFileContentError("Não foi possível confirmar todas as páginas do PDF.")
             timings_ms["textract_result_fetch_ms"] = _elapsed_ms(fetch_started)
             return {
                 "provider": "aws_textract",
@@ -147,6 +155,8 @@ def _wait_for_job(*, textract_client, job_id: str, poll_interval_seconds: float,
     while time.perf_counter() < deadline:
         response = _get_textract_job_status(textract_client=textract_client, job_id=job_id, mode=mode)
         status = str(response.get("JobStatus") or "").strip().upper()
+        if status == "PARTIAL_SUCCESS" and prepaid_delivery.active():
+            raise InvalidFileContentError("A leitura do PDF ficou incompleta.")
         if status in TERMINAL_JOB_STATUSES:
             if status == "FAILED":
                 message = str(response.get("StatusMessage") or "Textract job failed.").strip()
@@ -167,6 +177,8 @@ def _fetch_textract_result(*, textract_client, job_id: str, mode: str) -> tuple[
             params["NextToken"] = next_token
         response = _get_textract_result_page(textract_client=textract_client, mode=mode, params=params)
         status = str(response.get("JobStatus") or "").strip().upper()
+        if status == "PARTIAL_SUCCESS" and prepaid_delivery.active():
+            raise InvalidFileContentError("A leitura do PDF ficou incompleta.")
         if status == "FAILED":
             message = str(response.get("StatusMessage") or "Textract job failed.").strip()
             raise InvalidFileContentError(message)

@@ -32,6 +32,7 @@ from app.application import (
 )
 from app.application.conversion import document_preflight_service as document_preflight_service_module
 from app.application.conversion.contracts.payloads import ConvertResponse
+from app.application.prepaid_delivery import Unavailable
 from app.conversion_journey import stream_outcome
 
 TEXT_PDF_MAX_UPLOAD_SIZE_BYTES = document_preflight_service_module.TEXT_PDF_MAX_UPLOAD_SIZE_BYTES
@@ -60,6 +61,11 @@ def _build_failed_upload_streaming_response(exc: Exception) -> StreamingResponse
         if isinstance(error, InvalidUserTokenError):
             code = "access_invalid"
             message = "Não foi possível confirmar sua sessão. Confira seu acesso."
+        elif isinstance(error, Unavailable):
+            code, message = "individual_unavailable", error.message
+        elif isinstance(error, QuotaExceededError):
+            code = "prepaid_pages_unavailable"
+            message = "Confira a validade e o saldo da franquia individual com o atendimento."
         elif isinstance(error, FileTooLargeError):
             code = "file_too_large"
             max_bytes = int(getattr(error, "_max_upload_size_bytes", TEXT_PDF_MAX_UPLOAD_SIZE_BYTES))
@@ -318,6 +324,8 @@ class _ConversionUploadSseMachine:
             else:
                 code = "invalid_pdf_content"
                 message = CORRUPTED_PDF_USER_MESSAGE if _is_likely_corrupted_pdf_detail(str(error)) else str(error)
+        elif isinstance(error, Unavailable):
+            code, message = "individual_unavailable", error.message
         elif isinstance(error, QuotaExceededError):
             code = "quota_exceeded"
             message = "Você atingiu o limite do plano para conversões."

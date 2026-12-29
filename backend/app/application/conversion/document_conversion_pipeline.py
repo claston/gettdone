@@ -10,6 +10,7 @@ from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
+from app.application import prepaid_delivery as delivery
 from app.application.bank_catalog import resolve_bank_code_from_name
 from app.application.bank_identity import resolve_bank_name, resolve_conversion_model_label
 from app.application.conversion.canonical_layout_capture import (
@@ -223,6 +224,8 @@ class DocumentConversionPipeline:
     ) -> ConversionPipelineResult:
         from app.application.office_scope import document_scope
 
+        if getattr(job.identity, "plan_code", None) == PREPAID_INDIVIDUAL or delivery.active():
+            delivery.validate_execution(job, document)
         with document_scope(job.product == 'pro' and job.identity.identity_type == 'user'
                             and job.identity.batch_conversion_enabled):
             return self._run_job(job=job, document=document, hooks=hooks)
@@ -319,6 +322,9 @@ class DocumentConversionPipeline:
                 classification = getattr(legacy_pipeline_result, "document_type_classification", None)
                 if classification is not None and classification.document_type != "unknown":
                     runtime.document_type_classification = classification
+                if delivery.active():
+                    delivery.record_processing(self.access_control_service, request.job,
+                                               legacy_pipeline_result.analysis_data, runtime.attempt_processing_id)
                 persisted_result = persist_conversion_result(
                     storage=self.analysis_repository,
                     pipeline_result=legacy_pipeline_result,
@@ -421,7 +427,7 @@ class DocumentConversionPipeline:
             if (request.job.product != "free" or request.job.batch_id or request.job.ocr_mode != "standard"
                     or request.document.file_type != "pdf" or not pages or pages < 1):
                 raise InvalidFileContentError("Confira se o arquivo é um PDF individual com páginas legíveis.")
-            self.access_control_service.ensure_quota_available(identity, required_units=pages)
+            runtime.attempt_processing_id = "an_paid_" + uuid4().hex
         else:
             self.quota_validator_service.ensure_conversion_quota_available(identity=identity, **billing_options)
         if request.document.file_type == "pdf":
@@ -442,7 +448,10 @@ class DocumentConversionPipeline:
                     "pdf_representation_shadow_classification_failed error_class=%s",
                     type(classification_exc).__name__,
                 )
-        self._record_processing_started(request=request, runtime=runtime, identity=identity)
+        # The private ledger tracks work in flight. A history entry is visible
+        # only for a terminal outcome, never as a stale processing placeholder.
+        if not delivery.active():
+            self._record_processing_started(request=request, runtime=runtime, identity=identity)
         return PreparedDocumentConversion(
             job=request,
             identity=identity,
@@ -571,10 +580,8 @@ class DocumentConversionPipeline:
             persisted_result = None
             analysis = conversion_response
         prepaid = getattr(identity, "plan_code", None) == PREPAID_INDIVIDUAL
-        if prepaid and self.quota_validator_service.resolve_consumed_units(
-            identity=identity, analysis=analysis
-        ) != request.preflight_result.estimated_pages_count:
-            raise QuotaExceededError
+        if prepaid and self.legacy_conversion_runner is not None:
+            delivery.record_processing(self.access_control_service, request.job, analysis, runtime.attempt_processing_id)
         if not prepaid:
             self.report_service.set_convert_owner(
                 analysis_id=analysis.analysis_id,
@@ -643,10 +650,12 @@ class DocumentConversionPipeline:
                 identity_type=identity.identity_type,
                 identity_id=identity.identity_id,
             )
+            delivery.verify_result(self.report_service, identity, analysis.analysis_id)
         if identity.identity_type == "user":
             file_type = str(analysis.file_type or "").strip().lower()
             conversion_type = f"{file_type}-conversion" if file_type else "pdf-conversion"
-            self.access_control_service.record_user_conversion(
+            record = delivery.stage_history if prepaid else self.access_control_service.record_user_conversion
+            record(
                 user_id=identity.identity_id,
                 processing_id=runtime.attempt_processing_id or analysis.analysis_id,
                 **({"team_charge": (identity.team_subscription_id, request.job.job_id)}
@@ -985,6 +994,8 @@ class DocumentConversionPipeline:
         document: UploadedDocument,
         **quality_values: object,
     ) -> CanonicalLayoutCaptureResult:
+        if delivery.active():
+            return CanonicalLayoutCaptureResult("not_attempted", "individual")
         try:
             result = self.canonical_layout_capture_service.capture(
                 document=document,
@@ -1014,7 +1025,7 @@ class DocumentConversionPipeline:
         pdf_representation_classification=None,
         source_extraction=None,
     ) -> None:
-        if self.ai_recovery_dispatcher is None:
+        if delivery.active() or self.ai_recovery_dispatcher is None:
             return
         try:
             result = self.ai_recovery_dispatcher.dispatch(
@@ -1050,7 +1061,7 @@ class DocumentConversionPipeline:
         document_processing_decision: str | None = None,
         pdf_representation_classification=None,
     ) -> None:
-        if self.ai_recovery_dispatcher is None:
+        if delivery.active() or self.ai_recovery_dispatcher is None:
             return
         try:
             result = self.ai_recovery_dispatcher.dispatch_failure(

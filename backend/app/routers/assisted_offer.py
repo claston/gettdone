@@ -6,7 +6,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 
 from app.application import InvalidSessionTokenError
 from app.application import assisted_offer as sale
-from app.dependencies import get_access_control_service
+from app.application import prepaid_delivery as delivery
+from app.application.errors import QuotaExceededError
+from app.dependencies import get_access_control_service, get_report_service
 from app.routers.access_control_common import SESSION_ACCESS_COOKIE_NAME, require_admin_user, resolve_admin_token
 
 router = APIRouter(include_in_schema=False)
@@ -95,3 +97,24 @@ def transition(order_id: str, payload: Annotated[Confirmation | Activation | Clo
                session=Depends(context)):
     return _call(sale.transition, *session, order_id, payload.operation_id, payload.action,
                  **payload.model_dump(exclude={"operation_id", "action"}))
+
+
+class Reconciliation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["settle", "interrupt", "lost"]
+    verified: StrictBool
+    amount: int | None = Field(default=None, strict=True, ge=0, lt=2**63)
+
+
+@router.post("/admin/assisted-attempts/{job_id}")
+def reconcile(job_id: str, payload: Reconciliation, session=Depends(context), reports=Depends(get_report_service)):
+    try:
+        if not payload.verified:
+            raise QuotaExceededError
+        if payload.action == "lost":
+            if payload.amount is not None:
+                raise QuotaExceededError
+            return delivery.compensate_loss(*session, job_id, reports)
+        return delivery.reconcile(*session, job_id, payload.action, payload.amount)
+    except QuotaExceededError:
+        raise HTTPException(409, "Confira a tentativa e a confirmação antes de continuar.") from None

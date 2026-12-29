@@ -87,6 +87,7 @@ def search_clients(request: ClientSearch, owner: str = Depends(organization_owne
 def live_record(service, owner, document):
     record = service.repository.get(document["job_id"])
     if (not record or record.job.batch_id != document["batch_id"] or record.job.identity.identity_type != "user"
+            or getattr(record.job.identity, "prepaid_subscription_id", None)
             or record.job.identity.identity_id != owner or record.expires_at <= datetime.now(timezone.utc)
             or datetime.fromisoformat(document["expires_at"]) <= datetime.now(timezone.utc)
             or str(getattr(record.status, "value", record.status)) == "expired"):
@@ -98,7 +99,8 @@ def live_record(service, owner, document):
 def confirm(job_id: str, request: Confirmation, owner: str = Depends(organization_owner), service=Depends(receipt_service),
             access=Depends(get_access_control_service)):
     record = service.repository.get(job_id)
-    if (not record or record.job.identity.identity_type != "user" or record.job.identity.identity_id != owner):
+    if (not record or record.job.identity.identity_type != "user" or record.job.identity.identity_id != owner
+            or getattr(record.job.identity, "prepaid_subscription_id", None)):
         raise HTTPException(404, "Extrato não encontrado.")
     if record.expires_at <= datetime.now(timezone.utc):
         raise HTTPException(410, "O arquivo expirou.")

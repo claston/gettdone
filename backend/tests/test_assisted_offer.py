@@ -10,6 +10,7 @@ from test_canonical_movements_postgres import database as pg_database
 
 from app.application import assisted_offer as sale
 from app.application import converter_team as team
+from app.application import prepaid_delivery as delivery
 from app.application.errors import QuotaExceededError
 from app.application.prepaid import html_identity
 
@@ -23,10 +24,39 @@ def account(access, name):
     return user
 
 
+def fund(a):
+    # Arbitrary test units, no production values or automatic enrollment.
+    with a.db.connect() as conn:
+        conn.execute("""INSERT INTO assisted_budget(holder_limit,total_limit,attempt_cost,page_cost,ocr_cost,
+            loss_limit,projected_loss,stop_operations,stop_sales)
+            VALUES (100000,2000000,3,2,5,100,0,false,false)""")
+
+
+def prior_usage(a, who, count, key):
+    # Existing rows before the additive migration count against the same grant.
+    with a.db.connect() as conn:
+        conn.execute("INSERT INTO assisted_debits VALUES (%s,%s,%s,%s)",
+                     (who.prepaid_subscription_id, key, count, a.now_provider()))
+
+
+def complete(a, who, key):
+    from hashlib import sha256
+
+    digest = sha256(key.encode()).hexdigest()
+    ticket = delivery.prepare(a, who, key, digest)
+    delivery.allocate(a, who, ticket, 1, digest)
+    delivery.start(a, who, ticket.job_id, 1, digest)
+    delivery.processed(a, who, ticket.job_id, 1, "an_paid_" + key)
+    remaining = a.consume_quota(who, idempotency_key=ticket.job_id)
+    delivery.deliver(a, who, ticket.job_id, "an_paid_" + key)
+    return remaining
+
+
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     for repo, *_ in pg_database.__wrapped__(tmp_path):
         a = repo.test_access
+        fund(a)
         clock = [datetime(2027, 1, 7, 17, tzinfo=timezone.utc)]
         a.now_provider = lambda: clock[0]
         admin, holder = account(a, "operator"), account(a, "holder")
@@ -71,8 +101,10 @@ def test_prepaid_expiry_repurchase_and_free_are_independent(setup, monkeypatch):
     who = html_identity(a, free)
     assert who.plan_code == sale.CODE and who.quota_limit == 1200
     assert not who.batch_conversion_enabled and who.batch_max_files == 1
-    assert a.consume_quota(who, consumed_units=1199, idempotency_key="one") == 1
-    assert a.consume_quota(who, consumed_units=1199, idempotency_key="one") == 1
+    prior_usage(a, who, 1199, "one")
+    with pytest.raises(QuotaExceededError):
+        a.consume_quota(who, idempotency_key="unreserved")
+    assert a.get_remaining_quota(who) == 1
     assert a.get_remaining_quota(free) == 3
     monkeypatch.setenv("ASSISTED_OFFER_ENABLED", "false")
     for day in range(30):
@@ -181,14 +213,13 @@ def test_concurrent_payments_retry_rollback_and_debits(enabled, monkeypatch):
         a.get_remaining_quota(replace(who, identity_id=wrong.user_id))
     with pytest.raises(sale.Conflict):
         act(a, admin, order, "cancel", key="retry", reason="withdrawal")
-    a.consume_quota(who, consumed_units=1199, idempotency_key="prior")
+    prior_usage(a, who, 1199, "prior")
     with pytest.raises(QuotaExceededError):
         a.consume_quota(who, consumed_units=1, idempotency_key="prior")
     worker = PostgresConversionAccessService(database_url=DSN, database_schema=a.database_schema,
                                              now_provider=a.now_provider)
     try:
-        result = race(lambda: a.consume_quota(who, idempotency_key="a"),
-                      lambda: worker.consume_quota(who, idempotency_key="b"))
+        result = race(lambda: complete(a, who, "a"), lambda: complete(worker, who, "b"))
         assert result.count(0) == result.count(None) == 1
         clock[0] += timedelta(days=30)
         with pytest.raises(QuotaExceededError):
@@ -341,8 +372,11 @@ def test_private_http_and_authenticated_pdf(enabled, monkeypatch):
             assert download.status_code == 200 and download.content
         free = a.resolve_identity(None, holder.token)
         who = html_identity(a, free)
-        a.consume_quota(who, consumed_units=1199, idempotency_key="used")
-        denied = c.post("/convert", headers=session, files=pdf)
+        prior_usage(a, who, 1199, "used")
+        repeat = c.post("/convert", headers=session, files=pdf)
+        assert repeat.status_code == 200 and repeat.json()["processing_id"] == result.json()["processing_id"]
+        assert repeat.json()["quota_remaining"] == 0
+        denied = c.post("/convert", headers={**session, "Idempotency-Key": "new-work"}, files=pdf)
         assert denied.status_code == 429, denied.text
         assert denied.json()["detail"]["reset_at"] is None
         assert a.get_remaining_quota(free) == free.quota_limit
@@ -379,6 +413,7 @@ def test_additive_upgrade_populated_database_and_rollback(tmp_path, monkeypatch)
         assert a.consume_quota(identity, consumed_units=42) == 108
         assert html_identity(a, identity) == identity
         command.upgrade(config, "head")
+        fund(a)
         user, admin = account(a, "new"), account(a, "admin")
         a.set_user_admin_role(user_id=admin.user_id, is_admin=True)
         monkeypatch.setenv("ASSISTED_OFFER_ENABLED", "true")
@@ -388,7 +423,8 @@ def test_additive_upgrade_populated_database_and_rollback(tmp_path, monkeypatch)
         credit(a, admin.user_id, order)
         act(a, admin.user_id, order, "activate")
         who = html_identity(a, a.resolve_identity(None, user.token))
-        assert a.consume_quota(who, consumed_units=3, idempotency_key="test") == 1197
+        prior_usage(a, who, 2, "test")
+        assert complete(a, who, "migration") == 1197
         command.downgrade(config, "20261213_02")
         assert a.consume_quota(identity, consumed_units=1) == 107
         with a.db.connect() as conn:
@@ -450,7 +486,7 @@ def test_proxy_runtime_job_compatibility_and_rejection_before_publication(enable
         del job["prepaid_subscription_id"]
         assert fs._deserialize_record(payload).job.identity.prepaid_subscription_id is None
         monkeypatch.setitem(app.dependency_overrides, get_conversion_job_repository, lambda: pg)
-        result = c.post("/convert", files=files)
+        result = c.post("/convert", files=files, headers={"Idempotency-Key": "new-postgres-job"})
         assert result.status_code == 200 and result.json()["quota_remaining"] == 1198
         with a.db.connect() as conn:
             row = conn.execute("SELECT * FROM conversion_jobs WHERE prepaid_subscription_id IS NOT NULL").fetchone()
@@ -474,7 +510,7 @@ def test_proxy_runtime_job_compatibility_and_rejection_before_publication(enable
 
         monkeypatch.setattr(a, "record_user_conversion", capture)
         monkeypatch.setattr(a, "consume_quota", before_debit)
-        failed = c.post("/convert", files=files)
+        failed = c.post("/convert", files=files, headers={"Idempotency-Key": "revoked-job"})
         assert failed.status_code == 429 and failed.json()["detail"]["quota_remaining"] is None
         assert failed_ids
         for path in ("/convert-report/", "/report/"):

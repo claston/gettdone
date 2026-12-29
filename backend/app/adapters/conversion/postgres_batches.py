@@ -208,7 +208,10 @@ class PostgresConversionBatchRepository:
                 )
                 if cursor.fetchone() is None:
                     return None
-            return self._snapshot(conn, batch_id)
+            snapshot = self._snapshot(conn, batch_id)
+            if any(getattr(record.job.identity, "prepaid_subscription_id", None) for record in snapshot.jobs):
+                return None
+            return snapshot
 
     def list_files_for_owner(self, *, identity_type: str, identity_id: str, limit: int,
                              before: tuple[datetime, str] | None = None,
@@ -232,6 +235,7 @@ class PostgresConversionBatchRepository:
                         j.document->>'filename' AS filename
                     FROM {self._jobs_table} j JOIN {self._batches_table} b ON b.batch_id = j.batch_id
                     WHERE b.identity_type = %s AND b.identity_id = %s{availability}{boundary}
+                        AND (j.identity->>'plan_code') IS DISTINCT FROM 'individual_prepaid'
                     ORDER BY j.created_at DESC, j.job_id DESC LIMIT %s
                 """, tuple(params))
                 rows = cursor.fetchall()
@@ -271,6 +275,9 @@ class PostgresConversionBatchRepository:
                     WITH owned_batches AS (
                         SELECT batch_id, status, files_count, created_at, expires_at FROM {self._batches_table} owner_batch
                         WHERE identity_type = %s AND identity_id = %s{availability}{boundary}
+                        AND NOT EXISTS (SELECT 1 FROM {self._jobs_table} private_job
+                            WHERE private_job.batch_id=owner_batch.batch_id
+                            AND private_job.identity->>'plan_code'='individual_prepaid')
                         ORDER BY created_at DESC, batch_id DESC LIMIT %s
                     )
                     SELECT b.batch_id, b.status, b.files_count, b.created_at, b.expires_at,

@@ -8,7 +8,8 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from app.application.prepaid import CODE, VERSION, has_commitment, installed, remaining
+from app.application import prepaid_delivery as delivery
+from app.application.prepaid import CODE, VERSION, counters, has_commitment, installed, remaining
 
 MAX_HOLDERS = 10
 PRICE = 1990
@@ -32,7 +33,7 @@ def _require(condition, message="Confira o pedido e a situação do pagamento an
 
 def _lock(conn):
     # A single small cohort. Serialize capacity, identity of credits and command retries.
-    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('individual-prepaid',0))")
+    delivery.lock(conn)
     _require(installed(conn), "Oferta indisponível.")
 
 
@@ -137,6 +138,10 @@ def reserve(access, user_id, key, version):
             VALUES (%s,%s,%s,%s,'BRL',%s,%s,%s,%s,%s,%s,'reserved') RETURNING *""",
             (uuid4().hex, user_id, version, PRICE, PAGES, HOURS, _digest(receiver),
              _digest(user["email"].lower()), now, now + RESERVATION)).fetchone()
+        try:
+            delivery.provision(conn, order["id"], now)
+        except delivery.Unavailable:
+            raise Conflict("Novos pedidos estão temporariamente indisponíveis.") from None
         return _event(conn, user_id, key, "reserve", signature, order, now)
 
 
@@ -165,6 +170,9 @@ def _confirm(conn, order, now, *, reference, bank_id, amount_cents, currency, re
 def _activate(conn, order, user, now):
     if order["state"] == "active":
         return "active"
+    _require(delivery.installed(conn) and conn.execute(
+        "SELECT 1 FROM assisted_provisions WHERE order_id=%s", (order["id"],)).fetchone(),
+        "Confirme a disponibilidade do serviço antes de ativar o pedido.")
     _require(order["state"] == "paid" and not order["cancelled_at"]
              and order["email_digest"] == _digest(user["email"].lower()))
     _eligible(conn, user, now)
@@ -249,7 +257,7 @@ def transition(access, actor, order_id, key, action, **data):
 def status(access, user_id, order_id, *, admin=False):
     _require(access._use_postgres)
     with access.db.connect() as conn:
-        _require(installed(conn))
+        _lock(conn)
         if admin:
             _require(conn.execute("SELECT 1 FROM users WHERE id=%s AND is_active AND is_admin",
                                   (user_id,)).fetchone(), "Acesso administrativo necessário.")
@@ -267,6 +275,9 @@ def status(access, user_id, order_id, *, admin=False):
             order["state"] = "expired"
         if order["state"] == "reserved" and now >= order["reserved_until"]:
             order["state"] = "awaiting_reconciliation"
+        order.update(counters(conn, order))
+        if delivery.installed(conn):
+            order.update(delivery.summary(conn, order["subscription_id"], admin=admin))
         order["available_pages"] = (remaining(conn, order) if order["state"] == "active"
                                     and now >= order["activated_at"] else 0)
         if admin:

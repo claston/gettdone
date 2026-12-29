@@ -15,6 +15,7 @@ from app.application import (
     InvalidUserTokenError,
     ReportService,
 )
+from app.application import prepaid_delivery as delivery
 from app.application.conversion.async_conversion_rollout import AsyncConversionRolloutPolicy
 from app.application.conversion.conversion_batch_service import ConversionBatchService
 from app.application.conversion.conversion_runtime_config import (
@@ -81,6 +82,7 @@ def put_conversion_feedback(
             legacy_fingerprint=None,
         )
         identity = access_control_service.resolve_identity(anonymous_fingerprint=fingerprint, user_token=user_token or None)
+        delivery.require_receipt(access_control_service, identity, processing_id)
         _select_convert_report_service(
             analysis_id=processing_id, legacy_service=service, async_service=async_service,
             runtime=runtime, rollout_policy=rollout_policy, identity=identity, access_control_service=access_control_service,
@@ -143,6 +145,7 @@ def get_report(
             anonymous_fingerprint=resolved_anonymous_fingerprint,
             user_token=resolved_user_token or None,
         )
+        delivery.require_receipt(access_control_service, identity, analysis_id)
         service.assert_report_owner(
             analysis_id=analysis_id,
             identity_type=identity.identity_type,
@@ -277,6 +280,7 @@ def confirm_conversion_access(
             legacy_fingerprint=None,
         )
         identity = access.resolve_identity(anonymous_fingerprint=fingerprint, user_token=token or None)
+        delivery.require_receipt(access, identity, processing_id)
         _select_convert_report_service(
             analysis_id=processing_id, legacy_service=service, async_service=async_service, runtime=runtime,
             rollout_policy=rollout_policy, identity=identity, access_control_service=access,
@@ -324,6 +328,7 @@ def get_convert_report(
             anonymous_fingerprint=resolved_anonymous_fingerprint,
             user_token=resolved_user_token or None,
         )
+        delivery.require_receipt(access_control_service, identity, processing_id)
         with legacy_analysis_guard(identity, processing_id):
             active_service = _select_convert_report_service(
                 analysis_id=processing_id,
@@ -480,6 +485,7 @@ def apply_convert_edits(
             if record is None or record.result is None or record.result.analysis_id != processing_id:
                 raise HTTPException(status_code=404, detail="Conversion job not found.")
             batch_updated_at = ((record.result.payload or {}).get("analysis") or {}).get("updated_at")
+        delivery.require_receipt(access_control_service, identity, processing_id)
         with legacy_analysis_guard(identity, processing_id):
             active_service = _select_convert_report_service(
                 analysis_id=processing_id,
