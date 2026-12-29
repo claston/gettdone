@@ -1011,7 +1011,8 @@ def test_parse_pdf_transactions_assembles_unicred_textract_rows_from_geometry(mo
     assert result.parse_metrics["balance_consistency_failed"] == 0
 
 
-def test_parse_pdf_transactions_uses_textract_when_forced_even_with_native_text(monkeypatch) -> None:
+@pytest.mark.parametrize("sign", ["+", ""])
+def test_parse_pdf_transactions_uses_textract_when_forced_even_with_native_text(monkeypatch, sign) -> None:
     monkeypatch.setenv("TEXTRACT_ENABLED", "true")
     monkeypatch.setenv("TEXTRACT_FORCE", "true")
     monkeypatch.setattr(pdf_parser_module, "_read_native_pdf_page_texts", lambda raw_bytes: ["native text exists"])
@@ -1023,15 +1024,21 @@ def test_parse_pdf_transactions_uses_textract_when_forced_even_with_native_text(
             return {
                 "document_hash": "hash",
                 "page_count": 1,
-                "blocks": [{"BlockType": "LINE", "Id": "l1", "Page": 1, "Text": "01/04/2026 PIX 10,00"}],
+                "blocks": [{"BlockType": "LINE", "Id": "l1", "Page": 1, "Text": f"01/04/2026 PIX {sign}10,00"}],
                 "metrics": {},
             }
 
     monkeypatch.setattr(pdf_parser_module, "TextractGateway", lambda: _GatewayStub())
 
+    if not sign:
+        # Forcing OCR cannot turn an untyped PIX into an implicit credit.
+        with pytest.raises(pdf_parser_module.PdfFinancialValidationError):
+            parse_pdf_transactions(b"%PDF synthetic")
+        return
     result = parse_pdf_transactions(b"%PDF synthetic")
 
     assert len(result.transactions) == 1
+    assert result.transactions[0].amount == 10.0
     assert result.parse_metrics.get("extraction_provider") == "aws_textract"
 
 
