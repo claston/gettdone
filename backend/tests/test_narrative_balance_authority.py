@@ -177,3 +177,25 @@ def test_repeated_and_conflicting_pagination_keep_distinct_authority(tmp_path, t
     assert [r.amount for r in data.preview_transactions] == [-36.99, 1532.09]
     assert data.closing_balance == 1640.90
     assert data.opening_balance == (None if partial else 145.80)
+
+
+@pytest.mark.parametrize("kind", ["single", "split", "missing_period"])
+def test_summary_source_remains_linked_to_the_last_posting(kind):
+    from app.application.default_conversion_pipeline import build_default_conversion_pipeline
+
+    if kind == "missing_period":
+        page, = examples("partial")
+        pages = (tuple(line for line in page if not line.startswith("Período:")),)
+    else:
+        pages = examples(kind)
+    result = build_default_conversion_pipeline().run(filename="ledger.pdf", raw_bytes=render("pdf", pages),
+                                                     analysis_id="scope")
+    last = result.parsed_document.canonical_transactions[-1]
+    page = len(pages)
+    lines = tuple((page, n) for n, line in enumerate(pages[-1], 1)
+                  if any(token in line for token in ("010003", "Saldo do dia", "S A L D O")))
+    assert len(lines) == 3 and last.source_line_refs == lines
+    assert last.running_balance == 1682.09
+    assert result.analysis_data.closing_balance == (1682.09 if kind == "missing_period" else 1682.10)
+    for rows in (result.analysis_data.preview_transactions, result.analysis_data.report_transactions):
+        assert len(rows[-1].source_regions) == 3

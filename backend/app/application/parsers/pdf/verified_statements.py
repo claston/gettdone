@@ -326,8 +326,10 @@ def _bb(pages, kind):
                 financial_mismatch()
             # A later summary belongs to its own date. It cannot overwrite an
             # independently printed day-end position on the last movement.
-            if rows and role == "SALDODODIA":
-                rows[-1] = replace(rows[-1], running_balance=float(amount), source_line_refs=(*rows[-1].source_line_refs, (page, line)))
+            if rows:
+                last = rows[-1]
+                rows[-1] = replace(last, source_line_refs=(*last.source_line_refs, (page, line)),
+                                   running_balance=float(amount) if role == "SALDODODIA" else last.running_balance)
             if role in {"SALDO", "SALDOATUAL"}:
                 closing = amount
                 summaries.add((date, amount))
