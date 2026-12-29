@@ -111,6 +111,25 @@ def printed_sign(raw: str) -> bool:
     return has_explicit_amount_sign(re.sub(r"^(?:US|R)\$\s*", "", raw.strip(), flags=re.I))
 
 
+def posting_sign_agrees(description: str, raw: str) -> bool:
+    """One signed column, with an optional printed operation type."""
+    label = normalize_upper_text(description)
+    credit = re.match(r"^(?:ENTRADAS?|CREDITO|RECEBIMENTO|PIX RECEBIDO|TRANSFERENCIA RECEBIDA)\b", label)
+    debit = re.match(r"^(?:SAIDAS?|DEBITO|PAGAMENTO|TARIFA|SAQUE|PIX ENVIADO|TRANSFERENCIA ENVIADA)\b", label)
+    marks = raw.strip().upper().replace("−", "-")
+    negative = "-" in marks or marks.startswith("(") or marks.endswith("D")
+    if not single_sign(raw):
+        return False
+    if credit:
+        return not negative
+    return negative if debit else printed_sign(raw)
+
+
+def single_sign(raw: str) -> bool:
+    marks = raw.strip().upper().replace("−", "-")
+    return marks.startswith("(") == marks.endswith(")") and len(re.findall(r"[+(-]|[CD]$", marks)) <= 1
+
+
 def directional_value(raw: str, direction: str, page: int) -> float:
     """A sign can corroborate a structured field, never silently contradict it."""
     value = checked_value(raw, page)

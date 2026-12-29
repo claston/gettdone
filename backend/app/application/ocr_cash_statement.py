@@ -7,6 +7,7 @@ from app.application.models import NormalizedTransaction
 from app.application.ocr_financial_interpretation import CashTablePolicy, interpret_cash_table
 from app.application.ocr_structure import OcrColumn, OcrTableSchema, reconstruct_ocr_table
 from app.application.parsers.pdf.models import _ParsedTransaction
+from app.application.parsers.pdf.monetary_geometry import check_table_geometry
 from app.application.parsers.pdf.verified_statements import VerifiedStatement
 from app.application.pdf_layout_inference import infer_pdf_layout
 
@@ -45,6 +46,12 @@ def project_shared_cash_extraction(extraction, *, layout=None):
     policy = CashTablePolicy(("Saldo inicial do período", "Saldo inicial"), ("Saldo final do período", "Saldo final"))
     structure = reconstruct_ocr_table(extraction, schema)
     interpreted = interpret_cash_table(extraction, structure, policy)
+    for page in extraction.pages:
+        # An unreadable row is already withheld. Preserve the independent
+        # movements and partial-coverage warning, still checking geometry.
+        withheld = {row.cells["amount"].word_ids for row in interpreted.unresolved_rows
+                    if row.page_number == page.page_number and "amount" in row.cells}
+        check_table_geometry(page, excluded_amounts=withheld)
     if not interpreted.movements:
         raise InvalidFileContentError("Não foi possível identificar movimentos legíveis neste documento por OCR.")
     pages = {page.page_number: page for page in extraction.pages}

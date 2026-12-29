@@ -83,8 +83,15 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 24 | P `pagination`, `offsetting`, cortes em um livro diário | Mesmos fatos, conta, saldos e divergência nos dois percursos. A página de cada ocorrência acompanha a linha de valor | CF-02/03/06/11 |
 | 25 | P `crossing`, `gross_difference`, `overlap`, uma tabela atravessa o fim da consulta | Conservar a seleção até o dia final inclusive e o inventário posterior separado. Distinguir revisão de controles de suspensão por sobreposição ambígua | CF-01/02/05/06/10/11 |
 | 26 | P `route_period`, `route_crossing`, `route_overlap`, título, página ou representação muda a rota elegível | Cada leitura deve manter a consulta, as ocorrências, a identidade, os limites publicáveis e a decisão de revisão ou suspensão | CF-01/02/03/05/06/10/11 |
+| 27 | G `binding`, duas datas e posições na mesma coluna dos lançamentos | Cada ocorrência mantém sua quantia assinada e a linha de origem, inclusive quando uma permuta preserva todas as somas | CF-01/02/03/05/06/11 |
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
+
+### Pertencimento monetário por ocorrência
+
+Em `backend`, execute `python -m tests.h3_finance quick --mechanism pertencimento`. O [gerador](../backend/tests/h3_finance/ownership.py) fixa o livro antes de montar blocos de OCR fictícios. O teste usa o gateway simulado e a revisão normal, incluindo interpretação com e sem tabela. Confira o controle com dois débitos no mesmo dia, a permuta de objetos, o marcador separado, o histórico com outra quantia, a repetição legítima e a quebra de página.
+
+A PF27 confronta S2 e prévia com o livro e exige banco, agência, conta, moeda, página e índice da linha monetária na prévia. Uma troca pode conservar até a conciliação diária. Mute também só a referência de origem, a presença dos controles e a decisão de revisão. Uma recusa de linha comprovada falha. Diante de ambiguidade, confira a suspensão nas duas rotas, inclusive com os [testes de células e de entrega](../backend/tests/test_monetary_ownership.py). A propriedade não verifica pixels nem identifica uma alteração coerente de todas as evidências de origem.
 
 ### Restrições financeiras entre rotas
 
