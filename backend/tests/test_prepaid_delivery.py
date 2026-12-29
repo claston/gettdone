@@ -289,9 +289,16 @@ def test_queue_never_loads_or_resumes_individual_source():
 @pg
 @pytest.mark.real_http
 def test_http_faults_delivery_replay_and_isolation(enabled_offer, tmp_path, monkeypatch):
+    from app.adapters.conversion.document_store import FilesystemConversionDocumentStore
     from app.adapters.conversion.filesystem_jobs import FilesystemConversionJobRepository
+    from app.application.conversion import document_conversion_pipeline as pipeline
     from app.application.errors import AnalysisNotFoundError
-    from app.dependencies import get_access_control_service, get_conversion_job_repository, get_report_service
+    from app.dependencies import (
+        get_access_control_service,
+        get_conversion_document_store,
+        get_conversion_job_repository,
+        get_report_service,
+    )
     from app.main import app
     from app.routers import upload
     from app.routers.access_control_common import SESSION_ACCESS_COOKIE_NAME
@@ -302,6 +309,8 @@ def test_http_faults_delivery_replay_and_isolation(enabled_offer, tmp_path, monk
     guest = account(a, "other")
     who, order = purchase(a, admin, holder)
     repo = FilesystemConversionJobRepository(root_dir=tmp_path / "jobs")
+    sources = FilesystemConversionDocumentStore(root_dir=tmp_path / "sources")
+    monkeypatch.setitem(app.dependency_overrides, get_conversion_document_store, lambda: sources)
     reports = get_report_service()
     monkeypatch.setattr(reports.storage, "now_provider", a.now_provider)
     monkeypatch.setitem(app.dependency_overrides, get_access_control_service, lambda: a)
@@ -322,6 +331,27 @@ def test_http_faults_delivery_replay_and_isolation(enabled_offer, tmp_path, monk
         def post(key):
             return c.post("/convert", headers={**headers, "Idempotency-Key": key}, files=files)
 
+        # Inject errors on both sides of external writes. In particular a successful
+        # write followed by a lost response is not evidence of a successful delivery.
+        def interrupted(call, after):
+            def wrapper(*args, **kwargs):
+                if after:
+                    call(*args, **kwargs)
+                fail()
+            return wrapper
+
+        for target, method in ((sources, "store"), (repo, "submit"), (sources, "load"),
+                               (pipeline, "persist_conversion_result")):
+            for after in (False, True):
+                with monkeypatch.context() as m:
+                    m.setattr(target, method, interrupted(getattr(target, method), after))
+                    assert post(f"{method}-{after}").status_code == 500
+                state = status()
+                assert state["available_pages"] == 1200
+                assert state["debited_pages"] == state["reserved_pages"] == 0
+                assert state["uncertain_cost"] > 0 and not state["receipts"]
+                assert all(op["state"] == "released" for op in state["operations"])
+        assert status()["processed_pages"] == 2
         captured = []
         original = reports.set_convert_owner
 
@@ -376,6 +406,16 @@ def test_http_faults_delivery_replay_and_isolation(enabled_offer, tmp_path, monk
             for _ in range(2):
                 assert c.post(uri, headers=operator, json=data).json()["state"] == "compensated"
         assert status()["compensated_pages"] == 4
+        # Lose the commit acknowledgement, then repeat from a new HTTP request.
+        with monkeypatch.context() as m:
+            m.setattr(delivery, "deliver", interrupted(delivery.deliver, True))
+            assert post("uncertain").status_code == 500
+        prior = status()
+        assert prior["available_pages"] == 1199 and len(prior["receipts"]) == 1
+        actual = post("uncertain")
+        assert actual.status_code == 200
+        assert actual.json()["processing_id"] == prior["receipts"][0]["analysis_id"]
+        assert status()["operations"] == prior["operations"]
         assert c.head("/convert-report/" + analysis, headers=cookie).status_code == 404
 
 
