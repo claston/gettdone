@@ -201,6 +201,10 @@ def build(s: Scenario) -> Document:
         raise ValueError("missing synthetic field")
     if any(type(n) is not int or not 0 < n <= 999999 for n in (s.cents, *s.more)):
         raise ValueError("invalid synthetic movement")
+    if s.fmt == "ocr" and s.kind in ("day", "day_mismatch", "day_tie", "day_missing"):
+        from .temporal import ledger as dated_ledger
+
+        return dated_ledger(s.kind, s.variant)
     if s.fmt == "ocr" and s.kind in OWNERSHIP:
         from .ownership import ledger
 
@@ -289,6 +293,10 @@ CASES = (
     *(Scenario("pagination", "pdf", variant=i) for i in range(10)),
     Scenario("offsetting", "pdf", variant=5),
     Scenario("stream", "ocr"),
+    *(Scenario("day", "ocr", variant=i) for i in range(8)),
+    Scenario("day_mismatch", "ocr", variant=1),
+    Scenario("day_tie", "ocr"),
+    Scenario("day_missing", "ocr"),
     *(Scenario(kind, "ocr") for kind in OWNERSHIP),
     *(Scenario("binding", "ocr", variant=i) for i in range(1, 9)),
     *(Scenario("columns", "ocr", variant=i) for i in range(4)),

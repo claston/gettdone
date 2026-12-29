@@ -1512,6 +1512,7 @@ def _parse_textract_text_pages_impl(extraction) -> PdfParseResult:
     if controlled is not None:
         result = _build_verified_statement_result(controlled, page_texts)
         if controlled.visual_pages:
+            result = _with_parse_observability(result, physical_row_order=1)
             result = replace(result, cash_page_texts=controlled.visual_pages,
                              excluded_grid_pages=controlled.excluded_grid_pages)
         return replace(result, source_extraction=extraction,

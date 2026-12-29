@@ -4,6 +4,7 @@ import re
 from dataclasses import replace
 
 from app.application.normalization.text import normalize_upper_text as upper
+from app.application.parsers.pdf.row_geometry import bind_dates, row_slope, supported_slope
 from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _row, day, fail, money
 from app.application.source_regions import evidence_regions
@@ -81,14 +82,19 @@ def parse_infinitepay(extraction):
         ]
         if len(times) != len(financial):
             fail("Um valor InfinitePay está sem horário associado. Envie o trecho completo e legível.")
+        slope = row_slope([labels["HORA"], labels["VALOR (R$)"]])
+        slope = supported_slope(times, financial, slope)
+        dated = bind_dates(times, [item for item in dates if table_top < item.bbox["top"] < footer],
+                           slope=slope, headings=True)
+        date_source = None
         used = set()
         for index, anchor in enumerate(times):
             if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", anchor.text.strip()):
                 fail("Um horário InfinitePay está inválido. Confira a qualidade do documento.")
             top = anchor.bbox["top"]
-            eligible_dates = [item for item in dates if item.bbox["top"] <= top + 0.008]
-            if eligible_dates:
-                current = _date(max(eligible_dates, key=lambda item: item.bbox["top"]).text)
+            if anchor.id in dated:
+                date_source = dated[anchor.id]
+                current = _date(date_source.text)
             if current is None:
                 fail()
             if bounds and not bounds[0] <= current <= bounds[1]:
@@ -111,7 +117,7 @@ def parse_infinitepay(extraction):
             ]
             if not descriptions or not any(abs(item.bbox["top"] - top) < 0.008 for item in descriptions):
                 fail()
-            witnesses = [original[item.id] for item in [anchor, value, *descriptions, *eligible_dates[-1:]]]
+            witnesses = [original[item.id] for item in [anchor, value, *descriptions, *([date_source] if date_source else [])]]
             if any(word.text_type == "HANDWRITING" and word.id in value.word_ids for word in page.words):
                 fail()
             amount = money(signed[2]) * (-1 if signed[1] == "-" else 1)

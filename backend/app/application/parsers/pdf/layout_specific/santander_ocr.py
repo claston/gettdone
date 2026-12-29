@@ -11,6 +11,7 @@ from app.application.errors import InvalidFileContentError, OcrFinancialAmbiguit
 from app.application.normalization.date import FULL_MONTH_TO_NUMBER, parse_statement_date
 from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction
+from app.application.parsers.pdf.row_geometry import bind_dates, row_slope, supported_slope
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.source_regions import evidence_regions
 
@@ -213,14 +214,17 @@ def _read_movements(extraction, cells, start, end, controls):
         dates = [cell for cell in positioned if cell.line.bbox["left"] < desc_left]
         if any(not re.fullmatch(r"\d{2}/\d{2}", cell.line.text.strip()) for cell in dates):
             raise PdfFinancialValidationError(_MESSAGE)
+        slope = row_slope([headers[key].line for key in ("DATA", "DESCRICAO", "MOVIMENTOS (R$)", "SALDO (R$)")])
+        slope = supported_slope([cell.line for cell in anchors], [cell.line for cell in amounts], slope)
+        dated = bind_dates([cell.line for cell in [*opening_labels, *anchors, *closing_labels]],
+                           [cell.line for cell in dates], slope=slope)
+        sources = {cell.line.id: cell for cell in dates}
+        date_cell = None
         for index, anchor in enumerate(anchors):
             y = anchor.line.bbox["top"]
-            available_dates = [cell for cell in dates if cell.line.bbox["top"] <= y + .004]
-            if available_dates:
-                date_cell = max(available_dates, key=lambda item: item.line.bbox["top"])
+            if anchor.line.id in dated:
+                date_cell = sources[dated[anchor.line.id].id]
                 day = _date(date_cell.line.text, start.year)
-            else:
-                date_cell = None
             if day is None or not start.isoformat() <= day <= end.isoformat() or rows and day < rows[-1].day:
                 raise PdfFinancialValidationError(_MESSAGE)
             next_y = anchors[index + 1].line.bbox["top"] if index + 1 < len(anchors) else terminal

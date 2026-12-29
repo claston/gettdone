@@ -34,6 +34,7 @@ CATALOG = {
     "PF26": "Preservação das restrições financeiras entre rotas de leitura",
     "PF27": "Pertencimento da célula monetária por ocorrência",
     "PF28": "Integridade do valor e concordância da direção na origem",
+    "PF29": "Autoridade do dia impresso e limites de herança em OCR",
 }
 
 
@@ -126,6 +127,7 @@ class Observation:
     positions: tuple[int | None, ...] = ()
     bank: tuple[str, ...] = ()
     cells: tuple[tuple[int | None, int | None], ...] = ()
+    day_boxes: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -161,6 +163,16 @@ def _preserves_scope(doc, observed, *, control=False):
             and observed.excluded == (tuple((d, 1) for d, _ in doc.excluded) if control else doc.excluded)
             and observed.mismatch == doc.mismatch and observed.validated == certified
             and observed.advice == ("safe_to_export" if certified else "review_recommended"))
+
+
+def _dated_book(doc, observed, cells, days):
+    return (not observed.blocked and signature(observed.entries) == signature(observed.parsed) == signature(doc.expected)
+            and observed.day_boxes == days and observed.cells == cells and observed.pages == tuple(p for p, _ in cells)
+            and observed.bank == ("237", "0000") and observed.account == "000000-0"
+            and (observed.opening, observed.closing, observed.checks) == (100000, 104695, 2)
+            and observed.positions == (104695 + int(doc.mismatch), None, 104695)
+            and observed.mismatch == doc.mismatch and observed.validated == (not doc.mismatch)
+            and observed.advice == ("review_recommended" if doc.mismatch else "safe_to_export"))
 
 
 def judge(doc: Document, out: Observation, peer: Observation | None = None) -> Verdict:
@@ -218,6 +230,17 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                     and (not doc.mismatch or all(r.advice == "review_recommended" and not r.validated for r in (peer, out)))
                     and (peer.account, peer.opening, peer.closing) == (out.account, out.opening, out.closing)
                     and signature(peer.entries) == signature(peer.parsed) == signature(out.parsed) == actual)
+        elif code == "PF29":
+            if want is None:
+                good = out.blocked and not out.parsed
+            else:
+                good = _dated_book(doc, out, doc.cells, doc.day_boxes)
+                if "PF04" in doc.properties:
+                    if peer is None:
+                        unknown.add(code)
+                        continue
+                    good = good and _dated_book(doc, peer, ((1, 15), (1, 22), (1, 26)),
+                                                ((1, .08, .24), (1, .08, .34), (1, .08, .4)))
         elif code == "PF28":
             if want is None:
                 good = out.blocked and not out.parsed

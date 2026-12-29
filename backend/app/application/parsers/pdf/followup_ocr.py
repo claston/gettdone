@@ -8,6 +8,7 @@ from app.application.parsers.pdf.document_period import (
     optional_document_period,
     period_contains,
 )
+from app.application.parsers.pdf.row_geometry import bind_dates
 from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money
@@ -185,14 +186,20 @@ def parse_bradesco_columns(extraction):
         if len(financial_cells) != len(anchors):
             fail("O trecho Bradesco contém um valor sem documento ou data associado. Envie o trecho completo.")
         candidates += len(anchors)
+        anchors.sort(key=lambda line: position_y(page, line))
+        dates = [line for line in page.lines if line.bbox and line.bbox["top"] > minimum_y
+                 and line.bbox["left"] < columns["LANCAMENTO"] - .03 and re.fullmatch(DATE, line.text)]
+        metadata = [line for line in page.lines if line.bbox and re.fullmatch(r"(?:DATA (?:DE )?)?EMISSAO:?", upper(line.text))
+                    and (line.bbox["left"] < columns["DATA"] or upper(line.text).startswith("DATA DE "))]
+        assigned = bind_dates([*anchors, *metadata, *([opening] if opening else [])], dates,
+                              slope=slopes.get(page.page_number, 0))
         for index, anchor in enumerate(anchors):
             aligned = near(page, anchor)
-            dates = [line for line in aligned if line.bbox["left"] < columns["LANCAMENTO"] - .03
-                     and re.fullmatch(DATE, line.text)]
-            if dates:
-                if len(dates) != 1 or current and day(dates[0].text) < current:
+            printed = assigned.get(anchor.id)
+            if printed:
+                if current and day(printed.text) < current:
                     fail()
-                current = day(dates[0].text)
+                current = day(printed.text)
             if current is None or seed is None:
                 fail("Falta a data ou o saldo anterior no começo do trecho Bradesco. Inclua a primeira página.")
             amount_cell = _one(aligned, columns["CREDITO"] - .02, columns["SALDO"] - .03)
@@ -210,7 +217,10 @@ def parse_bradesco_columns(extraction):
             y = position_y(page, anchor)
             lower = (position_y(page, anchors[index-1]) + y) / 2 if index else y - .01
             higher = (position_y(page, anchors[index+1]) + y) / 2 if index+1 < len(anchors) else y + .015
-            cells = [line for line in page.lines if line.bbox and lower <= position_y(page, line) < higher]
+            cells = [line for line in page.lines if line.bbox and lower <= position_y(page, line) < higher
+                     and line not in dates and line not in metadata]
+            if printed:
+                cells.append(printed)
             description = " ".join(line.text for line in cells if columns["LANCAMENTO"]-.02 <= line.bbox["left"] < columns["DCTO."]-.02)
             rows.append(_source(_row(page.page_number, anchor.line_index, current, description, amount,
                                      running, reference=anchor.text), page, cells))

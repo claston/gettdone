@@ -8,6 +8,7 @@ from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction
 from app.application.parsers.pdf.models import _ParsedTransaction
+from app.application.parsers.pdf.row_geometry import bind_dates, row_slope, supported_slope
 from app.application.source_regions import evidence_regions
 
 _AMOUNT = re.compile(r"^[+-]?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}[+-]?$")
@@ -36,7 +37,7 @@ def parse_itau_monthly_ocr(pages: list[ExtractedPage]) -> MonthlyOcrResult:
             if any(normalize_upper_text(line.text) == "ENTRADAS R$" for line in page.lines):
                 result.unresolved_rows += 1
             continue
-        date_x, desc_x, credit_x, debit_x, balance_x, header_y = columns
+        date_x, desc_x, credit_x, debit_x, balance_x, header_y, slope = columns
         desc_left = (date_x + desc_x) / 2
         credit_left = credit_x - 0.025
         debit_left = debit_x - 0.025
@@ -51,10 +52,15 @@ def parse_itau_monthly_ocr(pages: list[ExtractedPage]) -> MonthlyOcrResult:
         end_top = min((line.bbox["top"] for line in terminal_rows), default=1.0)
         descriptions = [line for line in descriptions if line.bbox["top"] < end_top]
         date_lines = [line for line in positioned if line.bbox["left"] < desc_left and _DATE.fullmatch(line.text.strip())]
+        terminal = [line for line in terminal_rows if line.bbox["top"] == end_top]
         # Words split OCR lines that accidentally merge credit, debit and handwritten notes.
         values = page.words if page.words else page.lines
         amounts = [value for value in values if value.bbox and header_y + 0.01 < value.bbox["top"] < end_top
                    and _AMOUNT.fullmatch(value.text.strip())]
+        movements = [item for item in amounts if credit_left <= item.bbox["left"] < balance_left]
+        slope = supported_slope(descriptions, movements, slope)
+        dated = bind_dates([*descriptions, *terminal], [line for line in date_lines if line.bbox["top"] < end_top],
+                           slope=slope)
         result.annotations_detected += sum(
             word.text_type == "HANDWRITING" or (
                 bool(word.bbox) and credit_left <= word.bbox["left"] < balance_left
@@ -68,13 +74,14 @@ def parse_itau_monthly_ocr(pages: list[ExtractedPage]) -> MonthlyOcrResult:
             top = description.bbox["top"]
             if label.startswith("SALDO ANTERIOR"):
                 # This layout can print a consolidated opening next to current-account movements.
+                current_date = None
                 result.opening_balance_ambiguous = True
                 continue
             if label.startswith(("SALDO", "DESCRICAO", "(CREDITOS)", "(DEBITOS)")):
                 continue
-            nearest_dates = [line for line in date_lines if line.bbox["top"] <= top + 0.006]
-            if nearest_dates:
-                current_date = max(nearest_dates, key=lambda line: line.bbox["top"]).text.strip()
+            printed = dated.get(description.id)
+            if printed:
+                current_date = printed.text.strip()
             tolerance = max(0.004, description.bbox.get("height", 0.008) * 0.8)
             candidates = [
                 value for value in amounts if credit_left <= value.bbox["left"] < balance_left
@@ -101,7 +108,8 @@ def parse_itau_monthly_ocr(pages: list[ExtractedPage]) -> MonthlyOcrResult:
                 amount=amount, source_page=page.page_number, source_line=description.line_index,
                 running_balance=parse_pdf_amount(balances[0].text) if len(balances) == 1 else None,
                 has_explicit_amount_sign=True,
-                source_regions=evidence_regions(page.page_number, [description, value, *balances], words=page.words),
+                source_regions=evidence_regions(page.page_number, [description, value, *balances, *([printed] if printed else [])],
+                                                words=page.words),
             ))
         unused_amounts = sum(
             credit_left <= value.bbox["left"] < balance_left and value.id not in used_amounts for value in amounts
@@ -112,18 +120,18 @@ def parse_itau_monthly_ocr(pages: list[ExtractedPage]) -> MonthlyOcrResult:
     return result
 
 
-def _columns(lines: list[ExtractedLine]) -> tuple[float, float, float, float, float, float] | None:
+def _columns(lines: list[ExtractedLine]) -> tuple[float, float, float, float, float, float, float] | None:
     labels = {"DATA": None, "DESCRICAO": None, "ENTRADAS R$": None, "SAIDAS R$": None, "SALDO R$": None}
     for line in sorted(lines, key=lambda item: item.bbox["top"] if item.bbox else 1.0):
         label = normalize_upper_text(line.text)
         if label in labels and line.bbox and labels[label] is None:
-            labels[label] = line.bbox
+            labels[label] = line
     if any(box is None for box in labels.values()):
         return None
-    boxes = list(labels.values())
+    boxes = [line.bbox for line in labels.values()]
     if max(box["top"] for box in boxes) - min(box["top"] for box in boxes) > 0.02:
         return None
     positions = tuple(box["left"] for box in boxes)
     if positions != tuple(sorted(positions)):
         return None
-    return (*positions, max(box["top"] for box in boxes))
+    return (*positions, max(box["top"] for box in boxes), row_slope(list(labels.values())))

@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.financial_reports import _check, _event
-from app.application.parsers.pdf.row_geometry import nearest_row, row_slope
+from app.application.parsers.pdf.row_geometry import bind_dates, nearest_row, row_slope, supported_slope
 from app.application.parsers.pdf.verified_statements import NUMBER, day, fail, money
 
 _MONEY = re.compile(rf"({NUMBER}|\d+(?:\.\d{{3}})*\.\d{{2}})(-?)(?:\s*BX)?")
@@ -99,6 +99,7 @@ def parse_bradesco_unified(source):
             assigned = {line.id: nearest_row(line, anchors, slope=slope, max_distance=0.018) for line in cash}
             if any(anchor is None for anchor in assigned.values()):
                 fail("Há um valor de crédito ou débito sem documento associado.")
+            remaining_balances = {line.id for line in balances}
             if opening_labels:
                 if len(opening_labels) != 1 or ledger["opening"] is not None:
                     fail()
@@ -106,15 +107,46 @@ def parse_bradesco_unified(source):
                 values = [line for line in balances if abs(y(line) - y(label)) < 0.012]
                 if len(values) != 1:
                     fail("O saldo anterior da conta não pode ser separado.")
+                remaining_balances.remove(values[0].id)
                 ledger["opening"] = ledger["running"] = _value(values[0])
+            if total:
+                closing = [line for line in balances if abs(y(line) - y(total)) < 0.012]
+                if len(closing) != 1 or closing[0].id not in remaining_balances:
+                    fail("O saldo de encerramento da conta não pode ser separado.")
+                remaining_balances.remove(closing[0].id)
             if ledger["opening"] is None:
                 validations.append(_check(f"{product}_opening_missing", "não disponível", "saldo anterior impresso"))
-            date_cells = sorted([line for line in body if line.bbox["left"] < 0.13 and re.fullmatch(r"\d{2}/\d{2}", line.text)], key=y)
+            # A row can be indented independently of the opening and other
+            # memos. A date between columns must never disappear into a gap.
+            # Reproject dates only. Cash and running controls retain their own
+            # row windows, independent of which day is being tested.
+            date_slope = supported_slope(docs, [line for line in cash if assigned[line.id] is not total], slope)
+            date_x = labels["DATA"].bbox["left"]
+            memos = [line for line in body if date_x < line.bbox["left"] < doc_x - .035
+                     and re.search("[A-Z]", upper(line.text)) and line not in anchors]
+            memo_start = min((line.bbox["left"] for line in memos), default=labels["HISTORICO"].bbox["left"])
+            date_cells = []
+            for line in body:
+                x = line.bbox["left"]
+                if x >= doc_x or not re.fullmatch(r"\d{2}/\d{2}", line.text):
+                    continue
+                height = line.bbox["height"]
+                aligned = [memo.bbox["left"] for memo in memos if abs(y(memo) - y(line)) < .65 * height]
+                start_x = min(aligned, default=memo_start)
+                edge = (date_x + start_x) / 2
+                if abs(x - edge) <= .3 * height or edge < x < max(history_left, start_x - .3 * height):
+                    fail("Uma data está entre as colunas de data e histórico. Confira o extrato.")
+                if x < edge:
+                    date_cells.append(line)
+            dated = bind_dates(anchors, date_cells, slope=date_slope)
             for index, anchor in enumerate(docs):
-                for label in date_cells:
-                    if y(label) <= y(anchor) + 0.006:
-                        date_year = year - 1 if start[-4:] != end[-4:] and int(label.text[3:]) > int(end[3:5]) else year
-                        ledger["date"] = day(f"{label.text}/{date_year}")
+                printed = dated.get(anchor.id)
+                if printed:
+                    date_year = year - 1 if start[-4:] != end[-4:] and int(printed.text[3:]) > int(end[3:5]) else year
+                    date = day(f"{printed.text}/{date_year}")
+                    if not day(start) <= date <= day(end) or ledger["date"] and date < ledger["date"]:
+                        fail("Uma data está fora da sequência ou do período da conta. Confira o extrato.")
+                    ledger["date"] = date
                 values = [line for line in cash if assigned[line.id] is anchor]
                 if len(values) != 1 or ledger["date"] is None:
                     fail("Um lançamento está sem data, crédito ou débito próprios.")
@@ -127,7 +159,7 @@ def parse_bradesco_unified(source):
                     for line in body
                     if history_left <= line.bbox["left"] < doc_x - 0.035
                     and lower <= y(line) < upper_y
-                    and upper(line.text) != "SALDO ANTERIOR"
+                    and upper(line.text) != "SALDO ANTERIOR" and line not in date_cells
                 ]
                 if not history:
                     fail("O histórico de um lançamento está ilegível.")
@@ -150,8 +182,13 @@ def parse_bradesco_unified(source):
                     )
                 )
                 next_y = y(docs[index + 1]) - 0.005 if index + 1 < len(docs) else y(total) - 0.005 if total else high
-                controls = [line for line in balances if y(anchor) - 0.005 <= y(line) < next_y]
+                # There is no preceding posting for a slightly raised first
+                # balance. Do not drop it in the gap after the opening.
+                controls = [line for line in balances if line.id in remaining_balances and y(line) < next_y
+                            and (y(line) >= y(anchor) - .005 or index == 0 and
+                                 min(abs(y(anchor) - y(line)), abs(anchor.bbox["top"] - line.bbox["top"])) <= anchor.bbox["height"])]
                 for balance in controls:
+                    remaining_balances.remove(balance.id)
                     validations.append(
                         _check(
                             f"{product}_running_balance",
@@ -160,6 +197,8 @@ def parse_bradesco_unified(source):
                             refs=[{"page": page.page_number, "line": balance.line_index}],
                         )
                     )
+            if remaining_balances:
+                fail("Um saldo ficou sem lançamento associado. Confira a coluna de saldos no extrato.")
             if total:
                 cells = [line for line in cash if assigned[line.id] is total]
                 for role, left, right in (("credit", credit_x, debit_left), ("debit", debit_left, balance_left)):
@@ -167,17 +206,14 @@ def parse_bradesco_unified(source):
                     if len(values) != 1:
                         fail("O total de créditos ou débitos está ausente.")
                     validations.append(_check(f"{product}_{role}_total", ledger[role], abs(_value(values[0]))))
-                values = [line for line in balances if abs(y(line) - y(total)) < 0.012]
-                if len(values) != 1:
-                    fail("O saldo de encerramento da conta está ausente.")
-                validations.append(_check(f"{product}_closing_balance", ledger["running"], _value(values[0])))
+                validations.append(_check(f"{product}_closing_balance", ledger["running"], _value(closing[0])))
                 observations.append(
                     {
                         "observation_type": "product_balance",
                         "dates": {},
                         "amounts": {
                             **({"opening": str(ledger["opening"])} if ledger["opening"] is not None else {}),
-                            "closing": str(_value(values[0])),
+                            "closing": str(_value(closing[0])),
                         },
                         "attributes": {"product_account": product, "period_start": day(start), "period_end": day(end)},
                         "source_refs": [{"page": page.page_number, "line": total.line_index}],
