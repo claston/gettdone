@@ -168,6 +168,7 @@ def _signed(raw):
 
 def _movement(body, band):
     from app.application.parsers.pdf.ocr_column_geometry import left
+    from app.application.parsers.pdf.statement_columns import posting_sign_agrees
 
     match = _VALUE.search(body)
     if not match:
@@ -182,9 +183,7 @@ def _movement(body, band):
             fail("Há mais de uma quantia possível para o mesmo lançamento. Confira a coluna de valor.")
     raw = match[0]
     amount = _signed(raw)
-    credit = re.match(r"^(?:ENTRADAS?|CREDITO|RECEBIMENTO|PIX RECEBIDO|TRANSFERENCIA RECEBIDA)\b", description)
-    debit = re.match(r"^(?:SAIDAS?|DEBITO|PAGAMENTO|TARIFA|SAQUE|PIX ENVIADO|TRANSFERENCIA ENVIADA)\b", description)
-    if (credit and "-" in raw) or (debit and "-" not in raw) or (not credit and not re.search(r"[+-]", raw)):
+    if not posting_sign_agrees(description, raw):
         fail("Não foi possível confirmar se o lançamento é uma entrada ou uma saída. Confira o tipo e o sinal no extrato.")
     return description, amount
 

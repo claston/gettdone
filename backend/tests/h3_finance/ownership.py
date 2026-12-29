@@ -67,7 +67,11 @@ def ledger(kind="binding", variant=0, credit=5000):
         cells[a], cells[b] = cells[b], cells[a]
     if variant == 2:
         cells[a:a+1] = [(1, "-R$", .83, .32, None), (1, "12,34", .87, .32, 1)]
-    blocks, owners, indices = [], {}, {}
+    if variant == 8:
+        # Reversed object order puts a balance label next to another
+        # amount by chance. The printed rows have not changed.
+        cells.reverse()
+    blocks, owners, indices, table_ids = [], {}, {}, []
     for i, (p, text, x, y, owner) in enumerate(cells):
         indices[p] = indices.get(p, 0) + 1
         if owner is not None:
@@ -78,12 +82,20 @@ def ledger(kind="binding", variant=0, credit=5000):
             word = dict(line, Id=f"w{i}", BlockType="WORD")
             blocks.append(word)
             line["Relationships"] = [dict(Type="CHILD", Ids=[word["Id"]])]
+            if y in (.21, .32, .37):
+                # Physical row identity is independent of LINE stream order.
+                row = (.21, .32, .37).index(y) + 1
+                col = (.04, .21, .38, .54, .83).index(x) + 1
+                table_ids.append(f"c{i}")
+                blocks.append(dict(line, Id=f"c{i}", BlockType="CELL", RowIndex=row, ColumnIndex=col))
         blocks.append(line)
+    if table_ids:
+        blocks.append(dict(Id="table", Page=1, BlockType="TABLE", Relationships=[dict(Type="CHILD", Ids=table_ids)]))
     data = ("analysis" if variant in (1, 7) else "text", tuple(blocks))
     if kind != "binding":
         return OwnershipDocument(None, codes(12, 27), data)
     props = codes(5, 9, 10, 13, 16, 19, 20, 27)
-    if variant in (1, 2, 4, 7):
+    if variant in (1, 2, 4, 7, 8):
         props |= codes(4)
     return OwnershipDocument(book, props, data, account="742531",
                              cells=tuple(owners[i] for i in range(len(book))), checks=3, mismatch=variant == 3)

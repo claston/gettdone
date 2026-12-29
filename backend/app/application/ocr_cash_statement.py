@@ -44,10 +44,14 @@ def project_shared_cash_extraction(extraction, *, layout=None):
         )
     )
     policy = CashTablePolicy(("Saldo inicial do período", "Saldo inicial"), ("Saldo final do período", "Saldo final"))
-    for page in extraction.pages:
-        check_table_geometry(page)
     structure = reconstruct_ocr_table(extraction, schema)
     interpreted = interpret_cash_table(extraction, structure, policy)
+    for page in extraction.pages:
+        # An unreadable row is already withheld. Preserve the independent
+        # movements and partial-coverage warning, still checking geometry.
+        withheld = {row.cells["amount"].word_ids for row in interpreted.unresolved_rows
+                    if row.page_number == page.page_number and "amount" in row.cells}
+        check_table_geometry(page, excluded_amounts=withheld)
     if not interpreted.movements:
         raise InvalidFileContentError("Não foi possível identificar movimentos legíveis neste documento por OCR.")
     pages = {page.page_number: page for page in extraction.pages}

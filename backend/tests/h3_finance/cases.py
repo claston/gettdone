@@ -285,7 +285,7 @@ CASES = (
     Scenario("offsetting", "pdf", variant=5),
     Scenario("stream", "ocr"),
     *(Scenario(kind, "ocr") for kind in OWNERSHIP),
-    *(Scenario("binding", "ocr", variant=i) for i in range(1, 8)),
+    *(Scenario("binding", "ocr", variant=i) for i in range(1, 9)),
     *(Scenario("columns", "ocr", variant=i) for i in range(4)),
     Scenario("missing_value", "ocr"),
     Scenario("after_total", "ocr"),

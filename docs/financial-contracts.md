@@ -106,6 +106,8 @@ Entregue os movimentos comprovados com revisão quando faltar evidência de conc
 
 ## CF-06 Divergência e revisão
 
+Antes de conciliar, confirme a origem, o papel, a direção e o valor de cada ocorrência. Uma posição financeira ou uma quantia no histórico não substitui a célula do lançamento. A [geometria](../backend/app/application/parsers/pdf/monetary_geometry.py) e os limites de página, seção, conta e período devem sobreviver à troca de leitor. Suspenda as ocorrências ambíguas mesmo quando os totais fecham. Preserve as independentes com aviso de cobertura parcial quando a separação for comprovada. Uma divergência apenas aritmética admite revisão com os movimentos comprovados. Verifique a [PF27](h3-finance.md#pertencimento-monetário-por-ocorrência) e compare os FITIDs quando mudar o contexto identificado.
+
 **Produto** — Preserve movimentos legíveis e sinalize divergências. Um aviso global não prova erro em cada linha.
 
 **Hoje** — Compare controles de mesma natureza e período. [`statement_balance_check`](../backend/app/application/balance_checks.py) registra informado menos esperado. Sem diferença ou sem dados suficientes, pode retornar `None`. [`apply_statement_review`](../backend/app/application/parsers/pdf/statement_review.py) marca `financial_controls_validated=0` tanto por falha financeira quanto por cobertura parcial. O indicador isolado não distingue os motivos. [`build_pdf_review_guidance`](../backend/app/application/pdf_review_guidance.py) orienta a revisão.

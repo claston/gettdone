@@ -131,7 +131,7 @@ def test_adapter_falls_back_to_line_window_candidate() -> None:
                 lines=[
                     ExtractedLine(id="l1", page_number=1, line_index=1, text="06/04/2026"),
                     ExtractedLine(id="l2", page_number=1, line_index=2, text="TRANSFERENCIA CLIENTE"),
-                    ExtractedLine(id="l3", page_number=1, line_index=3, text="1.250,00"),
+                    ExtractedLine(id="l3", page_number=1, line_index=3, text="+1.250,00"),
                 ],
             )
         ],

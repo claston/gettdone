@@ -159,7 +159,7 @@ def test_occurrence_oracle_rejects_compensated_errors_and_unproved_ownership():
     doc = build(Scenario("binding", "ocr"))
     book = doc.expected
     baseline = Observation(book, book, doc.account, "review_recommended", pages=(1, 1, 1),
-                           cells=doc.cells, checks=doc.checks)
+                           cells=doc.cells, checks=doc.checks, bank=("336", "0001", "BRL"))
     assert judge(doc, baseline).ok
     a, b, c = book
     swapped = (a, replace(b, cents=c.cents), replace(c, cents=b.cents))
@@ -173,7 +173,7 @@ def test_occurrence_oracle_rejects_compensated_errors_and_unproved_ownership():
             assert "PF27" in judge(doc, changed).failed
     for changed in (replace(baseline, pages=(1, 2, 1)), replace(baseline, cells=doc.cells[::-1]),
                     replace(baseline, cells=doc.cells[:2] + doc.cells[1:2]), replace(baseline, checks=0),
-                    replace(baseline, validated=True), replace(baseline, mismatch=True)):
+                    replace(baseline, validated=True), replace(baseline, mismatch=True), replace(baseline, bank=())):
         assert judge(doc, changed).failed == {"PF27"}
     assert "PF27" in judge(build(Scenario("wrong_row", "ocr")), baseline).failed
 

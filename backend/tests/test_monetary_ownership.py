@@ -23,6 +23,82 @@ def test_window_stops_on_current_posting():
     assert [(r.date, r.amount) for r in rows] == [("2035-01-01", 10), ("2035-01-02", -7)]
 
 
+@pytest.mark.parametrize("field", ["PIX A -RS 10,00", "PAGAMENTO X +10,00", "ENTRADA X -10,00",
+                                   "TRANSFERENCIA CLIENTE 1.250,00", "PIX A 10,00", "PIX A -10,00-"])
+def test_untyped_direction_is_not_an_implicit_credit(field):
+    with pytest.raises(InvalidFileContentError):
+        window("01/01/2035 " + field)
+    assert window("01/01/2035 PIX RECEBIDO A 10,00").transactions[0].amount == 10
+    assert window("01/01/2035 PIX A 10,00 D").transactions[0].amount == -10
+
+
+@pytest.mark.parametrize("value", ["-RS 10,00", "10,00 15,00", "-10,00-", "10,001", "--10,00"])
+def test_value_column_rejects_partial_tokens(value):
+    from tests.test_statement_ocr_roles import ocr
+
+    with pytest.raises(InvalidFileContentError):
+        ocr(rows=[("Data", "Histórico", "Valor", "Saldo"), ("01/04/2035", "PIX A", value, "15,00")])
+
+
+@pytest.mark.parametrize("defect", ["control", "header", "empty", "position"])
+def test_cell_roles_require_consistent_columns(defect):
+    from app.application.document_extraction_models import ExtractedCell, ExtractedTable
+
+    grid = [["Data", "Histórico", "Crédito", "Débito"], ["01/04/2033", "PIX A", "", "10,00"]]
+    if defect == "position":
+        grid = [["Data", "Histórico", "Valor", "Saldo"], ["01/04/2033", "PIX A", "10,00", "110,00"]]
+    rows = [[ExtractedCell(i, j, t, 99, dict(left=.2*j, top=.1*i, height=.015, width=.1))
+             for j, t in enumerate(row, 1)] for i, row in enumerate(grid, 1)]
+    if defect != "control":
+        target = rows[0 if defect == "header" else 1]
+        target[2], target[3] = replace(target[3], column_index=3), replace(target[2], column_index=4)
+    page = ExtractedPage(1, tables=[ExtractedTable("t", 1, 1, rows)])
+    source = RawDocumentExtraction("synthetic", "test", [page], {})
+    if defect == "control":
+        assert adapt_textract_extraction_to_transactions(source).transactions[0].amount == -10
+    else:
+        with pytest.raises(InvalidFileContentError):
+            adapt_textract_extraction_to_transactions(source)
+
+
+@pytest.mark.parametrize("case", ["complete", "lost_word", "history_only", "crossed", "inverted"])
+@pytest.mark.parametrize("mode", ["text", "analysis"])
+def test_merged_rows_and_compensating_substitution(case, mode):
+    from tests.h3_finance.ownership import gateway_parser
+    from tests.h3_finance.reader import render
+
+    _, source = ledger().rows
+    blocks = list(source)
+    if case == "inverted":
+        blocks[5]["Text"] = "Data contábil Data lançamento Tipo Descrição Valor"
+        for i in (6, 13, 18):
+            blocks[i]["Text"], blocks[i+1]["Text"] = blocks[i+1]["Text"], blocks[i]["Text"]
+    if case == "crossed":
+        # On the same day replace a full-date credit by an equal, dated
+        # position. Totals and every balance equation are unchanged.
+        blocks[6]["Text"], blocks[7]["Text"] = "03/04/2033", "04/04/2033"
+        blocks[11]["Text"], blocks[12]["Text"] = "03/04 04/04 Saldo do dia", "R$ 50,00"
+        blocks[-1]["Text"] = "R$ 30,00"
+    parts = blocks[13:18]
+    if case == "history_only":
+        parts.pop()
+        parts[-1]["Text"] = "LAGO -R$ 5,00"
+    children = [dict(b, BlockType="WORD", Id="w"+b["Id"]) for b in parts]
+    merged = dict(parts[0], Text=" ".join(b["Text"] for b in parts),
+                  Relationships=[dict(Type="CHILD", Ids=[b["Id"] for b in children])],
+                  Geometry=dict(BoundingBox=dict(Left=.04, Top=.315, Width=.92, Height=.01)))
+    blocks[13:18] = [merged, *(children[:-1] if case == "lost_word" else children)]
+    rows = mode, blocks
+    if case in ("lost_word", "history_only"):
+        with pytest.raises(InvalidFileContentError):
+            gateway_parser(rows)(render("ocr", rows))
+    else:
+        result = gateway_parser(rows)(render("ocr", rows))
+        assert [(t.date, t.description, cents(t.amount)) for t in result.transactions] == [
+            (f.day, f.memo, f.cents) for f in ledger().expected]
+        assert not result.parse_metrics.get("statement_validation_failed")
+
+
 @pytest.mark.parametrize("field,value", [(0, "BANCO DO BRASIL"), (1, "Agência: 0001 Conta: 742537"),
                                           (1, "Agência: 0002 Conta: 742531"), (17, "-R$ 12,35"), (None, "")])
 def test_two_available_layers_must_agree_on_scope(field, value):
@@ -117,7 +193,7 @@ def test_window_never_borrows(tail):
 
 
 @pytest.mark.parametrize("route", ["analysis", "pro"])
-@pytest.mark.parametrize("swap", ["cell", "word"])
+@pytest.mark.parametrize("swap", ["cell", "word", "missing_box"])
 def test_cell_indices_cannot_overrule_geometry(route, swap):
     from app.application.conversion.pro_pdf_parser import project_pro_extraction
     from tests.test_ocr_structure_experiment import evidence
@@ -130,6 +206,9 @@ def test_cell_indices_cannot_overrule_geometry(route, swap):
     parse = project_pro_extraction if route == "pro" else lambda e: pdf_parser._parse_textract_tables(e, {})
     assert [t.amount for t in parse(source).transactions] == [20, -5, -5]
     a, b = page.tables[0].rows[1:3]
+    if swap == "missing_box":
+        a[2], b[2] = replace(a[2], bbox=None), replace(b[2], bbox=None)
+        assert [t.amount for t in parse(source).transactions] == [20, -5, -5]
     if swap == "word":
         a[2], b[2] = replace(a[2], word_ids=b[2].word_ids), replace(b[2], word_ids=a[2].word_ids)
     else:

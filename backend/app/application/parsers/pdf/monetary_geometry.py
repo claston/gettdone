@@ -8,12 +8,13 @@ from app.application.ocr_structure import projected_y, word_slope
 from app.application.parsers.pdf.ocr_column_geometry import Grid, center, inside, left, require
 
 
-def checked_words(item, words):
+def checked_words(item, words, *, require_text=True):
     children = [words.get(key) for key in item.word_ids]
     require(all(child and inside(child) for child in children))
     if children:
         ordered = sorted(children, key=left)
-        require("".join(item.text.split()) == "".join("".join(w.text.split()) for w in ordered))
+        if require_text:
+            require("".join(item.text.split()) == "".join("".join(w.text.split()) for w in ordered))
         if item.bbox:
             require(inside(item))
             box = item.bbox
@@ -24,14 +25,26 @@ def checked_words(item, words):
     return children
 
 
-def check_table_geometry(page):
+def _located_cell(cell, words):
+    if cell.bbox or not cell.word_ids:
+        return cell
+    children = checked_words(cell, words, require_text=False)
+    x = min(left(w) for w in children)
+    y = min(w.bbox["top"] for w in children)
+    return replace(cell, bbox=dict(left=x, top=y,
+                                   width=max(left(w) + w.bbox["width"] for w in children) - x,
+                                   height=max(w.bbox["top"] + w.bbox["height"] for w in children) - y))
+
+
+def check_table_geometry(page, *, excluded_amounts=()):
     """A cell index cannot move a word into a different printed occurrence."""
     words = {word.id: word for word in page.words}
     slope = word_slope(page)
     used = set()
     for table in page.tables:
         columns = {}
-        for row in table.rows:
+        for source in table.rows:
+            row = [_located_cell(c, words) for c in source]
             populated = [c for c in row if c.text.strip()]
             if not populated or not (upper(populated[0].text).startswith("DATA") or
                                      re.fullmatch(r"\d{1,2}/\d{1,2}(?:/\d{2,4})?", populated[0].text.strip())):
@@ -43,7 +56,7 @@ def check_table_geometry(page):
             if upper(anchor.text).startswith("DATA"):
                 columns = {c.column_index: c for c in located}
             for cell in populated:
-                children = checked_words(cell, words)
+                children = checked_words(cell, words, require_text=cell.word_ids not in excluded_amounts)
                 for child in children:
                     require(child.id not in used)
                     used.add(child.id)
@@ -81,6 +94,7 @@ def _check_sequence(lines, bands):
     # permutation within one printed row is not an alternative ledger.
     owners = {line.id: i for i, band in enumerate(bands) for line in band}
     pending = []
+    has_posting = crossed_position = False
     for line in lines:
         text = upper(line.text)
         if re.fullmatch(r"\d\d/\d\d(?:/\d{4})?", text):
@@ -97,8 +111,16 @@ def _check_sequence(lines, bands):
                 anchor = pending[0]
                 core = pending[:-1]
                 if all(owners[c.id] == owners[anchor.id] for c in core):
-                    require(owners[line.id] == owners[anchor.id])
+                    crossed = owners[line.id] != owners[anchor.id]
+                    if len(pending) >= 5:
+                        has_posting = True
+                        require(not crossed)
+                    else:
+                        crossed_position |= crossed
             pending = []
+    # A chance label/value adjacency in a completely unordered stream
+    # does not establish a competing interpretation of the printed page.
+    require(not (has_posting and crossed_position))
 
 
 def physical_rows(page, *, two_dates=True):

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from app.application.document_extraction_models import RawDocumentExtraction
 from app.application.errors import InvalidFileContentError
 from app.application.models import CanonicalTransaction, NormalizedTransaction
+from app.application.normalization.ocr_numeric_separators import normalize_ocr_numeric_separators
 from app.application.normalization.pdf_amount_tokens import find_amount_tokens, parse_pdf_amount
 from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.normalization.pdf_row_match_rules import is_date_only_row, match_tabular_date_prefix
@@ -15,13 +16,14 @@ from app.application.parsers.pdf.statement_columns import (
     TYPE_AFTER_AMOUNT,
     StatementColumns,
     ambiguous,
-    check_cell_signs,
     checked_value,
     direction_for_type,
     directional_value,
     is_statement_control,
     pending_section,
+    posting_sign_agrees,
     section_state,
+    single_sign,
     statement_header,
 )
 from app.application.source_regions import evidence_regions
@@ -156,10 +158,6 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[Canonic
                     direction, raw = present[0]
                     amount = directional_value(raw, direction, page.page_number)
                 else:
-                    if columns:
-                        # The cell boundary is known. Keep the OCR reader's
-                        # numeric grammar, including its grouped separators.
-                        check_cell_signs(row[mapping["amount"] - 1].text, page.page_number)
                     amount = _resolve_amount_from_row(row, mapping, page.page_number)
                 if amount is None:
                     raise ambiguous(page.page_number)
@@ -200,8 +198,10 @@ def _single_amount(text, page):
         raise ambiguous(page)
     token = tokens[0]
     before = normalize_upper_text(text[:token.start])
+    label = _DATE.sub("", before).strip()
     if (text[token.end:].strip() or _BARRIER.search(before) or re.search(r"[$?+\-−]$|\d[.,]\d", before)
-            or not re.search(r"[A-Z]", _DATE.sub("", before))):
+            or re.search(r"(?:^|\s)[+\-−]?R[S5?]$", label)
+            or not re.search(r"[A-Z]", label) or not posting_sign_agrees(label, token.value)):
         raise ambiguous(page)
     return checked_value(token.value, page)
 
@@ -337,7 +337,9 @@ def _resolve_amount_from_row(row, mapping: dict[str, int], page: int) -> float |
     if "amount" in mapping:
         raw = row[mapping["amount"] - 1].text.strip()
         if raw:
-            return parse_pdf_amount(raw)
+            if not single_sign(raw):
+                raise ambiguous(page)
+            return checked_value(normalize_ocr_numeric_separators(raw), page)
     return None
 
 

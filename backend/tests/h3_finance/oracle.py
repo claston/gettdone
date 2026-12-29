@@ -222,6 +222,7 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                 good = out.blocked and not out.parsed
             else:
                 good = (good and signature(out.parsed) == actual == signature(want)
+                        and out.bank == ("336", "0001", "BRL")
                         and out.cells == doc.cells and len(set(out.cells)) == len(want)
                         and out.pages == tuple(p for p, _ in doc.cells)
                         and out.checks == doc.checks and out.mismatch == doc.mismatch
