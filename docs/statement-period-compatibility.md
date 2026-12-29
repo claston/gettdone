@@ -45,3 +45,29 @@ importado com identificadores anteriores. O algoritmo permanece igual.
 As 118 diferenças herdadas mantêm os registros anteriores. O aceite não abrange
 outra árvore, base, caso, campo ou valor. As referências congeladas e tolerâncias
 permanecem intactas.
+
+## Complemento H6
+
+Em 28/12/2026, o responsável pelo produto autorizou dez remoções exatas na
+comparação direta em Linux, com a mesma base `ffefd92961429d0832bab6f954aa53b4668eacef`
+e a mesma árvore `backend/app` `dfd5529b579493e80f66cecda680137c3bf78416`.
+O SHA-256 do vetor adicional é
+`9ca3096648f95f1c34f89984a84b314c1e3ebc0dc6e8c49055ec2ac756f49b05`.
+Os dois vetores anteriores permanecem válidos e inalterados.
+
+O comparador representa a saída de uma ocorrência da seleção como a remoção
+do objeto inteiro. Nas duas linhas de outubro, somente os quatro limites de
+`before.source_regions[0]` variam em cada uma de cinco representações
+(`canonical`, `persisted_preview`, `persisted_rows`, `preview` e `rows`).
+Os retângulos cobrem os mesmos caracteres impressos no PDF sintético em
+Courier 10, com avanço de seis pontos e entrelinha de doze pontos.
+
+| Página | Linha | Referência | Movimento | Posição | Destino |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 13 | 1003 | −12,50 | −2.512,50 | Tabela posterior |
+| 2 | 4 | 1004 | +20,00 | −2.492,50 | Continuação da mesma tabela |
+
+As regiões preservam as células de histórico, referência, valor e saldo.
+A data de 01/10/2026 está impressa na primeira linha e é herdada na segunda.
+O aceite cobre os objetos enumerados no [manifesto](transaction-document-approvals.json).
+Não altera tolerâncias, FITIDs, saldos publicados ou a referência congelada.

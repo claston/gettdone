@@ -23,7 +23,12 @@ def test_period_approval_is_limited_to_the_exact_ledger_and_reference(reference,
     tree = "dfd5529b579493e80f66cecda680137c3bf78416"
     key = "bradesco_separate_section_opening"
     manifest = json.loads((SCRIPT.parents[1] / "docs/transaction-document-approvals.json").read_bytes())
-    group, = [item for item in manifest if item["candidate_app_tree"] == tree and item["reference_commit"] == reference]
+    groups = [item for item in manifest if item["candidate_app_tree"] == tree and item["reference_commit"] == reference]
+    if reference == "ffefd92961429d0832bab6f954aa53b4668eacef":
+        group, supplement = groups
+        assert supplement["approval_reference"] == "docs/statement-period-compatibility.md#complemento-h6"
+    else:
+        group, = groups
     changes = group["differences"]
     assert len(changes) == 50 and {d["case"] for d in changes} == {key}
     encoded = json.dumps(changes, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
@@ -40,6 +45,45 @@ def test_period_approval_is_limited_to_the_exact_ledger_and_reference(reference,
         changed[key]["snapshot"].update(update)
         assert guard.compare_snapshots(previous, changed, **options)["errors"]
     assert guard.compare_snapshots({"other": previous[key]}, {"other": selected[key]}, **options)["errors"]
+
+
+def test_period_supplement_only_covers_exact_removed_rows_with_the_same_provenance():
+    tree = "dfd5529b579493e80f66cecda680137c3bf78416"
+    reference = "ffefd92961429d0832bab6f954aa53b4668eacef"
+    manifest = json.loads((SCRIPT.parents[1] / "docs/transaction-document-approvals.json").read_bytes())
+    original, supplement = [
+        item for item in manifest if item["candidate_app_tree"] == tree and item["reference_commit"] == reference
+    ]
+    changes = supplement["differences"]
+    encoded = json.dumps(changes, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    assert sha256(encoded).hexdigest() == "9ca3096648f95f1c34f89984a84b314c1e3ebc0dc6e8c49055ec2ac756f49b05"
+    earlier = {d["path"]: d for d in original["differences"]}
+    stages = ("canonical", "persisted_preview", "persisted_rows", "preview", "rows")
+    assert [d["path"] for d in changes] == [f"$.{stage}[{i}]" for stage in stages for i in (2, 3)]
+    for change in changes:
+        assert change["change"] == "removed" and change["after"] is None
+        assert {d["path"] for d in guard.diff_values(earlier[change["path"]], change)} == {
+            f"$.before.source_regions[0].{axis}" for axis in ("left", "top", "width", "height")
+        }
+
+    key = "bradesco_separate_section_opening"
+    old = {stage: [{}, {}, *(d["before"] for d in changes if d["path"].startswith(f"$.{stage}["))] for stage in stages}
+    selected = {key: {"snapshot": {stage: [{}, {}] for stage in stages}}}
+
+    def compare(snapshot, groups):
+        return guard.compare_snapshots(
+            {key: {"snapshot": snapshot}}, selected, approvals=groups, reference_commit=reference, candidate_app_tree=tree,
+        )
+
+    assert compare(old, [original])["errors"]
+    assert not compare(old, [original, supplement])["errors"]
+    for field, value in (("amount_cents", -1251), ("source_page", 2), ("source_line", 14), ("document_number", "1004")):
+        altered = deepcopy(old)
+        altered["rows"][2][field] = value
+        assert compare(altered, [original, supplement])["errors"]
+    shifted = deepcopy(old)
+    shifted["rows"][2]["source_regions"][0]["left"] += 0.000001
+    assert compare(shifted, [original, supplement])["errors"]
 
 
 @pytest.mark.parametrize("path,value", [
