@@ -86,8 +86,17 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 27 | G `binding`, duas datas e posições na mesma coluna dos lançamentos | Cada ocorrência mantém sua quantia assinada e a linha de origem, inclusive quando uma permuta preserva todas as somas | CF-01/02/03/05/06/11 |
 | 28 | T `money`, `damaged`, `opposed`, `opposed_suffix`, `missing_direction` | Preservar centavos e direção entre grafias equivalentes ou suspender antes da seleção se os indícios se contradizem ou faltam | CF-01/02/11 |
 | 29 | G `day`, `day_mismatch`, `day_tie`, `day_missing` | Vincular dia e linha física antes de herdar. Preservar o grupo aberto, suspender dúvida material e conferir saldos separadamente | CF-02/03/06/11 |
+| 30 | P `narrative`, data anterior e futura nos históricos de um par | Preservar o dia do grupo, o débito e o estorno mesmo com emissão entre eles | CF-01/02/06 |
+| 31 | P `footer`, contato e tabela repetida | Conservar a sequência física em S2, a ordem contábil da prévia e a abertura inferida em revisão | CF-01/02/04/05 |
+| 32 | P `memo`, citação de saldo e histórico repartido | Manter documento, texto, página e valores do par entre controles genuínos, sem incorporar cabeçalho | CF-01/02/03/11 |
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
+
+### Narrativa e limites do grupo
+
+Em `backend`, execute `python -m tests.h3_finance quick --pf PF30` e repita para PF31 e PF32. Cada [livro](../backend/tests/h3_finance/narratives.py) declara as ocorrências antes da renderização. A variante desloca a quebra ou a emissão, preserva o livro e muda a página esperada. Confira os dois percursos contra a referência, inclusive quando o líquido for zero. PF31 compara as duas ordens separadamente porque o documento apresenta os horários do mais recente para o mais antigo.
+
+Os [testes de fronteira](../backend/tests/test_statement_narratives.py) distinguem mudança de conta, título danificado, contato, seção de agendamentos e citação em uma operação. Os [downloads](../backend/tests/test_narrative_downloads.py) verificam a grafia do OFX e o histórico normalizado nos demais formatos antes e depois de editar, excluir e restaurar o débito. Nenhum desses testes estima a frequência das variantes em documentos reais.
 
 ### Dia da movimentação em OCR
 

@@ -52,6 +52,8 @@ Compare o inventário de origem com a prévia mesmo quando o líquido fecha. No 
 
 **Histórico** — A [REL-02.6.1](rel-02-6-1-evidencias.md) separa rodapés comprovados no agrupado, Asaas e Bling e cabeçalhos de colunas repetidos no agrupado. Os [testes de integridade](../backend/tests/test_pdf_description_integrity.py) preservam complementos, referências e lançamentos com texto ambíguo. Em CF-11, os casos A e B exigem igualdade integral de históricos e FITIDs. Uma fração avulsa não comprova paginação.
 
+**Data e narrativa** — Em uma lista agrupada, a data do título governa o grupo. Uma referência dentro do histórico ou a emissão do extrato não altera o dia do movimento. Em uma tabela com horários, o contato encerra o complemento textual e a próxima linha financeira continua sujeita à validação. Uma seção de lançamentos futuros pode atravessar páginas. Nos extratos assinados, distinga a posição impressa da citação de saldo pelo papel da linha e das colunas. Veja [PF30 a PF32](h3-finance.md#narrativa-e-limites-do-grupo). Uma nova leitura pode recuperar operações e alterar o FITID por data ou histórico. Confira a conta e as ocorrências já importadas antes de reimportar.
+
 ## CF-02 Ordem e repetições
 
 **Produto** — Preserve repetições legítimas e páginas de cada bloco. Lacunas exigem revisão, sem afirmar continuidade.

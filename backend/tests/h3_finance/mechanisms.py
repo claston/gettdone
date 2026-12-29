@@ -15,6 +15,9 @@ class Route:
 
 
 MECHANISMS = {
+    "data-narrativa": Route("Referência tratada como data do grupo", "PF30", ("narrative-pdf-0", "narrative-pdf-1")),
+    "rodape": Route("Perda de operações após contato", "PF31", ("footer-pdf-0", "footer-pdf-1")),
+    "controle-citado": Route("Histórico tratado como saldo", "PF32", ("memo-pdf-0", "memo-pdf-1")),
     "datas-ocr": Route("Dia impresso perdido antes da herança", "PF29",
                        (*(f"day-ocr-{i}" for i in range(8)), "day_mismatch-ocr-1", "day_tie-ocr-0", "day_missing-ocr-0"),
                        "backend/tests/test_ocr_date_ownership.py::test_explicit_day_survives_balanced_offset"),
