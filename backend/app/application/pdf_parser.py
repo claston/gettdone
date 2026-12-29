@@ -355,6 +355,10 @@ def _parse_pdf_transactions_with_review(raw_bytes, on_ocr_progress, max_ocr_page
     return apply_statement_review(_parse_pdf_transactions_strict(raw_bytes, on_ocr_progress, max_ocr_pages))
 
 
+def _business_layout(text):
+    return "bradesco" in text.lower() and infer_pdf_layout(text).layout_name == BRADESCO_EMPRESAS_LAYOUT
+
+
 def _parse_pdf_transactions_strict(
     raw_bytes: bytes,
     on_ocr_progress: Callable[[int, int], None] | None = None,
@@ -391,11 +395,26 @@ def _parse_pdf_transactions_strict(
             visual_result = _original_visual_provenance(visual_result,raw_bytes,visual_bytes)
             return _with_parse_observability(visual_result, native_text_detected=1, textract_attempted=0, **quality_metrics)
 
+    if (native_pages and not native_quality.requires_visual_extraction
+            and _business_layout("\n".join(native_pages)) and b"%PDF-" in raw_bytes[:1024]):
+        from app.application.parsers.pdf.native_table_source import read_native_table_source
+
+        native = _parse_business_source(read_native_table_source(raw_bytes, preserve_text_objects=True),
+                                        native_pages, native=True)
+        if not textract_attempted:
+            return _with_parse_observability(native, native_text_detected=1, textract_attempted=0,
+                                             extraction_provider="native_pdfium_text")
+    else:
+        native = None
     if textract_attempted:
         _enforce_ocr_page_limit(page_count=len(native_pages), max_ocr_pages=max_ocr_pages)
         try:
             textract_result = _parse_scanned_pdf_with_textract_gateway(
                 visual_bytes if native_quality.requires_visual_extraction else raw_bytes)
+            if native is not None:
+                from app.application.parsers.pdf.layout_specific.business_columns import corroborate
+
+                corroborate(native, textract_result)
             if native_pages and is_two_date_statement("\n".join(native_pages)):
                 from app.application.parsers.pdf.native_table_source import read_native_table_source
                 from app.application.parsers.pdf.period_signed_tables import corroborate_layers
@@ -435,6 +454,10 @@ def _parse_pdf_transactions_strict(
             try:
                 fallback_result = _parse_scanned_pdf_with_local_ocr_adapter(
                     visual_bytes if native_quality.requires_visual_extraction else raw_bytes, on_ocr_progress=on_ocr_progress)
+                if native is not None:
+                    from app.application.parsers.pdf.layout_specific.business_columns import corroborate
+
+                    corroborate(native, fallback_result)
                 if native_quality.requires_visual_extraction:
                     fallback_result = _original_visual_provenance(fallback_result,raw_bytes,visual_bytes)
             except InvalidFileContentError as fallback_error:
@@ -1061,6 +1084,15 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
     gateway_metrics = dict(gateway_result.get("metrics") or {})
     textract_mode = str(gateway_metrics.get("textract_mode") or "").strip().lower()
     _validate_ocr_statement_source(extraction)
+    source_pages = _textract_page_texts(extraction)
+    if _business_layout("\n".join(source_pages)):
+        try:
+            result = _parse_business_source(extraction, source_pages)
+        except InvalidFileContentError as exc:
+            setattr(exc, "_ocr_source_extraction", extraction)
+            raise
+        return _with_parse_observability(result, extraction_provider="aws_textract", textract_used=1,
+                                         textract_mode=textract_mode, page_count=len(source_pages))
     from app.application.parsers.pdf.santander_account_blocks import parse_ocr_account_blocks
 
     accounts = parse_ocr_account_blocks(extraction, _parse_textract_text_pages_impl, _build_verified_statement_result)
@@ -1144,17 +1176,32 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
                    source_layout_lines=tuple(tuple(page.lines) for page in extraction.pages), document_parts=segmentation.parts or None)
 
 
+def _parse_business_source(source, pages, *, native=False):
+    from app.application.parsers.pdf.layout_specific.business_columns import visual_pages
+    from app.application.parsers.pdf.statement_columns import ambiguous
+
+    text, visual = visual_pages(source, pages)
+    parsed = _parse_pdf_transactions_from_page_texts(
+        text, preserve_layout_spacing=True,
+        context=LayoutSpecificParseContext(is_native_text=native, source_extraction=visual))
+    if parsed.layout.layout_name != BRADESCO_EMPRESAS_LAYOUT or not parsed.canonical_transactions:
+        raise ambiguous(1)
+    return replace(parsed, source_extraction=visual, source_layout_lines=tuple(tuple(p.lines) for p in visual.pages))
+
+
 def _parse_textract_tables(extraction, gateway_metrics) -> PdfParseResult:
     from app.application.ocr_cash_statement import maybe_parse_shared_cash
     from app.application.parsers.pdf.fund_sections import cash_pages_outside_funds
     from app.application.parsers.pdf.statement_columns import has_statement_columns
 
+    pages = _textract_page_texts(extraction)
+    if _business_layout("\n".join(pages)):
+        return _parse_business_source(extraction, pages)
     shared = maybe_parse_shared_cash(extraction)
     if shared is not None:
         return shared
     from app.application.parsers.pdf.statement_blocks import combine_statement_results, slice_extraction, statement_blocks
 
-    pages = _textract_page_texts(extraction)
     blocks = statement_blocks(pages)
     if blocks:
         results = [_parse_textract_tables(slice_extraction(extraction, block), gateway_metrics) for block in blocks]
@@ -1359,6 +1406,8 @@ def _parse_textract_text_pages_impl(extraction) -> PdfParseResult:
     if not any(page_texts):
         raise InvalidFileContentError("Nao foi possivel extrair transacoes do OCR para revisao.")
     joined_text = "\n".join(page_texts)
+    if _business_layout(joined_text):
+        return _parse_business_source(extraction, page_texts)
     if is_two_date_statement(joined_text):
         return _two_date_result(extraction, page_texts)
     from app.application.parsers.pdf.period_report_source import EVIDENCES, parse_period_report_result
@@ -1850,7 +1899,7 @@ def _parse_statement_page_texts(
             description_page=cross_page_split.description_page,
             amount_page=cross_page_split.amount_page,
         )
-    preserve_layout_spacing = preserve_layout_spacing or (
+    preserve_layout_spacing = preserve_layout_spacing or layout.layout_name == BRADESCO_EMPRESAS_LAYOUT or (
         layout.layout_name == _SICREDI_MATRIX_LANDSCAPE_LAYOUT and context is not None and context.is_native_text
     )
     from app.application.parsers.pdf.statement_year import bind_statement_years, check_savings_coverage, mark_unscoped_dates
@@ -1860,7 +1909,7 @@ def _parse_statement_page_texts(
     lines = dated_lines = bind_statement_years(lines, layout.layout_name)
     # An unreadable day must still close the previous daily group.
     daily_lines = lines if layout.layout_name == "nubank_statement_ptbr" and context and context.is_native_text else None
-    if layout.layout_name in {DIGITAL_CREDIT_CARD_LAYOUT, BRADESCO_CARD_WEB_LAYOUT, BTG_SUMMARY_LAYOUT, XP_LAYOUT,
+    if layout.layout_name in {BRADESCO_EMPRESAS_LAYOUT, DIGITAL_CREDIT_CARD_LAYOUT, BRADESCO_CARD_WEB_LAYOUT, BTG_SUMMARY_LAYOUT, XP_LAYOUT,
                              _SICREDI_MATRIX_LANDSCAPE_LAYOUT, "sicredi_extrato_html_totais_diarios_v1"}:
         # Keep invalid source dates visible to the layout's financial validation.
         invalid_date_candidates_skipped = 0

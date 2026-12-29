@@ -3,6 +3,9 @@
 from .oracle import Document, Fact
 
 PROPERTIES = {
+    "business_type": (5, 9, 10, 16, 17, 19),
+    "business_empty": (5, 12),
+    "business_conflict": (5, 12, 17),
     "components": (9, 10, 19),
     "compensating": (12,),
     "period": (9, 10, 19),
@@ -23,6 +26,9 @@ PROPERTIES = {
     "reference": (9, 19),
 }
 PRINT_HEADER = "08/03/2025, 15:28 Extrato"
+BUSINESS = ("Bradesco empresas e negócios", "Extrato", "Data e hora: 11/03/2025", "Busca de lançamentos",
+            "Dados da empresa Agência Conta", "Lançamentos")
+BUSINESS_HEADER = ("Data", "Descrição", "Documento", "Tipo", "Valor", "Saldo (R$)")
 OPERATIONS = ("TED EFETIVADA", "PIX RECEBIDO", "ESTORNO", "RESGATE EFETIVADO",
               "TARIFA", "DÉBITO AUTOMÁTICO", "APLICAÇÃO EFETIVADA")
 
@@ -36,7 +42,19 @@ def statement(s):
     day, later = "2025-03-03", "2025-03-04"
     first = Fact(day, n, "PIX ALFA")
     account = ("Extrato de conta corrente", "Agência 0010 Conta 90001-1")
-    if s.kind in ("components", "compensating"):
+    if s.kind.startswith("business_"):
+        expected = (Fact(day, n, "ESTORNO TARIFA", "0012"), Fact(later, -n, "PIX RECEBIDO 1234 CRÉDITO"))
+        left = ("03/03/2025", "ESTORNO TARIFA", "0012", "Crédito", amount, "" if s.variant else money(10000 + n))
+        right = ("04/03/2025", "PIX RECEBIDO 1234 CRÉDITO", "", "", "-" + amount, "100,00")
+        if s.kind == "business_empty":
+            expected = None
+            right = (*right[:4], amount, "100,00")
+        if s.kind == "business_conflict":
+            expected = None
+            right = (*right[:3], "Crédito", *right[4:])
+        head = (*BUSINESS, BUSINESS_HEADER)
+        pages = ((*head, left), (BUSINESS_HEADER, right)) if s.variant else ((*head, left, right),)
+    elif s.kind in ("components", "compensating"):
         expected = (Fact(day, 187, "Juros aplicados"), Fact(day, n, "Bônus especial"), Fact(day, n, "Bônus especial"))
         start = ("Conta Poupança", "Período MARÇO/2025", "Data Lançamento Valor Saldo",
                  "Saldo total 100,00", "Lançamentos do dia 03/03", "03/03 Juros aplicados 1,87")
