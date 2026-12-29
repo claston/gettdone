@@ -1,10 +1,10 @@
-﻿# gettdone
+# gettdone
 
-Fundacao inicial do projeto com:
+O OFX Simples tem como foco a conversão de PDF para OFX. O motor também interpreta relatórios financeiros e gera saídas compatíveis com cada tipo de documento.
 
-- `backend/` em FastAPI (padrao inspirado no `system-context`)
-- `frontend/` estatico (`HTML + JavaScript`)
-- docs de especificacao e backlog em `doc/`
+- Para contribuir, comece pelas [instruções por tarefa](AGENTS.md) e pela [validação local](docs/test-runtime.md).
+- Para entender produtos e módulos, veja a [arquitetura e o mapa de decisões](docs/architecture.md). Para investigar uma leitura ou saída, consulte os [contratos financeiros](docs/financial-contracts.md).
+- `doc/` reúne especificações, planos e análises de diferentes épocas. Confira o estado de cada proposta no código e nos testes da revisão em uso.
 
 ## Analytics de produto (PostHog)
 
@@ -62,8 +62,11 @@ backend/
   tests/
 frontend/
   index.html
-  app.js
+  ofx-convert.html
+  ofx-convert.js
   styles.css
+pro/
+docs/
 doc/
 ```
 

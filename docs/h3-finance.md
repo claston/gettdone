@@ -167,6 +167,14 @@ Os [casos de extrato](../backend/tests/h3_finance/statements.py) entram em `quic
 
 Use `explore` para variar combinações e `replay` para repetir um caso registrado. Confira as [precondições da leitura](rel-04-5-papeis-monetarios.md) antes de transformar uma sonda em regra. A associação no OFX exige verificar também o arquivo baixado.
 
+## Prova preventiva
+
+Antes de rodar o leitor, congele um gabarito independente (Golden Record) por ocorrência. Inclua origem, ordem, papel, valor assinado e resultado esperado de disponibilidade conforme a [investigação](../.agents/skills/investigate-financial-document/SKILL.md). Gere o documento sintético a partir desses fatos. O resultado da versão atual serve para comparar comportamentos, sem determinar sozinho o que está correto.
+
+- **Relação metamórfica.** No [gerador de pertencimento](../backend/tests/h3_finance/ownership.py), variar a ordem dos objetos mantendo a geometria deve preservar o vínculo. Trocar o valor de linha ou retirar a evidência de vínculo exige uma expectativa própria. Compare cada ocorrência com a origem, mesmo com totais idênticos.
+- **Contraprova.** Confira se o [oráculo](../backend/tests/test_h3_finance.py) distingue uma troca indevida de um par neutro. Preserve também uma entrada válida que uma regra excessiva recusaria. Compare base e candidata com os mesmos fatos e separe erro do leitor de erro da medição.
+- **Alcance.** Registre a primeira decisão que muda ao retirar o gatilho. Respeite os [níveis de equivalência](../.agents/skills/investigate-financial-document/references/equivalence.md) e a [revisão independente](../.agents/skills/qualify-financial-change/references/review.md). Um caso sintético pode sustentar a correção do contrato. Sem original autorizado e revalidado não há E5. Não promova exploração a controle obrigatório por mera coincidência de sintoma.
+
 ## Diagnóstico e reprodução
 
 A partir de `backend`, use somente casos sintéticos. O registro JSONL guarda parâmetros, linhas, referência, observação, semente e veredito. Use um caminho novo em uma pasta temporária existente. O replay reconstrói a referência e recusa um contrato alterado. Compare a mesma entrada na base e na candidata.
