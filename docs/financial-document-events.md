@@ -2,6 +2,8 @@
 
 O processamento distingue a identidade do documento, os dados que ele registra e os formatos que podem representá-los. A classificação não implica que cada linha seja uma movimentação bancária.
 
+Para obrigações e direitos em aberto, comece pelos [relatórios genéricos de títulos](generic-title-reports.md) e seus [testes de exportação](../backend/tests/test_generic_title_reports_http.py). O perfil específico de recebimentos abaixo não se estende a todo título. Para um [novo domínio](architecture.md#domínios-e-saídas), confira separadamente o fato documentado, o efeito financeiro e o formato elegível.
+
 ## Cobertura inicial
 
 | Tipo | Estrutura reconhecida | Eventos | Informações de controle | Exportação |

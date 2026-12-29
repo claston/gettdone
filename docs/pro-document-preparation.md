@@ -35,7 +35,7 @@ Dependência: [infraestrutura de retenção, PR 12](https://github.com/claston/g
 
 ## Validação e observação
 
-Em ambiente com PostgreSQL descartável, definir `CANONICAL_MOVEMENTS_TEST_DATABASE_URL` e executar `backend/venv/Scripts/python.exe scripts/test_backend.py`. O runner escolhe a concorrência pela memória, mantém JUnit/tempos em `tmp/test-runs` e remove seu diretório temporário. Executar também os testes, lint e build do PRO. O cenário `scripts/smoke_document_preparation.py` integra a suíte de navegador `workspace`; usa documentos sintéticos, desktop e celular, confirmação única, avanço, seleção para entrega e consulta sem edição durante a carência.
+Em ambiente com PostgreSQL descartável, defina `CANONICAL_MOVEMENTS_TEST_DATABASE_URL` e execute `backend/venv/Scripts/python.exe scripts/test_backend.py`. Confira em [conferência documental](../backend/tests/test_document_conference.py) os casos `test_real_http_confirmation_undo_conflict_and_owner_checks` e `test_confirm_undo_and_repeat_preserve_bank_values`. Eles exercitam HTTP, autorização, repetição e preservação dos valores. Execute também os testes, lint e build do PRO. Verifique separadamente no navegador, com documentos sintéticos, em desktop e celular, a confirmação única, o avanço, a seleção para entrega e a consulta sem edição durante a carência.
 
 Os testes de integração cobrem retenção paga e Free, fim de vigência, renovação, ausência de ressurreição, limpeza repetível, metadados da Central, migração/downgrade/reupgrade, associação por titular, vínculo automático e desfazer, edição financeira invalidando vínculo, isolamento de proprietário e HTTP real.
 

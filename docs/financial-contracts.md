@@ -8,13 +8,25 @@ Para relacionar um sintoma aos testes, [localize o mecanismo no H3](h3-finance.m
 
 | Mudança | Comece por | Confira também |
 | --- | --- | --- |
-| Leitura de linhas ou blocos | [CF-01](#cf-01-movimentos-e-sinais), [CF-02](#cf-02-ordem-e-repetições) | [CF-11](#cf-11-formatos-e-paridade) |
+| PDF, bloco perdido ou repetição | [Extratos em blocos](#extratos-em-blocos), [CF-02](#cf-02-ordem-e-repetições) | [Repetições entre blocos e FITID](../backend/tests/test_statement_account_exports.py), [CF-11](#cf-11-formatos-e-paridade) |
+| Valor ou direção em célula | [CF-01](#cf-01-movimentos-e-sinais), [PF28 em tabelas](h3-finance.md#integridade-monetária-e-direção) | [Papéis monetários](rel-04-5-papeis-monetarios.md) |
+| Débito em outra linha no OCR | [CF-06](#cf-06-divergência-e-revisão), [PF27](h3-finance.md#pertencimento-monetário-por-ocorrência) | [Célula e entrega](../backend/tests/test_monetary_ownership.py), [CF-01](#cf-01-movimentos-e-sinais) |
+| Título, obrigação ou novo domínio | [Eventos](financial-document-events.md), [títulos genéricos](generic-title-reports.md) | [Elegibilidade por saída](architecture.md#domínios-e-saídas), [downloads de títulos](../backend/tests/test_generic_title_reports_http.py) |
 | Saldo recuperado do PDF | [CF-03](#cf-03-saldos-impressos), [CF-04](#cf-04-cálculo-e-inferência) | [CF-05](#cf-05-independência), [CF-06](#cf-06-divergência-e-revisão) |
 | Edição ou restauração | [CF-07](#cf-07-valor-e-histórico), [CF-08](#cf-08-restauração) | [CF-06](#cf-06-divergência-e-revisão), [CF-09](#cf-09-consulta-e-saldo-manual), [CF-10](#cf-10-ledgerbal), [CF-11](#cf-11-formatos-e-paridade) |
-| OCR reprovado, troca de conta ou download | [CF-06](#cf-06-divergência-e-revisão), [CF-09](#cf-09-consulta-e-saldo-manual), [CF-10](#cf-10-ledgerbal) | [CF-11](#cf-11-formatos-e-paridade) |
+| Saldo em OCR reprovado ou troca de conta | [CF-06](#cf-06-divergência-e-revisão), [CF-09](#cf-09-consulta-e-saldo-manual), [CF-10](#cf-10-ledgerbal) | [CF-11](#cf-11-formatos-e-paridade) |
+| Download ou regeneração OFX | [CF-09](#cf-09-consulta-e-saldo-manual), [CF-11](#cf-11-formatos-e-paridade) | [CF-10](#cf-10-ledgerbal), [FITID V2](rel-02-6-5-1-identidade.md), [versão autorizada](../backend/tests/test_movement_conservation.py) |
 | Destino financeiro da conversão | [CF-12](#cf-12-incorporação) | [CF-08](#cf-08-restauração) |
 
-**Produto** resume invariantes aprovadas no [AGENTS.md](../AGENTS.md). **Hoje** descreve a implementação em `f965601`. **Testes** delimitam a proteção, inclusive contraexemplos. **Limite** indica lacuna e **Pendente** indica decisão de produto. O caso B é o extrato sintético sem saldos de CF-11.
+**Produto** resume invariantes aprovadas. **Hoje** identifica descrições de implementação iniciadas em `f965601`. Os recortes evoluíram em revisões diferentes. Confira o símbolo e os **Testes** na árvore em uso antes de inferir cobertura. **Limite** indica lacuna e **Pendente** indica decisão de produto. O caso B é o extrato sintético sem saldos de CF-11.
+
+## Extratos em blocos
+
+Aplique a mesma política em PDF nativo, OCR e demais leitores. Cabeçalho ausente, vários meses, aberturas mensais repetidas ou paginação reiniciada, isoladamente, não justificam recusar movimentos legíveis. Distinga informação opcional de cobertura dos dados indispensáveis para atribuir ano, mês, valor, sinal ou conta. Nunca os invente.
+
+Identifique blocos independentes, extraia todos os movimentos, tente conciliar cada bloco e reúna os resultados preservando datas, valores, sinais, repetições legítimas e páginas de origem. Confira a continuidade entre blocos da mesma conta. Lacuna, sobreposição, cobertura incerta ou saldos divergentes exigem revisão explícita. Não ajuste valores, crie ou remova movimentos para fechar a conta, valide indevidamente o saldo global ou omita um bloco posterior ilegível.
+
+Prefira políticas compartilhadas. Cubra esses limites nos [testes de múltiplos períodos](../backend/tests/test_multi_period_statements.py) e confira `test_repeated_blocks_of_one_account_keep_distinct_ofx_transaction_ids` na [exportação por conta](../backend/tests/test_statement_account_exports.py). Separar manualmente por mês é uma saída temporária.
 
 ## CF-01 Movimentos e sinais
 
@@ -42,6 +54,8 @@ Compare o inventário de origem com a prévia mesmo quando o líquido fecha. No 
 
 ## CF-02 Ordem e repetições
 
+**Produto** — Preserve repetições legítimas e páginas de cada bloco. Lacunas exigem revisão, sem afirmar continuidade.
+
 **Consulta impressa e autoridade dos leitores** — A identificação da apresentação pode mudar sem mudar a consulta financeira. A [grade nativa](../backend/app/application/parsers/pdf/native_cash_columns.py) e a [representação sequencial](../backend/app/application/parsers/pdf/monthly_text_scope.py) precisam demonstrar o vínculo das operações com a própria tabela antes de publicar. Um título genérico não identifica um banco. Conta, moeda, dias e referências dependem de evidência local. Confira períodos repetidos, inclusive quebrados entre linhas. Não use a data de abertura como data herdada. Uma coluna ilegível não autoriza a soma de dois livros.
 
 Preserve os movimentos posteriores comprovados fora da seleção e informe a exclusão. Se a consulta coincide com a tabela principal completa, somente os saldos dessa tabela podem chegar à prévia, ao resumo XLSX e ao OFX. Uma divergência restrita ao anexo excluído não invalida os controles da principal. Se o corte atravessa uma tabela, nem o saldo final impresso nem uma posição intermediária estabelecem o fechamento da consulta. Em CF-06, separe controle aritmético divergente de associação documental incerta. Em CF-11, confira [PF26](h3-finance.md#restrições-financeiras-entre-rotas) e o efeito da separação entre histórico e documento sobre a identidade V2 ao reimportar.
@@ -63,8 +77,6 @@ Compare entradas e saídas separadamente, posições diárias em ordem contábil
 **Cobertura após um saldo** — Na [REL-04.2](rel-04-2-especificacao.md), o [leitor BB assinado](../backend/app/application/parsers/pdf/bb_signed_ocr.py) examina também os valores e datas posteriores, inclusive na mesma página. Aberturas reconhecidas pela grade separam blocos. Sem nova abertura, o saldo anterior ao próximo movimento passa a ser um controle intermediário. Consulte os [testes de cobertura](../backend/tests/test_bb_document_coverage.py) para CF-01, CF-03, CF-06, CF-10 e CF-11.
 
 O [autoatendimento BB com colunas C/D](../backend/app/application/parsers/pdf/bb_cash_ocr.py) tem a mesma obrigação no OCR e no PDF textual posicional. Preservar os critérios locais de sinal, depósitos pendentes, valores fragmentados entre páginas e saldos de rodapé.
-
-**Produto** — Preserve repetições legítimas e páginas de cada bloco. Lacunas exigem revisão, sem afirmar continuidade.
 
 **Identidade sintética** — A [decisão V2](rel-02-6-5-1-identidade.md) numera ocorrências desde 1 na ordem ativa de cada combinação de conta publicada, moeda, dia, valor assinado e histórico normalizado, inclusive entre blocos. Um recorte que separe duas tarifas iguais pode reutilizar o primeiro ID. Nunca descarte linhas por essa coincidência. O FITID não serve como chave de incorporação em CF-12.
 
@@ -122,7 +134,7 @@ Antes de conciliar, confirme a origem, o papel, a direção e o valor de cada oc
 
 **Hoje** — Compare controles de mesma natureza e período. [`statement_balance_check`](../backend/app/application/balance_checks.py) registra informado menos esperado. Sem diferença ou sem dados suficientes, pode retornar `None`. [`apply_statement_review`](../backend/app/application/parsers/pdf/statement_review.py) marca `financial_controls_validated=0` tanto por falha financeira quanto por cobertura parcial. O indicador isolado não distingue os motivos. [`build_pdf_review_guidance`](../backend/app/application/pdf_review_guidance.py) orienta a revisão.
 
-**Testes** — [Agrupado](../backend/tests/test_grouped_balance_controls.py) cobre igualdade e um centavo de diferença em `test_independent_bounds`, incompatibilidade em `test_control_outside_printed_period_is_preserved_without_comparison` e conflito local em `test_conflicting_individual_position_is_not_overwritten_by_a_matching_summary`. Para OCR, siga CF-10.
+**Testes** — [Agrupado](../backend/tests/test_grouped_balance_controls.py) cobre igualdade e um centavo de diferença em `test_independent_bounds`, incompatibilidade em `test_control_outside_printed_period_is_preserved_without_comparison` e conflito local em `test_conflicting_individual_position_is_not_overwritten_by_a_matching_summary`. Para publicação de saldo em OCR, siga CF-10.
 
 ## CF-07 Valor e histórico
 
@@ -182,7 +194,7 @@ Antes de editar, confira a [identidade de cada ocorrência](rel-04-4-1-11-identi
 
 **Diagnóstico interno** — Na [REL-03.5.1](rel-03-5-evidencia-ofx.md), consulte `diagnose_ofx` sobre a versão autorizada. Para análises canônicas, use o método do repositório que compara a moeda da análise na mesma transação. O diagnóstico permanece passivo. Para novas capturas de PDF, a [projeção por bloco](../backend/app/application/pdf_statement_export.py) consulta o diagnóstico para filtrar períodos e controles elegíveis. Um campo ausente não bloqueia o download. O V2 usa o escopo publicado. Confira CF-03 a CF-10 para a diferença entre controle, elegibilidade e revisão.
 
-**Produto** — Free e PRO compartilham as regras financeiras e os avisos. Preserve os mesmos movimentos em OFX, CSV e XLSX.
+**Produto** — Free e PRO compartilham as regras financeiras e os avisos. Para o mesmo extrato e versão, preserve os mesmos movimentos em OFX, CSV e XLSX quando elegíveis. A paridade não habilita um formato vedado pela [política do documento](../backend/app/application/conversion/contracts/financial_documents.py).
 
 **Resposta OFX 1.0.2** — A [REL-03.3](rel-03-3-estrutura-ofx.md) separa o instante técnico de geração (`DTSERVER`) das datas financeiras e o identificador da resposta avulsa (`TRNUID=0`) do FITID V2. Um único signon precede os conjuntos de banco e cartão, nessa ordem. Preserve uma resposta por bloco, a ordem dentro de cada tipo e os saldos de CF-10. Sucesso de geração não valida o extrato. Confira os [testes de estrutura e restauração](../backend/tests/test_ofx_response.py) e os [downloads Free e PRO](../backend/tests/test_ofx_accounts.py). Compare arquivos completos com relógio controlado.
 
