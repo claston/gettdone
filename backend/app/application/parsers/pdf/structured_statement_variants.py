@@ -35,7 +35,7 @@ _ISSUE = re.compile(
 )
 _FUTURE = re.compile(
     r"(?:AGENDAMENTOS(?: FUTUROS)?|[A-Z]+S (?:AGENDAD[AO]S|FUTUR[AO]S|PENDENTES|NAO EFETIVAD[AO]S))"
-    r"(?: (?:[-–] [A-Z ]+|\([^()$]+\)))?(?:: *\d*)?"
+    r"(?: (?:[-–—] [A-Z0-9 ]+|\([^()$]+\)))?(?:: *\d*)?"
 )
 _POSTED = re.compile(r"[A-Z]+S (?:EFETIVAD[AO]S|REALIZAD[AO]S):?")
 _GROUP_MOVEMENT = re.compile(rf"(?:(.+?)\s+)?(CR[EÉ]DITO|D[EÉ]BITO)\s+R\$\s*({NUMBER})", re.I)
@@ -45,25 +45,27 @@ _PERIOD = re.compile(rf"EXTRATO BANCARIO DE ({DATE}) A ({DATE})(?: {_PAGE})?")
 _CLOSING = re.compile(rf"SALDO EM ({DATE}) R\$ *({SIGNED})(?: {_PAGE})?")
 
 
+def _account_header(scope, label, *, continuation):
+    """Named bank details in an open transfer cell can belong to its recipient."""
+    if not continuation and " AGENCIA" in label and not _OPERATION.match(label):
+        label = label[label.rindex(" AGENCIA") + 1:]
+    if owner := _OWNER.fullmatch(label):
+        parts = owner.groups()
+    elif branch := re.fullmatch(_BRANCH, label):
+        parts = (branch[1], None)
+    else:
+        return False
+    for field, value in zip(("branch", "account"), parts, strict=True):
+        if value:
+            value = value.replace(".", "")
+            if scope.setdefault(field, value) != value:
+                fail("O extrato contém contas diferentes. Confira a conta de cada lançamento.")
+    return True
+
+
 def _ledger_lines(pages, *headings):
-    """Recognize whole headings and scope evidence outside narrative cells."""
+    """Recognize whole headings and retain all physical lines of a wrapped date."""
     lines = [(page, line, raw, upper(raw)) for page, line, raw in _lines(pages)]
-    accounts, branches = set(), set()
-    for _, _, _, label in lines:
-        # The owner can be repeated after any page. A timed row may instead
-        # end with the recipient's branch and account in its description.
-        if re.match(r"^\d{1,2}/\d{2}/", label) or _OPERATION.match(label) or "R$" in label:
-            continue
-        if " AGENCIA" in label:
-            label = label[label.rindex(" AGENCIA") + 1:]
-        if owner := _OWNER.fullmatch(label):
-            accounts.add(owner[2].replace(".", ""))
-            if owner[1]:
-                branches.add(owner[1].replace(".", ""))
-        elif branch := re.fullmatch(_BRANCH, label):
-            branches.add(branch[1].replace(".", ""))
-    if len(accounts) > 1 or len(branches) > 1:
-        fail("O extrato contém contas diferentes. Confira a conta de cada lançamento.")
     result = []
     i = 0
     while i < len(lines):
@@ -81,6 +83,10 @@ def _ledger_lines(pages, *headings):
                 if any(pattern.fullmatch(joined) for pattern in headings):
                     label, i = joined, j + 1
                     break
+        if (label.endswith(" AS") and _ISSUE.fullmatch(label) and i < len(lines) and lines[i][0] == page
+                and _ISSUE.fullmatch(label + " " + lines[i][3])):
+            label += " " + lines[i][3]
+            i += 1
         result.append(([part[:3] for part in lines[start:i]], label))
     return result
 
@@ -111,6 +117,7 @@ def _sumup(pages, kind):
     if end is not None and closing_date != end:
         fail()
     rows, timestamps = [], []
+    scope = {}
     continuation = False
     future = False
     scheduled = 0
@@ -141,7 +148,8 @@ def _sumup(pages, kind):
             rows.append(_row(page, line, timestamp.date().isoformat(), description, amount))
             timestamps.append(timestamp)
             continuation = True
-        elif (normalized in {"AINDA COM DUVIDAS?", "AINDA COM DUVIDAS", "DADOS DA CONTA"}
+        elif (_account_header(scope, normalized, continuation=continuation and rows[-1].source_line_refs[-1][0] == page)
+              or normalized in {"AINDA COM DUVIDAS?", "AINDA COM DUVIDAS", "DADOS DA CONTA"}
               or re.match(r"AINDA COM DUVIDAS\? (?:ENTRE EM CONTATO|FALE (?:COM|CONOSCO))\b", normalized)
               or normalized.startswith(("EXTRATO BANCARIO", "DOCUMENTO GERADO", "AGENCIA:", "DATA E HORA VALOR"))
               or re.match(rf"SALDO EM(?: {DATE})?(?: R\$|$)|PAGINA:? \d+|4003-6338|0800 ", normalized)):
@@ -170,6 +178,7 @@ def _santander(pages, kind):
     future = False
     scheduled = 0
     pending = []
+    scope = {}
     for fragments, normalized in _ledger_lines(pages, GROUP_HEADER, _ISSUE, _FUTURE, _POSTED):
         page, line, raw = fragments[0]
         if _ISSUE.fullmatch(normalized):
@@ -200,7 +209,8 @@ def _santander(pages, kind):
         if "R$" not in raw and not re.search(r"\b(?:CREDITO|DEBITO)\b", normalized):
             if UNCERTAIN_GROUP.match(normalized):
                 fail("Não foi possível confirmar a data de um grupo de lançamentos. Confira o extrato.")
-            if (re.fullmatch(_PAGE, normalized)
+            if (_account_header(scope, normalized, continuation=bool(pending) and pending[-1][0] == page)
+                    or re.fullmatch(_PAGE, normalized)
                     or normalized.startswith(("CENTRAL DE ATENDIMENTO", "SAC ", "OUVIDORIA", "EMITIDO EM ", "IMPRESSO EM "))):
                 continue
             if current and not future and (pending or _OPERATION.match(normalized)):

@@ -132,7 +132,8 @@ def test_ocr_punctuation_or_padding_cannot_turn_a_position_into_cash(label, nois
 
 @pytest.mark.parametrize("title", ["Lançamentos futuros (não efetivados)", "Agendamentos", "Transações pendentes (a confirmar)",
                                   "Pagamentos agendados", "Lançamentos\nfuturos", "Lançamentos futuros: 2",
-                                  "Lançamentos futuros (não efetivados):", "Agendamentos futuros (2):"])
+                                  "Lançamentos futuros (não efetivados):", "Agendamentos futuros (2):",
+                                  "Lançamentos futuros - 2", "Agendamentos futuros - 3 pagamentos"])
 def test_future_section_outlives_footer_until_posted_section(title):
     first, second = sumup_pages()
     first += "\nAinda com dúvidas?\n" + title
@@ -160,19 +161,21 @@ def test_wrapped_day_and_memo_do_not_switch_the_reader_or_lose_a_pair():
     assert rows[-1].transaction.description == "PIX ENVIADO REF. SALDO DO DIA"
 
 
-def test_contact_between_memo_and_amount_does_not_belong_to_the_memo():
+@pytest.mark.parametrize("notice", ["Página 1/2\nCentral de Atendimento Santander", "Emitido em 02/10/2026 às\n08:15"])
+def test_contact_between_memo_and_amount_does_not_belong_to_the_memo(notice):
     first, second = santander_pages()
-    second = second.replace("PIX ENVIADO DEBITO", "PIX ENVIADO\nPágina 1/2\nCentral de Atendimento Santander\nDEBITO")
+    second = second.replace("PIX ENVIADO DEBITO", "PIX ENVIADO\n" + notice + "\nDEBITO")
     rows = parse_verified_statement([first, second]).rows
     assert rows[-1].transaction.description == "PIX ENVIADO"
     assert [line for _, line in rows[-1].source_line_refs] == [5, 8]
 
 
-def test_account_inside_a_transfer_is_not_a_new_owner():
+@pytest.mark.parametrize("memo", ["FAVORECIDO Agência: 0123 Conta: 765432",
+                                  "FAVORECIDO\nBanco Teste Agência: 0123 Conta: 765432"])
+def test_account_inside_a_transfer_is_not_a_new_owner(memo):
     first, second = sumup_pages()
-    memo = "FAVORECIDO Agência: 0123 Conta: 765432"
     statement = parse_verified_statement([first, second.replace("CONTA PROPRIA", memo)])
-    assert statement.rows[0].transaction.description == "Pix enviado " + memo
+    assert statement.rows[0].transaction.description == "Pix enviado " + memo.replace("\n", " ")
     assert statement.opening == 100
 
 
