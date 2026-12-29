@@ -99,12 +99,9 @@ def parse_bb_signed_ocr(extraction):
             label = " ".join(line.text.strip() for line in history)
             if inline:
                 label = f"{inline} {label}".strip()
-            references = [line.text.strip() for line in cells
-                          if columns["DOCUMENTO"] - .02 <= line.bbox["left"] < columns["HISTORICO"] - .02
-                          and re.fullmatch(r"\d+(?:\.\d+)*", line.text.strip())]
+            role = signed_balance_role(label)
             if any(word.id in value.word_ids and word.text_type == "HANDWRITING" for word in page.words):
                 raise OcrFinancialAmbiguityError(MESSAGE)
-            role = signed_balance_role(label, has_document=bool(references))
             original_date = date_text
             if re.fullmatch(r"\d{2}/\d{2}/20\d", date_text):
                 if len(years) != 1 or not next(iter(years)).startswith(date_text[-3:]):
@@ -146,6 +143,9 @@ def parse_bb_signed_ocr(extraction):
             closing = closing_date = None
             if not label or rows and current < rows[-1].transaction.date:
                 fail(MESSAGE)
+            references = [line.text.strip() for line in cells
+                          if columns["DOCUMENTO"] - .02 <= line.bbox["left"] < columns["HISTORICO"] - .02
+                          and re.fullmatch(r"[\d.]+", line.text.strip())]
             if len(references) > 1:
                 raise OcrFinancialAmbiguityError(MESSAGE)
             if running is not None:

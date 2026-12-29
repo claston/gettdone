@@ -65,12 +65,23 @@ def test_narrative_downloads(tmp_path, monkeypatch, pro, kind):
             assert ofx == export("ofx")
             assert [cents(v) for v in ofx["TRNAMT"]] == [f.cents for f in book]
             assert [d[:8] for d in ofx["DTPOSTED"]] == [f.day.replace("-", "") for f in book]
-            assert len(set(ofx["FITID"])) == len(book)
+            assert len(ofx["FITID"]) == len(set(ofx["FITID"])) == len(book)
+            assert ofx["BANKID"] == [{"memo": "001", "narrative": "033", "footer": "000"}[kind]]
+            assert ofx["ACCTID"] == ["0000120" if kind == "memo" else "000000"]
+            wire = downloaded[-1].decode("cp1252")
+            assert re.findall(r"<BRANCHID>(\d+)", wire) == ["00010" if kind == "memo" else "0001"]
+            # No statement currency is published by these three layouts.
+            assert not ofx["CURDEF"]
             if stage in ("original", "restore"):
                 assert tuple(t["source_page"] for t in stored["preview_transactions"]) == doc.pages
                 assert [cents(r[1]) if r[1] is not None else None for r in sheet["Resumo"][1:3]] == [
                     doc.bounds.opening, doc.bounds.closing]
                 assert list(map(cents, ofx["BALAMT"])) == ([] if doc.bounds.closing is None else [doc.bounds.closing])
+                assert wire.count("<LEDGERBAL>") == int(doc.bounds.day is not None)
+                assert [d[:8] for d in ofx["DTASOF"]] == ([doc.bounds.day.replace("-", "")] if doc.bounds.day else [])
+            if stage == "original":
+                assert stored["pdf_processing_metrics"]["export_recommendation"] == (
+                    "safe_to_export" if doc.validated else "review_recommended")
             versions.append(ofx["FITID"])
             imported, _ = parse_ofx_rows(downloaded[-1])
             source = [(d, v, memo.replace("REF ", "REF. "), ref) for d, v, memo, ref in expected]

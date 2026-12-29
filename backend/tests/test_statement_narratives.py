@@ -48,7 +48,9 @@ def test_repeated_openings_and_headers_keep_accounts_and_periods(monkeypatch):
 
 @pytest.mark.parametrize("heading", ["Quinta, 10/09/2026", "Quinta-feira, 10 de setembro de 2026",
                                     "Quinta, 10 de setembro de 2026:", "Quinta-feira - 10 de setembro de 2026",
-                                    "10 de setembro de 2026 (quinta-feira)"])
+                                    "10 de setembro de 2026 (quinta-feira)", "10 de setembro de 2026, quinta-feira",
+                                    "10 de setembro de 2026 - quinta-feira", "Quinta-feira | 10 de setembro de 2026",
+                                    "Quinta, 10 de setembro de 2026 (2 lançamentos)"])
 def test_group_suffix_precedes_reference_and_scheduled_section(heading):
     first, second = santander_pages()
     first = first.replace("CONTAMAX", "CONTAMAX REF. SALDO DO DIA 2 DE MAIO DE 2024")
@@ -73,6 +75,7 @@ def test_ambiguous_group_does_not_publish_a_partial_statement(invalid):
 @pytest.mark.parametrize("header", ["", "Data e Hora Valor(R$) Tipo Descrição\n"])
 def test_contact_does_not_swallow_next_page_or_lookalike_text(header):
     first, second = sumup_pages()
+    first = first.replace("TESTE\nExtrato", "TESTE\nAinda com dúvidas? Entre em contato\nExtrato")
     first += "\nAinda com dúvidas?\n4003-6338 0800 023 6510"
     second = header + second.replace("CONTA PROPRIA", "CONTA PROPRIA\nAinda com dúvidas? PEDIDO 22")
     statement = parse_verified_statement([first, second])
@@ -105,7 +108,8 @@ def test_uninterrupted_cell_and_wrapped_controls():
         parse_verified_statement([first, second.replace("29/09/2026 10:00", "29/08/2026 10:00")])
 
 
-@pytest.mark.parametrize("broken", ["2?/09/2026 11:00", "29/09/2026 11?00", "29/09/2026 ??"])
+@pytest.mark.parametrize("broken", ["2?/09/2026 11:00", "29/09/2026 11?00", "29/09/2026 ??",
+                                    "29/09/2026\n11:00", "29/09/202611:00"])
 def test_broken_timed_row_after_contact_never_disappears(broken):
     first, second = sumup_pages()
     first += "\nAinda com dúvidas?"
@@ -113,17 +117,21 @@ def test_broken_timed_row_after_contact_never_disappears(broken):
         parse_verified_statement([first, second.replace("29/09/2026 11:00", broken)])
 
 
-def test_ocr_punctuation_is_not_a_document_number():
+@pytest.mark.parametrize("label", ["Saldo do dia:", "Saldo do dia.", "Saldo do dia (01/07/2026)",
+                                   "Saldo do dia 01/07/2026", "Saldo do dia em 01/07", "Saldo do dia *"])
+@pytest.mark.parametrize("noise", [".", "000000"])
+def test_ocr_punctuation_or_padding_cannot_turn_a_position_into_cash(label, noise):
     extraction = signed_without_opening()
     page = extraction.pages[0]
-    lines = [replace(line, text="Saldo do dia:") if line.text == "Saldo do dia" else line for line in page.lines]
+    lines = [replace(line, text=label) if line.text == "Saldo do dia" else line for line in page.lines]
     doc = next(line for line in lines if line.text == "10001")
-    lines.append(replace(doc, text=".", id="noise", bbox={**doc.bbox, "top": .3}))
+    lines.append(replace(doc, text=noise, id="noise", bbox={**doc.bbox, "top": .3}))
     result = pdf_parser._parse_textract_text_pages(replace(extraction, pages=[replace(page, lines=lines)]))
     assert [r.amount for r in result.transactions] == [50, -20]
 
 
-@pytest.mark.parametrize("title", ["Lançamentos futuros (não efetivados)", "Agendamentos", "Transações pendentes (a confirmar)"])
+@pytest.mark.parametrize("title", ["Lançamentos futuros (não efetivados)", "Agendamentos", "Transações pendentes (a confirmar)",
+                                  "Pagamentos agendados", "Lançamentos\nfuturos", "Lançamentos futuros: 2"])
 def test_future_section_outlives_footer_until_posted_section(title):
     first, second = sumup_pages()
     first += "\nAinda com dúvidas?\n" + title
@@ -149,3 +157,43 @@ def test_wrapped_day_and_memo_do_not_switch_the_reader_or_lose_a_pair():
     rows = parse_verified_statement([first, second]).rows
     assert [(r.transaction.date, r.transaction.amount) for r in rows[-2:]] == [("2026-09-25", 50), ("2026-09-25", -50)]
     assert rows[-1].transaction.description == "PIX ENVIADO REF. SALDO DO DIA"
+
+
+def test_contact_between_memo_and_amount_does_not_belong_to_the_memo():
+    first, second = santander_pages()
+    second = second.replace("PIX ENVIADO DEBITO", "PIX ENVIADO\nPágina 1/2\nCentral de Atendimento Santander\nDEBITO")
+    rows = parse_verified_statement([first, second]).rows
+    assert rows[-1].transaction.description == "PIX ENVIADO"
+    assert [line for _, line in rows[-1].source_line_refs] == [5, 8]
+
+
+def test_account_inside_a_transfer_is_not_a_new_owner():
+    first, second = sumup_pages()
+    memo = "FAVORECIDO Agência: 0123 Conta: 765432"
+    statement = parse_verified_statement([first, second.replace("CONTA PROPRIA", memo)])
+    assert statement.rows[0].transaction.description == "Pix enviado " + memo
+    assert statement.opening == 100
+
+
+def test_paginated_scope_and_position_still_apply():
+    first, second = sumup_pages()
+    first = first.replace("a 30/09/2026", "a 30/09/2026 Página 1/2").replace("R$ 50,00", "R$ 50,00 Página 1/2")
+    assert parse_verified_statement([first, second]).opening == 100
+    with pytest.raises(InvalidFileContentError):
+        parse_verified_statement([first, second.replace("29/09/2026 10:00", "28/08/2026 10:00")])
+
+
+@pytest.mark.parametrize("separator", [" | ", " - ", " ", "\n"])
+def test_contact_does_not_authorize_another_account(separator):
+    first, second = sumup_pages()
+    second += f"\nAgência: 0001{separator}Conta: 654321\n29/09/2026 09:00 - 8,00 Pix enviado"
+    with pytest.raises(InvalidFileContentError):
+        parse_verified_statement([first, second])
+
+
+@pytest.mark.parametrize("fragment", ["Emitido em\n02/10/2026\nPIX ENVIADO", "PIX ENVIADO REF.\n02/10/2026\n"])
+def test_wrapped_issue_or_reference_does_not_open_a_day(fragment):
+    first, second = santander_pages()
+    row = parse_verified_statement([first, second.replace("PIX ENVIADO", fragment)]).rows[-1]
+    assert row.transaction.date == "2026-09-25"
+    assert row.transaction.description == ("PIX ENVIADO" if fragment.startswith("Emitido") else "PIX ENVIADO REF. 02/10/2026")

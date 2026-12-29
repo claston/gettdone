@@ -10,10 +10,10 @@ CRESOL_INACTIVE = "cresol_posicao_consolidada_sem_movimento_v1"
 CONTA_AZUL = "conta_azul_relatorio_extrato_valor_saldo_v1"
 BRADESCO_MONTHLY_OCR = "bradesco_extrato_mensal_dia_historico_valor_ocr_v1"
 _WEEKDAY = r"(?:(?:SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA)(?:[- ]FEIRA)?|SABADO|DOMINGO)"
-_PREFIX = rf"(?:{_WEEKDAY} *(?:[,:–-] *)?)?"
-_SUFFIX = rf"(?: \(?{_WEEKDAY}\)?)? *:?"
+_PREFIX = rf"(?:{_WEEKDAY}[\s,:|–—-]*)?"
+_SUFFIX = rf"(?:[\s,:|–—-]+\(?{_WEEKDAY}\)?)?(?: \(\d+ LANCAMENTOS?\))? *:?"
 GROUP_HEADER = re.compile(_PREFIX + r"(?:(\d{1,2}) DE ([A-Z]+) DE (20\d{2})|(\d{1,2}/\d{2}/20\d{2}))" + _SUFFIX)
-UNCERTAIN_GROUP = re.compile(_PREFIX + r"(?:\S{1,2} DE \S+ DE \S{2,4}|\S{1,2}/\S{1,2}/\S{2,4})" + _SUFFIX)
+UNCERTAIN_GROUP = re.compile(_PREFIX + r"(?:[\d?#*]{1,2} DE \S+|[\d?#*]{1,2}/\S{1,2}/\S{2,4})")
 
 
 def _has_daily_balance(text):
