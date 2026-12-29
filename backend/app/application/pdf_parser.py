@@ -1771,13 +1771,21 @@ def _build_verified_statement_result(statement, pages):
         posting.confirmed_posting = True
     controls = (dict(verified_opening_balance=float(statement.opening), verified_closing_balance=float(statement.closing))
                 if statement.opening is not None and statement.closing is not None else {})
-    if controls and statement.balances_are_printed and not inferred and not statement.opening_ambiguity_reason:
-        controls.update(printed_opening_balance=float(statement.opening), printed_closing_balance=float(statement.closing))
+    # A dated closing can stand on its own, but only a pair can validate a ledger.
+    observed = {}
+    if statement.balances_are_printed and not inferred:
+        if statement.opening is not None and not statement.opening_ambiguity_reason:
+            observed["printed_opening_balance"] = float(statement.opening)
+        if statement.closing is None:
+            observed["closing_balance_unavailable"] = 1
+        else:
+            key = "terminal_posting_balance" if statement.closing_from_posting else "printed_closing_balance"
+            observed[key] = float(statement.closing)
     if statement.layout in {"bb_cash_rende_facil_combined_v1", "itau_empresas_cash_combined_positions_v1"}:
         return _with_parse_observability(result, financial_controls_validated=0, balance_bounds_unavailable=1,
             balance_validation_status="combined_cash_investment_not_comparable",
             export_recommendation="review_recommended", export_recommendation_reason="combined_cash_investment_balance_not_comparable")
-    result = _with_parse_observability(result, **controls, **ledger,
+    result = _with_parse_observability(result, **controls, **observed, **ledger,
         **(dict(confidence_band="high", export_recommendation="safe_to_export",
                 export_recommendation_reason="complete_movement_section_and_printed_controls_validated")
            if controls and statement.layout == "sicredi_extrato_conta_corrente_moderno_movimentacoes_v1"

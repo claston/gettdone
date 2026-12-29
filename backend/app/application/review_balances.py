@@ -5,7 +5,8 @@ from hashlib import sha256
 from json import dumps
 
 from app.application.balance_checks import parse_balance_check, statement_balance_check
-from app.application.normalization.balance import calculate_running_balances, resolve_descending_running_balance
+from app.application.balance_publication import original_observed
+from app.application.normalization.balance import calculate_running_balances, posting_bounds, resolve_descending_running_balance
 from app.application.normalization.money import money_float
 from app.application.ofx_writer import format_ofx_date
 from app.application.parsers.ofx_statements import ofx_instant
@@ -125,11 +126,13 @@ def _source(content, rows, part):
         kind = control["kind"]
         if control.get("nature") == "ledger" and part.get(kind + "_origin") == "printed":
             bounds[kind] = float(control["amount"])
+    chain = posting_bounds(rows) if rows[0].date == rows[-1].date else None
+    descending = (bool(metrics["column_dates_descending"]) if "column_dates_descending" in metrics else
+                  chain.descending if chain else rows[0].date > rows[-1].date or
+                  resolve_descending_running_balance(rows, layout_name=content.get("layout_inference_name")))
     return {
         "signature": movement_signature(rows),
-        "descending": (bool(metrics["column_dates_descending"]) if "column_dates_descending" in metrics else
-                       rows[0].date > rows[-1].date or
-                       resolve_descending_running_balance(rows, layout_name=content.get("layout_inference_name"))),
+        "descending": descending,
         **bounds,
         "check": content.get("statement_balance_check"),
         "metrics": {k: metrics[k] for k in _REVIEW_METRICS if k in metrics},
@@ -145,6 +148,7 @@ def supports_statement_review(content):
     metrics = content.get("pdf_processing_metrics") or {}
     rows = content.get("report_transactions") or content.get("preview_transactions")
     return bool(metrics.get("selected_parser") and rows and not content.get("financial_document")
+                and not content.get("_legacy_balance_source")
                 and not metrics.get("balance_bounds_unavailable") and not metrics.get("statement_blocks_count")
                 and content.get("ofx_account_type") != "credit_card"
                 and len(content["preview_transactions"]) == len(rows)
@@ -212,6 +216,10 @@ def review_statement_balances(content, original, preview, report, overrides):
     if unchanged and manual_open is None:
         return True
 
+    # An arithmetic result from the first version is not an observation
+    # independent of the rows being changed.
+    if content.get("original_closing_calculated") and manual_close is None:
+        content["closing_balance"] = None
     content["statement_balance_check"] = None
     if source["descending"]:
         preview, report = preview[::-1], report[::-1]
@@ -268,8 +276,8 @@ def _check_closing(content, source, part, count, manual_open):
     else:
         independent = (source["check"] is not None
                        or source["metrics"].get("financial_controls_validated") and metrics.get("printed_balance_checks")
-                       or metrics.get("printed_opening_balance") is not None and metrics.get("printed_closing_balance") is not None)
-    if independent and closing is not None:
+                       or metrics.get("printed_opening_balance") is not None and original_observed(content, "closing", closing))
+    if independent and closing is not None and not content.get("original_closing_calculated"):
         check = statement_balance_check(content["opening_balance"], content["total_inflows"], content["total_outflows"],
                                         closing, count, net_yield=metrics.get("printed_net_yield"))
         if check:

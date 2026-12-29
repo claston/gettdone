@@ -1,13 +1,14 @@
 import logging
 import re
 import unicodedata
+from decimal import Decimal
 
 from app.application.bank_catalog import resolve_bank_code_from_name
 from app.application.bank_identity import resolve_bank_name
 from app.application.bank_resolver import DEFAULT_BANK_CODE
 from app.application.conversion_pipeline import ConversionPipeline
-from app.application.models import TransactionRow
-from app.application.normalization.balance import opening_from_posting, resolve_descending_running_balance
+from app.application.models import ClosingResolution, TransactionRow
+from app.application.normalization.balance import opening_from_posting, posting_bounds, resolve_descending_running_balance
 from app.application.normalization.statement_balance_columns import opening_balance_from_columns
 from app.application.parsers.pdf.layout_specific.bradesco_card_web import BRADESCO_CARD_WEB_LAYOUT
 from app.application.parsers.pdf.layout_specific.bradesco_daily_order import (
@@ -41,7 +42,7 @@ def build_default_conversion_pipeline(
         parser=parser or ParsingService(),
         resolve_opening_balance=_opening_with_origin,
         is_balance_metadata_row=_is_balance_metadata_row,
-        resolve_closing_balance=lambda rows, opening_balance, layout_inference_name: _resolve_closing_balance(
+        resolve_closing_balance=lambda rows, opening_balance, layout_inference_name: _closing_with_origin(
             rows,
             opening_balance=opening_balance,
             layout_name=layout_inference_name,
@@ -165,43 +166,56 @@ def _resolve_closing_balance(
     layout_name: str | None = None,
     extracted_text: str | None = None,
 ) -> float | None:
+    return _closing_with_origin(rows, opening_balance=opening_balance, layout_name=layout_name,
+                                extracted_text=extracted_text).amount
+
+
+def _closing_with_origin(rows, *, opening_balance, layout_name, extracted_text=None) -> ClosingResolution:
+    """Only a terminal observation carries the posting date through review."""
     if layout_name == BRADESCO_CARD_WEB_LAYOUT:
-        return None
+        return ClosingResolution(None)
     if layout_name == BRADESCO_EMPRESAS_LAYOUT:
-        return resolve_bradesco_period_closing(rows)
+        return ClosingResolution(resolve_bradesco_period_closing(rows))
     if layout_name == "nubank_statement_ptbr":
         printed = _nubank_summary_balance(extracted_text, "SALDO FINAL DO PERIODO")
         if printed is not None:
-            return printed
+            return ClosingResolution(printed)
     labeled_balance = _extract_labeled_balance(
         extracted_text,
         labels=_closing_balance_labels(layout_name),
     )
     if labeled_balance is not None:
-        return labeled_balance
+        return ClosingResolution(labeled_balance)
 
     if resolve_descending_running_balance(rows, layout_name=layout_name):
-        for row in rows:
-            if row.running_balance is None:
-                continue
-            return round(float(row.running_balance), 2)
+        # The profile can identify the terminal position even for a shared
+        # credit/fee balance. A later physical row is only an intermediate one.
+        return (ClosingResolution(rows[0].running_balance, rows[0].date)
+                if rows and rows[0].running_balance is not None else ClosingResolution(None))
 
-    last_balance_index: int | None = None
-    last_running_balance: float | None = None
-    for index, row in enumerate(rows):
-        if row.running_balance is None:
-            continue
-        last_balance_index = index
-        last_running_balance = round(float(row.running_balance), 2)
-    if last_running_balance is not None and last_balance_index is not None:
-        trailing_amount = sum(float(row.amount) for row in rows[last_balance_index + 1 :])
-        return round(last_running_balance + trailing_amount, 2)
-
+    if any(row.running_balance is not None for row in rows):
+        bounds = posting_bounds(rows)
+        if not bounds:
+            # A separate opening can disambiguate a sparse intraday group.
+            # Every compatible direction then implies the same closing.
+            if opening_balance is not None:
+                for descending in (False, True):
+                    candidate = posting_bounds(rows, descending=descending)
+                    if candidate and candidate.opening == opening_balance:
+                        bounds = candidate
+                        break
+            if not bounds:
+                return ClosingResolution(None)
+        terminal = rows[0] if bounds.descending else rows[-1]
+        if terminal.running_balance is None and opening_balance is not None and bounds.opening != opening_balance:
+            return ClosingResolution(None)
+        if terminal.running_balance is None:
+            return ClosingResolution(bounds.closing, calculated=True)
+        return ClosingResolution(bounds.closing, terminal.date)
     if opening_balance is not None:
-        # This list has already passed selection.
-        transaction_total = sum(float(row.amount) for row in rows)
-        return round(float(opening_balance) + transaction_total, 2)
-    return None
+        total = sum((Decimal(str(row.amount)) for row in rows), Decimal(str(opening_balance)))
+        return ClosingResolution(float(total), calculated=True)
+    return ClosingResolution(None)
 
 
 def _nubank_summary_balance(extracted_text: str | None, label: str) -> float | None:

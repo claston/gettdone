@@ -199,4 +199,11 @@ def parse_sicredi_combined(extraction):
             break
     if not rows:
         fail()
-    return VerifiedStatement(rows, LAYOUT, opening, running, printed_balance_checks=checks, candidate_rows=len(rows))
+    # A discrepancy between two positions does not erase the printed opening
+    # or the last dated position of an ordered, in-scope ledger.
+    days = [row.transaction.date for row in rows]
+    ordered = (all(a <= b for a, b in zip(days, days[1:]))
+               and all(period_contains(d, start, end) for d in days))
+    return VerifiedStatement(rows, LAYOUT, opening, running, printed_balance_checks=checks, candidate_rows=len(rows),
+                             balances_are_printed=ordered, closing_from_posting=ordered,
+                             closing_date=days[-1] if ordered else None)

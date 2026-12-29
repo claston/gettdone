@@ -20,7 +20,7 @@ from app.application.document_type_classifier import (
 )
 from app.application.errors import InvalidFileContentError
 from app.application.financial_event_projection import event_amount, event_date
-from app.application.models import AnalysisData, BeforeAfterRow, NormalizedTransaction, TransactionRow
+from app.application.models import AnalysisData, BeforeAfterRow, ClosingResolution, NormalizedTransaction, TransactionRow
 from app.application.movement_conservation import (
     Publication,
     authorize_selection,
@@ -28,7 +28,7 @@ from app.application.movement_conservation import (
     delivery_metadata,
     violation,
 )
-from app.application.normalization.money import monetary_totals
+from app.application.normalization.money import monetary_totals, money_float
 from app.application.normalization.transaction_normalizer import normalize_transactions as default_normalize_transactions
 from app.application.ofx_text import requires_original_history
 from app.application.parsers.ofx_corrections import CORRECTION_ERROR
@@ -83,7 +83,8 @@ class ConversionPipeline:
         resolve_opening_balance: Callable[[list[TransactionRow], str | None, str | None],
                                           float | None | tuple[float | None, bool]] | None = None,
         is_balance_metadata_row: Callable[[list[TransactionRow], int], bool] | None = None,
-        resolve_closing_balance: Callable[[list[TransactionRow], float | None, str | None], float | None] | None = None,
+        resolve_closing_balance: Callable[[list[TransactionRow], float | None, str | None],
+                                          float | None | tuple[float | None, str | None] | ClosingResolution] | None = None,
         build_pdf_processing_metrics: Callable[..., dict[str, int | float | str] | None] | None = None,
         resolve_bank_name: Callable[[str, str | None, str | None], str | None] | None = None,
         extract_bank_account_metadata: Callable[[str | None], tuple[str | None, str | None]] | None = None,
@@ -267,6 +268,11 @@ class ConversionPipeline:
             balance_layout,
         )
         opening_balance, from_posting = resolved if isinstance(resolved, tuple) else (resolved, False)
+        # A coherent prefix in a fragment is not evidence for the whole statement.
+        incomplete = any((parse_metrics or {}).get(key) for key in (
+            "partial_statement", "ocr_unresolved_rows", "invalid_date_candidates_skipped", "statement_blocks_count"))
+        if incomplete and from_posting:
+            opening_balance = None
         if (parse_metrics and parse_metrics.get("selected_parser") == "layout_specific_itau_monthly_native"
                 and "derived_opening_balance" not in parse_metrics):
             # Its cover balance includes automatic investments; the native parser
@@ -393,18 +399,42 @@ class ConversionPipeline:
                 report_rows[index].statement_account = deepcopy(scope)
 
         total_inflows, total_outflows, net_total = monetary_totals(transactions)
-        closing_balance = self.resolve_closing_balance(
+        resolved_closing = self.resolve_closing_balance(
             preview_rows[::-1] if column_order else preview_rows,
             opening_balance,
             balance_layout,
         )
-        if parse_metrics and parse_metrics.get("financial_controls_validated") and "verified_closing_balance" in parse_metrics:
+        if not isinstance(resolved_closing, ClosingResolution):
+            resolved_closing = (ClosingResolution(*resolved_closing) if isinstance(resolved_closing, tuple)
+                                else ClosingResolution(resolved_closing))
+        closing_balance, posting_day = resolved_closing.amount, resolved_closing.posting_day
+        calculated_closing = resolved_closing.calculated
+        if incomplete or (parse_metrics or {}).get("closing_balance_unavailable"):
+            closing_balance = posting_day = None
+        if parse_metrics and "terminal_posting_balance" in parse_metrics:
+            closing_balance = None if incomplete else float(parse_metrics["terminal_posting_balance"])
+            posting_day = None
+            calculated_closing = False
+        elif parse_metrics and parse_metrics.get("financial_controls_validated") and "verified_closing_balance" in parse_metrics:
             closing_balance = float(parse_metrics["verified_closing_balance"])
+            posting_day = None
+            calculated_closing = False
         if parse_metrics and "printed_closing_balance" in parse_metrics:
             closing_balance = float(parse_metrics["printed_closing_balance"])
+            posting_day = None
+            calculated_closing = False
         if parse_metrics and parse_metrics.get("balance_bounds_unavailable"):
             # Daily checkpoints inside a fragment are not statement boundaries.
             opening_balance = closing_balance = None
+        # A dated ledger supplied by the reader is a separate observation.
+        # It outranks a sum, including on an empty statement. Do not promote
+        # a suppressed bound or use a date from a different account.
+        dated_over_calculation = bool(calculated_closing and closing_balance is not None and not any(account_scopes)
+                                      and parse_metrics and parse_metrics.get("ledger_date")
+                                      and parse_metrics.get("ledger_amount") is not None)
+        if dated_over_calculation:
+            closing_balance = money_float(parse_metrics["ledger_amount"])
+            calculated_closing = False
         # In a mixed statement the remaining layout can look like another
         # institution. Keep issuer evidence, not a guess from the cash headings.
         issuer_layout = None if parsed_document.cash_page_texts else layout_inference_name
@@ -428,6 +458,8 @@ class ConversionPipeline:
             parts = [p for p in document_parts if p.get("included_in_statement")]
             if len(parts) == 1 and any(c.get("nature") == "ledger" for c in parts[0].get("balance_controls", [])):
                 parse_metrics = dict(parse_metrics)
+                posting_day = None
+                calculated_closing = dated_over_calculation = False
                 opening_balance, closing_balance, statement_check = project_grouped_balances(
                     parts[0], parse_metrics, preview_rows, report_rows, total_inflows, total_outflows)
                 if "calculated_closing_balance" in parts[0] and opening_balance is not None:
@@ -444,13 +476,19 @@ class ConversionPipeline:
                         if source.position is None:
                             projected[seq] = source._replace(position=cursor)
                     expected = tuple(projected)
-        if "printed_net_yield" in (parse_metrics or {}) or any(
+        if dated_over_calculation or "printed_net_yield" in (parse_metrics or {}) or any(
                 "printed_summary_balance_mismatch" in row.warnings for row in selected_canonical_transactions):
             statement_check = statement_balance_check(opening_balance, total_inflows, total_outflows,
                 closing_balance, len(transactions), net_yield=(parse_metrics or {}).get("printed_net_yield"))
+        if statement_check and dated_over_calculation:
+            parse_metrics = dict(parse_metrics, financial_controls_validated=0, balance_validation_status="review_required",
+                                 export_recommendation="review_recommended",
+                                 export_recommendation_reason="printed_summary_balance_mismatch")
+            if "ocr_balance_arithmetic_matches" in parse_metrics:
+                parse_metrics["ocr_balance_arithmetic_matches"] = 0
         # Provenance survives a later manual edit independently of the outcome
         # of the available comparisons, including a mismatch or partial coverage.
-        opening_source = None
+        opening_source = "posting" if opening_balance is not None and from_posting else None
         if opening_balance is not None and extension == "pdf" and parse_metrics:
             opening_source = parse_metrics.get("opening_inferred_from")
             if (not opening_source and from_posting and "printed_opening_balance" not in parse_metrics
@@ -523,11 +561,15 @@ class ConversionPipeline:
             closing_balance=closing_balance,
             statement_balance_check=statement_check,
             original_opening_inferred_from=opening_source,
+            original_closing_calculated=calculated_closing and closing_balance is not None,
             original_closing_reference=(
                 {"date": parse_metrics["ledger_date"], "amount": parse_metrics["ledger_amount"]}
-                if closing_balance is not None and parse_metrics and parse_metrics.get("ledger_date")
+                if not calculated_closing and closing_balance is not None and parse_metrics and parse_metrics.get("ledger_date")
                 and "ledger_amount" in parse_metrics
-                and Decimal(str(parse_metrics["ledger_amount"])) == Decimal(str(closing_balance)) else None
+                and Decimal(str(parse_metrics["ledger_amount"])) == Decimal(str(closing_balance))
+                else {"date": posting_day, "amount": str(closing_balance)}
+                if posting_day and closing_balance is not None and not any(account_scopes)
+                and not (parse_metrics or {}).get("ledger_date") else None
             ),
             bank_name=bank_name,
             bank_branch=bank_branch,

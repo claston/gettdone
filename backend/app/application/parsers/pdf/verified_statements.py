@@ -46,6 +46,8 @@ class VerifiedStatement:
     excluded_grid_pages: tuple[int, ...] = ()
     # Full postings retained only in the reader, outside the publication set.
     excluded_rows: tuple = ()
+    # Unlike an explicit summary, a last posting cannot cover missing pages.
+    closing_from_posting: bool = False
 
 
 def fail(message="Não foi possível conferir todos os lançamentos e saldos impressos. Envie o extrato original completo."):

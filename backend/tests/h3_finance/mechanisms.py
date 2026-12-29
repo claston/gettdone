@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from .monetary import KINDS
 from .ownership import CASES as OWNERSHIP
+from .postings import KINDS as POSTINGS
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,9 @@ MECHANISMS = {
     "data-narrativa": Route("Referência tratada como data do grupo", "PF30", ("narrative-pdf-0", "narrative-pdf-1")),
     "rodape": Route("Perda de operações após contato", "PF31", ("footer-pdf-0", "footer-pdf-1")),
     "controle-citado": Route("Histórico tratado como saldo", "PF32", ("memo-pdf-0", "memo-pdf-1")),
+    "ordem-contabil": Route("Posição física publicada como extremo", "PF33",
+                            tuple(f"{kind}-pdf-0" for kind in POSTINGS),
+                            "backend/tests/test_balance_authority.py::test_materialization_preserves_only_authorized_bounds"),
     "datas-ocr": Route("Dia impresso perdido antes da herança", "PF29",
                        (*(f"day-ocr-{i}" for i in range(8)), "day_mismatch-ocr-1", "day_tie-ocr-0", "day_missing-ocr-0"),
                        "backend/tests/test_ocr_date_ownership.py::test_explicit_day_survives_balanced_offset"),

@@ -269,7 +269,8 @@ class PostgresMovementRepository:
 
     def _project(self, conn, scope, content, source):
         payload = deepcopy(source["result_payload"] or {})
-        payload["analysis"] = {key: value for key, value in content.items() if key not in {"_review_balance_source", "ofx_evidence"}}
+        internal = {"_review_balance_source", "_legacy_balance_source", "ofx_evidence"}
+        payload["analysis"] = {key: value for key, value in content.items() if key not in internal}
         payload["authority"] = "postgres_v1"
         if content.get("reviewed_at"):
             payload["reviewed_at"] = content["reviewed_at"]

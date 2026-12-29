@@ -12,9 +12,10 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable
 from uuid import uuid4
 
+from app.application.balance_publication import rejected_control
 from app.application.bank_association import check_destination
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError, InvalidFileContentError
-from app.application.legacy_analysis_state import LegacyAnalysisState, _is_confirmed_empty_statement
+from app.application.legacy_analysis_state import LegacyAnalysisState, _is_confirmed_empty_statement, legacy_closing
 from app.application.models import TransactionRow
 from app.application.normalization.money import monetary_totals
 from app.application.reconciliation import reconcile_transactions
@@ -343,34 +344,23 @@ class ReviewCommandService(LegacyAnalysisState):
         if rows_changed and (native or (scopes and edited_account_blocks)):
             _review_account_blocks(content, scopes, self._parse_transaction_rows(report_rows_raw), preview_rows, report_rows)
         elif recalculate and not projected:
-            opening_balance_seed = self._resolve_recalculation_opening_balance(
-                original_rows=report_rows_raw, current_rows=report_rows, content=content,
-                requested_opening_balance=opening_balance,
-                persisted_opening_balance=effective_overrides.get("opening_balance"),
-            )
             if any(row.statement_account for row in report_rows):
-                opening_balance_seed = None
                 if edited_account_blocks:
                     refresh_edited_account_rows(preview_rows, report_rows, edited_account_blocks)
                     content.setdefault("pdf_processing_metrics", {}).update(
                         financial_controls_validated=0, export_recommendation="review_recommended",
                         export_recommendation_reason="statement_account_edited", balance_validation_status="review_required")
-            metrics = content.get("pdf_processing_metrics") or {}
-            if opening_balance_seed is not None or not metrics.get("balance_bounds_unavailable"):
-                self._recalculate_running_balances(
-                    preview_rows=preview_rows, report_rows=report_rows, opening_balance=opening_balance_seed)
-            opening, closing = self._resolve_balance_bounds(
-                active_rows, opening_balance_hint=effective_overrides.get("opening_balance"))
-            if metrics.get("balance_bounds_unavailable"):
-                opening = self._coerce_balance_value(effective_overrides.get("opening_balance"))
-                closing = self._coerce_balance_value(effective_overrides.get("closing_balance"))
-            content["opening_balance"], content["closing_balance"] = opening, closing
-            if "ocr_balance_arithmetic_matches" in metrics:
-                metrics["ocr_balance_arithmetic_matches"] = 0
+            else:
+                content["opening_balance"], content["closing_balance"] = self._recalculate_running_balances(
+                    content=content, original_rows=report_rows_raw, preview_rows=preview_rows,
+                    report_rows=report_rows, overrides=effective_overrides)
         elif not projected and closing_balance is not None:
-            content["closing_balance"] = closing_balance
+            self._set_legacy_closing(content, report_rows_raw, effective_overrides["closing_balance"])
 
-        if projected or (not recalculate and effective_overrides["closing_balance"] is None):
+        if content.get("_legacy_balance_source") and effective_overrides["closing_balance"] is None:
+            effective_overrides["closing_balance"] = legacy_closing(content)
+        elif projected or (effective_overrides["closing_balance"] is None
+                         and not (content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable")):
             effective_overrides["closing_balance"] = content.get("closing_balance")
         self._apply_convert_overrides_to_content(content, requested_overrides)
         if recalculate or rows_changed:
@@ -415,14 +405,26 @@ class ReviewCommandService(LegacyAnalysisState):
         supported = supports_statement_review(content)
         # Only explicit inputs are edits. Export fallbacks below are evidence
         # from the statement and must not trigger an opening-balance override.
-        if closing_balance is not None and supported:
-            review_statement_balances(content, report_rows, report_rows, report_rows, effective_overrides)
+        if closing_balance is not None:
+            if supported:
+                review_statement_balances(content, report_rows, report_rows, report_rows, effective_overrides)
+            else:
+                self._set_legacy_closing(content, report_rows_raw, effective_overrides["closing_balance"])
         # A reader's failed financial validation still forbids promoting its
         # unconfirmed bounds when regenerating OFX with destination settings.
-        eligible = supported and not any(
-            "financial_validation_failed" in row.warning_types for row in report_rows
-        )
-        if (eligible or metrics.get("financial_controls_validated")) and not metrics.get("balance_bounds_unavailable"):
+        eligible = supported or metrics.get("financial_controls_validated") or _is_confirmed_empty_statement(content)
+        if legacy := content.get("_legacy_balance_source"):
+            original_metrics = legacy.get("metrics", metrics)
+            opening = content.get("opening_balance")
+            reuse_opening = ((legacy.get("inactive") or original_metrics.get("financial_controls_validated"))
+                             and legacy.get("opening") == opening
+                             or (legacy.get("inferred") or legacy.get("calculated_closing") is not None)
+                             and legacy.get("seed") == opening)
+            if effective_overrides["opening_balance"] is None and reuse_opening and not rejected_control(content, report_rows):
+                effective_overrides["opening_balance"] = content.get("opening_balance")
+            if effective_overrides["closing_balance"] is None:
+                effective_overrides["closing_balance"] = legacy_closing(content)
+        elif eligible and not rejected_control(content, report_rows):
             for key in ("opening_balance", "closing_balance"):
                 if effective_overrides.get(key) is None:
                     effective_overrides[key] = content.get(key)

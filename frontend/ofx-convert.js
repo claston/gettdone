@@ -2101,8 +2101,12 @@
     if (isPayablesReport(state.analysisSnapshot) || financialDocument(state.analysisSnapshot)) {
       return (rows || []).map(() => null);
     }
-    // A reviewed grouped statement may have deliberately withheld the series.
-    if (state.analysisSnapshot?.document_parts?.some((part) => "opening_origin" in part)) {
+    // The reader owns the accounting order. Never replace withheld positions
+    // with a running sum over the display order.
+    const metrics = state.analysisSnapshot?.pdf_processing_metrics;
+    if (metrics?.selected_parser || metrics?.partial_statement || metrics?.column_dates_descending ||
+        state.analysisSnapshot?.document_parts?.some((part) => "opening_origin" in part) ||
+        (rows || []).some((row, i) => i > 0 && row.date < rows[i - 1].date)) {
       return (rows || []).map(getRunningBalanceAmount);
     }
     let cursor = optionalBalance(state.openingBalanceOverride);

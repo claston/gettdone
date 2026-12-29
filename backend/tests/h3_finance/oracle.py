@@ -38,6 +38,7 @@ CATALOG = {
     "PF30": "Data de grupo independente de referências e emissão",
     "PF31": "Continuidade após rodapé e abertura inferida",
     "PF32": "Controle impresso distinto da narrativa do lançamento",
+    "PF33": "Ordem contábil e autoridade dos saldos materializados",
 }
 
 
@@ -101,6 +102,9 @@ class Published:
     amounts: tuple[int, ...]
     dates: tuple[str, ...]
     ledgers: int
+    positions: tuple[int | None, ...] = ()
+    inferred: bool = False
+    origins: tuple[str, ...] = ()
 
 
 def matches_bounds(expected: Bounds, actual: Published):
@@ -131,6 +135,8 @@ class Observation:
     bank: tuple[str, ...] = ()
     cells: tuple[tuple[int | None, int | None], ...] = ()
     day_boxes: tuple = ()
+    opening_source: str | None = None
+    inactive: tuple[Published, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -248,6 +254,17 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                        and not stage.mismatch and stage.validated == doc.validated
                        and stage.advice == ("safe_to_export" if doc.validated else "review_recommended")
                        for stage, pages in stages)
+        elif code == "PF33":
+            inferred = doc.bounds.opening is not None
+            good = (good and signature(out.parsed) == actual == signature(want)
+                    and out.positions == doc.positions and out.pages == (1,) * len(want)
+                    and out.opening_source == ("posting" if inferred else None)
+                    and out.advice == "review_recommended" and not out.validated
+                    and out.inactive == (doc.witness.expected,) * 2
+                    and len(out.published) == 3 and all(
+                        matches_bounds(doc.bounds, p) and p.positions == doc.positions and p.inferred == inferred
+                        and p.origins == (("calculated", "document") if inferred else ("unknown", "unknown"))
+                        for p in out.published))
         elif code == "PF29":
             if want is None:
                 good = out.blocked and not out.parsed

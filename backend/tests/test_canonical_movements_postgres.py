@@ -144,6 +144,34 @@ def test_canonical_ofx_evidence_survives_review_without_relabelling(database):
             conn.execute(f"""UPDATE "{schema}".canonical_analyses SET currency = 'EUR'""")
 
 
+def test_projection_keeps_balance_evidence_private_across_manual_export(database, tmp_path):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from app.adapters.conversion.canonical_artifacts import LocalCanonicalObjects
+    from app.application.canonical_artifacts import CanonicalArtifactService
+
+    repository, scope, _, schema, *_ = database
+    initial = enroll(database)
+    edit(repository, scope)
+    service = CanonicalArtifactService(repository, LocalCanonicalObjects(tmp_path / "objects"))
+    assert b"<LEDGERBAL>" not in service.download(scope, "converted.ofx")
+    sheet = load_workbook(BytesIO(service.download(scope, "converted.xlsx")), data_only=True)["Resumo"]
+    assert list(sheet.values)[2] == ("Saldo final calculado na conversão", 97.25)
+    repository.apply(scope, [], closing_balance=0, expected_version=2, operation_id="manual", channel="pro")
+    assert b"<BALAMT>0.00" in service.download(scope, "converted.ofx")
+    sheet = load_workbook(BytesIO(service.download(scope, "converted.xlsx")), data_only=True)["Resumo"]
+    assert sheet["B3"].value == 0 and "manualmente" in sheet["B3"].comment.text
+    saved = repository.read(scope)
+    assert saved["closing_balance"] == saved["convert_closing_balance"] == 0
+    assert saved["_legacy_balance_source"]["closing"] == initial["closing_balance"] == 110
+    with psycopg.connect(DSN, row_factory=dict_row) as conn:
+        analysis = conn.execute(f'SELECT projection, metadata FROM "{schema}".canonical_analyses').fetchone()
+        assert analysis["metadata"]["_legacy_balance_source"] == saved["_legacy_balance_source"]
+        assert "_legacy_balance_source" not in analysis["projection"]["analysis"]
+
+
 def test_commit_receipt_baseline_and_legacy_writer_fence(database):
     repository, scope, content, schema, batches, _ = database
     initial = enroll(database)
