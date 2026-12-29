@@ -7,15 +7,25 @@ from decimal import Decimal
 
 from app.application.errors import OcrFinancialAmbiguityError
 from app.application.normalization.text import normalize_upper_text as upper
-from app.application.parsers.pdf.bradesco_monthly import MonthlyPage, MonthlyScope, ambiguous, history_cuts, posting_day
+from app.application.parsers.pdf.bradesco_monthly import (
+    MonthlyPage,
+    MonthlyScope,
+    ambiguous,
+    history_cuts,
+    monthly_candidate,
+    monthly_layout,
+    posting_day,
+    printed_queries,
+)
 from app.application.parsers.pdf.document_period import optional_document_period, unique_document_period
 from app.application.parsers.pdf.layout_specific.santander_ocr import SANTANDER_OCR_LAYOUT, _period
 from app.application.parsers.pdf.native_itau_monthly import _boxes
 from app.application.parsers.pdf.native_unicred_grid import _PDFIUM_LOCK, _read_history, _TextBox
-from app.application.parsers.pdf.statement_review import financial_mismatch
+from app.application.parsers.pdf.statement_review import financial_mismatch, statement_review_scope
 from app.application.parsers.pdf.text_extraction import read_layout_native_pdf_page_texts
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _row, fail, money
 from app.application.source_regions import SourceRegion
+from app.application.statement_currency import CURRENCIES
 
 BRADESCO_UNIFIED = "bradesco_extrato_unificado_conta_corrente_native_v1"
 BRADESCO_MOVEMENTS = "bradesco_extrato_movimentacao_periodo_native_v1"
@@ -33,14 +43,14 @@ def _kind(pages):
     text = upper("\n".join(pages))
     header = upper(pages[0]) if pages else ""
     compact = re.sub(r"\s+", "", text)
-    if all(marker in compact for marker in ("EXTRATOMENSAL/PORPERIODO", "EXTRATODE:", "LANCAMENTO", "DCTO.", "SALDOANTERIOR")):
-        return BRADESCO_MONTHLY
     if ("EXTRATO UNIFICADO - PESSOA JURIDICA" in header and "BRADESCO" in text
             and re.search(r"\bDOCTO\b", text)):
         return BRADESCO_UNIFIED
     if ("MOVIMENTACAO DO PERIODO - CONTA CORRENTE" in header
             and ("BRADESCO" in text or "RENTAB.INVEST FACILCRED" in text)):
         return BRADESCO_MOVEMENTS
+    if monthly_candidate(compact):
+        return BRADESCO_MONTHLY
     if ("EXTRATO CONSOLIDADO INTELIGENTE" in text and "SANTANDER" in text
             and "EXTRATO_PJ_A4_INTELIGENTE" in text and "SALDO DE CONTA CORRENTE EM" in text):
         return SANTANDER_OCR_LAYOUT
@@ -52,7 +62,7 @@ def _kind(pages):
 
 def _columns(tp, text, santander, *, below=None):
     patterns = [r"\bData\b", r"Descri[cç][aã]o" if santander else r"Hist[oó]rico|Lan[cç]amento",
-                r"Documento" if santander else r"Docto|Dcto\.",
+                r"Documento" if santander else r"(?:Do?cto|Doc(?:umento)?)\.?",
                 r"Cr[eé]ditos?", r"D[eé]bitos?", r"Saldo(?: \(R\$\))?"]
     choices = [_boxes(tp, text, re.compile(pattern, re.IGNORECASE)) for pattern in patterns]
     for anchor in choices[0]:
@@ -284,7 +294,8 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     opening_values = [box for box in _boxes(tp, text, _MONEY)
                                       if first_opening and abs(box.bottom-first_opening.bottom) < 3]
                     if not _section:
-                        periods = _monthly_period_boxes(tp, text, columns)
+                        monthly.queries.update(_monthly_period_boxes(tp, text, columns) | printed_queries(monthly.preamble))
+                        periods = monthly.queries
                         if periods or (not start and first_opening):
                             bounds = unique_document_period(periods, parse_date=lambda value: _date(value, None))
                             if start and (start, end) != bounds:
@@ -310,7 +321,8 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 history_left = date_col.right+5
                 boundary = (credit.right+debit.left)/2, (debit.right+balance.left)/2
                 if monthly:
-                    values, dates, references = tp.cells(text, columns, header_bottom-1, boundary)
+                    values, dates, references = tp.cells(text, columns, header_bottom-1, boundary,
+                                                         excluded=_section == "later")
                 else:
                     values = [box for box in _cash_boxes(tp, text)
                               if box.left > reference.right+3 and box.top < header_bottom-1]
@@ -426,11 +438,8 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     if (opening_date is not None and current < opening_date
                             or rows and current.isoformat() < rows[-1].transaction.date):
                         reject()
-                    if start and not start <= current <= end:
-                        if kind == BRADESCO_MONTHLY:
-                            financial_mismatch(_MESSAGE)
-                        else:
-                            reject()
+                    if start and (current < start or current > end and not monthly):
+                        reject()
                     if kind == BRADESCO_MONTHLY:
                         top = cuts[index-1] if index else header_bottom-1
                         bottom = cuts[index] if index < len(cuts) else max(0, anchor.bottom-12)
@@ -475,10 +484,12 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
         reject()
     if monthly and not _section and (monthly.primary != recognized or len(recognized) != len(rows)):
         ambiguous()
-    if monthly and _section == "crossing" and recognized != [(r["page"], r["line"]) for r in monthly.additional]:
+    if monthly and _section in ("crossing", "later") and recognized != [(r["page"], r["line"]) for r in monthly.additional]:
         ambiguous()
+    if monthly:
+        kind = monthly_layout("\n".join(monthly.preamble), kind)
     if not finished:
-        if kind != BRADESCO_MONTHLY:
+        if not monthly or end and rows[-1].transaction.date > end.isoformat():
             reject()
         # A readable truncated ledger has no proven global closing. Preserve
         # every observed movement with partial-file review, without inventing
@@ -507,8 +518,13 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     if monthly:
         result.visual_text = "\n".join(visual_pages)
     if monthly and not _section:
-        if monthly.units == {"BRL"} and not monthly.incomplete_unit:
-            result.posting_currency = "BRL"
+        if len(monthly.units) == 1 and not monthly.incomplete_unit:
+            unit = next(iter(monthly.units))
+            if unit not in CURRENCIES:
+                ambiguous()
+            result.posting_currency = unit
+        if end and rows[-1].transaction.date > end.isoformat():
+            return monthly.trim_primary(result), tuple(source_pages)
         parts = monthly.parts(result)
         if parts in ("continue", "crossing"):
             recent = parse_native_cash_columns(raw, page_texts, inherited_kind=inherited_kind, _section=parts)
@@ -519,4 +535,12 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
             return replace(result, blocks=[(result, None), (recent[0], None)],
                            visual_text=result.visual_text + "\n" + recent[0].visual_text), tuple(source_pages)
         result.document_parts = parts
+        if parts and monthly.role == "recent" and monthly.header and monthly.additional[0]["date"]:
+            with statement_review_scope() as warnings:
+                later = parse_native_cash_columns(raw, page_texts, inherited_kind=inherited_kind, _section="later")
+            if later is None:
+                ambiguous()
+            result = monthly.retain_later(result, later[0])
+            if warnings:
+                parts[-1]["control_mismatch"] = True
     return result, tuple(source_pages)

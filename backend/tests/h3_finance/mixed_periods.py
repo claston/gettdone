@@ -1,5 +1,5 @@
 """Independent occurrence inventories on either side of a civil cutoff."""
-from .oracle import Fact, PeriodDocument
+from .oracle import Bounds, Fact, PeriodDocument
 
 HEADER = ("Data", "Lançamento", "Dcto.", "Crédito (R$)", "Débito (R$)", "Saldo (R$)")
 PRIMARY = (
@@ -38,3 +38,35 @@ def mixed_book(kind, variant):
     return PeriodDocument(PRIMARY + RECENT, props | ({"PF04"} if variant else set()), pages,
                           account="00976-1", pages=tuple(1 + int(i >= cut) for i in (4, 5, 10, 11, 12)),
                           excluded=((LATER.day, 1 + int(13 >= cut)),), mismatch=conflict)
+
+
+def routed_book(kind, variant):
+    """Move the same query between reader candidates without changing its evidence."""
+    conflict = kind == "route_overlap"
+    crossing = kind == "route_crossing"
+    rows = list(mixed_book("overlap" if conflict else "crossing", 0).rows[0])
+    if variant:
+        rows[0] = ("Bradesco net empresa Extrato por Período", "Bradesco net empresa",
+                   "Bradesco net empresa Consulta", "Bradesco net empresa")[variant - 1]
+    cut = (len(rows), len(rows), 7, 11, len(rows))[variant]
+    if not (conflict or crossing):
+        rows[1] = rows[1].replace("09/03", "08/03")
+        # An independently opened ledger must never set the query closing.
+        rows[9] = ("08/03/2032", "SALDO ANTERIOR", "", "", "", "90,00")
+        for index, amount in enumerate(("96,00", "94,00", "92,00", "97,00", "97,00"), 10):
+            rows[index] = (*rows[index][:-1], amount)
+    pages = (tuple(rows[:cut]),) + ((tuple(rows[cut:]),) if cut < len(rows) else ())
+    if variant == 4:
+        # One text run per line, preserving an explicit document field.
+        pages = (tuple("  ".join(filter(None, row)) if isinstance(row, tuple) else row for row in rows),)
+    props = frozenset({"PF26"} if variant else set())
+    if conflict:
+        return PeriodDocument(None, props | {"PF12"}, pages)
+    selected = PRIMARY + RECENT if crossing else PRIMARY
+    tail = (LATER,) if crossing else (*RECENT, LATER)
+    return PeriodDocument(selected, props | {"PF13", "PF14", "PF19", "PF20", "PF21"}, pages,
+                          account="00976-1", bounds=Bounds(None, None, None) if crossing else Bounds(1500, 2000, None),
+                          pages=tuple(1 + int(i >= cut) for i in (4, 5, 10, 11, 12)[:len(selected)]),
+                          excluded=tuple((r.day, 1 + int(i >= cut)) for i, r in enumerate(tail, 14 - len(tail))),
+                          requested=("2032-03-01", "2032-03-09" if crossing else "2032-03-08"),
+                          positions=(2300, 2000, 2600, 2400, 2200)[:len(selected)])

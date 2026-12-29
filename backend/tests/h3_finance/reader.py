@@ -118,6 +118,11 @@ def observe(fmt, rows, *, publish=False):
     # occurrences separately from both the independent facts and the preview.
     metrics = out.pdf_processing_metrics or {}
     selected = result.publication.by_sequence if result.publication else ()
+    parts = out.document_parts or []
+    blocks = (out.ofx_evidence or {}).get("blocks", {})
+    owner = next(iter(blocks.values())) if len(blocks) == 1 else {}
+    query = next((part.get("requested_period") or part.get("period") or {} for part in parts
+                  if part.get("included_in_statement")), {})
     return Observation(
         facts(out.preview_transactions),
         tuple(Fact(r.date, exact_cents(r.amount), r.description, r.reference or "") for r in selected if r is not None),
@@ -130,9 +135,15 @@ def observe(fmt, rows, *, publish=False):
         validated=bool(metrics.get("financial_controls_validated")),
         published=publication_cycle(out) if publish else (),
         pages=tuple(row.source_page for row in out.preview_transactions),
+        positions=tuple(exact_cents(row.running_balance) if row.running_balance is not None else None
+                        for row in out.preview_transactions),
+        bank=(out.bank_code, out.bank_branch, *owner.get("currencies", ())),
+        requested=(query.get("start_date"), query.get("end_date")),
         excluded=tuple((row["date"], row["page"]) for part in out.document_parts or []
-                       if part.get("reason") == "post_period_entries" and part.get("included_in_statement") is False
-                       and part.get("requires_review") for row in part["occurrences"]),
+                       if part.get("included_in_statement") is False and (
+                           part.get("reason") == "post_period_entries" and part.get("requires_review")
+                           or part.get("reason") == "separate_table_after_period_totals" and part.get("role") == "recent")
+                       for row in part["occurrences"]),
         mismatch="financial_validation_failed" in (out.pdf_processing_metrics or {}).get("canonical_warning_types_list", []),
     )
 

@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-compare = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check_pdf_compatibility.py"))["compare_reports"]
+gate = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/check_pdf_compatibility.py"))
+compare = gate["compare_reports"]
 pytestmark = pytest.mark.pdf_acceptance
 
 
@@ -40,3 +41,29 @@ def test_source_correction_requires_documented_baseline_change():
     assert not compare([case], baseline, current)["errors"]
     current["fixture"]["movements"] = [["2026-08-01", 2]]
     assert compare([case], baseline, current)["errors"]
+
+
+def test_separate_opening_preserves_four_printed_postings_but_exports_only_september(monkeypatch):
+    import sys
+
+    from app.application.parsers.pdf.monthly_text_scope import scoped_text_ledger
+    from tests.test_pdf_parser_bradesco_opening_sign import statement_pages
+
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    key = "bradesco_separate_section_opening"
+    case = next(c for c in gate["make_corpus"]() if c["id"] == key)
+    september = [["2026-09-30", 100], ["2026-09-30", -20]]
+    october = [["2026-10-01", -12.5], ["2026-10-01", 20]]
+    ledger, _ = scoped_text_ledger(statement_pages())
+    assert [[r.transaction.date, r.transaction.amount] for r in ledger.rows] == september
+    assert [[r.transaction.date, r.transaction.amount] for r in ledger.excluded_rows] == october
+    assert [r.source_page for r in ledger.excluded_rows] == [1, 2]
+    assert case["expected"]["movements"] == september
+    assert case["expected"]["balances"] == [100000, 108000]
+    assert case["expected"]["export_oracle"] is True
+    current = {key: {"success": True, "movements": september, "bank_code": "237"}}
+    combined = {key: {**current[key], "movements": september + october}}
+    result = compare([case], combined, current)
+    assert not result["errors"] and result["documented_corrections"]
+    assert compare([case], combined, combined)["errors"]
+    assert compare([case], combined, {key: {**current[key], "movements": september[:1]}})["errors"]

@@ -616,6 +616,11 @@ def _parse_pdf_transactions_strict(
                     extraction_provider="native_pdf_text", native_text_detected=1, textract_attempted=0,
                 )
             controlled_native = parse_native_cash_columns(raw_bytes, native_pages)
+            sequential = controlled_native is None
+            if sequential:
+                from app.application.parsers.pdf.monthly_text_scope import scoped_text_ledger
+
+                controlled_native = scoped_text_ledger(native_pages)
         except PdfFinancialValidationError as exc:
             raise _attach_parse_observability(exc, native_text_detected=1, textract_attempted=0,
                 ocr_retry_skipped=1, ocr_retry_skip_reason="financial_validation_failed")
@@ -624,9 +629,11 @@ def _parse_pdf_transactions_strict(
             return _with_parse_observability(
                 _build_verified_statement_result(statement, source_pages),
                 selected_parser="layout_specific_native_cash_columns",
-                parser_selection_reason=("native_cash_columns_period_selection" if statement.excluded_rows
+                parser_selection_reason=("sequential_cash_period_selection" if sequential
+                                         else "native_cash_columns_period_selection" if statement.excluded_rows
                                          else "native_cash_columns_and_all_printed_totals_validated"),
-                extraction_provider="native_pdfium_text", native_text_detected=1, textract_attempted=0,
+                extraction_provider="native_pdf_text" if sequential else "native_pdfium_text",
+                native_text_detected=1, textract_attempted=0,
             )
         report_identity = detect_financial_report("\n".join(native_pages))
         if report_identity and report_identity[1] in {"pagbank_sales_gross_fee_net_status", "sicoob_sisbr_fixed_income_positions",

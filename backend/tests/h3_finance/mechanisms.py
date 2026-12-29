@@ -12,6 +12,9 @@ class Route:
 
 
 MECHANISMS = {
+    "rotas-periodo": Route("O título não pode mudar o escopo financeiro", "PF26",
+                           tuple(f"route_{name}-pdf-{i}" for name in ("period", "crossing", "overlap") for i in range(1, 5)),
+                           "backend/tests/test_statement_route_scope.py::test_independent_closing"),
     "periodos-mistos": Route("Perda de lançamentos ou inclusão indevida em seção complementar", "PF25",
                              (*(f"crossing-pdf-{i}" for i in range(4)), "gross_difference-pdf-0", "overlap-pdf-0"),
                              "backend/tests/test_mixed_statement_periods.py::test_period_downloads"),
