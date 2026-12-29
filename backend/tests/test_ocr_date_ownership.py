@@ -365,6 +365,7 @@ def test_santander_preserves_neutral_day_and_its_details():
 @pytest.mark.parametrize("change", [
     "same", "repeated", "conflict", "next_month", "missing_page", "orphan",
     "account", "branch", "same_account", "spaced", "loose", "unclear", "single",
+    "footer", "padded_footer", "local", "history", "detail", "single_footer",
 ])
 def test_banrisul_standalone_day_needs_a_continuation_in_the_same_period(change):
     doc = banrisul_two_months()
@@ -387,10 +388,25 @@ def test_banrisul_standalone_day_needs_a_continuation_in_the_same_period(change)
         add_date(second, "PERIODO : JUNHO/2026" if change == "spaced" else "PERIODO JUNHO/2026", .11, .05)
     if change in ("unclear", "single"):
         add_date(second, "O2" if change == "unclear" else "2", .06, .10)
+    if change in ("footer", "padded_footer", "local", "single_footer"):
+        first.lines[:] = [line for line in first.lines if line.bbox["top"] != .55]
+        for text, x in (("PAGINA", .01), ("01" if change == "padded_footer" else "1", .06), ("DE 2", .079)):
+            if change != "single_footer" or text == "1":
+                first.lines.append(replace(first.lines[0], id="footer-" + text, text=text,
+                                           bbox={**first.lines[0].bbox, "left": x, "top": .96}))
+        if change == "local":
+            add_date(second, "03", .06, .10)
+    if change == "history":
+        second.lines[:] = [replace(line, text="TARIFA PERIODO JUN/2026") if line.text == "PIX TESTE" else line
+                           for line in second.lines]
+    if change == "detail":
+        add_date(second, "PERIODO JUN/2026", .11, .115)
     source_doc = replace(doc, pages=[first] if change == "orphan" else [first, second])
-    if change in ("same", "repeated", "same_account"):
-        block = parse_banrisul_month(source_doc)
-        assert block.blocks[-1][0].rows[-1].transaction.date == "2026-05-01"
+    if change in ("same", "repeated", "same_account", "local", "history", "detail"):
+        transaction = parse_banrisul_month(source_doc).blocks[-1][0].rows[-1].transaction
+        assert transaction.date == ("2026-05-03" if change == "local" else "2026-05-01")
+        if change in ("history", "detail"):
+            assert "PERIODO JUN/2026" in transaction.description
     else:
         with pytest.raises(InvalidFileContentError):
             parse_banrisul_month(source_doc)

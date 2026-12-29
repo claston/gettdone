@@ -130,7 +130,7 @@ def parse_banrisul_month(source):
         return None
 
     def period(line):
-        match = re.search(r"(?:PERIODO\s*:?\s*|MOVIMENTOS\s+)([A-Z]+)\s*/\s*(\d{4})", upper(line.text))
+        match = re.match(r"^[+\s]*(?:PERIODO\s*:?\s*|MOVIMENTOS\s+)([A-Z]+)\s*/\s*(\d{4})", upper(line.text))
         if not match:
             if re.match(r"^[+\s]*MOVIMENTOS\s+(?!DA\b|FUTUROS\b)", upper(line.text)):
                 fail("O mês e o ano dos dias abreviados não podem ser confirmados.")
@@ -196,8 +196,12 @@ def parse_banrisul_month(source):
         controls = [line for line in body if upper(line.text) == "SALDO NA DATA"
                     or re.fullmatch(rf"SALDO ANT EM\s+{DATE}", upper(line.text))]
         anchors = sorted([*docs, *controls], key=lambda line: line.bbox["top"])
-        periods = [line for line in page.lines if line.bbox and line.bbox["top"] < stop and period(line)]
         header_end = anchors[0].bbox["top"] if anchors else stop
+        # PERIODO is page metadata only above the ledger. In a posting it
+        # can also be ordinary text, including on a continuation line.
+        periods = [line for line in page.lines if line.bbox and line.bbox["top"] < stop
+                   and (line.bbox["top"] < header_end or not upper(line.text).startswith("PERIODO"))
+                   and period(line)]
         preamble = [line.text for line in sorted((line for line in page.lines if line.bbox and line.bbox["top"] < header_end),
                                                  key=lambda line: (line.bbox["top"], line.bbox["left"]))]
         for text in [" ".join(preamble), *preamble]:
@@ -217,15 +221,23 @@ def parse_banrisul_month(source):
         if invalid:
             fail("Há um valor mensal com dígitos ou sinal ilegíveis.")
         assigned = {line.id: nearest_row(line, anchors) for line in cash}
-        day_column = [line for line in body if line.bbox["left"] < history_x - .015 and line not in periods]
-        if any(not re.fullmatch(r"\d{1,2}", line.text)
-               and any(abs(line.bbox["top"] - doc.bbox["top"]) <= 1.25 * doc.bbox["height"] for doc in docs)
-               for line in day_column):
-            fail("Um dia está ilegível. Confira a data ao lado do lançamento.")
-        days = sorted(
-            [replace(line, text=line.text.zfill(2)) for line in day_column if re.fullmatch(r"\d{1,2}", line.text)],
-            key=lambda line: line.bbox["top"],
-        )
+        # A split page counter can occupy the day column. Only a printed
+        # two-digit day can be detached from its corresponding posting.
+        pagination = [line for line in body if re.fullmatch(r"(?:PAG(?:INA)?\.?|FOLHA)\s*:?|(?:DE|/)\s*\d+", upper(line.text))]
+        days = []
+        for line in body:
+            if line.bbox["left"] >= history_x - .015 or line in periods:
+                continue
+            aligned = any(abs(line.bbox["top"] - doc.bbox["top"]) <= 1.25 * doc.bbox["height"] for doc in docs)
+            if not aligned and any(abs(line.bbox["top"] - label.bbox["top"]) < .7 * label.bbox["height"] for label in pagination):
+                continue
+            if re.fullmatch(r"\d{2}", line.text):
+                days.append(line)
+            elif aligned and re.fullmatch(r"\d", line.text):
+                days.append(replace(line, text=line.text.zfill(2)))
+            elif aligned:
+                fail("Um dia está ilegível. Confira a data ao lado do lançamento.")
+        days.sort(key=lambda line: line.bbox["top"])
         used = set()
         # A group can start at the bottom of a page, with its entire first
         # posting on the next one. Keep the actual cell until it is consumed.
@@ -298,7 +310,7 @@ def parse_banrisul_month(source):
                 for line in body
                 if history_x - 0.025 <= line.bbox["left"] < doc_x - 0.03
                 and anchor.bbox["top"] - 0.006 <= line.bbox["top"] < high
-                and not period(line)
+                and line not in periods
             ]
             if not history:
                 fail("O histórico de um movimento mensal não pode ser associado.")
