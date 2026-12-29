@@ -35,6 +35,9 @@ CATALOG = {
     "PF27": "Pertencimento da célula monetária por ocorrência",
     "PF28": "Integridade do valor e concordância da direção na origem",
     "PF29": "Autoridade do dia impresso e limites de herança em OCR",
+    "PF30": "Data de grupo independente de referências e emissão",
+    "PF31": "Continuidade após rodapé e abertura inferida",
+    "PF32": "Controle impresso distinto da narrativa do lançamento",
 }
 
 
@@ -230,6 +233,21 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                     and (not doc.mismatch or all(r.advice == "review_recommended" and not r.validated for r in (peer, out)))
                     and (peer.account, peer.opening, peer.closing) == (out.account, out.opening, out.closing)
                     and signature(peer.entries) == signature(peer.parsed) == signature(out.parsed) == actual)
+        elif code in {"PF30", "PF31", "PF32"}:
+            stages = [(out, doc.pages)]
+            if "PF04" in doc.properties:
+                if peer is None:
+                    unknown.add(code)
+                    continue
+                stages.append((peer, (1,) * len(want)))
+            good = all(not stage.blocked and stage.pages == pages
+                       and signature(stage.entries) == signature(want)
+                       and signature(stage.parsed) == signature(doc.physical)
+                       and stage.account == (doc.account or "")
+                       and (stage.opening, stage.closing) == (doc.bounds.opening, doc.bounds.closing)
+                       and not stage.mismatch and stage.validated == doc.validated
+                       and stage.advice == ("safe_to_export" if doc.validated else "review_recommended")
+                       for stage, pages in stages)
         elif code == "PF29":
             if want is None:
                 good = out.blocked and not out.parsed

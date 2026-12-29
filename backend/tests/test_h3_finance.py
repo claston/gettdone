@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 29
+    assert len(CATALOG) == 32
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -48,6 +48,23 @@ def test_mechanism_selects_without_promoting_diagnostics(capsys):
         with pytest.raises(SystemExit) as error:
             main(argv)
         assert error.value.code == 2
+
+
+@pytest.mark.parametrize("kind,pf", [("narrative", "PF30"), ("footer", "PF31"), ("memo", "PF32")])
+def test_narrative_mutations(kind, pf):
+    doc = build(Scenario(kind, "pdf", variant=1))
+    out = Observation(doc.expected, doc.physical, doc.account or "", "safe_to_export" if doc.validated else "review_recommended",
+                      opening=doc.bounds.opening, closing=doc.bounds.closing, validated=doc.validated, pages=doc.pages)
+    peer = replace(out, pages=(1,) * len(out.pages))
+    assert judge(doc, out, peer).ok
+    assert pf in judge(doc, out).unknown
+    for field, value in (("day", "2025-04-04"), ("memo", "PIX PAGINA 1 2"), ("ref", "999")):
+        altered = (replace(out.entries[0], **{field: value}), *out.entries[1:])
+        assert pf in judge(doc, replace(out, entries=altered), peer).failed
+    for mutation in (dict(entries=out.entries[:-2]), dict(parsed=out.parsed[::-1]), dict(opening=10881),
+                     dict(pages=()), dict(account="other"), dict(validated=not out.validated)):
+        assert pf in judge(doc, replace(out, **mutation), peer).failed
+        assert pf in judge(doc, out, replace(peer, **mutation)).failed
 
 
 def test_invalid_synthetic_input_is_not_a_product_failure():

@@ -201,6 +201,10 @@ def build(s: Scenario) -> Document:
         raise ValueError("missing synthetic field")
     if any(type(n) is not int or not 0 < n <= 999999 for n in (s.cents, *s.more)):
         raise ValueError("invalid synthetic movement")
+    if s.fmt == "pdf" and s.kind in ("narrative", "footer", "memo") and s.variant in (0, 1):
+        from .narratives import ledger
+
+        return ledger(s.kind, s.variant)
     if s.fmt == "ocr" and s.kind in ("day", "day_mismatch", "day_tie", "day_missing"):
         from .temporal import ledger as dated_ledger
 
@@ -262,6 +266,7 @@ def build(s: Scenario) -> Document:
 
 # Promote a diagnostic by moving it into the mandatory group, keeping the same contract.
 CASES = (
+    *(Scenario(kind, "pdf", variant=i) for kind in ("narrative", "footer", "memo") for i in range(2)),
     Scenario("posted"),
     *(Scenario(kind, fmt, variant=i) for fmt in ("csv", "xlsx") for kind in monetary.KINDS
       for i in range(6 if kind == "money" else 1)),

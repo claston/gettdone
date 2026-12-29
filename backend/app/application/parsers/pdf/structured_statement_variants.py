@@ -9,15 +9,86 @@ from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.document_period import (
     optional_document_period,
     period_contains,
+    unique_document_period,
 )
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _lines, _row, day, fail, money, optional_control_day
-from app.application.structured_statement_detection import CONTA_AZUL, CRESOL_INACTIVE, SANTANDER_GROUPED, SUMUP_PERIOD
+from app.application.structured_statement_detection import (
+    CONTA_AZUL,
+    CRESOL_INACTIVE,
+    GROUP_HEADER,
+    SANTANDER_GROUPED,
+    SUMUP_PERIOD,
+    UNCERTAIN_GROUP,
+)
 
 MONTHS = dict(zip(("JANEIRO", "FEVEREIRO", "MARCO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO",
                    "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"), range(1, 13)))
 DATE = r"\d{2}/\d{2}/\d{4}"
 SIGNED = rf"[+-]?\s*{NUMBER}"
+_BRANCH = r"AGENCIA:? *([\d.-]+)"
+_ACCOUNT = r"CONTA(?: CORRENTE)?:? *([\d.-]+)"
+_OWNER = re.compile(rf"(?:{_BRANCH} *(?:[|–—-] *)?)?{_ACCOUNT}")
+_ISSUE = re.compile(
+    r"(?:EMITIDO|IMPRESSO|GERADO) EM *:? (?:\d{1,2} DE [A-Z]+ DE 20\d{2}|\d{1,2}/\d{2}/20\d{2})"
+    r"(?: AS(?: \d{1,2}:\d{2}(?::\d{2})?)?)?"
+)
+_FUTURE = re.compile(
+    r"(?:AGENDAMENTOS(?: FUTUROS)?|[A-Z]+S (?:AGENDAD[AO]S|FUTUR[AO]S|PENDENTES|NAO EFETIVAD[AO]S))"
+    r"(?: (?:[-–—] [A-Z0-9 ]+|\([^()$]+\)))?(?:: *\d*)?"
+)
+_POSTED = re.compile(r"[A-Z]+S (?:EFETIVAD[AO]S|REALIZAD[AO]S):?")
+_GROUP_MOVEMENT = re.compile(rf"(?:(.+?)\s+)?(CR[EÉ]DITO|D[EÉ]BITO)\s+R\$\s*({NUMBER})", re.I)
+_OPERATION = re.compile(r"^(?:PIX|TED|DOC|PAGAMENTO|APLICACAO|ESTORNO|TRANSFERENCIA) ")
+_PAGE = r"PAGINA:? *\d+ *(?:/|DE) *\d+"
+_PERIOD = re.compile(rf"EXTRATO BANCARIO DE ({DATE}) A ({DATE})(?: {_PAGE})?")
+_CLOSING = re.compile(rf"SALDO EM ({DATE}) R\$ *({SIGNED})(?: {_PAGE})?")
+
+
+def _account_header(scope, label, *, continuation):
+    """Named bank details in an open transfer cell can belong to its recipient."""
+    if not continuation and " AGENCIA" in label and not _OPERATION.match(label):
+        label = label[label.rindex(" AGENCIA") + 1:]
+    if owner := _OWNER.fullmatch(label):
+        parts = owner.groups()
+    elif branch := re.fullmatch(_BRANCH, label):
+        parts = (branch[1], None)
+    else:
+        return False
+    for field, value in zip(("branch", "account"), parts, strict=True):
+        if value:
+            value = value.replace(".", "")
+            if scope.setdefault(field, value) != value:
+                fail("O extrato contém contas diferentes. Confira a conta de cada lançamento.")
+    return True
+
+
+def _ledger_lines(pages, *headings):
+    """Recognize whole headings and retain all physical lines of a wrapped date."""
+    lines = [(page, line, raw, upper(raw)) for page, line, raw in _lines(pages)]
+    result = []
+    i = 0
+    while i < len(lines):
+        start = i
+        page, _, _, label = lines[i]
+        i += 1
+        # Only combine fragments when the complete header grammar proves the
+        # boundary. Never join across pages or consume an amount on its own.
+        if not any(pattern.fullmatch(label) for pattern in headings):
+            joined = label
+            for j in range(i, min(i+3, len(lines))):
+                if page != lines[j][0]:
+                    break
+                joined += " " + lines[j][3]
+                if any(pattern.fullmatch(joined) for pattern in headings):
+                    label, i = joined, j + 1
+                    break
+        if (label.endswith(" AS") and _ISSUE.fullmatch(label) and i < len(lines) and lines[i][0] == page
+                and _ISSUE.fullmatch(label + " " + lines[i][3])):
+            label += " " + lines[i][3]
+            i += 1
+        result.append(([part[:3] for part in lines[start:i]], label))
+    return result
 
 
 def parse_structured_statement(pages, kind):
@@ -35,27 +106,34 @@ def _append(row, text, page, line):
 
 
 def _sumup(pages, kind):
-    text = "\n".join(pages)
-    period = re.search(rf"EXTRATO BANCARIO DE ({DATE}) A ({DATE})", upper(text))
-    closing = re.findall(rf"SALDO EM ({DATE})\s+R\$\s*({SIGNED})", upper(text))
+    lines = _ledger_lines(pages, _PERIOD, _CLOSING, _FUTURE, _POSTED)
+    periods = [m.groups() for *_, label in lines if (m := _PERIOD.fullmatch(label))]
+    closing = {(m[1], _signed(m[2])) for *_, label in lines if (m := _CLOSING.fullmatch(label))}
     if len(closing) != 1:
         fail()
-    start, end = optional_document_period(period)
-    closing_date = optional_control_day(closing[0][0])
+    start, end = unique_document_period(periods)
+    printed_day, closing = closing.pop()
+    closing_date = optional_control_day(printed_day)
     if end is not None and closing_date != end:
         fail()
     rows, timestamps = [], []
-    footer = False
-    for page, line, raw in _lines(pages):
-        normalized = upper(raw)
-        if normalized.startswith("AINDA COM DUVIDAS"):
-            footer = True
-        if footer:
+    scope = {}
+    continuation = False
+    future = False
+    scheduled = 0
+    for fragments, normalized in lines:
+        page, line, raw = fragments[0]
+        if _FUTURE.fullmatch(normalized) or _POSTED.fullmatch(normalized):
+            future = bool(_FUTURE.fullmatch(normalized))
+            continuation = False
             continue
-        if re.match(rf"^{DATE}\b", raw):
-            match = re.fullmatch(rf"({DATE})\s+(\d{{2}}:\d{{2}})\s+({SIGNED})\s+(.+)", raw)
+        if re.match(r"^(?:\d{1,2}/\d{1,2}/\d+|\S+/\S+/\S+\s+\S+:\S+)", raw):
+            match = re.fullmatch(rf"(\d{{1,2}}/\d{{2}}/\d{{4}})\s+(\d{{2}}:\d{{2}})\s+({SIGNED})\s+(.+)", raw)
             if match is None:
                 fail()
+            if future:
+                scheduled += 1
+                continue
             date, hour, amount_text, description = match.groups()
             try:
                 timestamp = datetime.strptime(date + " " + hour, "%d/%m/%Y %H:%M")
@@ -69,9 +147,14 @@ def _sumup(pages, kind):
                 fail()
             rows.append(_row(page, line, timestamp.date().isoformat(), description, amount))
             timestamps.append(timestamp)
-        elif rows and not normalized.startswith((
-            "EXTRATO BANCARIO", "DOCUMENTO GERADO", "AGENCIA:", "DATA E HORA", "SALDO EM", "DADOS DA CONTA",
-        )):
+            continuation = True
+        elif (_account_header(scope, normalized, continuation=continuation and rows[-1].source_line_refs[-1][0] == page)
+              or normalized in {"AINDA COM DUVIDAS?", "AINDA COM DUVIDAS", "DADOS DA CONTA"}
+              or re.match(r"AINDA COM DUVIDAS\? (?:ENTRE EM CONTATO|FALE (?:COM|CONOSCO))\b", normalized)
+              or normalized.startswith(("EXTRATO BANCARIO", "DOCUMENTO GERADO", "AGENCIA:", "DATA E HORA VALOR"))
+              or re.match(rf"SALDO EM(?: {DATE})?(?: R\$|$)|PAGINA:? \d+|4003-6338|0800 ", normalized)):
+            continuation = False
+        elif continuation:
             if "R$" in raw:
                 fail()
             rows[-1] = _append(rows[-1], raw, page, line)
@@ -79,7 +162,6 @@ def _sumup(pages, kind):
         fail()
     # The header prints only a closing balance. The opening is derived, never
     # advertised as an independent printed financial validation.
-    closing = _signed(closing[0][1])
     rows.reverse()
     opening = running = closing - sum((Decimal(str(row.transaction.amount)) for row in rows), Decimal(0))
     for index, row in enumerate(rows):
@@ -87,16 +169,36 @@ def _sumup(pages, kind):
         rows[index] = replace(row, running_balance=float(running))
     rows[0] = replace(rows[0], warnings=["manual_review_recommended"])
     return VerifiedStatement(rows, kind, opening, closing, candidate_rows=len(rows), opening_inferred_from="closing",
-                             closing_date=closing_date)
+                             closing_date=closing_date, scheduled_entries_excluded=scheduled)
 
 
 def _santander(pages, kind):
     current = None
     rows = []
-    for page, line, raw in _lines(pages):
-        normalized = upper(raw)
-        date = re.search(r"\b(\d{1,2}) DE ([A-Z]+) DE (20\d{2})\b", normalized)
+    future = False
+    scheduled = 0
+    pending = []
+    scope = {}
+    for fragments, normalized in _ledger_lines(pages, GROUP_HEADER, _ISSUE, _FUTURE, _POSTED):
+        page, line, raw = fragments[0]
+        if _ISSUE.fullmatch(normalized):
+            continue
+        if _FUTURE.fullmatch(normalized) or _POSTED.fullmatch(normalized):
+            if pending:
+                fail()
+            future = bool(_FUTURE.fullmatch(normalized))
+            current = None
+            continue
+        date = GROUP_HEADER.fullmatch(normalized)
         if date:
+            if pending and re.search(r"\b(?:REF\.?|REFERENCIA|REFERENTE A|VENCIMENTO)$", upper(pending[-1][2])):
+                pending.extend(fragments)
+                continue
+            if pending:
+                fail()
+            if date[4]:
+                current = day(date[4])
+                continue
             month = MONTHS.get(date[2])
             if month is None:
                 fail()
@@ -105,15 +207,34 @@ def _santander(pages, kind):
         # Contact text can precede real movements in PDF extraction order.
         # Match the movement suffix and resume at any later date group.
         if "R$" not in raw and not re.search(r"\b(?:CREDITO|DEBITO)\b", normalized):
+            if UNCERTAIN_GROUP.match(normalized):
+                fail("Não foi possível confirmar a data de um grupo de lançamentos. Confira o extrato.")
+            if (_account_header(scope, normalized, continuation=bool(pending) and pending[-1][0] == page)
+                    or re.fullmatch(_PAGE, normalized)
+                    or normalized.startswith(("CENTRAL DE ATENDIMENTO", "SAC ", "OUVIDORIA", "EMITIDO EM ", "IMPRESSO EM "))):
+                continue
+            if current and not future and (pending or _OPERATION.match(normalized)):
+                pending.append((page, line, raw))
             continue
-        match = re.fullmatch(rf"(.+?)\s+(CREDITO|DEBITO)\s+R\$\s*({NUMBER})", normalized)
-        if match is None or current is None:
+        match = _GROUP_MOVEMENT.fullmatch(raw)
+        if match is None:
             fail()
-        amount = money(match[3]) * (-1 if match[2] == "DEBITO" else 1)
-        rows.append(_row(page, line, current, match[1], amount))
-    if not rows:
+        if future:
+            scheduled += 1
+            continue
+        if current is None or not (pending or match[1]):
+            fail()
+        if pending and match[1] and _OPERATION.match(upper(match[1])):
+            fail()
+        amount = money(match[3]) * (-1 if upper(match[2]) == "DEBITO" else 1)
+        description = " ".join([text for _, _, text in pending] + [match[1] or ""]).strip()
+        row = _row(page, line, current, description, amount)
+        refs = tuple((p, n) for p, n, _ in pending)
+        rows.append(replace(row, source_line_refs=refs + row.source_line_refs))
+        pending.clear()
+    if not rows or pending:
         fail()
-    return VerifiedStatement(rows, kind, None, None, candidate_rows=len(rows))
+    return VerifiedStatement(rows, kind, None, None, candidate_rows=len(rows), scheduled_entries_excluded=scheduled)
 
 
 def _cresol_inactive(pages, kind):
