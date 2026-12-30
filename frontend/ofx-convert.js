@@ -2752,7 +2752,7 @@
             : "";
         const rowDeleted = Boolean(row.is_deleted);
         const rowChanged = isRowChanged(row);
-        const reopened = getOriginalRow(row.rowId)?.reopened;
+        const reopened = rowChanged && getOriginalRow(row.rowId)?.reopened;
         const revertLabel = reopened ? "Voltar à versão aberta" : "Voltar para valor original";
         const warningTypes = fieldReviewWarnings(Array.isArray(row.warning_types)
           ? row.warning_types.filter((value) => String(value || "").trim().toLowerCase() !== "layout_fallback" &&
