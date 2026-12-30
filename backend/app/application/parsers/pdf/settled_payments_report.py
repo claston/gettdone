@@ -37,6 +37,7 @@ def _cells(page):
     for number, line in enumerate(page.lines, 1):
         b = line.bbox
         _require(b and line.text.strip())
+        _require(0 <= b["left"] < b["left"] + b["width"] <= 1 and 0 <= b["top"] < b["top"] + b["height"] <= 1)
         yield Cell(line.text.strip(), b["left"], b["top"], b["left"] + b["width"], b["top"] + b["height"], number)
 
 

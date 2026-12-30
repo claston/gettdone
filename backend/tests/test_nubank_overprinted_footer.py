@@ -25,6 +25,16 @@ def with_footer(*, pagination="4 de 4", suffix=(), same_layer=True, provider="na
     return replace(source, pages=[*source.pages, ExtractedPage(4, lines)], provider=provider)
 
 
+@pytest.mark.parametrize("extra", ["29 SET 2026", "99,00", "Pagamento", "Outra conta"])
+def test_the_prefix_before_the_currency_cannot_hide_a_posting_or_another_owner(extra):
+    source = with_footer()
+    page = source.pages[-1]
+    cells = [*page.lines[:2], replace(page.lines[1], id="extra", text=extra), *page.lines[2:]]
+    lines = [replace(c, line_index=i) for i, c in enumerate(cells, 1)]
+    with pytest.raises(OcrFinancialAmbiguityError):
+        _parse(replace(source, pages=[*source.pages[:-1], replace(page, lines=lines)]), native=True)
+
+
 def test_repeated_glyphs_on_the_contact_page_leave_all_daily_rows_and_checks_intact():
     rows, checks = _parse(with_footer(), native=True)
     expected, controls = _parse(nubank_extraction(), native=True)

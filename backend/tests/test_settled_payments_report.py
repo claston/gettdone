@@ -105,6 +105,12 @@ def test_preserve_refusal_for_unreconciled_or_incomplete_payment_grid(mutation):
         pdf_parser.parse_pdf_transactions(printable(mutation=mutation))
 
 
+@pytest.mark.parametrize("offset", [0.10, -0.11])
+def test_cells_outside_the_physical_page_do_not_produce_a_report(offset):
+    with pytest.raises(PdfFinancialValidationError):
+        pdf_parser.parse_pdf_transactions(printable(offset=offset))
+
+
 @pytest.mark.real_http
 @pytest.mark.parametrize("worker", [True, False])
 def test_payment_deliveries_preserve_source_cells_and_never_create_ofx(worker, tmp_path, monkeypatch):

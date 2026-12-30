@@ -133,13 +133,18 @@ class _Event:
     value: _Line | None = None
 
 
-def _overprinted_contact_page(page, total):
+def _overprinted_contact_page(page, total, first):
     """A native last leaf may print the entire service footer twice in place."""
     if total < 2 or page.page_number != total:
         return False
     ordered = sorted(page.lines, key=lambda line: line.line_index)
     headings = [i for i, item in enumerate(ordered) if normalize_upper_text(item.text) == "VALORES EM R$"]
     if len(headings) != 1:
+        return False
+    reference = sorted(first.lines, key=lambda line: line.line_index)
+    prefix = [normalize_upper_text(c.text) for c in ordered[:headings[0]+1]]
+    if (len(prefix) < 2 or not any(_PERIOD.fullmatch(text) for text in prefix)
+            or prefix != [normalize_upper_text(c.text) for c in reference[:len(prefix)]]):
         return False
     tail = ordered[headings[0]+1:]
     if len(tail) < 3 or not all(line.bbox for line in tail):
@@ -166,7 +171,7 @@ def _body(extraction):
     stream = []
     for ordinal, page in enumerate(extraction.pages):
         if (extraction.provider == "native_pdfium_text" and ordinal == len(extraction.pages)-1
-                and _overprinted_contact_page(page, len(extraction.pages))):
+                and _overprinted_contact_page(page, len(extraction.pages), extraction.pages[0])):
             continue
         active = False
         number = 1
