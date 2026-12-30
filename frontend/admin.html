@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OFX Simples | Admin</title>
   <link rel="stylesheet" href="./admin.css?v=4" />
+  <link rel="stylesheet" href="./individual.css?v=1" />
 </head>
 <body>
   <main class="admin-page">
@@ -312,6 +313,15 @@
         </div>
       </div>
 
+      <details id="individual-admin" class="individual">
+        <summary>Consultar pedido individual</summary>
+        <form autocomplete="off">
+          <label>Número do pedido <input name="order" required pattern="[a-f0-9]{32}" maxlength="32" /></label>
+          <button type="submit">Consultar pedido</button>
+        </form>
+        <p role="status"></p>
+        <div id="individual-inspection"></div>
+      </details>
       <p id="admin-status" class="status" aria-live="polite"></p>
       <div id="orders-empty" class="empty hidden">Nenhum pedido para este filtro.</div>
       <div id="orders-list" class="orders-list"></div>
@@ -482,6 +492,7 @@
     </section>
   </main>
   <script src="./plan-commercial.js?v=1"></script>
-  <script src="./admin.js?v=31"></script>
+  <script src="./individual-admin.js?v=1"></script>
+  <script src="./admin.js?v=32"></script>
 </body>
 </html>

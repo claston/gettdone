@@ -45,8 +45,12 @@ def html_identity(access, identity):
         period = _current(conn, identity.identity_id, access.now_provider())
     if not period:
         return identity
+    return individual_identity(identity.identity_id, period)
+
+
+def individual_identity(user_id, period):
     return IdentityContext(
-        identity_type="user", identity_id=identity.identity_id, plan_code=CODE,
+        identity_type="user", identity_id=user_id, plan_code=CODE,
         plan_name="Individual pré-pago", quota_limit=period["pages"], quota_mode="pages",
         quota_window_days=30, max_upload_size_bytes=10485760, max_pages_per_file=100,
         max_pages_per_file_ocr=6, prepaid_subscription_id=period["subscription_id"],

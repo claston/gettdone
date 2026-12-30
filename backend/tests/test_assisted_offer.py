@@ -133,6 +133,46 @@ def enabled(setup, monkeypatch):
     return setup
 
 
+def test_private_overview_rechecks_availability_without_reserving(setup, monkeypatch):
+    a, admin, holder, clock = setup
+    uid = holder.user_id
+    assert sale.overview(a, uid)["quote"] is None
+    monkeypatch.setenv("ASSISTED_OFFER_ENABLED", "true")
+    monkeypatch.setenv("PDF_OCR_MAX_PAGES", "3")
+    monkeypatch.setenv("PDF_OCR_ENABLED", "false")
+    monkeypatch.setenv("TEXTRACT_ENABLED", "false")
+    view = sale.overview(a, uid)
+    assert view["quote"]["version"] == sale.VERSION
+    assert view["limits"]["scan"]["pages"] == 3
+    assert view["limits"]["scan"]["enabled"] is False
+    assert view["limits"]["text"]["pages"] == 250
+    assert view["orders"] == []
+    with a.db.connect() as conn:
+        assert not conn.execute("SELECT * FROM assisted_provisions").fetchall()
+        conn.execute("UPDATE assisted_budget SET stop_sales=true")
+    assert sale.overview(a, uid)["quote"] is None
+    with a.db.connect() as conn:
+        conn.execute("UPDATE assisted_budget SET stop_sales=false")
+    order = reserve(a, holder)
+    assert sale.overview(a, uid)["quote"] is None
+    credit(a, admin, order)
+    clock[0] += timedelta(hours=2)
+    assert sale.overview(a, uid)["has_commitment"]
+    waiting = sale.overview(a, uid)["orders"][0]
+    assert waiting["state"] == "paid" and waiting["available_pages"] == 0
+    act(a, admin, order, "activate")
+    monkeypatch.delenv("ASSISTED_OFFER_ENABLED")
+    view = sale.overview(a, uid)
+    assert view["orders"][0]["ends_at"] == waiting["period_end"]
+    assert view["orders"][0]["available_pages"] == sale.PAGES
+    assert sale.overview(a, admin)["orders"] == []
+    clock[0] += timedelta(hours=sale.HOURS)
+    assert sale.overview(a, uid)["orders"][0]["state"] == "expired"
+    assert not sale.overview(a, uid)["has_commitment"]
+    monkeypatch.setenv("ASSISTED_OFFER_ENABLED", "true")
+    assert sale.overview(a, uid)["quote"] is not None
+
+
 def race(*calls):
     from threading import Barrier
 
@@ -154,9 +194,11 @@ def test_tenth_slot_is_cumulative_including_refunds_and_holds(enabled, monkeypat
     users = [holder, *(account(a, f"holder{i}") for i in range(10))]
     monkeypatch.setenv("ASSISTED_OFFER_HOLDERS", ",".join(u.user_id for u in users))
     ids = [reserve(a, user) for user in users[:9]]
+    assert all(sale.overview(a, user.user_id)["quote"] for user in users[9:])
     result = race(*(lambda user=user: reserve(a, user) for user in users[9:]))
     assert result.count(None) == 1
     loser = users[9 + result.index(None)]
+    assert sale.overview(a, loser.user_id)["availability"] == "full"
     last = next(order for order in result if order)
     now = clock[0]
     clock[0] += timedelta(hours=1)
@@ -331,10 +373,13 @@ def test_private_http_and_authenticated_pdf(enabled, monkeypatch):
     from tests.test_followup_conversion_recovery import btg_native
 
     a, admin, holder, clock = enabled
+    # Match the artifact store's clock for the lifetime of this loopback delivery.
+    clock[0] = datetime.now(timezone.utc)
     guest = account(a, "guest")
     monkeypatch.setenv("PDF_OCR_ENABLED", "false")
     monkeypatch.setitem(app.dependency_overrides, get_access_control_service, lambda: a)
-    session = {"Authorization": "Bearer " + holder.token, "X-OFX-Order": "web"}
+    holder_session = a.create_user_session(user_id=holder.user_id)
+    session = {"Authorization": "Bearer " + holder_session.access_token, "X-OFX-Order": "web"}
     operator = {**session, "Authorization": "Bearer " + a.create_user_session(user_id=admin).access_token}
     path = "/client/assisted-orders"
     body = {"operation_id": "request", "accepted_version": sale.VERSION}
@@ -345,6 +390,8 @@ def test_private_http_and_authenticated_pdf(enabled, monkeypatch):
         quote = c.get(path, headers=session).json()
         assert quote["version"] == sale.VERSION and quote["renewal"] == "manual"
         assert c.get(path, headers={"Authorization": "Bearer " + guest.token}).status_code == 409
+        assert c.post(path, headers={**session, "X-OFX-Account": guest.user_id}, json=body).status_code == 403
+        assert c.get(path + "/overview", headers=session).json()["orders"] == []
         reserved = c.post(path, headers=session, json=body)
         assert reserved.status_code == 200, reserved.text
         order = reserved.json()["order_id"]
@@ -373,14 +420,30 @@ def test_private_http_and_authenticated_pdf(enabled, monkeypatch):
         assert len(audit.json()["events"]) == 3
         assert "events" not in c.get(detail, headers=session).json()
         pdf = {"file": ("test.pdf", btg_native(), "application/pdf")}
+        assert c.post("/convert", headers={**session, "X-OFX-Period": "standard"}, files=pdf).status_code == 409
+        assert c.get(detail, headers=session).json()["available_pages"] == sale.PAGES
         result = c.post("/convert", headers=session, files=pdf)
         assert result.status_code == 200, result.text[:200]
         assert result.json()["quota_remaining"] == 1199
         assert c.get(detail, headers=session).json()["available_pages"] == 1199
+        view = c.get(path + "/overview", headers=session)
+        assert "no-store" in view.headers["cache-control"]
+        assert not any(s in view.text for s in ("predicted", "exposure", "operations", "receiver", "digest"))
+        item = view.json()["orders"][0]
+        assert item["used_pages"] == 1 and item["id"] == order
+        recovery = detail + "/results/" + item["receipts"][0]["job_id"]
+        assert c.get(recovery, headers={"Authorization": "Bearer " + guest.token}).status_code == 409
+        recovered = c.get(recovery, headers=session)
+        assert recovered.status_code == 200, recovered.text[:100]
+        assert recovered.json()["analysis"]["preview_transactions"] == result.json()["analysis"]["preview_transactions"]
+        assert recovered.json()["originals"] == result.json()["analysis"]["preview_transactions"]
+        assert "report_transactions" not in recovered.text
+        assert c.get(detail, headers=session).json()["available_pages"] == 1199
+        assert c.post("/convert", headers={**session, "X-OFX-Period": "other"}, files=pdf).status_code == 409
         for fmt in ("ofx", "csv", "xlsx"):
             download = c.get("/convert-report/" + result.json()["analysis"]["analysis_id"], headers=session, params={"format": fmt})
             assert download.status_code == 200 and download.content
-        free = a.resolve_identity(None, holder.token)
+        free = a.resolve_identity(None, holder_session.access_token)
         who = html_identity(a, free)
         prior_usage(a, who, 1199, "used")
         repeat = c.post("/convert", headers=session, files=pdf)
@@ -390,7 +453,16 @@ def test_private_http_and_authenticated_pdf(enabled, monkeypatch):
         assert denied.status_code == 429, denied.text
         assert denied.json()["detail"]["reset_at"] is None
         assert a.get_remaining_quota(free) == free.quota_limit
+        changed = c.post("/convert-edits/" + result.json()["processing_id"], headers=session, json={
+            "edits": [], "bank_branch": "4812", "operation_id": "branch",
+            "expected_updated_at": recovered.json()["analysis"]["updated_at"],
+        })
+        assert changed.status_code == 200
+        assert c.get(recovery, headers=session).json()["analysis"]["bank_branch"] == "4812"
         clock[0] += timedelta(days=30)
+        assert c.get(recovery, headers=session).status_code == 401
+        fresh = {"Authorization": "Bearer " + a.create_user_session(user_id=holder.user_id).access_token}
+        assert c.get(recovery, headers=fresh).status_code == 410
         info = _build_quota_exceeded_detail(identity=who, access_control_service=a)
         assert info["reset_at"] is None and info["quota_remaining"] is None
         assert sale.status(a, holder.user_id, order)["state"] == "expired"

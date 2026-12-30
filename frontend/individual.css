@@ -1,0 +1,82 @@
+.individual {
+  color: #152943;
+  font: 400 1rem/1.5 "Source Sans 3", system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  text-align: left;
+  margin: 1rem 0;
+  scroll-margin-top: 6rem;
+  min-width: 0;
+}
+.individual[hidden], .individual [hidden], [data-individual-checkout] .checkout-page,
+[data-individual-committed] :is(.checkout-page, [data-product-event="plan_cta_click"]),
+[data-individual-checkout] #checkout-success-modal, [data-individual-checkout] #top-auth-primary-link,
+[data-individual-open] :is(#upgrade-top, #upgrade-profile, #upgrade-options, #activation-hint),
+[data-individual-active] .quick-metrics, [data-individual-active] #profile-plan .account-info-card p:not(:first-child) {
+  display: none !important;
+}
+.individual-checkout {
+  background: #fff;
+  border: 1px solid #cedbef;
+  border-radius: 18px;
+  margin: clamp(1rem, 4vw, 3rem) auto;
+  max-width: min(44rem, 100% - 1.5rem);
+  padding: clamp(1rem, 4vw, 2.25rem);
+}
+.individual :is(h1, h2, h3, p, ul) { margin: 0 0 .75rem; color: inherit; }
+.individual :is(h1,h2) { font: 800 clamp(1.35rem, 3vw, 1.85rem)/1.2 Manrope, system-ui, sans-serif; letter-spacing: -.025em; }
+.individual h3 { font-size: 1.125rem; }
+.individual .individual-label { color: #375980; font-weight: 700; font-size: .875rem; letter-spacing: .02em; }
+.individual a, .individual summary { color: #1347b1; font-weight: 650; text-decoration: underline; text-underline-offset: .17em; }
+.individual a, .individual summary, .individual button, .individual label { cursor: pointer; min-height: 44px; padding-block: .63rem; }
+.individual a { display: inline-block; }
+.individual summary { width: fit-content; }
+.individual :is(button, .individual-primary) {
+  display: inline-block;
+  font: 650 1rem/1.35 system-ui, sans-serif;
+  border: 1px solid #a6bad6;
+  border-radius: 10px;
+  background: white;
+  color: #123e97;
+  text-decoration: none;
+  padding: .72rem 1rem;
+  max-width: 100%;
+  white-space: normal;
+}
+.individual .individual-primary { background: #164dcc; color: white; border-color: #164dcc; }
+.individual .individual-primary:hover { background: #123c9c; color: white; }
+.individual button:disabled { opacity: .65; cursor: wait; }
+.individual :focus-visible { outline: 3px solid #194ab4; outline-offset: 3px; }
+.individual label { display: flex; align-items: flex-start; gap: .65rem; }
+.individual select { min-width: 0; max-width: 100%; min-height: 44px; font: inherit; }
+#individual-orders[hidden], #individual-profile[hidden] { display: none; }
+#download-section.review-needs-attention [data-individual],
+#download-section [data-individual]:has(a[href="./client-area.html#individual"]) { display: none; }
+[data-individual-checkout] #privacy-preferences-link,
+body:has(#upload-section .individual:not([hidden])) #privacy-preferences-link,
+body:has(#download-section:not(.hidden) .individual:not([hidden])) #privacy-preferences-link,
+body[data-individual-open] #privacy-preferences-link {
+  position: static !important;
+  margin: 1rem auto;
+  display: block;
+}
+.table-wrap[tabindex]:focus-visible { outline: 3px solid #194ab4; outline-offset: -3px; }
+@media (max-width: 760px) {
+  .dashboard .individual { scroll-margin-top: 8.5rem; }
+}
+.individual input[type=checkbox] { flex: none; width: 1.35rem; height: 1.35rem; margin: .14rem 0 0; }
+.individual ul { padding-left: 1.25rem; }
+.individual li { margin-bottom: .45rem; }
+.individual details, .individual-rule { margin: .75rem 0 0; border-top: 1px solid #d4dfef; padding-top: .25rem; }
+.individual-actions { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; margin-block: .7rem; }
+.individual-ref { font-variant-numeric: tabular-nums; user-select: all; }
+#individual-inspection h3 + p { font-size: .875rem; user-select: all; }
+.individual progress { display: block; width: 100%; height: .65rem; accent-color: #164dcc; margin: .35rem 0 .8rem; }
+.individual-inline { border-top: 1px solid #d4dfef; padding: .8rem 0 0; margin-bottom: 0; }
+.individual-inline p { display: inline; margin-right: .65rem; }
+.individual-inline a { padding-inline: 0; }
+#individual-plans { max-width: 66rem; margin: 1rem auto; padding: .5rem 1rem; }
+#individual-admin :is(input:not([type=checkbox]), select) { width: 100%; max-width: 32rem; padding: .7rem; color: inherit; background: white; border: 1px solid #7089ab; border-radius: .4rem; font: inherit; }
+#individual-admin label:has(input:not([type=checkbox]), select) { display: grid; }
+@media (max-width: 430px) {
+  .individual-actions > :is(button,.individual-primary) { width: 100%; text-align: center; }
+}

@@ -326,6 +326,90 @@
   const QUOTA_LOCK_VARIANT_ANONYMOUS = "anonymous-free-limit";
   const QUOTA_LOCK_VARIANT_REGISTERED = "registered-free-limit";
   let currentUser = null;
+  const individual = window.OfxIndividual;
+  const individualAttempts = new Map();
+  let individualPeriod = null;
+  let needsPeriodCheck = false;
+  let individualExpired = false;
+  const meter = document.createElement("div");
+  meter.className = "individual individual-inline";
+  meter.hidden = true;
+  document.getElementById("upload-section").append(meter);
+
+  function showIndividual(data) {
+    if (!data) {
+      meter.replaceChildren();
+      meter.hidden = true;
+      if (individualPeriod || needsPeriodCheck) {
+        individualPeriod = null;
+        needsPeriodCheck = true;
+        state.quotaRemaining = state.quotaLimit = null;
+        if (quotaRemainingNode) quotaRemainingNode.textContent = "—";
+        if (uploadLimitsText) uploadLimitsText.textContent = "";
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.textContent = "Consultar franquia";
+        retry.addEventListener("click", () => { retry.disabled = true; void individual.refresh(); });
+        meter.append("Confirme seu acesso antes de converter. ", retry);
+        meter.hidden = false;
+        syncConvertButton();
+      }
+      if (quotaLockSignupLink?.getAttribute("href") === individual.checkout) {
+        quotaLockMessage.textContent = "Você atingiu o limite semanal de conversões. Confira os planos ou fale com o suporte.";
+        setQuotaLockActions("Ver planos", QUOTA_PLANS_URL, "Falar com suporte", QUOTA_SUPPORT_URL);
+      }
+      return;
+    }
+    const active = data.orders.find(order => order.state === "active");
+    const previousPeriod = individualPeriod || needsPeriodCheck;
+    needsPeriodCheck = false;
+    individualExpired = !active && data.orders.some(order => order.subscription_id);
+    individualPeriod = active?.subscription_id || null;
+    meter.replaceChildren();
+    meter.hidden = !active && !individualExpired;
+    if (active) {
+      state.conversionRuntime = { directBatchEnabled: false, batchMaxFiles: 1 };
+      input.multiple = false;
+      emptyHint.textContent = "Arraste o arquivo aqui";
+      state.quotaMode = "pages";
+      state.quotaRemaining = active.available_pages;
+      state.quotaLimit = active.pages;
+      updateQuotaRemainingValue(active.available_pages, active.pages);
+      setUploadLimitsText();
+    } else if (previousPeriod) {
+      state.quotaMode = normalizeQuotaMode(currentUser?.quota_mode);
+      state.quotaRemaining = currentUser?.quota_remaining;
+      state.quotaLimit = currentUser?.quota_limit;
+      updateQuotaRemainingValue(state.quotaRemaining, state.quotaLimit);
+      setUploadLimitsText(currentUser?.max_upload_size_bytes);
+    }
+    const summary = document.createElement("p");
+    summary.textContent = active ? "Individual · " + active.available_pages + " de " + active.pages +
+      " páginas disponíveis até " + new Date(active.ends_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) + " (Brasília)."
+      : "O período individual terminou. Uma nova conversão usará o acesso atual da sua conta.";
+    const link = document.createElement("a");
+    link.href = individual.account;
+    link.textContent = "Conferir acesso e consumo";
+    meter.append(summary, link);
+    syncConvertButton();
+  }
+
+  async function openIndividualResult(version, id) {
+    try {
+      const result = await individual.recover(id);
+      await confirmRestoredOwner();
+      if (version !== state.selectionVersion) return;
+      if (!result?.analysis?.analysis_id || (id && result.analysis.analysis_id !== id)) throw new Error();
+      applyConversionPayload(result);
+      focusReview();
+    } catch (error) {
+      if (version !== state.selectionVersion) return;
+      const message = error.status === 410 ? "O prazo deste resultado terminou." :
+        [401, 403].includes(error.status) ? "Entre na conta usada na conversão." :
+        "Não foi possível abrir a revisão atual. Confira o prazo e peça ajuda se ainda estiver válido.";
+      setStatusHtml(message + ' <a href="./client-area.html#individual">Consultar entregas</a>.', "error");
+    }
+  }
   let quotaSyncVersion = 0;
 
   async function syncConversionRuntime() {
@@ -455,6 +539,8 @@
   }
 
   function clearUserSession() {
+    individual?.clear();
+    meter.hidden = true;
     currentUser = null;
   }
 
@@ -483,6 +569,7 @@
     const response = await session.logout();
     if (!response.ok) throw buildApiError(response.status, null);
     clearViewState();
+    writeTab("ofx-individual-result", null);
     writeTab(pendingKey, null);
     url.searchParams.delete("logout");
     const cleaned = `${url.pathname}${url.search}${url.hash}`;
@@ -789,9 +876,14 @@
       quotaLockMessage.textContent = quotaMessage("weekly_quota_exceeded", safeDetail) +
         " Para continuar agora, consulte os planos ou fale com o suporte.";
     }
+    const quote = individual?.data?.quote;
+    if (quote && quotaLockMessage) {
+      quotaLockMessage.textContent = quotaMessage("weekly_quota_exceeded", safeDetail) +
+        " Opção individual com " + individual.terms(quote) + " por " + quote.duration_hours / 24 + " dias desde a confirmação do Pix.";
+    }
     setQuotaLockActions(
-      "Ver planos",
-      QUOTA_PLANS_URL,
+      quote ? "Ver condições" : "Ver planos",
+      quote ? individual.checkout : QUOTA_PLANS_URL,
       "Falar com suporte",
       QUOTA_SUPPORT_URL,
     );
@@ -1205,6 +1297,15 @@
     }
     if (state.heldResult) {
       convertBtn.textContent = "Abrir resultado";
+      return;
+    }
+    if (needsPeriodCheck) {
+      convertBtn.disabled = true;
+      convertBtn.textContent = "Aguardando consulta da franquia";
+      return;
+    }
+    if (individualExpired && !state.isLoading && !retrySeconds) {
+      convertBtn.textContent = "Converter com o acesso atual";
       return;
     }
     convertBtn.textContent = state.isLoading
@@ -2260,14 +2361,14 @@
     }
     try {
       setReviewSaving(true);
-      setStatus("Voltando para versão original...", null);
+      setStatus(original.reopened ? "Restaurando a versão aberta…" : "Voltando para versão original...", null);
       const payload = await postConvertEdit(state.processingId, buildPatchFromHistoryRow(rowId, original, "restore"));
       if (snapshot !== state.analysisSnapshot) return;
       applySavedReview(payload);
       markChangedRow(rowId);
       renderRows();
       persistCurrentViewState();
-      setStatus("Linha voltou ao valor original.", "success");
+      setStatus(original.reopened ? "Linha restaurada como estava ao abrir a revisão." : "Linha voltou ao valor original.", "success");
     } catch (error) {
       if (snapshot === state.analysisSnapshot) setStatus(error instanceof Error ? error.message : "Falha ao voltar linha.", "error");
     } finally {
@@ -2546,6 +2647,8 @@
     const scope = statementScope(analysis);
     if (scope) reminders.push(scope);
     downloadRisk.hidden = !reminders.length;
+    // Keep the risk and the intended download together without a sales prompt.
+    downloadSection.classList.toggle("review-needs-attention", Boolean(card || field || reminders.length));
     downloadRisk.classList.toggle("is-discrepancy", discrepancy);
     riskText.textContent = reminders.join(" ");
     downloadStatus.textContent = "";
@@ -2649,6 +2752,8 @@
             : "";
         const rowDeleted = Boolean(row.is_deleted);
         const rowChanged = isRowChanged(row);
+        const reopened = getOriginalRow(row.rowId)?.reopened;
+        const revertLabel = reopened ? "Voltar à versão aberta" : "Voltar para valor original";
         const warningTypes = fieldReviewWarnings(Array.isArray(row.warning_types)
           ? row.warning_types.filter((value) => String(value || "").trim().toLowerCase() !== "layout_fallback" &&
               !((row.statement_account?.ofx_review || row.statement_account?.account_review) && value === "statement_account_edited"))
@@ -2683,7 +2788,7 @@
               <summary aria-label="Mais opções do lançamento" title="Mais opções">&#8943;</summary>
               <div class="row-actions-options">
                 <button class="btn btn-inline btn-ghost" type="button" data-action="delete-row" data-row-id="${row.rowId}" aria-label="Apagar linha">Apagar lançamento</button>
-                ${rowChanged ? `<button class="btn btn-inline btn-ghost" type="button" data-action="revert-row" data-row-id="${row.rowId}" aria-label="Voltar para valor original">Voltar ao valor original</button>` : ""}
+                ${rowChanged ? `<button class="btn btn-inline btn-ghost" type="button" data-action="revert-row" data-row-id="${row.rowId}" aria-label="${revertLabel}">${reopened ? revertLabel : "Voltar ao valor original"}</button>` : ""}
               </div>
             </details>` : "";
         return `
@@ -2705,7 +2810,7 @@
               ${secondaryActions}
               ${
                 rowChanged && rowDeleted
-                  ? `<button class="btn btn-inline btn-ghost" type="button" data-action="revert-row" data-row-id="${row.rowId}" aria-label="Voltar para valor original">
+                  ? `<button class="btn btn-inline btn-ghost" type="button" data-action="revert-row" data-row-id="${row.rowId}" aria-label="${reopened ? "Restaurar versão aberta" : revertLabel}">
                 Restaurar
               </button>`
                   : ""
@@ -2928,6 +3033,7 @@
     const onStatusEvent = options && typeof options.onStatusEvent === "function" ? options.onStatusEvent : null;
     const headers = {
       Accept: "text/event-stream", ...journeyHeaders(),
+      ...options?.individualHeaders,
     };
     const response = await session.request(`${apiBase}/api/conversions/upload`, {
       method: "POST",
@@ -2997,6 +3103,13 @@
 
   function setUploadLimitsText(maxUploadBytes, maxPagesPerFile) {
     if (!uploadLimitsText) return;
+    const limits = individualPeriod && individual?.data?.limits;
+    if (limits) {
+      const limit = item => item.pages + " páginas e " + (item.bytes / 1048576).toLocaleString("pt-BR") + " MB";
+      uploadLimitsText.textContent = "PDF com texto até " + limit(limits.text) + ". " +
+        (limits.scan.enabled === false ? "Leitura de imagens indisponível." : "Digitalizado até " + limit(limits.scan) + ".");
+      return;
+    }
     const textMb = Number(maxUploadBytes || 0) / (1024 * 1024);
     const safeTextMb = Number.isFinite(textMb) && textMb > 0 ? Math.max(textMb, TEXT_PDF_MAX_UPLOAD_SIZE_BYTES / (1024 * 1024)) : TEXT_PDF_MAX_UPLOAD_SIZE_BYTES / (1024 * 1024);
     void maxPagesPerFile;
@@ -3024,7 +3137,10 @@
         return;
       }
       state.quotaMode = normalizeQuotaMode(me.quota_mode);
-      if (me.plan_code === "equipe" || refreshTeam) {
+      if (individualPeriod) {
+        state.quotaMode = "pages";
+        updateQuotaRemainingLabel();
+      } else if (me.plan_code === "equipe" || refreshTeam) {
         state.quotaRemaining = me.quota_remaining;
         state.quotaLimit = me.quota_limit;
         updateQuotaRemainingValue(state.quotaRemaining, state.quotaLimit);
@@ -3244,7 +3360,15 @@
     if (addRowBtn) addRowBtn.disabled = false;
 
     setPreviewRows(analysis.preview_transactions || []);
-    setOriginalRows(analysis.preview_transactions || []);
+    if (Array.isArray(payload.originals)) {
+      const byId = new Map(payload.originals.filter(row => row.transaction_id).map(row => [row.transaction_id, row]));
+      const positional = !byId.size && payload.originals.length === state.previewRows.length;
+      setOriginalRows(state.previewRows.map((row, index) =>
+        (row.transaction_id ? byId.get(row.transaction_id) : positional && payload.originals[index]) ||
+          { ...row, is_deleted: false, reopened: true }));
+    } else {
+      setOriginalRows(analysis.preview_transactions || []);
+    }
     renderKpis(analysis);
     renderRows();
 
@@ -3330,6 +3454,7 @@
       if (version !== state.selectionVersion) return;
       shieldResults(false);
       applyConversionPayload(state.heldResult);
+      if (individualPeriod) void individual.refresh();
       state.heldResult = null;
       setStatus("Leitura concluída. Confira a prévia.", "success");
       focusReview();
@@ -3341,7 +3466,9 @@
   }
 
   async function runLegacyConvert(fileOverride) {
+    if (needsPeriodCheck) return;
     const version = state.selectionVersion;
+    const period = individualPeriod;
     if (isQuotaLocked()) {
       setStatus("Limite semanal atingido. Crie sua conta para continuar.", "error");
       return;
@@ -3372,8 +3499,28 @@
       formData.append("file", file);
       await confirmOwner();
       if (version !== state.selectionVersion) return;
+      if (needsPeriodCheck || period !== individualPeriod) {
+        setStatus("Seu acesso mudou. Confira a franquia e escolha Converter novamente.", "error");
+        return;
+      }
+      const individualHeaders = owner.identity_type === "user" ? { "X-OFX-Period": "standard" } : {};
+      if (period) {
+        const digest = await sha256File(file);
+        const key = await sha256File(new Blob([owner.binding, period, digest]));
+        if (version !== state.selectionVersion) return;
+        if (individualPeriod !== period) {
+          setStatus("Seu acesso mudou. Confira a franquia e escolha Converter novamente.", "error");
+          return;
+        }
+        const saved = readTab("ofx-attempt-" + key);
+        const intent = individualAttempts.get(key) || saved || key;
+        individualHeaders["Idempotency-Key"] = intent;
+        individualHeaders["X-OFX-Period"] = period;
+        state.individualFileKey = key;
+      }
       submitted = true;
       const payload = await postConvert(formData, {
+        individualHeaders,
         onStatusEvent: function (event) {
           if (version !== state.selectionVersion) return;
           const stage = String((event && event.stage) || "").trim();
@@ -3400,6 +3547,7 @@
       await confirmOwner();
       if (version !== state.selectionVersion) return;
       applyConversionPayload(payload);
+      if (period) void individual.refresh();
       state.heldResult = null;
 
       setStatus("Leitura concluída.", "success");
@@ -3415,6 +3563,18 @@
       const detail = error && typeof error === "object" ? error.detail : null;
       const status = error && typeof error === "object" ? Number(error.status || 0) : 0;
       const code = error && typeof error === "object" ? String(error.code || "") : "";
+      if (["prepaid_pages_unavailable", "individual_unavailable"].includes(code)) {
+        const message = code === "individual_unavailable"
+          ? "A conversão individual está indisponível. Confira o último envio antes de tentar de novo."
+          : detail?.quota_remaining === 0 ? "Não há páginas disponíveis para este PDF."
+          : "Não foi possível usar a franquia para este PDF. Confira a quantidade de páginas e a vigência.";
+        setStatusHtml(message + ' <a href="./client-area.html#individual">Conferir saldo e entregas</a>.', "error");
+        if (code === "individual_unavailable" && individualPeriod && state.individualFileKey) {
+          offerNewAttempt(state.individualFileKey);
+        }
+        void individual?.refresh();
+        return;
+      }
       if (status === 503 && code === "conversion_capacity_exceeded") {
         const retryAfterSeconds =
           detail && typeof detail === "object" ? Number(detail.retry_after_seconds || 15) : 15;
@@ -3459,11 +3619,31 @@
         return;
       }
       const uncertain = submitted && (!status || status >= 500 || code === "processing_failed");
+      if (uncertain && individualPeriod) {
+        setStatusHtml('Não foi possível confirmar a entrega. <a href="./client-area.html#individual">Consultar o envio antes de tentar de novo</a>.', "error");
+        if (state.individualFileKey) offerNewAttempt(state.individualFileKey);
+        return;
+      }
       state.unknownUpload = uncertain;
       setStatus(journeyError(error, submitted ? "legacy" : "session") + (uncertain ? supportCode("legacy") : ""), "error");
     } finally {
       if (version === state.selectionVersion) setLoading(false);
     }
+  }
+
+  function offerNewAttempt(key) {
+    const choice = document.createElement("button");
+    choice.type = "button";
+    choice.className = "btn btn-ghost";
+    choice.textContent = "Já conferi o envio e quero iniciar outra conversão, com novo uso de páginas";
+    choice.addEventListener("click", () => {
+      const next = newTrace();
+      individualAttempts.set(key, next);
+      writeTab("ofx-attempt-" + key, next);
+      setStatus("Nova tentativa selecionada. Escolha Converter para usar a franquia novamente.", null);
+      convertBtn.focus();
+    });
+    statusMsg.append(choice);
   }
 
   async function sha256File(file) {
@@ -4459,6 +4639,8 @@
       if (owner.identity_type === "user") await getSessionValidationState();
       if (!(await enforceAuthenticatedAccess())) return;
       await syncConversionRuntime();
+      // Free conversion and existing downloads do not wait on a commercial lookup.
+      const consultation = currentUser?.user_id && individual?.connect(currentUser, showIndividual);
       state.initialized = true;
       syncHeroAuthLinks();
       if (hasUserSession()) {
@@ -4469,6 +4651,10 @@
       syncQuotaAuthLinks();
       if (version !== state.selectionVersion || input.files.length) return;
       const reload = getNavigationType() === "reload";
+      if (location.hash === "#resultado" && individual && !pending) {
+        await openIndividualResult(version);
+        return;
+      }
       if (pending && pending.binding === owner.binding && pending.id && Array.isArray(pending.jobs)) {
         trace = pending.trace;
         state.pendingBatch = pending;
@@ -4483,6 +4669,11 @@
       if (previous && reload && (!previous.owner_binding || previous.owner_binding === owner.binding) &&
           (!pending || pending.retry && pending.binding === owner.binding)) {
         const id = previous.processing_id || previous.analysis_id;
+        if (id?.startsWith("an_paid_")) {
+          await consultation;
+          if (version === state.selectionVersion) await openIndividualResult(version, id);
+          return;
+        }
         if (id && await session.confirmPreview(id, journeyHeaders()) && version === state.selectionVersion) {
           await confirmRestoredOwner();
           if (version !== state.selectionVersion) return;

@@ -245,7 +245,10 @@
     try {
       if (!session) return;
       const currentUser = await getPageUser();
-      if (currentUser) renderLoggedInTop(currentUser.email);
+      if (currentUser) {
+        renderLoggedInTop(currentUser.email);
+        void window.OfxIndividual?.connect(currentUser);
+      }
       else {
         renderLoggedOutTop();
         showSignupInvitation();

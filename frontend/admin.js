@@ -180,6 +180,7 @@
   }
 
   function setAuthenticatedView(isAuthenticated) {
+    window.OfxIndividualAdmin?.session(isAuthenticated ? apiRequest : null);
     isAdminAuthenticated = isAuthenticated;
     if (!isAuthenticated) {
       activeUsersGeneration++;

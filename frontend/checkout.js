@@ -198,6 +198,9 @@
       const email = String(payload.email || "").trim();
       prefillCheckoutIdentity(name, email);
       renderLoggedInTop(email);
+      if (!currentIntentId && !document.documentElement.hasAttribute("data-individual-checkout")) {
+        void window.OfxIndividual?.connect(payload);
+      }
     } catch (_error) {
       renderLoggedOutTop();
     }
@@ -488,6 +491,10 @@
     });
   }
 
+  if (document.documentElement.hasAttribute("data-individual-checkout")) {
+    void syncTopAuthBySession();
+    return;
+  }
   void loadPlanCatalog();
   void syncTopAuthBySession();
   void recordCheckoutEntry();

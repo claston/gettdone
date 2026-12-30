@@ -7,9 +7,17 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 from app.application import InvalidSessionTokenError
 from app.application import assisted_offer as sale
 from app.application import prepaid_delivery as delivery
-from app.application.errors import QuotaExceededError
-from app.dependencies import get_access_control_service, get_report_service
+from app.application.conversion.contracts.payloads import FinancialDocumentPayload, PdfProcessingMetrics, TransactionPreview
+from app.application.errors import (
+    AnalysisAccessDeniedError,
+    AnalysisEditConflictError,
+    AnalysisNotFoundError,
+    QuotaExceededError,
+)
+from app.application.pdf_review_guidance import build_pdf_review_guidance, review_metrics
+from app.dependencies import get_access_control_service, get_conversion_job_repository, get_report_service
 from app.routers.access_control_common import SESSION_ACCESS_COOKIE_NAME, require_admin_user, resolve_admin_token
+from app.schemas import ConvertEditsResponse
 
 router = APIRouter(include_in_schema=False)
 
@@ -62,6 +70,8 @@ def context(request: Request, response: Response, access=Depends(get_access_cont
             user = access.get_user_by_session_access_token(token)
         except InvalidSessionTokenError:
             raise HTTPException(401, "Entre na sua conta para consultar o pedido.") from None
+    if request.headers.get("X-OFX-Account", user.user_id) != user.user_id:
+        raise HTTPException(403, "A conta mudou. Atualize a página antes de continuar.")
     return access, user.user_id
 
 
@@ -82,9 +92,71 @@ def reserve(payload: Reservation, session=Depends(context)):
     return _call(sale.reserve, *session, payload.operation_id, payload.accepted_version)
 
 
+@router.get("/client/assisted-orders/overview")
+def overview(session=Depends(context)):
+    return _call(sale.overview, *session)
+
+
 @router.get("/client/assisted-orders/{order_id}")
 def status(order_id: str, session=Depends(context)):
     return _call(sale.status, *session, order_id)
+
+
+class CurrentReview(ConvertEditsResponse):
+    """Only fields consumed by the existing editor. Never return storage metadata."""
+    analysis_id: str
+    file_type: str
+    expires_at: AwareDatetime
+    review_guidance: dict[str, str] | None
+    pdf_processing_metrics: PdfProcessingMetrics | None
+    financial_document: FinancialDocumentPayload | None = None
+    document_parts: list[dict[str, object]]
+    layout_inference_name: str | None = None
+    layout_inference_confidence: float | None = None
+    ofx_account_type: str | None = None
+    bank_name: str | None = None
+    bank_branch: str | None = None
+    bank_code: str | None = None
+    account_number: str | None = None
+
+
+@router.get("/client/assisted-orders/{order_id}/results/{job_id}")
+def recover(order_id: str, job_id: str, session=Depends(context), reports=Depends(get_report_service),
+            jobs=Depends(get_conversion_job_repository)):
+    access, owner = session
+    order = _call(sale.status, access, owner, order_id)
+    receipt = next((r for r in order.get("receipts", []) if r["job_id"] == job_id), None)
+    if not receipt:
+        raise HTTPException(404, "Resultado indisponível.")
+    if receipt["result_until"] and access.now_provider() >= receipt["result_until"]:
+        raise HTTPException(410, "O prazo para consultar este resultado terminou.")
+    analysis_id = receipt["analysis_id"]
+    try:
+        reports.assert_convert_owner(analysis_id, "user", owner)
+        data = reports.storage.read_canonical_candidate(analysis_id)
+        if data.get("authority") or data.get("analysis_id") != analysis_id:
+            raise AnalysisEditConflictError
+        overrides = reports.storage._extract_convert_overrides(data)
+        review = CurrentReview.model_validate({
+            **data, **{k: v for k, v in overrides.items() if v is not None},
+            "processing_id": analysis_id, "pdf_processing_metrics": review_metrics(data),
+            "review_guidance": build_pdf_review_guidance(data),
+        })
+    except (AnalysisAccessDeniedError, AnalysisNotFoundError):
+        raise HTTPException(404, "Resultado indisponível.") from None
+    except (AnalysisEditConflictError, ValueError):
+        raise HTTPException(409, "Não foi possível confirmar a revisão atual.") from None
+    originals = []
+    record = jobs.get(job_id)
+    if (record and record.result and record.result.analysis_id == analysis_id
+            and record.job.identity.identity_id == owner
+            and record.job.identity.prepaid_subscription_id == order["subscription_id"]):
+        source = (record.result.payload or {}).get("analysis") or {}
+        if source.get("analysis_id") == analysis_id:
+            originals = [TransactionPreview.model_validate(row) for row in source["preview_transactions"]]
+    return {"analysis": review, "originals": originals, "processing_id": analysis_id,
+            "identity_type": "user", "quota_mode": "pages",
+            "quota_remaining": order["available_pages"], "quota_limit": order["pages"]}
 
 
 @router.get("/admin/assisted-orders/{order_id}")

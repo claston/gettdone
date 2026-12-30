@@ -110,16 +110,20 @@ def _inspect_pdf_scan_likely_from_path(filename: str, staged_path: Path) -> tupl
 
 
 def _admit_pdf(stage, file, request, use_case, **credentials):
+    expected = request.headers.get("X-OFX-Period")
     if (Path(file.filename or "").suffix.lower() == ".pdf"
             and isinstance(use_case, ConvertDocumentUseCase)
             and any(credentials.get(k) for k in ("authorization", "user_token", "access_cookie_token"))):
         try:
             return use_case.conversion_job_factory.admit(
-                stage, request.headers.get("Idempotency-Key"), **credentials,
+                stage, request.headers.get("Idempotency-Key"), expected_period=expected, **credentials,
             )
         except Exception:
             _cleanup_staged_upload(stage)
             raise
+    if expected not in (None, "standard"):
+        _cleanup_staged_upload(stage)
+        raise delivery.Unavailable
     return stage
 
 

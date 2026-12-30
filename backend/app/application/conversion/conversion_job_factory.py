@@ -27,11 +27,15 @@ class ConversionJobFactory:
     job_repository: ConversionJobRepository
     cleanup_service: ConversionJobCleanupService | None = None
 
-    def admit(self, stage, key, **credentials):
+    def admit(self, stage, key, *, expected_period=None, **credentials):
         access = self.access_control_service
         if getattr(access, "_use_postgres", False) is not True:
+            if expected_period not in (None, "standard"):
+                raise delivery.Unavailable
             return stage
         identity = html_identity(access, resolve_conversion_identity(access_control_service=access, **credentials))
+        if expected_period is not None and expected_period != (identity.prepaid_subscription_id or "standard"):
+            raise delivery.Unavailable
         try:
             ticket = delivery.prepare(access, identity, key, stage.sha256_hex)
         except QuotaExceededError as exc:

@@ -9,7 +9,8 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from app.application import prepaid_delivery as delivery
-from app.application.prepaid import CODE, VERSION, counters, has_commitment, installed, remaining
+from app.application.conversion.document_preflight_service import DocumentPreflightService
+from app.application.prepaid import CODE, VERSION, counters, has_commitment, individual_identity, installed, remaining
 
 MAX_HOLDERS = 10
 PRICE = 1990
@@ -106,6 +107,80 @@ def terms(access, user_id):
             "ocr": "standard", "reservation_minutes": int(RESERVATION.total_seconds() / 60)}
 
 
+def _limits():
+    from app.application.pdf_ocr import _get_pdf_ocr_max_file_bytes, is_pdf_ocr_enabled
+    from app.application.pdf_parser import is_textract_enabled
+
+    policy = DocumentPreflightService()
+    identity = individual_identity("", {"pages": PAGES, "subscription_id": None})
+    result = {}
+    for kind, scan in (("scan", True), ("text", False), ("unknown", None)):
+        size = policy.resolve_max_upload_size_bytes(identity=identity, scanned_likely=scan, estimated_pages_count=1)
+        result[kind] = {"pages": policy.resolve_max_pages_per_file(identity=identity, scanned_likely=scan),
+                        "bytes": min(size, _get_pdf_ocr_max_file_bytes()) if scan else size}
+    result["scan"]["enabled"] = is_pdf_ocr_enabled() or is_textract_enabled()
+    return result
+
+
+def overview(access, user_id):
+    """Recover the holder's own orders even after sales close. No write or capacity claim."""
+    result = {"quote": None, "orders": [], "availability": "unavailable", "has_commitment": False}
+    if not access._use_postgres:
+        return result
+    with access.db.connect() as conn:
+        if not installed(conn):
+            return result
+        try:
+            offer = terms(access, user_id)
+        except Conflict:
+            if not conn.execute("SELECT 1 FROM assisted_orders WHERE user_id=%s LIMIT 1", (user_id,)).fetchone():
+                return result
+            offer = None
+        _lock(conn)
+        rows = conn.execute("SELECT id FROM assisted_orders WHERE user_id=%s ORDER BY accepted_at DESC, id",
+                            (user_id,)).fetchall()
+        now = access.now_provider().astimezone(timezone.utc)
+        result.update(limits=_limits(), as_of=now, has_commitment=has_commitment(conn, user_id, now))
+        result["orders"] = [_status(conn, user_id, row["id"], now, False) for row in rows]
+        if offer:
+            try:
+                _, now = _check_sale(access, conn, _holder(conn, user_id), offer["version"])
+                delivery.check_provision(conn, now, offer["pages"])
+            except CapacityReached:
+                result["availability"] = "full"
+            except (Conflict, delivery.Unavailable):
+                pass
+            else:
+                result.update(quote=offer, availability="eligible")
+        return result
+
+
+class CapacityReached(Conflict):
+    pass
+
+
+def _check_sale(access, conn, user, version):
+    user_id = user["id"]
+    receiver = _receiver(user_id)
+    _require(version == VERSION, "Oferta indisponível.")
+    plan = conn.execute("""SELECT 1 FROM plan_versions WHERE id=%s AND code=%s AND version=1
+        AND price_cents=%s AND currency='BRL' AND billing_period='prepaid'
+        AND quota_mode='pages' AND quota_limit=%s AND quota_window_days=30
+        AND NOT batch_conversion_enabled AND batch_max_files=1
+        AND NOT is_public AND NOT is_active FOR SHARE""", (VERSION, CODE, PRICE, PAGES)).fetchone()
+    _require(plan, "Oferta indisponível.")
+    now = access.now_provider().astimezone(timezone.utc)
+    _eligible(conn, user, now)
+    _require(not has_commitment(conn, user_id, now), "Já existe um pedido ou período em aberto.")
+    # Refunded or reversed activations still count. Re-purchase by the same holder uses no new slot.
+    seats = conn.execute("""SELECT DISTINCT user_id FROM assisted_orders
+        WHERE subscription_id IS NOT NULL OR state IN ('reserved','paid')
+            OR (released_at IS NULL AND state IN ('review','reversed'))""").fetchall()
+    if len(seats) >= MAX_HOLDERS and not any(row["user_id"] == user_id for row in seats):
+        raise CapacityReached("Não há vagas disponíveis.")
+    return receiver, now
+
+
 def reserve(access, user_id, key, version):
     _require(access._use_postgres, "Oferta indisponível.")
     with access.db.connect() as conn:
@@ -114,24 +189,8 @@ def reserve(access, user_id, key, version):
         signature, prior = _retry(conn, user_id, key, "reserve", version)
         if prior:
             return prior
-        receiver = _receiver(user_id)
-        _require(version == VERSION, "Oferta indisponível.")
-        plan = conn.execute("""SELECT 1 FROM plan_versions WHERE id=%s AND code=%s AND version=1
-            AND price_cents=%s AND currency='BRL' AND billing_period='prepaid'
-            AND quota_mode='pages' AND quota_limit=%s AND quota_window_days=30
-            AND NOT batch_conversion_enabled AND batch_max_files=1
-            AND NOT is_public AND NOT is_active FOR SHARE""", (VERSION, CODE, PRICE, PAGES)).fetchone()
-        _require(plan, "Oferta indisponível.")
-        now = access.now_provider().astimezone(timezone.utc)
-        _eligible(conn, user, now)
+        receiver, now = _check_sale(access, conn, user, version)
         _expire(conn, user_id, now)
-        _require(not has_commitment(conn, user_id, now), "Já existe um pedido ou período em aberto.")
-        # Refunded or reversed activations still count. Re-purchase by the same holder uses no new slot.
-        seats = conn.execute("""SELECT DISTINCT user_id FROM assisted_orders
-            WHERE subscription_id IS NOT NULL OR state IN ('reserved','paid')
-                OR (released_at IS NULL AND state IN ('review','reversed'))""").fetchall()
-        _require(len(seats) < MAX_HOLDERS or any(row["user_id"] == user_id for row in seats),
-                 "Não há vagas disponíveis.")
         order = conn.execute("""INSERT INTO assisted_orders
             (id,user_id,plan_version_id,price_cents,currency,pages,duration_hours,receiver_digest,
              email_digest,accepted_at,reserved_until,state)
@@ -264,24 +323,36 @@ def status(access, user_id, order_id, *, admin=False):
             holder = conn.execute("SELECT user_id FROM assisted_orders WHERE id=%s", (order_id,)).fetchone()
             _require(holder, "Pedido indisponível.")
             user_id = holder["user_id"]
-        _require(conn.execute("""SELECT 1 FROM assisted_orders WHERE id=%s AND user_id=%s FOR SHARE""",
-                              (order_id, user_id)).fetchone(), "Pedido indisponível.")
-        order = conn.execute("""SELECT id,plan_version_id,price_cents,currency,pages,duration_hours,state,
-            accepted_at,reserved_until,cancelled_at,subscription_id,activated_at,ends_at,confirmed_at,refunded_at
-            FROM assisted_orders o LEFT JOIN assisted_payments p ON o.id=p.order_id
-            WHERE o.id=%s AND o.user_id=%s""", (order_id, user_id)).fetchone()
-        now = access.now_provider()
-        if order["state"] == "active" and now >= order["ends_at"]:
-            order["state"] = "expired"
-        if order["state"] == "reserved" and now >= order["reserved_until"]:
-            order["state"] = "awaiting_reconciliation"
-        order.update(counters(conn, order))
-        if delivery.installed(conn):
-            order.update(delivery.summary(conn, order["subscription_id"], admin=admin))
-        order["available_pages"] = (remaining(conn, order) if order["state"] == "active"
-                                    and now >= order["activated_at"] else 0)
-        if admin:
-            order["user_id"] = user_id
-            order["events"] = conn.execute("""SELECT action,actor_id,actor_kind,occurred_at,reason,operation_id
-                FROM assisted_events WHERE order_id=%s ORDER BY occurred_at, operation_id""", (order_id,)).fetchall()
-        return order
+        return _status(conn, user_id, order_id, access.now_provider(), admin)
+
+
+def _status(conn, user_id, order_id, now, admin):
+    _require(conn.execute("""SELECT 1 FROM assisted_orders WHERE id=%s AND user_id=%s FOR SHARE""",
+                          (order_id, user_id)).fetchone(), "Pedido indisponível.")
+    order = conn.execute("""SELECT id,plan_version_id,price_cents,currency,pages,duration_hours,state,
+        accepted_at,reserved_until,cancelled_at,subscription_id,activated_at,ends_at,confirmed_at,refunded_at
+        FROM assisted_orders o LEFT JOIN assisted_payments p ON o.id=p.order_id
+        WHERE o.id=%s AND o.user_id=%s""", (order_id, user_id)).fetchone()
+    if order["state"] == "active" and now >= order["ends_at"]:
+        order["state"] = "expired"
+    if order["state"] == "reserved" and now >= order["reserved_until"]:
+        order["state"] = "awaiting_reconciliation"
+    order.update(counters(conn, order))
+    order["used_pages"] = order["debited_pages"] - order["compensated_pages"]
+    order["period_end"] = order["ends_at"]
+    if order["state"] == "paid":
+        order["period_end"] = order["confirmed_at"] + timedelta(hours=order["duration_hours"])
+    if delivery.installed(conn):
+        order.update(delivery.summary(conn, order["subscription_id"], admin=admin))
+        if order["subscription_id"]:
+            order["in_progress"] = bool(conn.execute("""SELECT 1 FROM assisted_attempts
+                WHERE subscription_id=%s AND state NOT IN ('released','delivered','compensated') LIMIT 1""",
+                (order["subscription_id"],)).fetchone())
+    order["available_pages"] = (remaining(conn, order) if order["state"] == "active"
+                                and now >= order["activated_at"] else 0)
+    if admin:
+        order["as_of"] = now
+        order["user_id"] = user_id
+        order["events"] = conn.execute("""SELECT action,actor_id,actor_kind,occurred_at,reason,operation_id
+            FROM assisted_events WHERE order_id=%s ORDER BY occurred_at, operation_id""", (order_id,)).fetchall()
+    return order

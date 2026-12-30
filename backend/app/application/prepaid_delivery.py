@@ -68,23 +68,28 @@ def _policy(conn):
 
 def provision(conn, order_id, now):
     """Segregate funds before accepting a new order, including pending payments."""
+    promised = conn.execute("SELECT pages FROM assisted_orders WHERE id=%s", (order_id,)).fetchone()
+    amount = check_provision(conn, now, promised["pages"], order_id)
+    conn.execute("INSERT INTO assisted_provisions(order_id,amount) VALUES (%s,%s)", (order_id, amount))
+
+
+def check_provision(conn, now, pages, order_id=None):
     if not installed(conn):
         raise Unavailable
     policy = _policy(conn)
     if policy["stop_sales"] or policy["projected_loss"] >= policy["loss_limit"]:
         raise Unavailable
-    promised = conn.execute("SELECT pages FROM assisted_orders WHERE id=%s", (order_id,)).fetchone()
     # Require at least the all-optical, one successful single-page upload
     # per page scenario. Failures and additional calls need extra headroom.
     unit = policy["attempt_cost"] + policy["page_cost"] + policy["ocr_cost"]
-    if promised["pages"] * unit > policy["holder_limit"]:
+    if pages * unit > policy["holder_limit"]:
         raise Unavailable
     rows = conn.execute("""SELECT o.state,o.ends_at,o.released_at,p.amount,
         coalesce(sum(coalesce(a.actual,a.predicted)),0) AS committed,
         min(a.started_at) FILTER (WHERE a.actual IS NULL) AS oldest
         FROM assisted_orders o LEFT JOIN assisted_provisions p ON p.order_id=o.id
         LEFT JOIN assisted_attempts a ON a.subscription_id=o.subscription_id
-        WHERE o.id<>%s GROUP BY o.id,p.amount""", (order_id,)).fetchall()
+        WHERE o.id IS DISTINCT FROM %s GROUP BY o.id,p.amount""", (order_id,)).fetchall()
     allocated = policy["holder_limit"]
     total = 0
     for row in rows:
@@ -99,8 +104,7 @@ def provision(conn, order_id, now):
         total += cost
     if allocated > policy["total_limit"] or total * 100 >= policy["total_limit"] * 85:
         raise Unavailable
-    conn.execute("INSERT INTO assisted_provisions(order_id,amount) VALUES (%s,%s)",
-                 (order_id, policy["holder_limit"]))
+    return policy["holder_limit"]
 
 
 def _authorize(conn, identity, now):

@@ -44,6 +44,7 @@
     })();
   </script>
   <script src="/privacy-consent.js?v=3" defer></script>
+  <link rel="stylesheet" href="./individual.css?v=1" />
 </head>
 <body class="client-area-page">
 
@@ -105,6 +106,7 @@
         </div>
         <p id="status-msg" class="status-msg" role="status" aria-live="polite"></p>
         <p id="orders-refresh-status" class="status-msg" role="status" aria-live="polite"></p>
+        <section id="individual" class="individual" data-individual="account" aria-label="Pedido individual" hidden></section>
         <section id="order-status" class="account-info-card pending-order anchor-target hidden" aria-labelledby="pending-order-title">
           <div class="pending-order-heading">
             <h2 id="pending-order-title">Pedido em andamento</h2>
@@ -181,7 +183,7 @@
           <div class="history-divider" aria-hidden="true"></div>
         </div>
         <div class="table-card">
-          <div class="table-wrap">
+          <div class="table-wrap" role="region" aria-labelledby="history-title" tabindex="0">
             <table>
               <thead>
                 <tr>
@@ -214,8 +216,9 @@
           <h1 id="orders-title">Pedidos e faturamento</h1>
           <div class="history-divider" aria-hidden="true"></div>
         </div>
+        <a id="individual-orders" href="#individual" hidden></a>
         <div class="table-card">
-          <div class="table-wrap">
+          <div class="table-wrap" role="region" aria-labelledby="orders-title" tabindex="0">
             <table>
               <thead>
                 <tr>
@@ -243,6 +246,7 @@
         </div>
         <div class="account-info-card">
           <p><strong>E-mail:</strong> <span id="profile-email">-</span></p>
+          <a id="individual-profile" href="#individual" hidden>Individual · consultar vigência e saldo</a>
           <p><strong>Plano:</strong> <span id="plan-summary">-</span></p>
           <p><strong>Modalidade:</strong> <span id="plan-mode-summary">-</span></p>
           <button id="upgrade-profile" class="client-action hidden" type="button" aria-expanded="false" aria-controls="upgrade-options">Fazer upgrade</button>
@@ -275,7 +279,8 @@
   <script src="/auth-session.js?v=20261125-security"></script>
   <script src="./whatsapp-support.js?v=1"></script>
   <script src="./plan-commercial.js?v=3"></script>
-  <script src="./client-area.js?v=12"></script>
+  <script src="./individual.js?v=1"></script>
+  <script src="./client-area.js?v=13"></script>
   <script src="./converter-team.js?v=6"></script>
 </body>
 </html>

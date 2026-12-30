@@ -13,6 +13,12 @@
   <link rel="stylesheet" href="./checkout.css?v=1" />
   <link rel="stylesheet" href="./whatsapp-support.css?v=1" />
   <script src="/privacy-consent.js?v=3" defer></script>
+  <link rel="stylesheet" href="./individual.css?v=1" />
+  <script>
+    if (new URLSearchParams(location.search).get("individual") === "1") {
+      document.documentElement.setAttribute("data-individual-checkout", "");
+    }
+  </script>
 </head>
 <body>
 
@@ -36,6 +42,7 @@
     </div>
   </header>
 
+  <main class="individual individual-checkout" data-individual="checkout" aria-live="polite" hidden></main>
   <main class="checkout-page">
     <section class="checkout-hero">
       <p class="kicker">Checkout</p>
@@ -125,6 +132,7 @@
   <script src="/auth-session.js?v=20261125-security"></script>
   <script src="./whatsapp-support.js?v=1"></script>
   <script src="./plan-commercial.js?v=3"></script>
-  <script src="./checkout.js?v=7"></script>
+  <script src="./individual.js?v=1"></script>
+  <script src="./checkout.js?v=8"></script>
 </body>
 </html>

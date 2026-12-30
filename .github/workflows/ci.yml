@@ -387,6 +387,10 @@ jobs:
         working-directory: .
         run: python scripts/smoke_client_upgrade.py
 
+      - name: Private order recovery and individual uploads
+        working-directory: .
+        run: python scripts/smoke_individual.py
+
       - name: Black Friday pricing and checkout smoke (desktop and mobile)
         working-directory: .
         run: python scripts/smoke_black_friday.py

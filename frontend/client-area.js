@@ -243,9 +243,20 @@
     return null;
   }
 
+  function describeEmptyLists(data = window.OfxIndividual?.data) {
+    const history = historyRows?.querySelector("[data-empty]");
+    const orders = ordersRows?.querySelector("[data-empty]");
+    if (history) history.textContent = data?.orders.some(order => order.receipts?.length)
+      ? "Consulte suas entregas individuais no pedido. Não há outras conversões nesta lista."
+      : "Nenhuma conversão encontrada.";
+    if (orders) orders.textContent = data?.orders.length
+      ? "Nenhum outro pedido nesta lista." : "Nenhum pedido encontrado.";
+  }
+
   function renderRows(items) {
     if (!items || items.length === 0) {
-      historyRows.innerHTML = '<tr><td colspan="5">Nenhuma conversão encontrada.</td></tr>';
+      historyRows.innerHTML = '<tr><td colspan="5" data-empty></td></tr>';
+      describeEmptyLists();
       return;
     }
 
@@ -344,7 +355,8 @@
   function renderOrderRows(items) {
     if (!ordersRows) return;
     if (!Array.isArray(items) || items.length === 0) {
-      ordersRows.innerHTML = '<tr><td colspan="5">Nenhum pedido encontrado.</td></tr>';
+      ordersRows.innerHTML = '<tr><td colspan="5" data-empty></td></tr>';
+      describeEmptyLists();
       return;
     }
     ordersRows.innerHTML = items
@@ -548,6 +560,7 @@
   }
 
   function renderAccount(me) {
+    if (account?.user_id !== me.user_id) void window.OfxIndividual?.connect(me, describeEmptyLists);
     account = me;
     const quotaMode = String(me.quota_mode || "conversion").toLowerCase();
     if (profileEmail) profileEmail.textContent = me.email || "-";
@@ -662,6 +675,7 @@
 
   if (logoutBtn) {
     logoutBtn.addEventListener("click", async function () {
+      window.OfxIndividual?.clear();
       pageStopped = true;
       window.clearTimeout(refreshTimer);
       support?.update({ enabled: false });
