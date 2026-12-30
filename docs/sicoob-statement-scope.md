@@ -41,3 +41,13 @@ A [regra FITID V2](rel-02-6-5-1-identidade.md) inclui a moeda publicada. Os
 já lançado pode duplicar movimentos no sistema de destino. O responsável
 reconheceu esse risco. A autorização não inclui outra árvore, novos campos,
 mudanças na referência, tolerâncias, merge ou implantação.
+
+## Aceite H6 adicional
+
+Em 30/12/2026 o responsável pelo produto autorizou separadamente a árvore
+`3017870f2e5ab3cb70da34d510d5883c325538d9`. O comparador verificou os mesmos
+quatro campos OFX por referência, com os dois resumos exatos da tabela
+[acima](#aceite-h6). A autorização se limita a esses artefatos, nessa árvore,
+para as duas referências indicadas. O risco de duplicação dos 12 FITIDs em
+reimportações foi comunicado e aceito. As demais restrições permanecem
+vigentes, inclusive a exclusão de merge e implantação.
