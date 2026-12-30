@@ -35,6 +35,11 @@ def _value(cell):
 
 
 def parse_sicredi_visual_cash(source):
+    from app.application.parsers.pdf.sicredi_sloped_grid import parse_sloped_grid
+
+    sloped = parse_sloped_grid(source)
+    if sloped is not None:
+        return sloped
     first = source.pages[0]
     data_headers = [w for w in first.words if upper(w.text) == "DATA" and w.bbox
                     and all(any(upper(other.text).replace("(R$)", "").strip() == key and other.bbox

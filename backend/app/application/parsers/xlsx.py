@@ -102,7 +102,12 @@ def _locate_header_row(
                 first_error = exc
             continue
 
-        if required - set(field_map):
+        missing = required - set(field_map)
+        # The converter exports separate columns. TabularAmounts verifies each
+        # row, including zero placeholders and contradictory explicit signs.
+        split = (field_resolver is resolve_sheet_field_map and required is REQUIRED_FIELDS
+                 and missing == {"amount"} and {"credit", "debit"} <= field_map.keys())
+        if missing and not split:
             continue
 
         score = _score_header_row(field_map)

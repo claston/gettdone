@@ -23,6 +23,21 @@ def review_metrics(analysis):
 def build_pdf_review_guidance(analysis):
     if _get(analysis, "file_type") != "pdf" or _get(analysis, "financial_document") is not None:
         return None
+    missing_agency = (_get(analysis, "layout_inference_name") in {
+                          "sicoob_modern_printed_cash_columns_v1", "sicoob_extrato_conta_corrente_moderno_v1",
+                      }
+                      and not _get(analysis, "bank_branch") and not _get(analysis, "convert_bank_branch"))
+    guidance = _extraction_guidance(analysis, missing_agency)
+    if not missing_agency:
+        return guidance
+    if not guidance:
+        return {"category": "validation_incomplete", "title": "Confira a agência",
+                "message": "O número da cooperativa não confirma a agência. Confira a agência antes de importar o OFX."}
+    note = " Confira também a agência antes de importar o OFX. O número da cooperativa não confirma a agência."
+    return {**guidance, "message": guidance["message"] + note}
+
+
+def _extraction_guidance(analysis, missing_agency):
     metrics = review_metrics(analysis) or {}
 
     def metric(key, default=0):
@@ -55,6 +70,24 @@ def build_pdf_review_guidance(analysis):
             "printed_totals_differ_from_extracted_movements",
         }
     )
+    if _get(analysis, "layout_inference_name") == "caixa_timestamped_positions_ocr_v1":
+        difference = metric("printed_interval_discrepancies")
+        original = _get(analysis, "preview_transactions") or []
+        marked = [i for i, row in enumerate(original, 1)
+                  if "position_interval_mismatch" in (_get(row, "warning_types") or [])]
+        conflict = "A variação entre os saldos não confere com os lançamentos. " if mismatch or difference else ""
+        if (difference == 1 and len(marked) == 2 and marked[0] + 1 == marked[1]
+                and len(original) == metric("statement_rows_parsed") and not any(_get(r, "is_deleted") for r in original)):
+            conflict = (f"Na leitura original, os saldos entre os lançamentos {marked[0]} e {marked[1]} "
+                        "da prévia não conferem com a movimentação. ")
+        return {
+            "category": "financial_discrepancy" if mismatch or difference else "validation_incomplete",
+            "title": "Confira os saldos do extrato" if mismatch or difference else "Confira as posições da conta",
+            "message": conflict + "Mantivemos a ordem do PDF. Confira as datas, os valores e os saldos marcados "
+                       "no extrato. Não foi possível confirmar o saldo final."
+                       + (" Confira também os saldos diários junto às datas marcadas."
+                          if "daily_position_date_unconfirmed" in warnings else ""),
+        }
     if _get(analysis, "layout_inference_name") == "itau_empresas_extrato_completo_tabela_v1":
         for part in _get(analysis, "document_parts") or []:
             if _get(part, "terminal_comparison") == "different":
@@ -65,6 +98,41 @@ def build_pdf_review_guidance(analysis):
                     "Confira no PDF as datas e se cada saldo inclui aplicações automáticas antes de exportar. "
                     "Os saldos inicial e final da conta não foram confirmados.",
                 }
+    if (not mismatch and not dependent and not metric("partial_statement")
+            and _get(analysis, "layout_inference_name") == "banco_do_brasil_extrato_conta_corrente_lancamentos_v1"
+            and metric("financial_controls_validated") and (scheduled := metric("scheduled_entries_excluded"))):
+        omitted = ("Ficou de fora 1 lançamento futuro." if scheduled == 1 else
+                   f"Ficaram de fora {scheduled} lançamentos futuros.")
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira os lançamentos efetivados",
+            "message": omitted + " Usamos o saldo da conta, sem somar as aplicações. "
+                       "Compare os débitos do período com os do extrato antes de importar o OFX.",
+        }
+    if not mismatch and _get(analysis, "layout_inference_name") == "outlined_daily_cash_grid_v1":
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira os limites do trecho",
+            "message": "O desenho das letras e dos números permitiu ler o trecho. Os saldos diários não confirmam "
+                       "todas as operações das extremidades. Confira os lançamentos marcados e os dados da conta "
+                       "antes de importar o OFX. A cobertura do período não foi confirmada.",
+        }
+    if not mismatch and "posting_outside_period" in warnings and metric("partial_statement"):
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira as datas do extrato",
+            "message": "Há lançamentos fora do período indicado no PDF. Mantivemos as datas impressas. "
+                       "Confira os lançamentos marcados antes de exportar. A cobertura e os saldos do período não foram confirmados.",
+        }
+    if not mismatch and not metric("partial_statement") and warnings & {
+            "ocr_direction_from_printed_shape", "ocr_position_from_printed_shape"}:
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira os valores marcados",
+            "message": "Usamos o desenho dos caracteres no PDF para ler campos que ficaram incompletos. "
+                       "Compare o sinal dos valores e os saldos marcados com o extrato antes de exportar."
+                       + (" Os depósitos pendentes ficaram fora da movimentação." if "pending_deposits_excluded" in warnings else ""),
+        }
     if not mismatch and any(_get(part, "reason") == "post_period_entries"
                             for part in _get(analysis, "document_parts") or []):
         return {
@@ -72,6 +140,18 @@ def build_pdf_review_guidance(analysis):
             "title": "Confira as tabelas do extrato",
             "message": "Incluímos os lançamentos do período identificados nas tabelas. "
                        "Confira as datas no PDF. Não foi possível confirmar a cobertura nem o saldo de todo o período.",
+        }
+    prefix = next((part for part in _get(analysis, "document_parts") or []
+                   if _get(part, "reason") == "undated_prefix_excluded" and not _get(part, "included_in_statement")), None)
+    if prefix and (count := len(_get(prefix, "occurrences") or [])):
+        missing = ("Ficou de fora 1 lançamento sem data" if count == 1 else
+                   f"Ficaram de fora {count} lançamentos sem data")
+        return {
+            "category": "financial_discrepancy" if mismatch else "validation_incomplete",
+            "title": "Conversão parcial do extrato",
+            "message": missing + " no início do trecho. Os totais incluem apenas a parte com datas confirmadas. "
+                       + ("Os saldos ou totais também divergem. " if mismatch else "")
+                       + "Confira as páginas anteriores e os dados da conta antes de importar o OFX.",
         }
     if "undated_grid_excluded" in warnings:
         return {
@@ -81,6 +161,32 @@ def build_pdf_review_guidance(analysis):
             + ("Os saldos ou totais também divergem. " if mismatch else "")
             + "Confira as duas tabelas e possíveis repetições no PDF antes de usar os arquivos.",
         }
+    if not mismatch and not dependent and not metric("partial_statement") and reason == "ocr_field_review":
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira os campos marcados",
+            "message": "A leitura de alguns campos ficou incerta. Confira os valores, os centavos e os saldos marcados no PDF."
+                       + (" Confira também o número do documento marcado." if "ocr_reference_confidence_unconfirmed" in warnings else ""),
+        }
+    if (not mismatch and not dependent and not metric("partial_statement") and warnings &
+            {"ocr_description_confidence_unconfirmed", "ocr_reference_confidence_unconfirmed"}):
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira os textos marcados",
+            "message": "A leitura de alguns históricos ou números de documento ficou incerta. "
+                       "Compare os campos marcados com o extrato antes de exportar."
+                       + (" Confira também a agência antes de importar o OFX. O extrato identifica a cooperativa."
+                          if _get(analysis, "layout_inference_name") == "sicredi_visual_signed_cash_v1"
+                          and not _get(analysis, "bank_branch") else ""),
+        }
+    origin_notice = ""
+    if (_get(analysis, "layout_inference_name") == "native_statement_origin_column_v1"
+            and not all(_get(analysis, key) for key in ("bank_code", "bank_branch", "account_number"))):
+        origin_notice = (" A coluna Ag/Origem indica a origem de cada lançamento. "
+                         "Confira o banco, a agência e a conta do extrato antes de importar o OFX.")
+        if not mismatch and not metric("partial_statement") and not dependent:
+            return {"category": "validation_incomplete", "title": "Confira a conta do extrato",
+                    "message": "A identificação da conta está incompleta." + origin_notice}
     if mismatch:
         partial = metric("partial_statement") or "partial_statement" in warnings
         if (metric("printed_interval_discrepancies") and not dependent and not partial
@@ -92,14 +198,14 @@ def build_pdf_review_guidance(analysis):
                 "title": "Confira os saldos do extrato",
                 "message": "Na leitura original, preservamos os valores impressos. A variação entre saldos do PDF "
                 "difere da soma dos lançamentos impressos no intervalo." + missing
-                + " Compare os lançamentos e os saldos no PDF antes de baixar." + _suffix(located),
+                + " Compare os lançamentos e os saldos no PDF antes de baixar." + _suffix(located) + origin_notice,
             }
         return {
             "category": "financial_discrepancy",
             "title": "Divergência financeira encontrada",
             "message": "Os lançamentos e os saldos ou totais de referência não conferem. Não foi possível confirmar a causa. "
             + ("A cobertura do período não foi confirmada. " if partial else "")
-            + "Confira a comparação no PDF antes de alterar valores ou concluir a revisão." + _suffix(located),
+            + "Confira a comparação no PDF antes de alterar valores ou concluir a revisão." + _suffix(located) + origin_notice,
         }
     grouped = next((part for part in _get(analysis, "document_parts") or []
                     if _get(part, "calculated_closing_balance") is not None), None)
@@ -149,6 +255,8 @@ def build_pdf_review_guidance(analysis):
             warning_count=max(metric('canonical_warning_count'), metric('canonical_warning_transactions_count')),
             balance_failed=metric('balance_consistency_failed'))
         if quality.status == 'clean':
+            if missing_agency:
+                return None
             return {'category': 'information', 'title': 'Conversão concluída',
                     'message': 'Os lançamentos foram extraídos sem alertas de revisão.'}
     controls = (

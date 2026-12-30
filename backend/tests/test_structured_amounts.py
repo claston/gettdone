@@ -145,6 +145,32 @@ def test_split_operational_columns_must_agree_with_sign_and_type(fmt, debit, cre
         parse_operational_sheet_rows("ops." + fmt, raw)
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_xlsx_credit_and_debit_as_one_amount_source(reverse):
+    headings = ("Credito", "Debito")
+    values = [(7.25, None), (None, 15.50), (None, 15.50)]
+    def ordered(items):
+        return items[::-1] if reverse else items
+
+    raw = render("xlsx", (("Data", "Historico", *ordered(headings), "Saldo", "Documento"),
+                          *(("2026-07-03", "Transferência", *ordered(v), 50, "0050") for v in values)))
+    rows = parse_xlsx_transactions(raw)
+    assert [row.amount for row in rows] == [7.25, -15.5, -15.5]
+    assert all(row.document_number == "0050" for row in rows)
+
+
+@pytest.mark.parametrize("headers,values", [
+    (("Crédito", "Débito"), (7, 8)), (("Crédito", "Débito"), ("", None)),
+    (("Crédito", "Débito"), (-7, None)), (("Crédito", "Débito"), (None, "+7")),
+    (("Crédito", "Débito", "D/C"), (None, 7, "C")), (("Crédito", "Saldo"), (7, 8)),
+    (("Crédito", "Descrição de débito"), (7, 8)), (("Débito", "Crédito", "Crédito"), (7, None, 8)),
+])
+def test_xlsx_split_columns_need_both_roles_and_an_unambiguous_row(headers, values):
+    raw = render("xlsx", (("Data", "Historico", *headers), ("2026-07-03", "Pagamento", *values)))
+    with pytest.raises(InvalidFileContentError):
+        parse_xlsx_transactions(raw)
+
+
 def test_unquoted_csv_decimal_must_not_truncate_the_amount():
     with pytest.raises(InvalidFileContentError):
         parse_csv_transactions(b"date,description,amount\n2026-01-02,PIX,9,76\n")

@@ -133,9 +133,46 @@ class _Event:
     value: _Line | None = None
 
 
+def _overprinted_contact_page(page, total, first):
+    """A native last leaf may print the entire service footer twice in place."""
+    if total < 2 or page.page_number != total:
+        return False
+    ordered = sorted(page.lines, key=lambda line: line.line_index)
+    headings = [i for i, item in enumerate(ordered) if normalize_upper_text(item.text) == "VALORES EM R$"]
+    if len(headings) != 1:
+        return False
+    reference = sorted(first.lines, key=lambda line: line.line_index)
+    prefix = [normalize_upper_text(c.text) for c in ordered[:headings[0]+1]]
+    if (len(prefix) < 2 or not any(_PERIOD.fullmatch(text) for text in prefix)
+            or prefix != [normalize_upper_text(c.text) for c in reference[:len(prefix)]]):
+        return False
+    tail = ordered[headings[0]+1:]
+    if len(tail) < 3 or not all(line.bbox for line in tail):
+        return False
+    compact = [re.sub(r"\s+", "", normalize_upper_text(line.text)) for line in tail]
+    if not all(text and text[::2] == text[1::2] for text in compact):
+        return False
+    decoded = [text[::2] for text in compact]
+    if (decoded[-1] != f"{total}DE{total}" or tail[-1].bbox["left"] < .75
+            or abs(tail[-1].bbox["top"]-tail[-2].bbox["top"]) > .005
+            or not decoded[-2].startswith("EXTRATOGERADODIA")
+            or not decoded[0].startswith(("CASOASOLUCAO", "TEMALGUMADUVIDA?"))):
+        return False
+    if any(line.bbox["left"] >= .35 for line in tail[:-1]):
+        return False
+    if any(re.search(r"\d[,.]\d{2}|PIX|TRANSFERENCIA|SALDO|TOTALDE|PAGAMENTOEFETUADO", text)
+           for text in decoded):
+        return False
+    return all(re.search("OUVIDORIA|ATENDIMENTO|DIASUTEIS|NUBANK|FERIADOS|DISPONIVEL", text)
+               for text in decoded[:-2])
+
+
 def _body(extraction):
     stream = []
     for ordinal, page in enumerate(extraction.pages):
+        if (extraction.provider == "native_pdfium_text" and ordinal == len(extraction.pages)-1
+                and _overprinted_contact_page(page, len(extraction.pages), extraction.pages[0])):
+            continue
         active = False
         number = 1
         for item in sorted(page.lines, key=lambda line: line.line_index):
@@ -413,6 +450,11 @@ def _parse(extraction, *, native=False, text_body=None):
                    printed_net_yield=float(net_yield), printed_balance_checks=printed_balances + 1,
                    statement_period_start=period[0], statement_period_end=period[1],
                    financial_controls_validated=1, balance_validation_status="validated")
+    if positioned:
+        metrics.update(document_start=period[0], document_end=period[1])
+        if all(any(normalize_upper_text(line.text) == "VALORES EM R$" for line in page.lines)
+               for page in extraction.pages):
+            metrics["posting_currency"] = "BRL"
     if first_failed:
         metrics.update(first_failed_control_date=first_failed[0], first_failed_control_page=first_failed[1])
     return rows, metrics

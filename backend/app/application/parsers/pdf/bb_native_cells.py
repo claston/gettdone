@@ -2,13 +2,15 @@
 import re
 from bisect import bisect_right
 from contextlib import closing
-from ctypes import byref, c_uint
+from ctypes import byref, c_float, c_int, c_uint
 from dataclasses import replace
+from datetime import date, timedelta
 from itertools import pairwise
 
 from app.application.normalization.explicit_signed_money import parse_parenthesized_signed_money
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.bb_cash_controls import is_pending_deposit
+from app.application.parsers.pdf.bb_native_appendix import INFO, appendix_entries, heading_background
 from app.application.parsers.pdf.bb_signed_ocr import _COLUMNS, _block
 from app.application.parsers.pdf.followup_ocr import _source
 from app.application.parsers.pdf.native_table_source import read_native_table_source
@@ -17,7 +19,7 @@ from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, _row, day, fail
 
 _PERIOD = re.compile(r"PERIODO:\s*(\d{2})\s+A\s+(\d{2}/\d{2}/\d{4})")
-_ACCOUNT = re.compile(r"AGENCIA\s*:?\s*[\d-]+\s+CONTA(?: CORRENTE)?\s*:?\s*[\d.-]+")
+_ACCOUNT = re.compile(r"AGENCIA\s*:?\s*\d+(?:-[\dX])?\s+CONTA(?: CORRENTE)?\s*:?\s*\d+(?:\.\d+)*(?:-[\dX])?")
 _SIGNED = re.compile(rf"({NUMBER})\s*\(([+-])\)")
 _CONTROL = {"SALDOANTERIOR", "SALDODODIA", "SALDO"}
 _UNCERTAIN = re.compile(
@@ -38,6 +40,26 @@ def _require(condition):
         fail(_AMBIGUOUS)
 
 
+def _rule_extent(obj, api, bottom, top):
+    """PDFium pads path bounds. For a single horizontal stroke use its actual ink width."""
+    if not obj.container and api.FPDFPath_CountSegments(obj) == 2:
+        fill, stroked, width = c_int(), c_int(), c_float()
+        matrix = obj.get_matrix()
+        if (not matrix.b and not matrix.c and api.FPDFPath_GetDrawMode(obj, fill, stroked)
+                and stroked.value and not fill.value and api.FPDFPageObj_GetStrokeWidth(obj, width)):
+            ys = []
+            for i, kind in enumerate((api.FPDF_SEGMENT_MOVETO, api.FPDF_SEGMENT_LINETO)):
+                segment = api.FPDFPath_GetPathSegment(obj, i)
+                x, y = c_float(), c_float()
+                _require(segment and api.FPDFPathSegment_GetType(segment) == kind
+                         and api.FPDFPathSegment_GetPoint(segment, x, y))
+                ys.append(matrix.on_point(x.value, y.value)[1])
+            radius = abs(matrix.d) * width.value / 2
+            if ys[0] == ys[1] and 0 < radius <= 1:
+                return ys[0] - radius, ys[0] + radius
+    return bottom, top
+
+
 def _check_layers(raw, pages):
     """A text layer alone cannot account for additional painted transactions."""
     import pypdfium2 as pdfium
@@ -56,6 +78,7 @@ def _check_layers(raw, pages):
                                 if upper(line.text) == "DIA"), height)
                 x0, y0, x1, y1 = page.get_bbox()
                 images = []
+                painted = []
                 for obj in page.get_objects(max_depth=16):
                     if obj.type == api.FPDF_PAGEOBJ_FORM:
                         _require(obj.level < 15)
@@ -77,13 +100,23 @@ def _check_layers(raw, pages):
                         _require(x0 <= left < right <= x1 and y0 <= bottom < top <= y1 and not obj.container)
                         _require(api.FPDFClipPath_CountPaths(api.FPDFPageObj_GetClipPath(obj)) <= 0)
                         _require(api.FPDFTextObj_GetTextRenderMode(obj) == 0 and alpha == 255)
+                        painted.append(bounds)
                         if bottom < header:
                             _require(min(r, g, b) < 245)
                     else:
                         _require(obj.type == api.FPDF_PAGEOBJ_PATH)
                         # Rules, a shaded section heading or a faint background mark.
-                        _require((right-left > page.get_width()/2 and (top-bottom <= 2 or bottom >= heading))
-                                 or alpha < 16 and obj.container)
+                        if alpha >= 16:
+                            low, high = _rule_extent(obj, api, bottom, top)
+                            _require(not any(left < r0 and right > l0 and low < t0 and high > b0
+                                             for l0, b0, r0, t0 in painted))
+                        _require((right-left > page.get_width()/2 and (top-bottom <= 2
+                                  or bottom >= heading and top-bottom < height*.05))
+                                 or alpha < 16 and obj.container
+                                 or not obj.container and api.FPDFPath_CountSegments(obj) == 5
+                                 and heading_background(source, (left/page.get_width(), 1-top/height,
+                                                               right/page.get_width(), 1-bottom/height),
+                                                        (r, g, b, alpha)))
                 if artwork is None:
                     artwork = images
                 _require(images == artwork)
@@ -91,6 +124,22 @@ def _check_layers(raw, pages):
 
 def _center(line):
     return line.bbox["top"] + line.bbox["height"]/2
+
+
+def _posted_instruction(history, lots, refs, anchor, value):
+    if not (lots and refs and 2 <= len(history) <= 3 and value.text.endswith("(-)")
+            and re.fullmatch(r"PIX\s*[-–]?\s*AGENDAMENTO", upper(history[0].text))):
+        return False
+    detail = " ".join(upper(item.text) for item in history[1:])
+    stamp = re.fullmatch(r"(\d{2}/\d{2})\s+(?:[01]\d|2[0-3]):[0-5]\d\s+(.+)", detail)
+    if not stamp or not re.search("[A-Z]", stamp[2]):
+        return False
+    words = re.sub("[^A-Z0-9]+", " ", stamp[2]).strip()
+    conflicting = re.search(
+        r"\b(?:FUTUR[OA]S?|CANCELAMENTO|ESTORNO|FALH\w*|STATUS|SEM|AGUARD\w*|EXECU\w*|"
+        r"AMANHA|FILA|AUTORIZ\w*|ERRO|SUSPEN\w*|PROGRAM\w*|SOLICIT\w*|ADIAD\w*|PEND\w*)\b", words)
+    return (not _UNCERTAIN.search(words) and not conflicting and not re.search(r"\d{1,2}/\d{1,2}", stamp[2])
+            and day(stamp[1] + anchor[5:]) <= day(anchor))
 
 
 def _cells(lines, header, *, future=False):
@@ -122,6 +171,7 @@ def _cells(lines, header, *, future=False):
         _require(all(.6*h < _center(b)-_center(a) < 1.8*h for a, b in pairwise(history)))
         label = " ".join(line.text for line in history)
         compact = upper(label).replace(" ", "")
+        instruction = False
         if value.text.endswith("*"):
             _require(is_pending_deposit(label + " " + value.text))
         elif compact in _CONTROL:
@@ -129,10 +179,11 @@ def _cells(lines, header, *, future=False):
         else:
             words = re.sub("[^A-Z0-9]+", " ", upper(label)).strip()
             _require((refs or lots) and re.search("[A-Z]", words))
-            if not future:
-                _require(not _UNCERTAIN.search(words))
+            if not future and _UNCERTAIN.search(words):
+                _require(_posted_instruction(history, lots, refs, dates[0].text, value))
+                instruction = True
             _require(not compact.startswith(("SALDO", "TOTAL", "LIMITE", "POSICAO")))
-        yield dates[0], value, label, refs[0].text if refs else None, cells
+        yield dates[0], value, label, refs[0].text if refs else None, cells, instruction
 
 
 def _columns(page):
@@ -170,7 +221,7 @@ def _ledger(lines, header, end):
             tail = lines[i+1:]
             if tail:
                 _require(label == "LANCAMENTOS FUTUROS")
-                for anchor, value, memo, _, cells in _cells(tail, header, future=True):
+                for anchor, value, memo, _, cells, _ in _cells(tail, header, future=True):
                     _require(day(anchor.text) > end and _SIGNED.fullmatch(value.text))
                     _require(upper(memo).replace(" ", "") not in _CONTROL)
                     _require(all(abs(_center(c)-_center(value)) < value.bbox["height"]*.25 for c in cells))
@@ -194,8 +245,20 @@ def parse_native_signed(raw, horizontal):
     checks = differences = blocked = 0
     outside = False
     rows = []
+    appendix = []
+    instruction_day = None
+    requires_controls = False
+    continuous_opening = False
+    scheduled = 0
     for page, text in zip(source.pages, horizontal, strict=True):
         header = _columns(page)
+        if appendix:
+            split = next((i for i, line in enumerate(page.lines) if upper(line.text) == INFO), None)
+            _require(split is not None and len(appendix) == 1 and not header)
+            _require(_scope(page.lines[:split]) == identity)
+            appendix.append(page.lines[split:])
+            _require(_SIGNED.findall(" ".join(c.text for c in appendix[-1])) == _SIGNED.findall(text))
+            continue
         if header:
             prefix = page.lines[:header[0].line_index-1]
             body = page.lines[header[-1].line_index:]
@@ -209,9 +272,14 @@ def parse_native_signed(raw, horizontal):
             _require(not header and closing is not None and not _SIGNED.search(text) and scope == identity)
             continue
         _require(closing is None)
-        lines, tail, footer = _ledger(body, header or base, end)
+        info = next((i for i, line in enumerate(body) if upper(line.text) == INFO), None)
+        if info is not None and info+1 < len(body):
+            lines, tail, footer = body[:info], body[info:], True
+            appendix.append(tail)
+        else:
+            lines, tail, footer = _ledger(body, header or base, end)
         printed = []
-        for anchor, value, label, ref, cells in _cells(lines, header or base):
+        for anchor, value, label, ref, cells, instruction in _cells(lines, header or base):
             current = day(anchor.text)
             amount = parse_parenthesized_signed_money(value.text)
             if amount is None:
@@ -221,14 +289,23 @@ def parse_native_signed(raw, horizontal):
             printed.append(_SIGNED.fullmatch(value.text).groups())
             role = upper(label).replace(" ", "")
             _require(closing is None and (previous is None or previous <= current))
+            _require(instruction_day is None or current == instruction_day)
+            if instruction:
+                _require(header and opening is not None and amount < 0 and scope == identity
+                         and any(upper(line.text) == "LANCAMENTOS" for line in prefix))
+                instruction_day = current
+                requires_controls = True
             previous = current
             if role == "SALDOANTERIOR" or role == "SALDODODIA" and current < start:
                 _require(opening is None and not rows and current <= start)
+                continuous_opening = (role == "SALDOANTERIOR" or
+                                      date.fromisoformat(current) + timedelta(days=1) == date.fromisoformat(start))
                 opening = running = amount
                 continue
             outside |= not start <= current <= end
             if role in _CONTROL:
                 _require(rows)
+                instruction_day = None
                 if running is not None:
                     checks += 1
                     if running != amount:
@@ -247,9 +324,14 @@ def parse_native_signed(raw, horizontal):
                                      reference=ref), page, cells))
         _require(not footer or closing is not None)
         _require(printed + _SIGNED.findall(" ".join(c.text for c in tail)) == _SIGNED.findall(text))
+    if requires_controls or appendix:
+        _require(continuous_opening and instruction_day is None and not differences and not outside and not blocked
+                 and closing_date == end and opening is not None and checks)
+    if appendix:
+        scheduled = appendix_entries(appendix, end, closing)
     _check_layers(raw, source.pages)
     result = _block(rows, opening, closing, closing_date, checks, bool(differences))
     complete = closing_date == end and not outside
     return replace(result, document_period=(start, end), partial=not complete, balances_are_printed=complete,
-                   non_cash_entries=blocked,
+                   non_cash_entries=blocked, scheduled_entries_excluded=scheduled,
                    balance_bounds_unavailable=not complete or opening is None), source, differences

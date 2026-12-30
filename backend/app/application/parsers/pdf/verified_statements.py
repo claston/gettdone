@@ -49,6 +49,8 @@ class VerifiedStatement:
     # Unlike an explicit summary, a last posting cannot cover missing pages.
     closing_from_posting: bool = False
     balance_period_mismatch: bool = False
+    printed_interval_discrepancies: int = 0
+    reverse_position_checks: bool = False
 
 
 def fail(message="Não foi possível conferir todos os lançamentos e saldos impressos. Envie o extrato original completo."):

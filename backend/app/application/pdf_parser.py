@@ -237,6 +237,18 @@ def _original_visual_provenance(result, original, visual):
             if page in covered:
                 continue
             dates = possible_movement_dates(text, source_pages.get(page))
+            if (result.layout.layout_name == "sicoob_modern_printed_cash_columns_v1"
+                    and page == len(result.source_page_texts) and page > 1):
+                from collections import Counter
+
+                from app.application.parsers.pdf.sicoob_sections import terminal_dates
+
+                proof = terminal_dates(source_pages.get(page), future=bool(result.parse_metrics.get("scheduled_entries_excluded")))
+                if proof and Counter(dates) == proof:
+                    continue
+                if len(dates) >= 2 and len(re.findall(r"\d[\d.]*,\d{2}(?:[CD*]|\b)", text)) >= 2:
+                    missing.append(page)
+                    continue
             amounts = re.findall(r"\d[\d.]*,\d{2}\b", text)
             if len(dates) >= 2 and len(amounts) >= 2:
                 # An independently opened, balanced and closed table with
@@ -386,6 +398,16 @@ def _parse_pdf_transactions_strict(
 
     if native_quality.requires_visual_extraction:
         _enforce_ocr_page_limit(page_count=_read_pdf_page_count(raw_bytes), max_ocr_pages=max_ocr_pages)
+        if not textract_forced and "dense_vector_paths" in native_quality.evidence:
+            from app.application.parsers.pdf.outlined_cash_grid import read_outlined_cash_grid
+
+            grid = read_outlined_cash_grid(raw_bytes)
+            if grid is not None:
+                statement, pages = grid
+                result = _build_verified_statement_result(statement, pages)
+                return _with_parse_observability(result, native_text_detected=0, textract_attempted=0,
+                    extraction_provider="native_pdfium_paths", export_recommendation="review_recommended",
+                    export_recommendation_reason="partial_statement", **quality_metrics)
         visual_bytes = prepare_visual_ocr_pdf(raw_bytes)
         if not textract_enabled:
             if not is_pdf_ocr_enabled():
@@ -553,7 +575,11 @@ def _parse_pdf_transactions_strict(
         if detect_financial_report("\n".join(native_pages)) == ("investment_statement", "xp_investment_account_ledger"):
             return _with_parse_observability(parse_financial_pdf_pages(native_pages, native=True),
                 native_text_detected=1, textract_attempted=0, extraction_provider="native_pdf_text")
-        title_result = parse_native_title_report(raw_bytes, native_pages)
+        from app.application.parsers.pdf.settled_payments_report import parse_native_payment_report
+
+        title_result = parse_native_payment_report(raw_bytes, native_pages)
+        if title_result is None:
+            title_result = parse_native_title_report(raw_bytes, native_pages)
         if title_result is not None:
             return _with_parse_observability(title_result, native_text_detected=1, textract_attempted=0,
                                             extraction_provider="native_pdfium_text")
@@ -659,7 +685,8 @@ def _parse_pdf_transactions_strict(
             return _with_parse_observability(
                 _build_verified_statement_result(statement, source_pages),
                 selected_parser="layout_specific_native_cash_columns",
-                parser_selection_reason=("sequential_cash_period_selection" if sequential
+                parser_selection_reason=("partial_cash_sequence" if statement.layout == "monthly_cash_fragment_native_v1"
+                                         else "sequential_cash_period_selection" if sequential
                                          else "native_cash_columns_period_selection" if statement.excluded_rows
                                          else "native_cash_columns_and_all_printed_totals_validated"),
                 extraction_provider="native_pdf_text" if sequential else "native_pdfium_text",
@@ -882,6 +909,12 @@ def _parse_pdf_transactions_strict(
     if using_native_text and (context.source_extraction is None or primary_result.parse_metrics.get("selected_parser") == "grouped"):
         primary_result = _maybe_upgrade_native_parse_with_layout_text(raw_bytes=raw_bytes, baseline_result=primary_result)
         primary_result = _complete_native_histories(raw_bytes, primary_result)
+    if (using_native_text and primary_result.parse_metrics.get("selected_parser") == "layout_specific_bradesco_net_empresa"
+            and b"%PDF-" in raw_bytes[:1024]):
+        from app.application.parsers.pdf.layout_specific.bradesco_net_empresa import validate_cash_visibility
+        from app.application.parsers.pdf.native_table_source import read_native_table_source
+
+        validate_cash_visibility(read_native_table_source(raw_bytes, preserve_text_objects=True))
     primary_result = _with_parse_observability(
         primary_result,
         textract_attempted=textract_attempted,
@@ -1141,7 +1174,24 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
             or is_santander_consolidated_scan(statement_extraction)
             or detect_financial_report("\n".join(segmentation.page_texts))):
         try:
-            text_mode_result = _parse_scanned_pdf_with_textract_text_pages(statement_extraction)
+            try:
+                text_mode_result = _parse_scanned_pdf_with_textract_text_pages(statement_extraction)
+            except PdfFinancialValidationError as missing:
+                if not getattr(missing, "bb_missing_printed_direction", False) or segmentation.parts:
+                    raise
+                from app.application.parsers.pdf.bb_printed_marks import recover_printed_marks
+
+                verified = recover_printed_marks(raw_bytes, statement_extraction)
+                if verified is None:
+                    raise
+                text_mode_result = _build_verified_statement_result(verified, _textract_page_texts(statement_extraction))
+                text_mode_result = _with_parse_observability(
+                    text_mode_result, export_recommendation="review_recommended",
+                    export_recommendation_reason="printed_ocr_cells_recovered",
+                    printed_ocr_cells_recovered=sum(
+                        len({"ocr_direction_from_printed_shape", "ocr_position_from_printed_shape"}.intersection(row.warnings))
+                        for row in verified.rows),
+                )
         except InvalidFileContentError as exc:
             # Textract succeeded; a later financial validation is not a failure
             # to run OCR. Keep these facts in both failure logs and captures.
@@ -1716,6 +1766,8 @@ def _build_verified_statement_result(statement, pages):
               if statement.closing_date and statement.closing is not None else {})
     if statement.posting_currency:
         ledger["posting_currency"] = statement.posting_currency
+    if statement.printed_interval_discrepancies:
+        ledger["printed_interval_discrepancies"] = statement.printed_interval_discrepancies
     if statement.balance_period_mismatch:
         ledger["balance_period_mismatch"] = 1
     if statement.document_period:
@@ -1761,6 +1813,7 @@ def _build_verified_statement_result(statement, pages):
         grouped_transactions_count=0, inline_candidates_count=0, inline_transactions_count=0,
         tabular_candidates_count=0, tabular_transactions_count=0, columnar_candidates_count=0,
         columnar_transactions_count=0,
+        reverse_position_checks=statement.reverse_position_checks,
         balance_checkpoints=(statement.balance_checkpoints if statement.balance_checkpoints is not None
                              else {0: float(statement.opening)} if statement.opening is not None and not inferred else {}),
     )
@@ -1815,6 +1868,19 @@ def _build_verified_statement_result(statement, pages):
         statement_rows_expected=statement.candidate_rows or len(statement.rows), statement_rows_parsed=len(statement.rows),
         statement_row_coverage_rate=len(statement.rows) / (statement.candidate_rows or len(statement.rows)),
         partial_statement=int(statement.partial))
+    text_fields = {"ocr_description_confidence_unconfirmed", "ocr_reference_confidence_unconfirmed"}
+    fields = [text_fields.intersection(row.warnings) for row in statement.rows]
+    if statement.layout == "banco_do_brasil_autoatendimento_cd_ocr_v1":
+        for tags, row in zip(fields, statement.rows, strict=True):
+            if {"ocr_amount_confidence_unconfirmed", "ocr_decimal_separator_recovered"}.intersection(row.warnings):
+                tags.add("amount")
+            if "ocr_control_confidence_unconfirmed" in row.warnings:
+                tags.add("position")
+    if any(fields):
+        numeric = any("amount" in tags or "position" in tags for tags in fields)
+        result = _with_parse_observability(result, ocr_review_fields_count=sum(map(len, fields)),
+            ocr_review_rows_count=sum(map(bool, fields)), export_recommendation="review_recommended",
+            export_recommendation_reason="ocr_field_review" if numeric else "ocr_text_review")
     # Apply before combining blocks, where validation gates continuity.
     return review_balance_dependencies(result)
 
@@ -2382,6 +2448,7 @@ def _build_pdf_parse_result(
     multiline_conflict_count: int = 0,
     balance_checkpoints: dict[int, float] | None = None,
     validate_running_balances: bool = True,
+    reverse_position_checks: bool = False,
 ) -> PdfParseResult:
     from app.application.parsers.pdf.statement_control_rows import is_opening_control
 
@@ -2432,10 +2499,13 @@ def _build_pdf_parse_result(
             chain = posting_bounds(canonical_transactions)
             if chain is not None:
                 comparison_order = chain.descending
+    # A reader may prove a reverse physical sequence by its printed opening
+    # and internal controls. Compare in ledger order without sorting dates or
+    # changing the publication order, even across a nonmonotone date boundary.
     balance_checked_count, balance_failed_count = annotate_balance_consistency(
-        canonical_transactions,
+        canonical_transactions[::-1] if reverse_position_checks else canonical_transactions,
         balance_checkpoints=balance_checkpoints,
-        descending=comparison_order,
+        descending=False if reverse_position_checks else comparison_order,
     ) if validate_running_balances else (0, 0)
     canonical_quality_metrics = build_canonical_quality_metrics(canonical_transactions)
     parse_metrics = build_pdf_parse_metrics(
@@ -3521,7 +3591,34 @@ def _parse_tabular_statement_rows(
         )
         index += max(1, consumed)
 
+    if (opening_balance_anchor_index is not None and opening_running_balance is not None
+            and not (tabular_profile and uses_descending_running_balance(tabular_profile.profile_name))):
+        transactions = _resolve_adjacent_directions(
+            transactions, lines[opening_balance_anchor_index], opening_running_balance)
     return transactions, candidates
+
+
+def _resolve_adjacent_directions(rows, opening, initial_balance):
+    """An exact difference can distinguish signs even inside the comparison tolerance."""
+    if (not re.fullmatch(r"SALDO (?:ANTERIOR|INICIAL)\s+(?:R\$\s*)?[+-]?\s*[\d.]+,\d{2}\s*[CD]?",
+                         _normalize_text(opening.text))
+            or any(a.transaction.date > b.transaction.date for a, b in zip(rows, rows[1:]))):
+        return rows
+    result = list(rows)
+    previous, page, line = initial_balance, opening.page_number, opening.line_number
+    for i, row in enumerate(rows):
+        if (previous is None or row.running_balance is None or page != row.source_page
+                or line is None or row.source_line != line + 1):
+            break
+        delta = Decimal(str(row.running_balance)) - Decimal(str(previous))
+        amount = Decimal(str(row.transaction.amount))
+        if not row.has_explicit_amount_sign and amount and delta == -amount:
+            result[i] = _replace_parsed_transaction_amount(
+                parsed_row=row, amount=-row.transaction.amount, warning="amount_sign_from_printed_balances")
+        elif delta != amount:
+            break
+        previous, line = row.running_balance, row.source_line
+    return result
 
 
 def _supports_inherited_tabular_dates(tabular_profile: DeclarativeLayoutProfile | None) -> bool:
