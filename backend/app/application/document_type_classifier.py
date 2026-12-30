@@ -10,7 +10,7 @@ from pypdf import PdfReader
 from app.application.financial_document_detection import detect_financial_report
 from app.application.normalization.text import normalize_upper_text
 from app.application.office_scope import pro_documents_enabled
-from app.application.title_report_detection import identify_title_report, title_report_confidence
+from app.application.title_report_detection import has_payment_register, identify_title_report, title_report_confidence
 from app.application.unsupported_document_detection import (
     ACCOUNTS_PAYABLE_REPORT_DOCUMENT_TYPE,
     BILLING_REPORT_DOCUMENT_TYPE,
@@ -78,6 +78,9 @@ def classify_document_type(
     financial_report = detect_financial_report(text)
     if financial_report is not None:
         return _classification(financial_report[0], 0.99, financial_report[1])
+
+    if extension == "pdf" and has_payment_register(text):
+        return _classification(ACCOUNTS_PAYABLE_REPORT, 0.99, "payment_register_columns")
 
     title_report = identify_title_report(text)
     if title_report:

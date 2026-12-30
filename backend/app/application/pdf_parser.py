@@ -565,7 +565,11 @@ def _parse_pdf_transactions_strict(
         if detect_financial_report("\n".join(native_pages)) == ("investment_statement", "xp_investment_account_ledger"):
             return _with_parse_observability(parse_financial_pdf_pages(native_pages, native=True),
                 native_text_detected=1, textract_attempted=0, extraction_provider="native_pdf_text")
-        title_result = parse_native_title_report(raw_bytes, native_pages)
+        from app.application.parsers.pdf.settled_payments_report import parse_native_payment_report
+
+        title_result = parse_native_payment_report(raw_bytes, native_pages)
+        if title_result is None:
+            title_result = parse_native_title_report(raw_bytes, native_pages)
         if title_result is not None:
             return _with_parse_observability(title_result, native_text_detected=1, textract_attempted=0,
                                             extraction_provider="native_pdfium_text")

@@ -28,6 +28,13 @@ COLUMN_ALIASES = {
 }
 
 
+def has_payment_register(text):
+    normalized = upper(text)
+    return all(token in normalized for token in (
+        "NOME DO PAGADOR:", "TIPO DE PAGAMENTO:", "NOME DO FUNCIONARIO", "CPF/CNPJ", "VALOR (R$)", "SITUACAO",
+    ))
+
+
 def identify_title_report(text):
     lines = [upper(line) for line in text.splitlines() if line.strip()]
     for line in lines[:12]:
