@@ -12,8 +12,8 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable
 from uuid import uuid4
 
-from app.application.balance_publication import rejected_control
-from app.application.bank_association import check_destination
+from app.application.balance_publication import original_observed, rejected_control
+from app.application.bank_association import DESTINATION_FIELDS, check_destination, identifier
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError, InvalidFileContentError
 from app.application.legacy_analysis_state import LegacyAnalysisState, _is_confirmed_empty_statement, legacy_closing
 from app.application.models import TransactionRow
@@ -21,6 +21,7 @@ from app.application.normalization.money import monetary_totals
 from app.application.reconciliation import reconcile_transactions
 from app.application.review_balances import (
     account_source,
+    movement_signature,
     project_account_balances,
     review_account_block,
     review_account_metrics,
@@ -40,6 +41,32 @@ from app.application.statement_account_export import (
 
 if TYPE_CHECKING:
     from app.application.conversion.contracts.batches import ConversionBatchRepository
+
+
+def _reported_closing_for_version(content, rows, requested, previous=None):
+    """A new financial version can rebuild the default artifact for the source account.
+
+    Repeating a destination request revokes that choice. A memo edit or a
+    cache miss must reproduce the last choice, including a withheld balance.
+    """
+    marker = "_reported_closing_signature"
+    if any(key in requested for key in DESTINATION_FIELDS) or "closing_balance" in requested:
+        content.pop(marker, None)
+        return False
+    if (not supports_statement_review(content) or content.get("original_closing_calculated")
+            or content.get("convert_closing_balance") is not None
+            or not original_observed(content, "closing", content.get("closing_balance"))):
+        return False
+    saved = {key: content["convert_" + key] for key in DESTINATION_FIELDS if content.get("convert_" + key)}
+    if not saved:
+        return True
+    if (not identifier(content.get("account_number"))
+            or any(identifier(content.get(key)) != identifier(value) for key, value in saved.items())):
+        return False
+    signature = movement_signature(rows)
+    if previous is not None and movement_signature(previous) != signature:
+        content[marker] = signature
+    return content.get(marker) == signature
 
 
 def _occurrence(row: TransactionRow) -> tuple:
@@ -339,8 +366,9 @@ class ReviewCommandService(LegacyAnalysisState):
             content["transactions_total"] = len(active_rows)
             content["total_inflows"], content["total_outflows"], content["net_total"] = monetary_totals(active_rows)
 
-        projected = (recalculate or closing_balance is not None) and review_statement_balances(
-            content, self._parse_transaction_rows(report_rows_raw), preview_rows, report_rows, effective_overrides)
+        previous = self._parse_transaction_rows(report_rows_raw) if recalculate or closing_balance is not None else None
+        projected = previous is not None and review_statement_balances(
+            content, previous, preview_rows, report_rows, effective_overrides)
         if rows_changed and (native or (scopes and edited_account_blocks)):
             _review_account_blocks(content, scopes, self._parse_transaction_rows(report_rows_raw), preview_rows, report_rows)
         elif recalculate and not projected:
@@ -357,11 +385,10 @@ class ReviewCommandService(LegacyAnalysisState):
         elif not projected and closing_balance is not None:
             self._set_legacy_closing(content, report_rows_raw, effective_overrides["closing_balance"])
 
-        configured = any(key in requested_overrides or content.get("convert_" + key)
-                         for key in ("bank_code", "bank_branch", "account_number"))
-        # Apply the same veto as a fresh download to a configured destination.
-        # Explicit manual choices are already present in effective_overrides.
-        if effective_overrides["closing_balance"] is None and not (configured and rejected_control(content, report_rows)):
+        configured = any(key in requested_overrides or content.get("convert_" + key) for key in DESTINATION_FIELDS)
+        withheld = configured and rejected_control(content, report_rows) and not _reported_closing_for_version(
+            content, report_rows, requested_overrides, previous if projected else None)
+        if effective_overrides["closing_balance"] is None and not withheld:
             if content.get("_legacy_balance_source"):
                 effective_overrides["closing_balance"] = legacy_closing(content)
             elif projected or not (content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable"):
@@ -432,6 +459,8 @@ class ReviewCommandService(LegacyAnalysisState):
             for key in ("opening_balance", "closing_balance"):
                 if effective_overrides.get(key) is None:
                     effective_overrides[key] = content.get(key)
+        elif eligible and _reported_closing_for_version(content, report_rows, requested_overrides):
+            effective_overrides["closing_balance"] = content.get("closing_balance")
         if requested_overrides:
             self._apply_convert_overrides_to_content(content, requested_overrides)
             self._refresh_structured_result_content(content, preview_rows=report_rows, report_rows=report_rows)

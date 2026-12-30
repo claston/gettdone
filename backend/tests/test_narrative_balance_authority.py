@@ -199,3 +199,47 @@ def test_summary_source_remains_linked_to_the_last_posting(kind):
     assert result.analysis_data.closing_balance == (1682.09 if kind == "missing_period" else 1682.10)
     for rows in (result.analysis_data.preview_transactions, result.analysis_data.report_transactions):
         assert len(rows[-1].source_regions) == 3
+
+
+@pytest.mark.parametrize("complement", [False, True])
+def test_destination_veto_and_original_publication_follow_financial_versions(tmp_path, complement):
+    from app.application.storage_service import TempAnalysisStorage
+    from tests.test_balance_provenance import read
+
+    page, = examples("single")
+    if complement:
+        page = tuple(line for line in page if not line.startswith("Agência:"))
+    data, _ = convert(tmp_path, render("pdf", (page,)))
+    key = data.analysis_id
+    row = data.preview_transactions[0]
+    cmd = dict(row_id=row.transaction_id, date=row.date, description=row.description, credit=1532.09)
+    destination = dict(bank_code="001", account_number="000012-0")
+
+    def download(**options):
+        from app.application.review_commands import ReviewCommandService
+
+        *_, emitted, saved = read(TempAnalysisStorage(tmp_path), key, **options)
+        rebuilt = ReviewCommandService().prepare_export(saved).effective_overrides["closing_balance"]
+        assert emitted == ([] if rebuilt is None else [f"{rebuilt:.2f}"])
+        return emitted
+
+    def change(**fields):
+        TempAnalysisStorage(tmp_path).apply_convert_edits(key, [dict(cmd, **fields)])
+
+    assert download() == ["1682.10"]
+    change(description="CRÉDITO ORIGINAL")
+    assert download() == ["1682.10"]
+    assert download(**destination) == []
+    change(description="CRÉDITO")
+    assert download() == []
+    change(credit=1532.11)
+    reported = [] if complement else ["1682.10"]
+    assert download() == reported
+    change(credit=1532.11, description="HISTÓRICO")
+    assert download() == reported
+    change(action="restore")
+    assert download() == reported
+    assert download(**destination) == []
+    change(description="REVISADO")
+    assert download() == []
+    assert download(closing_balance=0) == ["0.00"]
