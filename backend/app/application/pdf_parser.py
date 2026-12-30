@@ -1813,6 +1813,7 @@ def _build_verified_statement_result(statement, pages):
         grouped_transactions_count=0, inline_candidates_count=0, inline_transactions_count=0,
         tabular_candidates_count=0, tabular_transactions_count=0, columnar_candidates_count=0,
         columnar_transactions_count=0,
+        reverse_position_checks=statement.reverse_position_checks,
         balance_checkpoints=(statement.balance_checkpoints if statement.balance_checkpoints is not None
                              else {0: float(statement.opening)} if statement.opening is not None and not inferred else {}),
     )
@@ -2447,6 +2448,7 @@ def _build_pdf_parse_result(
     multiline_conflict_count: int = 0,
     balance_checkpoints: dict[int, float] | None = None,
     validate_running_balances: bool = True,
+    reverse_position_checks: bool = False,
 ) -> PdfParseResult:
     from app.application.parsers.pdf.statement_control_rows import is_opening_control
 
@@ -2497,10 +2499,13 @@ def _build_pdf_parse_result(
             chain = posting_bounds(canonical_transactions)
             if chain is not None:
                 comparison_order = chain.descending
+    # A reader may prove a reverse physical sequence by its printed opening
+    # and internal controls. Compare in ledger order without sorting dates or
+    # changing the publication order, even across a nonmonotone date boundary.
     balance_checked_count, balance_failed_count = annotate_balance_consistency(
-        canonical_transactions,
+        canonical_transactions[::-1] if reverse_position_checks else canonical_transactions,
         balance_checkpoints=balance_checkpoints,
-        descending=comparison_order,
+        descending=False if reverse_position_checks else comparison_order,
     ) if validate_running_balances else (0, 0)
     canonical_quality_metrics = build_canonical_quality_metrics(canonical_transactions)
     parse_metrics = build_pdf_parse_metrics(

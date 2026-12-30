@@ -70,6 +70,24 @@ def _extraction_guidance(analysis, missing_agency):
             "printed_totals_differ_from_extracted_movements",
         }
     )
+    if _get(analysis, "layout_inference_name") == "caixa_timestamped_positions_ocr_v1":
+        difference = metric("printed_interval_discrepancies")
+        original = _get(analysis, "preview_transactions") or []
+        marked = [i for i, row in enumerate(original, 1)
+                  if "position_interval_mismatch" in (_get(row, "warning_types") or [])]
+        conflict = "A variação entre os saldos não confere com os lançamentos. " if mismatch or difference else ""
+        if (difference == 1 and len(marked) == 2 and marked[0] + 1 == marked[1]
+                and len(original) == metric("statement_rows_parsed") and not any(_get(r, "is_deleted") for r in original)):
+            conflict = (f"Na leitura original, os saldos entre os lançamentos {marked[0]} e {marked[1]} "
+                        "da prévia não conferem com a movimentação. ")
+        return {
+            "category": "financial_discrepancy" if mismatch or difference else "validation_incomplete",
+            "title": "Confira os saldos do extrato" if mismatch or difference else "Confira as posições da conta",
+            "message": conflict + "Mantivemos a ordem do PDF. Confira as datas, os valores e os saldos marcados "
+                       "no extrato. Não foi possível confirmar o saldo final."
+                       + (" Confira também os saldos diários junto às datas marcadas."
+                          if "daily_position_date_unconfirmed" in warnings else ""),
+        }
     if _get(analysis, "layout_inference_name") == "itau_empresas_extrato_completo_tabela_v1":
         for part in _get(analysis, "document_parts") or []:
             if _get(part, "terminal_comparison") == "different":

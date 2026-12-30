@@ -29,6 +29,11 @@ def parse_controlled_ocr(extraction):
     fragment = parse_daily_cd_fragment(extraction)
     if fragment is not None:
         return fragment
+    from app.application.parsers.pdf.caixa_timestamped_positions import parse_timestamped_positions
+
+    positioned = parse_timestamped_positions(extraction)
+    if positioned is not None:
+        return positioned
     from app.application.parsers.pdf.period_cash_columns_ocr import parse_period_cash_columns
 
     columns = parse_period_cash_columns(extraction)

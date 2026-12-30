@@ -15,6 +15,7 @@ VERIFIED_STATEMENT_BANKS = {
     "bradesco_unified_cash_flow_report_events_v1": "Bradesco",
     "bb_savings_native_value_columns_v1": "Banco do Brasil",
     "sicredi_visual_signed_cash_v1": "Sicredi",
+    "caixa_timestamped_positions_ocr_v1": "Caixa Economica Federal",
     "caixa_enriched_printed_cash_columns_v1": "Caixa Economica Federal",
     "pagme_printed_cash_columns_v1": "Pagme",
     "santander_app_printed_cash_columns_v1": "Santander",

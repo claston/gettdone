@@ -169,6 +169,17 @@ def statement_headers(parsed):
                 for key, value in zip(("bank_branch", "account_number"), pair, strict=True):
                     if facts.setdefault(key, value) != value:
                         facts.setdefault("conflicts", []).append(key)
+        if (parsed.layout_inference_name == "caixa_timestamped_positions_ocr_v1"
+                and len(parts) == 1 and not part.get("statement_account") and 1 in numbers):
+            from app.application.parsers.pdf.caixa_timestamped_positions import account_pair
+
+            branch, account, compact = account_pair(parsed.source_extraction)
+            # A flat "Conta" match may be the agency before the slash.
+            if (not branch or facts.get("bank_branch") not in (None, branch)
+                    or facts.get("account_number") not in (None, branch, account, compact)):
+                facts.setdefault("conflicts", []).append("account_number")
+            else:
+                facts.update(bank_branch=branch, account_number=account)
         if (parsed.layout_inference_name == "caixa_statement_ptbr" and len(parts) == len(texts) == 1
                 and not part.get("statement_account") and (parsed.parse_metrics or {}).get("statement_no_activity")):
             from app.application.parsers.pdf.explicit_inactive import recognize_explicit_inactive
