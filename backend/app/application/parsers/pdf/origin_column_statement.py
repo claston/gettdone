@@ -2,8 +2,10 @@
 import re
 from bisect import bisect_left
 from dataclasses import replace
+from decimal import Decimal
 
 from app.application.normalization.text import normalize_upper_text as upper
+from app.application.parsers.pdf.cash_section import unsettled_heading
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money
 
@@ -47,6 +49,7 @@ def _header(lines):
     _require(tuple(upper(c.text).replace(" ", "") for c in columns) == _COLUMNS)
     _require(all(_right(a) <= _x(b) for a,b in zip(columns, columns[1:])))
     top = [c for c in lines if _y(c) < y-.004]
+    _require(not any(unsettled_heading(c.text) for c in top))
     periods = [m for c in top if (m := re.fullmatch(rf"EXTRATO DO DIA:\s*({DATE}) ATE ({DATE})", upper(c.text)))]
     _require(len(periods) == 1)
     period = tuple(map(day, periods[0].groups()))
@@ -92,6 +95,8 @@ def parse_origin_column_statement(source):
     rows = []
     opening = previous = None
     discrepancies = 0
+    totals = {"TOTAL DE ENTRADAS": Decimal(0), "TOTAL DE SAIDAS": Decimal(0)}
+    confirmed_totals = set()
     for page in source.pages:
         lines = page.lines
         _require(all(0 <= _x(c) < _right(c) <= 1 and 0 <= _y(c) < 1 for c in lines))
@@ -128,10 +133,22 @@ def parse_origin_column_statement(source):
             _require(period[0] <= current <= period[1] and (not rows or rows[-1].transaction.date <= current))
             _require(len(amount) == len(position) == 1 and len(origin) <= 1)
             label = _history(history, anchor)
+            value, balance = _value(amount[0]), _value(position[0])
+            key = upper(label).rstrip(":")
+            # Only an independently verified terminal aggregate may be
+            # separated. A balance mismatch never supplies a missing role.
+            if key in totals:
+                _require(page.page_number == len(source.pages) and current == period[1] and rows
+                         and not origin and key not in confirmed_totals and not discrepancies
+                         and balance == previous and value == totals[key])
+                confirmed_totals.add(key)
+                continue
+            _require(not confirmed_totals and not unsettled_heading(key)
+                     and not re.match(r"^(?:SALDO|SUBTOTAL|TOTAIS)\b|^TOTAL(?:$| (?:D[AO]S?|DE|GERAL|ENTRADAS|SAIDAS)\b)", key))
+            totals["TOTAL DE ENTRADAS" if value > 0 else "TOTAL DE SAIDAS"] += value
             if origin:
                 _require(re.fullmatch(r"\d{4}", origin[0].text))
                 label += " AG/ORIGEM " + origin[0].text
-            value, balance = _value(amount[0]), _value(position[0])
             row = _row(page.page_number, anchor.line_index, current, label, value, balance)
             refs = [anchor, *history, *origin, *amount, *position]
             if previous + value != balance:

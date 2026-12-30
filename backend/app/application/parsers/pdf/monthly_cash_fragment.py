@@ -10,6 +10,7 @@ from statistics import median
 from app.application.normalization.money import money_float
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.bradesco_monthly import _UNSETTLED
+from app.application.parsers.pdf.cash_section import unsettled_heading
 from app.application.parsers.pdf.native_unicred_grid import _PDFIUM_LOCK
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money
 from app.application.source_regions import SourceRegion
@@ -17,11 +18,7 @@ from app.application.source_regions import SourceRegion
 _TITLE = re.compile(r"EXTRATO MENSAL\s*/\s*POR PERIODO")
 _FOLIO = re.compile(r"FOLHA\s+(\d+)\s*/\s*(\d+)")
 _AMOUNT = re.compile(rf"-?{NUMBER}")
-_TRANSITION = re.compile(
-    r"^(?:SALDO|TOTAL|RESUMO|CONTA|AGENCIA|AG|CC|C/C|EXTRATO|AGENDAMENTOS?|LANCAMENTOS? FUTUROS?|"
-    r"(?:(?:TRANSAC|OPERAC|MOVIMENTAC|LIQUIDAC)(?:AO|OES)|COBRANCAS?|TRANSFERENCIAS?|COMPRAS?|"
-    r"ENTRADAS?|SAIDAS?) FUTURAS?|FUTURAS)\b"
-)
+_TRANSITION = re.compile(r"^(?:SALDO|TOTAL|RESUMO|CONTA|AGENCIA|AG|CC|C/C|EXTRATO)\b")
 _LAYOUT = "monthly_cash_fragment_native_v1"
 
 
@@ -109,7 +106,7 @@ def _rows(lines, carry):
                 dates.append(c)
             elif .155 <= c.region.left and c.right <= .41:
                 label = upper(c.text)
-                _require(not _TRANSITION.match(label) and not _UNSETTLED.search(label)
+                _require(not _TRANSITION.match(label) and not unsettled_heading(label) and not _UNSETTLED.search(label)
                          and not re.search(r"\bA REALIZAR\b", label) and not re.search(NUMBER, c.text))
                 history.append(c)
             elif .41 <= c.region.left and c.right <= .53:

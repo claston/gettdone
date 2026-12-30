@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 
 from app.application.normalization.text import normalize_upper_text as upper
+from app.application.parsers.pdf.cash_section import unsettled_heading
 from app.application.parsers.pdf.followup_ocr import _source
 from app.application.parsers.pdf.row_geometry import baseline, nearest_row, row_slope
 from app.application.parsers.pdf.sicredi_visual_cash import _VALUE, _value
@@ -12,6 +13,7 @@ from app.application.parsers.pdf.verified_statements import DATE, VerifiedStatem
 
 _HEADERS = ("DATA", "DESCRICAO", "DOCUMENTO", "VALOR", "SALDO")
 _PAGE = re.compile(r"(\d+)/(\d+)")
+_LOOSE_SIGNS = {"+", "-", "−", "–", "—", "‐", "‑", "‒"}
 
 
 def _require(condition):
@@ -77,10 +79,11 @@ def _body(page, count, headings, slope, top):
                 amounts.append(line)
             continue
         if all(baseline(w, slope) < top-.006 for w in cells):
-            _require(not any(_VALUE.fullmatch(w.text) or w.text in {"-", "+"} for w in cells))
+            _require(not unsettled_heading(text))
+            _require(not any(_VALUE.fullmatch(w.text) or upper(w.text) in _LOOSE_SIGNS for w in cells))
             _require(not re.fullmatch(DATE, text) and not re.search(r"\d,\d{2}\b", text))
             if page.page_number > 1:
-                _require(not re.search(r"\b(?:CONTA|AGENCIA|COOPERATIVA|DADOS REFERENTES AO PERIODO)\b", text))
+                _require(not re.search(r"\b(?:CONTA|CTA|C\s*[./]?\s*C|AG|AGENCIA|COOPERATIVA|DADOS REFERENTES AO PERIODO)\b", text))
             continue
         for word in cells:
             if abs(baseline(word, slope)-top) <= .006:
@@ -104,7 +107,7 @@ def _columns(group, anchor, headings):
     for word in sorted(group, key=_x):
         if word is anchor:
             continue
-        _require(_x(word) > _right(anchor) and word.text not in {"+", "-"} and not re.fullmatch(DATE, word.text))
+        _require(_x(word) > _right(anchor) and upper(word.text) not in _LOOSE_SIGNS and not re.fullmatch(DATE, word.text))
         if _VALUE.fullmatch(word.text):
             amounts.append(word)
         elif _x(word) < doc_start-.004:

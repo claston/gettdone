@@ -55,6 +55,37 @@ def test_printed_origin_is_not_a_document_number_and_discrepancy_does_not_flip_a
     assert "printed_closing_balance" not in result.parse_metrics
 
 
+@pytest.mark.parametrize("title", ["Lançamentos futuros", "Transações futuras", "Agendamentos", "Operações pendentes"])
+def test_an_unsettled_section_heading_cannot_validate_a_cash_flow(title):
+    grid = pages(position="125,00", last="115,00")
+    grid[0].append((title, .18, .218))
+    with pytest.raises(PdfFinancialValidationError):
+        pdf_parser.parse_pdf_transactions(grid_pdf(grid))
+
+
+@pytest.mark.parametrize("label,total", [("Total de saídas", "-10,00"), ("Total de entradas", "25,00")])
+def test_repeated_final_position_with_a_confirmed_total_is_not_an_extra_posting(label, total):
+    grid = pages(position="125,00", last="115,00")
+    grid[1][-1:-1] = [("30/04/2025", .06, .22), (label, .18, .22), (total, .75, .22), ("115,00", .87, .22)]
+    result = pdf_parser.parse_pdf_transactions(grid_pdf(grid))
+    assert [r.amount for r in result.transactions] == [20, 5, -10]
+    assert result.parse_metrics["printed_balance_checks"] == 3
+
+
+@pytest.mark.parametrize("label", ["Saldo", "Total de saídas", "Total de entradas", "Subtotal", "Lançamentos futuros"])
+def test_unresolved_control_cannot_become_a_confirmed_movement(label):
+    grid = pages(position="125,00", last="115,00")
+    grid[1][-1:-1] = [("30/04/2025", .06, .22), (label, .18, .22), ("9,99", .75, .22), ("115,00", .87, .22)]
+    with pytest.raises(PdfFinancialValidationError):
+        pdf_parser.parse_pdf_transactions(grid_pdf(grid))
+
+
+def test_payment_to_a_business_named_total_is_a_real_posting():
+    grid = pages(position="125,00", last="115,00")
+    grid[1][1] = ("Total Comércio Ltda", .18, .14)
+    assert pdf_parser.parse_pdf_transactions(grid_pdf(grid)).transactions[-1].amount == -10
+
+
 def test_clean_chain_and_duplicated_operations_stay_independent():
     grid = pages(position="125,00", last="120,00")
     grid[0][-1:-1] = [("02/04/2025", .06, .49), ("Crédito em conta", .18, .49), ("0017", .61, .49),

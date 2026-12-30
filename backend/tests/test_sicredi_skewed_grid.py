@@ -26,6 +26,8 @@ def tilted(*, slopes=(.012, .022), offset=0, fault="", weak=False):
             add("Cooperativa: 8901", .12, .05)
             add("Conta corrente: 45901-9", .12, .07)
             add("Dados referentes ao período 01/03/2026 a 31/03/2026", .12, .09)
+        if number == 2 and fault.startswith("section:"):
+            add(fault.removeprefix("section:"), .13, .10)
         if number == 2 and fault == "account":
             add("Conta corrente: 99999-1", .12, .07)
         if number == 2 and fault == "header_payment":
@@ -56,7 +58,11 @@ def tilted(*, slopes=(.012, .022), offset=0, fault="", weak=False):
                     add("20,00", .751, y+.001, .049)
                 if fault == "shift":
                     y += .011
-            add("10,00" if i else "-10,00", .75, y, .05)
+            if number == 2 and i and fault.startswith("sign:"):
+                add(fault.removeprefix("sign:"), .687, y, .012)
+                add("10,00", .701, y, .099)
+            else:
+                add("10,00" if i else "-10,00", .75, y, .05)
             add(f"{balanced},00", .84, y, .05)
         if number == 2:
             add("Saldo da Conta", .22, .27)
@@ -91,6 +97,20 @@ def test_rotated_pages_keep_document_cells_and_each_duplicate(slopes,offset):
 def test_body_or_appendix_conflicts_cannot_hide_in_review(fault):
     with statement_review_scope(), pytest.raises(PdfFinancialValidationError):
         parse_sicredi_visual_cash(tilted(fault=fault))
+
+
+@pytest.mark.parametrize("slopes", [(0,0), (.012,.022)])
+@pytest.mark.parametrize("title", ["Lançamentos futuros", "Transações futuras", "Agendamentos", "Operações pendentes",
+                                   "CC: 12345-0", "C/C: 12345-0", "Ag.: 7777 CC: 12345-0", "Cta. 12345-6"])
+def test_unsettled_section_or_other_identity_is_not_a_continuation(slopes, title):
+    with statement_review_scope(), pytest.raises(PdfFinancialValidationError):
+        parse_sicredi_visual_cash(tilted(slopes=slopes, fault="section:" + title))
+
+
+@pytest.mark.parametrize("sign", ["−", "–", "—", "﹣", "＋", "-"])
+def test_floating_signs_are_not_document_references(sign):
+    with statement_review_scope(), pytest.raises(PdfFinancialValidationError):
+        parse_sicredi_visual_cash(tilted(fault="sign:" + sign))
 
 
 def test_mismatch_preserves_signs_and_recommends_review():
