@@ -187,12 +187,23 @@ def statement_headers(parsed):
             for key, value in labelled_header(parsed.source_extraction).items():
                 if key != "period" and facts.setdefault(key, value) != value:
                     facts.setdefault("conflicts", []).append(key)
-        if (parsed.layout_inference_name == "sicoob_modern_printed_cash_columns_v1"
+        if (parsed.layout_inference_name in {"sicoob_modern_printed_cash_columns_v1", "sicoob_extrato_conta_corrente_moderno_v1"}
                 and len(parts) == 1 and not part.get("statement_account")):
             from app.application.parsers.pdf.sicoob_sections import split_account
 
-            if pair := split_account(parsed.source_extraction, numbers):
-                for key, value in zip(("bank_branch", "account_number"), pair, strict=True):
+            if identity := split_account(parsed.source_extraction, numbers):
+                # A spaced check digit can leave only a prefix in the flattened
+                # header. Require the complete, unique label and the same cell.
+                branch = identity.get("bank_branch")
+                if branch and facts.get("bank_branch") == branch.partition("-")[0]:
+                    written = {
+                        re.sub(r"\s+", "", match[1])
+                        for text in texts
+                        for match in re.finditer(r"\b(?:AGENCIA|AG\.?)\s*:\s*(\d{3,8}(?:\s*-\s*[\dX])?)(?=\s|$)", _statement_header(text))
+                    }
+                    if written == {branch}:
+                        facts["bank_branch"] = branch
+                for key, value in identity.items():
                     if facts.setdefault(key, value) != value:
                         facts.setdefault("conflicts", []).append(key)
         if any(len(owners[n]) > 1 for n in numbers):

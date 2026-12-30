@@ -23,6 +23,21 @@ def review_metrics(analysis):
 def build_pdf_review_guidance(analysis):
     if _get(analysis, "file_type") != "pdf" or _get(analysis, "financial_document") is not None:
         return None
+    missing_agency = (_get(analysis, "layout_inference_name") in {
+                          "sicoob_modern_printed_cash_columns_v1", "sicoob_extrato_conta_corrente_moderno_v1",
+                      }
+                      and not _get(analysis, "bank_branch") and not _get(analysis, "convert_bank_branch"))
+    guidance = _extraction_guidance(analysis, missing_agency)
+    if not missing_agency:
+        return guidance
+    if not guidance:
+        return {"category": "validation_incomplete", "title": "Confira a agência",
+                "message": "O número da cooperativa não confirma a agência. Confira a agência antes de importar o OFX."}
+    note = " Confira também a agência antes de importar o OFX. O número da cooperativa não confirma a agência."
+    return {**guidance, "message": guidance["message"] + note}
+
+
+def _extraction_guidance(analysis, missing_agency):
     metrics = review_metrics(analysis) or {}
 
     def metric(key, default=0):
@@ -199,6 +214,8 @@ def build_pdf_review_guidance(analysis):
             warning_count=max(metric('canonical_warning_count'), metric('canonical_warning_transactions_count')),
             balance_failed=metric('balance_consistency_failed'))
         if quality.status == 'clean':
+            if missing_agency:
+                return None
             return {'category': 'information', 'title': 'Conversão concluída',
                     'message': 'Os lançamentos foram extraídos sem alertas de revisão.'}
     controls = (

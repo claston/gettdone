@@ -11,7 +11,9 @@ _FUTURE = "LANCAMENTOS FUTUROS"
 _ISSUED = re.compile(r"\d{2}/\d{2}/\d{2}(?:\d{2})?,? \d{2}:\d{2}")
 _DAY = re.compile(r"\d{2}/\d{2}(?:/\d{4})?")
 _ACCOUNT = r"(?:CONTA(?: CORRENTE)?|C/?C)"
-_BRANCH = r"(?:AGENCIA|AG\.?|COOPERATIVA|COOP\.?)"
+_AGENCY = r"(?:AGENCIA|AG\.?)"
+_COOPERATIVE = r"(?:COOPERATIVA|COOP\.?)"
+_BRANCH = rf"(?:{_AGENCY}|{_COOPERATIVE})"
 _BOUNDARY = re.compile(rf"^(?:LANCAMENTOS?\b|EXTRATO\b|HISTORICO DE MOVIMENTACAO|(?:{_ACCOUNT}|{_BRANCH})\s*:)")
 _SUMMARY = re.compile(
     r"(?:SALDO (?:EM CONTA|EM RDC AUTOMATICO|DISPONIVEL|BLOQUEADO \((?:CHEQUES|JUDICIAL)\))"
@@ -34,10 +36,11 @@ def _right(line):
 
 
 def split_account(source, numbers=None):
-    """Bind the two labelled header cells before the posting table, never a payee."""
+    """Keep a cooperative and a bank branch distinct, including in split headers."""
     if not source or not source.pages:
         return None
     identities = set()
+    incomplete = False
     for page in source.pages:
         if numbers is not None and page.page_number not in numbers:
             continue
@@ -46,8 +49,8 @@ def split_account(source, numbers=None):
         if start is None:
             continue
         header = [line for line in lines if _y(line) < start]
-        pair = []
-        for role in (_BRANCH, _ACCOUNT):
+        pair = {}
+        for key, role in (("bank_branch", _AGENCY), ("cooperative", _COOPERATIVE), ("account_number", _ACCOUNT)):
             labels = [line for line in header if re.match(rf"^{role}\s*:", upper(line.text))]
             if not labels:
                 continue
@@ -61,19 +64,23 @@ def split_account(source, numbers=None):
                 if len(cells) > 1:
                     fail(message)
                 if not cells or _x(label) >= .22:
-                    return None
+                    incomplete = True
+                    continue
                 text = upper(cells[0].text)
             match = re.match(r"(\d{1,12}(?:\.\d{3})*\s*-\s*[\dX])(?:\s*/|\s*$|\s+[A-Z])", text)
             if not match:
-                return None
-            pair.append(match[1].replace(" ", ""))
+                # Finish checking every role on every selected page. A damaged
+                # location must not hide a second account in the same header.
+                incomplete = True
+                continue
+            pair[key] = match[1].replace(" ", "")
         if pair:
-            if len(pair) != 2:
-                return None
-            identities.add(tuple(pair))
+            if "account_number" not in pair or len(pair) < 2:
+                incomplete = True
+            identities.add(tuple(pair.items()))
     if len(identities) > 1:
         fail("O extrato apresenta contas diferentes. Confira os dados de cada conta antes de converter.")
-    return next(iter(identities), None)
+    return dict(next(iter(identities))) if identities and not incomplete else None
 
 
 def reference(parts, anchors, anchor):

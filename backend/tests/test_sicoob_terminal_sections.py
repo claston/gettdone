@@ -133,9 +133,9 @@ def test_control_or_unassigned_reference_is_not_a_witness(top):
         visual(replace(source, pages=[replace(page, lines=lines)]))
 
 
-def split_header(*extra):
+def split_header(*extra, first_label="Cooperativa:"):
     cells = [c for c in modern_cells() if not c[0].startswith(("Cooperativa:", "Conta:"))]
-    cells += [("Cooperativa:", .05, .11), ("0012 - 3 / COOPERATIVA DE TESTE", .26, .11),
+    cells += [(first_label, .05, .11), ("0012 - 3 / COOPERATIVA DE TESTE", .26, .11),
               ("Conta:", .05, .14), ("1.234-5 / EMPRESA DE TESTE", .26, .14), *extra]
     return extraction(sorted(cells, key=lambda c: c[2]))
 
@@ -144,7 +144,7 @@ def test_split_labels_are_bound_by_geometry_and_the_period_by_the_reader():
     from app.application.parsers.pdf.ofx_evidence import statement_headers
     from app.application.parsers.service import ParsedDocument
 
-    source = split_header()
+    source = split_header(("Cooperativa: 0567-8", .05, .195), first_label="Agência:")
     result = visual(source)
     parsed = ParsedDocument(file_type="pdf", transactions=result.transactions, source_extraction=source,
                             layout_inference_name=result.layout.layout_name, parse_metrics=result.parse_metrics,
@@ -169,6 +169,75 @@ def test_conflicting_split_account_must_not_select_a_destination(extra):
 
     with pytest.raises(InvalidFileContentError):
         split_account(split_header(*extra))
+
+
+@pytest.mark.parametrize("inline", [False, True])
+def test_cooperative_is_not_an_agency_even_if_the_header_has_a_single_location(inline):
+    from app.application.parsers.pdf.ofx_evidence import statement_headers
+    from app.application.parsers.service import ParsedDocument
+
+    source = extraction(modern_cells()) if inline else split_header()
+    result = visual(source)
+    parsed = ParsedDocument(file_type="pdf", transactions=result.transactions, source_extraction=source,
+                            layout_inference_name=result.layout.layout_name, parse_metrics=result.parse_metrics,
+                            extracted_text=result.extracted_text)
+    facts = statement_headers(parsed)["statement-1"]
+    assert "bank_branch" not in facts
+    assert facts["cooperative"] == ("1234-0" if inline else "0012-3")
+    assert facts["account_number"] == ("12345-6" if inline else "1.234-5")
+
+
+def test_agency_alone_keeps_its_spaced_check_digit_in_the_alternate_reader():
+    from app.application.parsers.pdf.ofx_evidence import statement_headers
+    from app.application.parsers.service import ParsedDocument
+
+    source = split_header(first_label="Agência:")
+    result = visual(source)
+    parsed = ParsedDocument(file_type="pdf", transactions=result.transactions, source_extraction=source,
+                            layout_inference_name=result.layout.layout_name, parse_metrics=result.parse_metrics,
+                            extracted_text=result.extracted_text)
+    facts = statement_headers(parsed)["statement-1"]
+    assert (facts["bank_branch"], facts["account_number"]) == ("0012-3", "1.234-5")
+    assert "cooperative" not in facts and "conflicts" not in facts
+
+
+def test_cooperative_and_explicit_agency_have_distinct_roles():
+    from app.application.parsers.pdf.sicoob_sections import split_account
+
+    assert split_account(split_header(("Agência: 0600-5", .05, .195))) == {
+        "bank_branch": "0600-5", "cooperative": "0012-3", "account_number": "1.234-5",
+    }
+
+
+@pytest.mark.parametrize("branch", ["0600", "ilegível"])
+def test_incomplete_agency_does_not_hide_conflicting_accounts(branch):
+    from app.application.parsers.pdf.sicoob_sections import split_account
+
+    source = split_header((f"Agência: {branch}", .05, .18), ("Conta corrente: 8.765-4 / OUTRO", .05, .20))
+    with pytest.raises(InvalidFileContentError):
+        split_account(source)
+
+
+def test_incomplete_first_header_cannot_hide_conflicting_accounts_on_the_next_page():
+    from app.application.parsers.pdf.sicoob_sections import split_account
+
+    first = split_header(("Agência: ilegível", .05, .18))
+    second = replace(extraction(modern_cells()).pages[0], page_number=2)
+    with pytest.raises(InvalidFileContentError):
+        split_account(replace(first, pages=[*first.pages, second]))
+
+
+@pytest.mark.parametrize("layout", ["sicoob_modern_printed_cash_columns_v1", "sicoob_extrato_conta_corrente_moderno_v1"])
+def test_agency_guidance_keeps_the_balance_warning_and_respects_manual_destination(layout):
+    from app.application.pdf_review_guidance import build_pdf_review_guidance
+
+    analysis = {"file_type": "pdf", "layout_inference_name": layout,
+                "pdf_processing_metrics": {"balance_consistency_failed": 1}}
+    result = build_pdf_review_guidance(analysis)
+    assert result["category"] == "financial_discrepancy"
+    assert "agência" in result["message"]
+    analysis["convert_bank_branch"] = "0300"
+    assert "agência" not in build_pdf_review_guidance(analysis)["message"]
 
 
 def test_excluded_annex_cannot_supply_statement_identity():
