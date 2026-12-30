@@ -212,7 +212,9 @@ def _monthly_period_boxes(tp, text, columns):
 def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=None):
     kind = _kind(page_texts) or inherited_kind
     if kind is None:
-        return None
+        from app.application.parsers.pdf.monthly_cash_fragment import parse_middle_leaves
+
+        return parse_middle_leaves(raw, page_texts)
     monthly = MonthlyScope() if kind == BRADESCO_MONTHLY else None
     reject = ambiguous if monthly else _fail
     inactive = parse_santander_inactive_cash(page_texts)

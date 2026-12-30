@@ -145,6 +145,10 @@ def statement_headers(parsed):
                 texts = [monthly_header(parsed.extracted_text)]
             else:
                 texts = [monthly_header(text) for text in texts]
+        if parsed.layout_inference_name == "monthly_cash_fragment_native_v1":
+            # Middle leaves contain no account declaration. Continuations
+            # can begin with another party's identifiers before the first date.
+            texts = []
         facts = _header_facts(texts, parsed.layout_inference_name, scoped=bool(part.get("statement_account")))
         if monthly:
             bind_monthly_owner("\n".join(texts), facts)
