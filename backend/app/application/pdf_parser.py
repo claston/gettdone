@@ -1853,6 +1853,12 @@ def _build_verified_statement_result(statement, pages):
         statement_rows_expected=statement.candidate_rows or len(statement.rows), statement_rows_parsed=len(statement.rows),
         statement_row_coverage_rate=len(statement.rows) / (statement.candidate_rows or len(statement.rows)),
         partial_statement=int(statement.partial))
+    text_fields = {"ocr_description_confidence_unconfirmed", "ocr_reference_confidence_unconfirmed"}
+    flagged = [text_fields.intersection(row.warnings) for row in statement.rows]
+    if any(flagged):
+        result = _with_parse_observability(result, ocr_review_fields_count=sum(map(len, flagged)),
+            ocr_review_rows_count=sum(map(bool, flagged)), export_recommendation="review_recommended",
+            export_recommendation_reason="ocr_text_review")
     # Apply before combining blocks, where validation gates continuity.
     return review_balance_dependencies(result)
 

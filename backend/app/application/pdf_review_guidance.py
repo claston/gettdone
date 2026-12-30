@@ -97,6 +97,17 @@ def build_pdf_review_guidance(analysis):
             + ("Os saldos ou totais também divergem. " if mismatch else "")
             + "Confira as duas tabelas e possíveis repetições no PDF antes de usar os arquivos.",
         }
+    if (not mismatch and not dependent and not metric("partial_statement") and warnings &
+            {"ocr_description_confidence_unconfirmed", "ocr_reference_confidence_unconfirmed"}):
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira os textos marcados",
+            "message": "A leitura de alguns históricos ou números de documento ficou incerta. "
+                       "Compare os campos marcados com o extrato antes de exportar."
+                       + (" Confira também a agência antes de importar o OFX. O extrato identifica a cooperativa."
+                          if _get(analysis, "layout_inference_name") == "sicredi_visual_signed_cash_v1"
+                          and not _get(analysis, "bank_branch") else ""),
+        }
     origin_notice = ""
     if (_get(analysis, "layout_inference_name") == "native_statement_origin_column_v1"
             and not all(_get(analysis, key) for key in ("bank_code", "bank_branch", "account_number"))):

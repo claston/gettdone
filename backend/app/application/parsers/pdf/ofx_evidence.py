@@ -149,6 +149,15 @@ def statement_headers(parsed):
             # Middle leaves contain no account declaration. Continuations
             # can begin with another party's identifiers before the first date.
             texts = []
+        if (parsed.layout_inference_name == "sicredi_visual_signed_cash_v1" and texts and 1 in numbers
+                and len(parts) == 1 and not part.get("statement_account")):
+            # A browser timestamp before the cooperative header is not a dated posting.
+            # Limit the exception to the first line and keep the ordinary movement cutoff.
+            first, _, rest = texts[0].strip().partition("\n")
+            if (re.fullmatch(r"\d{2}/\d{2}/\d{4},\s*\d{2}:\d{2}(?::\d{2})?", first.strip())
+                    and "COOPERATIVA:" in _statement_header(rest)
+                    and "DADOS REFERENTES AO PERIODO" in normalize_upper_text(rest)):
+                texts = [rest, *texts[1:]]
         facts = _header_facts(texts, parsed.layout_inference_name, scoped=bool(part.get("statement_account")))
         if monthly:
             bind_monthly_owner("\n".join(texts), facts)
