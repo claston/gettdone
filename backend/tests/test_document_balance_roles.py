@@ -76,6 +76,19 @@ def test_inactive_header_cannot_swallow_independent_rows(extra):
     assert recognize_explicit_inactive(["\n".join([*INACTIVE[:8], *extra, *INACTIVE[8:]])]) is None
 
 
+def test_split_caixa_operation_is_not_part_of_the_account():
+    from app.application.parsers.pdf.ofx_evidence import statement_headers
+    from app.application.parsers.service import ParsedDocument
+
+    lines = [*INACTIVE[:3], "0045 / 0123.000000000777-2", *INACTIVE[4:]]
+    result = pdf_parser._explicit_inactive_result(["\n".join(lines)])
+    parsed = ParsedDocument(file_type="pdf", transactions=[], layout_inference_name=result.layout.layout_name,
+                            extracted_text=result.extracted_text, parse_metrics=result.parse_metrics)
+    facts = statement_headers(parsed)["statement-1"]
+    assert (facts["bank_branch"], facts["account_number"]) == ("0045", "000000000777-2")
+    assert not facts.get("conflicts")
+
+
 def test_inactive_declaration_does_not_cover_a_second_page():
     assert recognize_explicit_inactive(["\n".join(INACTIVE), "16/02/2025 Operação 3,20 D"]) is None
 

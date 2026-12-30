@@ -17,7 +17,7 @@ from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, _row, day, fail
 
 _PERIOD = re.compile(r"PERIODO:\s*(\d{2})\s+A\s+(\d{2}/\d{2}/\d{4})")
-_ACCOUNT = re.compile(r"AGENCIA\s*:?\s*[\d-]+\s+CONTA(?: CORRENTE)?\s*:?\s*[\d.-]+")
+_ACCOUNT = re.compile(r"AGENCIA\s*:?\s*\d+(?:-[\dX])?\s+CONTA(?: CORRENTE)?\s*:?\s*\d+(?:\.\d+)*(?:-[\dX])?")
 _SIGNED = re.compile(rf"({NUMBER})\s*\(([+-])\)")
 _CONTROL = {"SALDOANTERIOR", "SALDODODIA", "SALDO"}
 _UNCERTAIN = re.compile(

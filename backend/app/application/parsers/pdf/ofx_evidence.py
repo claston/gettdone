@@ -148,6 +148,17 @@ def statement_headers(parsed):
         facts = _header_facts(texts, parsed.layout_inference_name, scoped=bool(part.get("statement_account")))
         if monthly:
             bind_monthly_owner("\n".join(texts), facts)
+        if (parsed.layout_inference_name == "caixa_statement_ptbr" and len(parts) == len(texts) == 1
+                and not part.get("statement_account") and (parsed.parse_metrics or {}).get("statement_no_activity")):
+            from app.application.parsers.pdf.explicit_inactive import recognize_explicit_inactive
+
+            # In this complete header the group before the dot is the operation.
+            # The flattened field alone could look like a single opaque account.
+            if recognize_explicit_inactive(texts):
+                pair = re.search(r"\bCONTA\s+(\d{4})\s*/\s*\d{4}\.(\d{8,20}-\d)\s+DATA\b",
+                                 normalize_upper_text(texts[0]))
+                if pair:
+                    facts.update(bank_branch=pair[1], account_number=pair[2])
         if (parsed.layout_inference_name == "sicoob_modern_printed_cash_columns_v1"
                 and len(parts) == 1 and not part.get("statement_account")):
             from app.application.parsers.pdf.sicoob_sections import split_account

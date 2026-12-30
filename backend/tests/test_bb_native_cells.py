@@ -57,6 +57,21 @@ def test_signed_cells(opening, multi, lot, mismatch, reverse, scale):
     assert bool(result.parse_metrics.get("statement_validation_failed")) == mismatch
 
 
+@pytest.mark.parametrize("suffix,valid", [("X", True), ("x", True), ("Q", False), ("XX", False)])
+def test_check_digit_letter_is_limited_to_the_terminal_digit(suffix, valid):
+    def change_digit(pages):
+        for page in pages:
+            page[3] = (f"Agência: 0032-{suffix} Conta: 002345-{suffix}", .55, .09)
+
+    raw = sample(opening=True, transform=change_digit)
+    if not valid:
+        with pytest.raises(InvalidFileContentError):
+            parse_pdf_transactions(raw)
+        return
+    result = parse_pdf_transactions(raw)
+    assert [(t.date, round(t.amount*100), t.description) for t in result.transactions] == EXPECTED
+
+
 def test_compensating_differences_are_not_a_clean_statement():
     r = parse_pdf_transactions(sample(opening=True, middle="37,02 (+)"))
     assert r.parse_metrics["printed_balance_checks"] == 2
