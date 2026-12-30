@@ -162,8 +162,10 @@ def recover_printed_marks(raw, source):
         return None
     import pypdfium2 as pdfium
 
+    from app.application.parsers.pdf.native_unicred_grid import _PDFIUM_LOCK
+
     try:
-        with pdfium.PdfDocument(raw) as document:
+        with _PDFIUM_LOCK, pdfium.PdfDocument(raw) as document:
             if len(document) != len(source.pages):
                 return None
             repairs = _read_grid(document, source, columns)
