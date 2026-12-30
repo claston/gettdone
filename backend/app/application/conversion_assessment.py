@@ -193,10 +193,12 @@ def _block(data, diagnosis: BlockDiagnosis, part, rows, *, single, unlocated):
     basis = part.get("opening_inferred_from") or (data.get("original_opening_inferred_from") if single else None)
     opening = _bound(diagnosis.fields["opening_balance"], printed=metrics.get("printed_opening_balance"),
                      calculated=bool(basis) or part.get("opening_origin") == "inferred")
-    closing = _bound(diagnosis.fields["closing_balance"])
+    closing = _bound(diagnosis.fields["closing_balance"], calculated=single and data.get("original_closing_calculated"))
     inferences = []
     if opening.origin == "calculated":
         inferences.append(Inference(key, "opening", basis or "unknown"))
+    if closing.origin == "calculated":
+        inferences.append(Inference(key, "closing", "movements"))
     warnings = set()
     for row in rows:
         codes = _warnings(row.get("warning_types"))
@@ -208,7 +210,7 @@ def _block(data, diagnosis: BlockDiagnosis, part, rows, *, single, unlocated):
             inferences.append(Inference(key, field, code, row["transaction_id"]))
     reasons.update(warnings - {"manual_review_recommended"})
     comparison = _comparison(data.get("statement_balance_check")) if single else None
-    revised = (data.get("_review_balance_source") or part.get("original_movements")
+    revised = (data.get("_review_balance_source") or data.get("_legacy_balance_source") or part.get("original_movements")
                or "manual" in (opening.origin, closing.origin))
     intervals = () if revised or unlocated or "ambiguous_block" in reasons else _intervals(rows, part, opening)
     reasons.update(k for k in _MISMATCH | _LIMITS if metrics.get(k))

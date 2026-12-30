@@ -1,8 +1,10 @@
 from decimal import Decimal
-from typing import Protocol, Sequence
+from itertools import groupby
+from typing import NamedTuple, Protocol, Sequence
 
 from app.application.balance_checks import make_balance_check
 from app.application.models import CanonicalTransaction
+from app.application.normalization.money import MonetaryPrecisionError, money_float
 
 _DESCENDING_RUNNING_BALANCE_LAYOUTS = {
     "account_detail_descending_cash_v1",
@@ -26,18 +28,81 @@ _STONE_RUNNING_BALANCE_LAYOUT = "stone_extrato_conta_corrente_a4_v1"
 
 
 class _BalanceRow(Protocol):
+    date: str
     amount: float
     running_balance: float | None
 
 
-def opening_from_posting(rows: Sequence[_BalanceRow]) -> float | None:
-    """A post-movement position covers the entire accounting prefix."""
+class PostingBounds(NamedTuple):
+    opening: float
+    closing: float
+    descending: bool
+
+
+def _posting_chain(rows: Sequence[_BalanceRow], descending: bool) -> PostingBounds | None:
+    opening = None
+    previous_day = None
     prefix = Decimal(0)
-    for row in rows:
+    for row in reversed(rows) if descending else rows:
+        if previous_day is not None and row.date < previous_day:
+            return None
+        previous_day = row.date
         prefix += Decimal(str(row.amount))
         if row.running_balance is not None:
-            return float(Decimal(str(row.running_balance)) - prefix)
-    return None
+            implied = Decimal(str(row.running_balance)) - prefix
+            if opening is not None and opening != implied:
+                return None
+            opening = implied
+    if opening is None:
+        return None
+    try:
+        return PostingBounds(money_float(opening), money_float(opening + prefix), descending)
+    except MonetaryPrecisionError:
+        # An optional projection cannot invalidate otherwise readable postings.
+        return None
+
+
+def posting_bounds(rows: Sequence[_BalanceRow], *, descending: bool | None = None) -> PostingBounds | None:
+    """Only for a single ledger of post-movement positions, never a scope decision.
+
+    Consider the two document directions, never a permutation chosen to balance.
+    A single day has no chronological direction. Without a reader's order we
+    need a complete chain and exactly one consistent direction.
+    """
+    if not rows:
+        return None
+    if descending is not None or len(rows) == 1:
+        return _posting_chain(rows, bool(descending))
+    reverse = rows[0].date > rows[-1].date
+    ordered = rows[::-1] if reverse else rows
+    chain = _posting_chain(ordered, False)
+    if rows[0].date == rows[-1].date:
+        if any(r.running_balance is None for r in rows):
+            return None
+        other = _posting_chain(rows, True)
+        return (chain or other) if (chain is None) != (other is None) else None
+    if chain is None:
+        return None
+
+    # A descending sequence of days need not reverse the postings within
+    # each day. An isolated checkpoint inside a group cannot decide that.
+    for _, group in groupby(ordered, key=lambda r: r.date):
+        day = list(group)
+        if len(day) == 1 and day[0].running_balance is not None:
+            break
+        if len(day) > 1 and all(r.running_balance is not None for r in day):
+            other = _posting_chain(day, True)
+            direct = _posting_chain(day, False)
+            if direct and (other is None or other.opening == direct.opening):
+                break
+    else:
+        return None
+    return chain._replace(descending=reverse)
+
+
+def opening_from_posting(rows: Sequence[_BalanceRow], *, descending: bool | None = None) -> float | None:
+    bounds = posting_bounds(rows, descending=descending)
+    return bounds.opening if bounds else None
 
 
 def calculate_running_balances(preview_rows, report_rows, opening_balance, *, is_opening=None, fill_only=False):

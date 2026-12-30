@@ -10,6 +10,13 @@ if TYPE_CHECKING:
     from app.application.structured_conversion import StructuredConversionResult
 
 
+@dataclass(frozen=True)
+class ClosingResolution:
+    amount: float | None
+    posting_day: str | None = None
+    calculated: bool = False
+
+
 @dataclass
 class TransactionRow:
     date: str
@@ -121,3 +128,4 @@ class AnalysisData:
     original_closing_reference: dict[str, str] | None = None
     source_descriptions: dict[str, str] | None = None
     ofx_evidence: dict | None = None
+    original_closing_calculated: bool = False

@@ -72,5 +72,16 @@ def parse_santander_app_limited(source):
     for newer, older in zip(rows, rows[1:]):
         if Decimal(str(older.running_balance)) + Decimal(str(newer.transaction.amount)) != Decimal(str(newer.running_balance)):
             financial_mismatch()
-    return VerifiedStatement(rows, "santander_aplicativo_empresas_conta_corrente_extrato_v1", None, None,
-        partial=True, printed_balance_checks=len(rows)-1, candidate_rows=len(rows), balance_checkpoints={})
+    # This query truncates older entries. The first dated position is still
+    # observed at the recent edge, independently of the unavailable opening.
+    latest = rows[0]
+    # The first uploaded page may itself be a continuation with a repeated header.
+    first_page = "\n".join(upper(line.text) for line in source.pages[0].lines)
+    counters = re.findall(r"(?m)^[ \t]*(?:PAGINA|FOLHA)[ \t]*:?[ \t]*(\d+)(?:[ \t]*(?:DE|/)[ \t]*\d+)?[ \t]*$",
+                          first_page)
+    observed = (latest.source_page == 1 and all(value.lstrip("0") == "1" for value in counters)
+                and period_contains(latest.transaction.date, start, end))
+    return VerifiedStatement(rows, "santander_aplicativo_empresas_conta_corrente_extrato_v1", None,
+        Decimal(str(latest.running_balance)) if observed else None,
+        partial=True, printed_balance_checks=len(rows)-1, candidate_rows=len(rows), balance_checkpoints={},
+        balances_are_printed=observed, closing_date=latest.transaction.date if observed else None)

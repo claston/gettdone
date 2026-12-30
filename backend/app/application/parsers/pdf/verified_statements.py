@@ -46,6 +46,9 @@ class VerifiedStatement:
     excluded_grid_pages: tuple[int, ...] = ()
     # Full postings retained only in the reader, outside the publication set.
     excluded_rows: tuple = ()
+    # Unlike an explicit summary, a last posting cannot cover missing pages.
+    closing_from_posting: bool = False
+    balance_period_mismatch: bool = False
 
 
 def fail(message="Não foi possível conferir todos os lançamentos e saldos impressos. Envie o extrato original completo."):
@@ -238,7 +241,8 @@ def _row(page, line, date, description, amount, balance=None, reference=None):
 
 def _bb(pages, kind):
     rows, opening, running, closing = [], None, None, None
-    closing_dates = set()
+    summaries = set()
+    scope_mismatch = False
     blocked = 0
     pending_label = ""
     pending_label_refs = []
@@ -308,6 +312,7 @@ def _bb(pages, kind):
             if opening is not None or rows:
                 fail()
             if date > start:
+                scope_mismatch = True
                 financial_mismatch()
             opening = running = amount
         elif role:
@@ -315,18 +320,24 @@ def _bb(pages, kind):
                 opening = running = amount
                 continue
             if not period_contains(date, start, end):
+                scope_mismatch = True
                 financial_mismatch()
             if amount != running:
                 financial_mismatch()
+            # A later summary belongs to its own date. It cannot overwrite an
+            # independently printed day-end position on the last movement.
             if rows:
-                rows[-1] = replace(rows[-1], running_balance=float(amount), source_line_refs=(*rows[-1].source_line_refs, (page, line)))
+                last = rows[-1]
+                rows[-1] = replace(last, source_line_refs=(*last.source_line_refs, (page, line)),
+                                   running_balance=float(amount) if role == "SALDODODIA" else last.running_balance)
             if role in {"SALDO", "SALDOATUAL"}:
                 closing = amount
-                closing_dates.add(date)
+                summaries.add((date, amount))
         else:
             if running is None or closing is not None or rows and date < rows[-1].transaction.date:
                 fail()
             if not period_contains(date, start, end):
+                scope_mismatch = True
                 financial_mismatch()
             running += amount
             if pending_label:
@@ -340,8 +351,20 @@ def _bb(pages, kind):
             pending_label_refs = []
     if not rows or closing is None or pending_label:
         fail()
-    return VerifiedStatement(rows, kind, opening, closing, non_cash_entries=blocked,
-                             closing_date=closing_dates.pop() if len(closing_dates) == 1 else None)
+    if len(summaries) != 1:
+        financial_mismatch()
+        return VerifiedStatement(rows, kind, opening, None, non_cash_entries=blocked, balances_are_printed=True)
+    closing_date, closing = summaries.pop()
+    if closing_date < rows[-1].transaction.date:
+        scope_mismatch = True
+        financial_mismatch()
+    if not scope_mismatch and closing != running:
+        from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
+
+        if not validate_statement_completeness(pages):
+            rows[-1] = replace(rows[-1], warnings=[*rows[-1].warnings, "printed_summary_balance_mismatch"])
+    return VerifiedStatement(rows, kind, opening, closing, non_cash_entries=blocked, balances_are_printed=True,
+                             closing_date=closing_date, balance_period_mismatch=scope_mismatch)
 
 
 def _xp(pages, kind):

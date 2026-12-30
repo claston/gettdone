@@ -216,19 +216,35 @@ def _tribanco(pages, kind):
     return VerifiedStatement(rows, kind, opening, running, printed_balance_checks=checks)
 
 
+def mercado_printed_balance(text, label):
+    """The native and OCR summaries share labels, independent of the last row."""
+    labels = list(re.finditer(rf"\b{label}:\s*", text))
+    if len(labels) != 1:
+        fail()
+    match = re.match(rf"([+-]?)\s*R\$\s*([+-]?)\s*({NUMBER})(?:\s*([CD])\b)?(?=\s|$)", text[labels[0].end():])
+    if not match:
+        return None
+    signs = {s for s in (match[1], match[2], {"C": "+", "D": "-"}.get(match[4])) if s}
+    if len(signs) > 1:
+        return None
+    return money(match[3]) * (-1 if "-" in signs else 1)
+
+
 def _mercado_pago(pages, kind):
     text = upper("\n".join(pages))
     period = re.search(r"DE (\d{2}-\d{2}-\d{4}) AL (\d{2}-\d{2}-\d{4})", text)
     start, end = optional_document_period(period, parse_date=lambda value: day(value, "%d-%m-%Y"))
+    opening = mercado_printed_balance(text, "SALDO INICIAL")
+    closing = mercado_printed_balance(text, "SALDO FINAL")
     summary = {}
-    for key, label in {"opening": "SALDO INICIAL:", "closing": "SALDO FINAL:", "credit": "ENTRADAS:", "debit": "SAIDAS:"}.items():
+    for key, label in {"credit": "ENTRADAS:", "debit": "SAIDAS:"}.items():
         values = [
             _currency(m) for m in _CURRENCY.finditer(text) if text[max(0, m.start() - len(label) - 2) : m.start()].strip().endswith(label)
         ]
         if len(values) != 1:
             fail()
         summary[key] = values[0]
-    rows, running, references = [], summary["opening"], {}
+    rows, running, references = [], opening, {}
     prefix, prefix_refs = [], []
     description_columns = {}
     for page, content in enumerate(pages, 1):
@@ -278,7 +294,7 @@ def _mercado_pago(pages, kind):
                     earlier = rows[index]
                     rows[index] = replace(earlier, warnings=list(dict.fromkeys(
                         [*earlier.warnings, "manual_review_recommended", "shared_operation_reference"])))
-        running += amount
+        running = balance if running is None else running + amount
         if running != balance:
             financial_mismatch()
         row = _row(page, line, date, description, amount, balance, reference[1])
@@ -290,9 +306,12 @@ def _mercado_pago(pages, kind):
     _ordered(rows)
     credits = sum((Decimal(str(r.transaction.amount)) for r in rows if r.transaction.amount > 0), Decimal(0))
     debits = sum((Decimal(str(r.transaction.amount)) for r in rows if r.transaction.amount < 0), Decimal(0))
-    if running != summary["closing"] or credits != summary["credit"] or debits != summary["debit"]:
+    if (closing is not None and running != closing) or credits != summary["credit"] or debits != summary["debit"]:
         financial_mismatch()
-    return VerifiedStatement(rows, kind, summary["opening"], running, printed_balance_checks=len(rows) + 3)
+    return VerifiedStatement(rows, kind, opening, closing, balances_are_printed=True,
+                             printed_balance_checks=len(rows) + 3 - (opening is None) - (closing is None),
+                             opening_ambiguity_reason="unreadable_printed_balance" if opening is None else "",
+                             validation_failed=opening is None or closing is None)
 
 
 def _caixa(pages, kind):
