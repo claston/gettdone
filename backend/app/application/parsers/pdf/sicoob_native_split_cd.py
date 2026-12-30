@@ -179,4 +179,5 @@ def parse_sicoob_native_split_cd(source):
     if running != closing:
         financial_mismatch()
     return VerifiedStatement(rows, "sicoob_sisbr_native_split_cd_v1", opening, closing,
-        printed_balance_checks=len(controls)+1, candidate_rows=len(rows), balance_checkpoints={}, non_cash_entries=non_cash)
+        printed_balance_checks=len(controls)+1, candidate_rows=len(rows), balance_checkpoints={}, non_cash_entries=non_cash,
+        balances_are_printed=True)

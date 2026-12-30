@@ -35,6 +35,10 @@ CATALOG = {
     "PF27": "Pertencimento da célula monetária por ocorrência",
     "PF28": "Integridade do valor e concordância da direção na origem",
     "PF29": "Autoridade do dia impresso e limites de herança em OCR",
+    "PF30": "Data de grupo independente de referências e emissão",
+    "PF31": "Continuidade após rodapé e abertura inferida",
+    "PF32": "Controle impresso distinto da narrativa do lançamento",
+    "PF33": "Ordem contábil e autoridade dos saldos materializados",
 }
 
 
@@ -98,6 +102,9 @@ class Published:
     amounts: tuple[int, ...]
     dates: tuple[str, ...]
     ledgers: int
+    positions: tuple[int | None, ...] = ()
+    inferred: bool = False
+    origins: tuple[str, ...] = ()
 
 
 def matches_bounds(expected: Bounds, actual: Published):
@@ -128,6 +135,8 @@ class Observation:
     bank: tuple[str, ...] = ()
     cells: tuple[tuple[int | None, int | None], ...] = ()
     day_boxes: tuple = ()
+    opening_source: str | None = None
+    inactive: tuple[Published, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -230,6 +239,32 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                     and (not doc.mismatch or all(r.advice == "review_recommended" and not r.validated for r in (peer, out)))
                     and (peer.account, peer.opening, peer.closing) == (out.account, out.opening, out.closing)
                     and signature(peer.entries) == signature(peer.parsed) == signature(out.parsed) == actual)
+        elif code in {"PF30", "PF31", "PF32"}:
+            stages = [(out, doc.pages)]
+            if "PF04" in doc.properties:
+                if peer is None:
+                    unknown.add(code)
+                    continue
+                stages.append((peer, (1,) * len(want)))
+            good = all(not stage.blocked and stage.pages == pages
+                       and signature(stage.entries) == signature(want)
+                       and signature(stage.parsed) == signature(doc.physical)
+                       and stage.account == (doc.account or "")
+                       and (stage.opening, stage.closing) == (doc.bounds.opening, doc.bounds.closing)
+                       and not stage.mismatch and stage.validated == doc.validated
+                       and stage.advice == ("safe_to_export" if doc.validated else "review_recommended")
+                       for stage, pages in stages)
+        elif code == "PF33":
+            inferred = doc.bounds.opening is not None
+            good = (good and signature(out.parsed) == actual == signature(want)
+                    and out.positions == doc.positions and out.pages == (1,) * len(want)
+                    and out.opening_source == ("posting" if inferred else None)
+                    and out.advice == "review_recommended" and not out.validated
+                    and out.inactive == (doc.witness.expected,) * 2
+                    and len(out.published) == 3 and all(
+                        matches_bounds(doc.bounds, p) and p.positions == doc.positions and p.inferred == inferred
+                        and p.origins == (("calculated", "document") if inferred else ("unknown", "unknown"))
+                        for p in out.published))
         elif code == "PF29":
             if want is None:
                 good = out.blocked and not out.parsed

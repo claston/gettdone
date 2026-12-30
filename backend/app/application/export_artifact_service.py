@@ -1,19 +1,19 @@
 import csv
 from collections.abc import Callable
-from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from datetime import datetime
 from io import StringIO
 from pathlib import Path
 
 from openpyxl import Workbook
+from openpyxl.comments import Comment
 from openpyxl.utils import get_column_letter
 
+from app.application.balance_publication import Bound, closing_date, select_bound, summary_note
 from app.application.bank_association import common_identity
 from app.application.bank_resolver import resolve_bank_code
 from app.application.financial_document_export import write_financial_artifacts, write_financial_workbook
 from app.application.models import AnalysisData, NormalizedTransaction, TransactionRow
 from app.application.movement_conservation import legacy_opening
-from app.application.normalization.balance import opening_from_posting
 from app.application.ofx_text import export_description, write_ofx_file
 from app.application.ofx_writer import build_ofx_statement
 from app.application.parsers.pdf.layout_specific.wise import WISE_CURRENCIES
@@ -22,40 +22,21 @@ from app.application.spreadsheet_safety import force_text_cells, safe_csv_value,
 from app.application.statement_account_export import statement_scopes
 
 
-def _closing_date(content, closing_balance):
-    """Use only the dated observation behind the actual exported amount."""
-    if (closing_balance is None or content.get("convert_closing_balance") is not None
-            or (content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable")):
-        return None
-    reference = content.get("original_closing_reference")
-    # Grouped statements already persist the full observation, including
-    # in older snapshots. Never choose by amount across scopes or controls.
-    included = [p for p in content.get("document_parts") or [] if p.get("included_in_statement")]
-    if len(included) == 1 and "closing_origin" in included[0]:
-        part = included[0]
-        controls = [c for c in part.get("balance_controls", [])
-                    if c.get("kind") == "closing" and c.get("nature") == "ledger"]
-        if part["closing_origin"] != "printed" or len(controls) != 1 or controls[0].get("origin") != "printed":
-            return None
-        reference = controls[0]
-    if not reference:
-        return None
-    try:
-        day = date.fromisoformat(reference["date"])
-        if day.isoformat() == reference["date"] and Decimal(str(reference["amount"])) == Decimal(str(closing_balance)):
-            return day.isoformat()
-    except (InvalidOperation, KeyError, TypeError, ValueError):
-        # A missing or malformed legacy observation cannot supply a date.
-        return None
-    return None
-
-
-def statement_export_options(review, closing_balance):
+def statement_export_options(review, closing_balance, *, opening_balance=None):
     from app.application.statement_period_history import statement_period_from_parts
 
     parts = review.get("document_parts")
     metrics = review.get("pdf_processing_metrics")
-    options = {"closing_date": _closing_date(review, closing_balance)}
+    closing = select_bound(review, "closing", closing_balance)
+    opening = select_bound(review, "opening", opening_balance)
+    options = {
+        "closing_date": closing_date(review, closing.ledger),
+        "selected_closing": closing,
+        "selected_opening": opening,
+        "balance_check": review.get("statement_balance_check"),
+    }
+    if opening.amount is None and review.get("original_opening_inferred_from"):
+        options["inferred_opening"] = review["original_opening_inferred_from"]
     if review.get("file_type") == "pdf" and not statement_scopes(parts) and review.get("ofx_account_type") != "credit_card":
         identity, conflicts = common_identity(review.get("ofx_evidence"))
         if conflicts:
@@ -140,6 +121,10 @@ class ExportArtifactService:
         grouped_statement: dict | None = None,
         pdf_blocks: dict | None = None,
         reviewed_balances: dict | None = None,
+        inferred_opening: str | None = None,
+        selected_opening: Bound | None = None,
+        selected_closing: Bound | None = None,
+        balance_check: dict | None = None,
         source_descriptions: dict[str, str] | None = None,
     ) -> str | None:
         generated_at = self.now_provider() if self.now_provider else None
@@ -157,6 +142,11 @@ class ExportArtifactService:
                 format_date=self._format_convert_date, scopes=statement_accounts, generated_at=generated_at,
                 source_descriptions=source_descriptions, pdf_blocks=pdf_blocks,
             )
+        opening = selected_opening or Bound(opening_balance, "unknown")
+        if opening.amount is None and opening_balance is not None:
+            opening = (Bound(opening_balance, "calculated", basis=inferred_opening) if inferred_opening
+                       else Bound(opening_balance, "unknown"))
+        closing = selected_closing or Bound(closing_balance, "analysis", True)
         ofx_rows = [item for item in active_rows if not legacy_opening(item)]
         normalized_transactions = [
             NormalizedTransaction(
@@ -182,7 +172,7 @@ class ExportArtifactService:
             generated_at=generated_at,
             account_type="savings" if savings else ofx_account_type,
             bank_conflict=bank_conflict,
-            closing_balance=closing_balance,
+            closing_balance=closing.ledger,
             closing_date=closing_date,
             bank_branch=bank_branch,
             account_number=account_number,
@@ -217,14 +207,9 @@ class ExportArtifactService:
                 self._write_document_cell(sheet, item.document_number, 6)
         self._format_sheet(sheet)
 
-        opening_balance_value, closing_balance_value = self._resolve_balance_bounds(
-            active_rows,
-            opening_balance_hint=opening_balance,
-            closing_balance_hint=closing_balance,
-        )
-        if balance_bounds_unavailable or grouped_statement or reviewed_balances:
-            opening_balance_value = self._coerce_balance_value(opening_balance)
-            closing_balance_value = self._coerce_balance_value(closing_balance)
+        # A missing bound is a decision by the reader or the review policy.
+        # Positions can be partial, calculated, or printed newest first.
+        opening_balance_value, closing_balance_value = opening.amount, closing.amount
         summary_sheet = workbook.create_sheet(title="Resumo")
         summary_sheet.append(["Campo", "Valor"])
         if layout_inference_name == "accounts_payable_native_columns_v1":
@@ -256,7 +241,15 @@ class ExportArtifactService:
                 summary_sheet.append(["Saldo final calculado na conversão", reviewed_balances["calculated"]])
         else:
             summary_sheet.append(["Saldo anterior", opening_balance_value])
-            summary_sheet.append(["Saldo final", closing_balance_value])
+            label = "Saldo final calculado na conversão" if closing.origin == "calculated" and not closing.ledger_allowed else "Saldo final"
+            summary_sheet.append([label, closing_balance_value])
+        if not grouped_statement and layout_inference_name != "accounts_payable_native_columns_v1":
+            # The two-column schema is consumed by importers. Attach the
+            # evidence to the selected numeric cell, including explicit zero.
+            for cell, note in (("B2", summary_note(opening, "opening")),
+                               ("B3", summary_note(closing, "closing", balance_check))):
+                if note:
+                    summary_sheet[cell].comment = Comment(note, "OFX Simples")
         self._format_sheet(summary_sheet)
         workbook.save(output_dir / "converted.xlsx")
         return issue
@@ -308,48 +301,3 @@ class ExportArtifactService:
             if year.isdigit() and month.isdigit() and day.isdigit():
                 return f"{day}-{month}-{year}"
         return raw
-
-    def _resolve_balance_bounds(
-        self,
-        rows: list[TransactionRow],
-        *,
-        opening_balance_hint: float | str | None = None,
-        closing_balance_hint: float | str | None = None,
-    ) -> tuple[float | None, float | None]:
-        opening_balance = self._coerce_balance_value(opening_balance_hint)
-        if opening_balance is None:
-            for item in rows:
-                if legacy_opening(item):
-                    opening_balance = round(float(item.amount), 2)
-                    break
-            if opening_balance is None:
-                opening_balance = opening_from_posting(rows)
-
-        manual_closing_balance = self._coerce_balance_value(closing_balance_hint)
-        if manual_closing_balance is not None:
-            return opening_balance, manual_closing_balance
-
-        last_balance_index: int | None = None
-        closing_balance: float | None = None
-        for index, item in enumerate(rows):
-            if item.running_balance is None:
-                continue
-            last_balance_index = index
-            closing_balance = round(float(item.running_balance), 2)
-        if closing_balance is not None and last_balance_index is not None:
-            trailing_amount = sum(float(item.amount) for item in rows[last_balance_index + 1 :])
-            return opening_balance, round(closing_balance + trailing_amount, 2)
-
-        if opening_balance is not None:
-            transaction_amounts = sum(float(item.amount) for item in rows if not legacy_opening(item))
-            return opening_balance, round(opening_balance + transaction_amounts, 2)
-
-        return None, None
-
-    def _coerce_balance_value(self, value: float | str | None) -> float | None:
-        if value is None or value == "":
-            return None
-        try:
-            return round(float(value), 2)
-        except (TypeError, ValueError):
-            return None

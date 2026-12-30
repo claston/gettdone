@@ -91,6 +91,11 @@ const analysis = { analysis_id: 'an_test', opening_balance: null, closing_balanc
   assert.equal(state.openingBalanceOverride, 0); // A printed zero is not a missing balance.
   assert.equal(state.closingBalanceOverride, 50);
   assert.equal(JSON.stringify(context.buildDisplayedRunningBalances(known.preview_transactions)), '[-50,50]');
+  const reversed = [{ date: '2031-05-02', amount: -10 }, { date: '2031-05-01', amount: 30 }];
+  assert.equal(JSON.stringify(context.buildDisplayedRunningBalances(reversed)), '[null,null]');
+  state.analysisSnapshot.pdf_processing_metrics = { selected_parser: 'tabular' };
+  assert.equal(JSON.stringify(context.buildDisplayedRunningBalances(known.preview_transactions)), '[null,null]');
+  assert.equal(JSON.stringify(context.buildDisplayedRunningBalances([{ amount: -10, running_balance: 0 }])), '[0]');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
     program = "const FUNCTIONS = " + json.dumps("\n".join(functions)) + ";\n" + program

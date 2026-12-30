@@ -11,9 +11,9 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
+from app.application.balance_publication import closing_date
 from app.application.bank_association import identifier
 from app.application.errors import InvalidFileContentError
-from app.application.export_artifact_service import _closing_date
 from app.application.legacy_analysis_state import LegacyAnalysisState
 from app.application.ofx_identity import FitIdScope
 from app.application.ofx_text import ExportTextError, project_text
@@ -89,9 +89,10 @@ def _native(d, scope):
 def _pdf_controls(d, content, part, facts, rows, multiple):
     scope = part.get("statement_account")
     metrics = content.get("pdf_processing_metrics") or {}
-    source = content.get("_review_balance_source") or {}
+    source = content.get("_review_balance_source") or content.get("_legacy_balance_source") or {}
     calculated = (scope or {}).get("account_review") or part
-    d.record("calculated_closing_balance", calculated.get("calculated_closing_balance"), "review", "inferred")
+    d.record("calculated_closing_balance", calculated.get("calculated_closing_balance", source.get("calculated_closing")),
+             "review", "inferred")
     if scope:
         for key in ("opening_balance", "closing_balance"):
             d.record(key, scope.get(key), "statement_account." + key)
@@ -108,6 +109,9 @@ def _pdf_controls(d, content, part, facts, rows, multiple):
         if kind == "opening" and (part.get("opening_origin") == "inferred"
                                   or not multiple and content.get("original_opening_inferred_from")):
             d.record(key, value, "opening_inferred_from", "inferred")
+        elif kind == "closing" and not multiple and content.get("original_closing_calculated"):
+            if content.get(key) is not None:
+                d.record(key, value, "analysis.calculated_closing", "inferred")
         elif facts.get(kind + "_observed") or multiple and facts.get("validated"):
             d.record(key, value, "reader." + key)
         elif value is not None:
@@ -116,7 +120,7 @@ def _pdf_controls(d, content, part, facts, rows, multiple):
         # Compare against the pre-edit value, never a coincidentally equal override.
         original = source.get("closing", content.get("closing_balance"))
         if source or content.get("convert_closing_balance") is None:
-            day = _closing_date(dict(content, convert_closing_balance=None), original)
+            day = closing_date(dict(content, convert_closing_balance=None), original)
             if day:
                 d.record("closing_balance", original, "original_closing_reference")
                 d.record("ledger_asof", day, "original_closing_reference")

@@ -290,6 +290,7 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
             and balances[i][1] == balances[i+1][0] for i, (left, right) in enumerate(zip(blocks, blocks[1:])))
     for key in ("ledger_date", "ledger_amount", "document_start", "document_end",
                 "verified_opening_balance", "verified_closing_balance", "printed_opening_balance", "printed_closing_balance",
+                "terminal_posting_balance", "closing_balance_unavailable",
                 "derived_opening_balance", "opening_inferred_from", "native_cash_opening_balance", "native_cash_closing_balance"):
         metrics.pop(key, None)
     metrics.update(statement_blocks_count=len(blocks), page_count=len(pages),

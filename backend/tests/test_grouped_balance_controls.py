@@ -6,8 +6,9 @@ from openpyxl import load_workbook
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import TextStringObject
 
-from app.application.default_conversion_pipeline import _resolve_opening_balance, build_default_conversion_pipeline
+from app.application.default_conversion_pipeline import build_default_conversion_pipeline
 from app.application.models import TransactionRow
+from app.application.normalization.balance import opening_from_posting
 from app.application.pdf_parser import parse_pdf_transactions
 from app.application.pdf_review_guidance import build_pdf_review_guidance
 from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
@@ -187,7 +188,7 @@ def test_conflicting_individual_position_is_not_overwritten_by_a_matching_summar
 def test_late_posting_balance_includes_entire_prefix(index):
     rows = [TransactionRow("2026-11-" + day, "PIX", value / 100, "", "") for day, value in MOVEMENTS]
     rows[index].running_balance = POSITIONS[index] / 100
-    assert cents(_resolve_opening_balance(rows)) == 100000
+    assert cents(opening_from_posting(rows, descending=False)) == 100000
 
 
 @pytest.mark.real_http

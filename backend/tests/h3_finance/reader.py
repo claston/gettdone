@@ -88,24 +88,66 @@ def facts(transactions):
     return tuple(rows)
 
 
+def _origin(sheet, i):
+    cell = sheet.cell(i, 2)
+    note = cell.comment.text if cell.comment else ""
+    label = sheet.cell(i, 1).value
+    if cell.value is None:
+        return "unknown" if not note and label in {"Saldo anterior", "Saldo final"} else "invalid"
+    if label == "Saldo final calculado na conversão":
+        return "calculated" if not note else "invalid"
+    if "manualmente" in note:
+        return "manual"
+    if "calculado a partir" in note or "calculado na análise" in note:
+        return "calculated"
+    if "documento" in note:
+        return "document"
+    return "analysis" if "análise original" in note else "unidentified"
+
+
+def _published(storage, key, **destination):
+    ofx = storage.get_convert_report_path(key, "ofx", **destination).read_text(encoding="cp1252")
+    book = load_workbook(storage.get_convert_report_path(key, "xlsx"), data_only=True)
+    sheet = book["Resumo"]
+    return Published(
+        tuple(exact_cents(c.value) if c.value is not None else None for c in sheet["B"][1:3]),
+        tuple(exact_cents(v) for v in re.findall(r"<BALAMT>([^<\s]+)", ofx)),
+        tuple(f"{v[:4]}-{v[4:6]}-{v[6:8]}" for v in re.findall(r"<DTASOF>([^<\s]+)", ofx)),
+        ofx.count("<LEDGERBAL>"),
+        tuple(exact_cents(c.value) if c.value is not None else None for c in book["Conversao"]["E"][1:]),
+        sheet["B2"].comment is not None and "calculado" in sheet["B2"].comment.text,
+        tuple(_origin(sheet, i) for i in (2, 3)),
+    )
+
+
+def inactive_cycle(case):
+    from app.application.models import AnalysisData
+    from app.application.storage_service import TempAnalysisStorage
+
+    closing = case.original / 100 if case.original is not None else None
+    data = AnalysisData("inactive", "pdf", "inactive.pdf", 0, 0, 0, 0, [], [], opening_balance=150,
+                        closing_balance=closing, pdf_processing_metrics={"statement_no_activity": 1},
+                        original_closing_reference={"date": "2031-05-31", "amount": str(closing)} if case.dated else None)
+    with TemporaryDirectory(prefix="h3-inactive-") as directory:
+        store = TempAnalysisStorage(Path(directory))
+        store.save_analysis(data)
+        store.apply_convert_edits(data.analysis_id, [], opening_balance=case.opening / 100,
+                                  closing_balance=case.manual / 100 if case.manual is not None else None)
+        return _published(store, data.analysis_id), _published(TempAnalysisStorage(Path(directory)), data.analysis_id,
+                                                               bank_code="341")
+
+
 def publication_cycle(data):
     from app.application.storage_service import TempAnalysisStorage
 
     def read(**destination):
-        ofx = storage.get_convert_report_path(data.analysis_id, "ofx", **destination).read_text(encoding="cp1252")
-        sheet = load_workbook(storage.get_convert_report_path(data.analysis_id, "xlsx"), data_only=True)["Resumo"]
-        return Published(
-            tuple(exact_cents(c.value) if c.value is not None else None for c in sheet["B"][1:3]),
-            tuple(exact_cents(v) for v in re.findall(r"<BALAMT>([^<\s]+)", ofx)),
-            tuple(f"{v[:4]}-{v[4:6]}-{v[6:8]}" for v in re.findall(r"<DTASOF>([^<\s]+)", ofx)),
-            ofx.count("<LEDGERBAL>"),
-        )
+        return _published(storage, data.analysis_id, **destination)
 
     with TemporaryDirectory(prefix="h3-ledger-") as directory:
         storage = TempAnalysisStorage(Path(directory))
         storage.save_analysis(data)
         initial = read()
-        first = data.preview_transactions[0]
+        first = next(r for r in data.preview_transactions if r.amount > 0)
         storage.apply_convert_edits(data.analysis_id, [{"row_id": first.transaction_id, "date": first.date,
             "description": "PIX REVISTO", "credit": first.amount}])
         return initial, read(), read(bank_code=data.bank_code)
@@ -147,6 +189,7 @@ def observe(fmt, rows, *, publish=False):
         differences=metrics.get("printed_interval_discrepancies"),
         validated=bool(metrics.get("financial_controls_validated")),
         published=publication_cycle(out) if publish else (),
+        opening_source=out.original_opening_inferred_from,
         pages=tuple(row.source_page for row in out.preview_transactions),
         positions=tuple(exact_cents(row.running_balance) if row.running_balance is not None else None
                         for row in out.preview_transactions),
@@ -172,4 +215,7 @@ def check(case):
                 or getattr(control, "mismatch", None) != getattr(doc, "mismatch", None)):
             raise ValueError("neutral transformation changed the reference")
         peer = observe(case.fmt, control.rows)
-    return judge(doc, observe(case.fmt, doc.rows, publish="PF22" in doc.properties), peer)
+    out = observe(case.fmt, doc.rows, publish="PF22" in doc.properties)
+    if "PF33" in doc.properties:
+        out = replace(out, inactive=inactive_cycle(doc.witness))
+    return judge(doc, out, peer)

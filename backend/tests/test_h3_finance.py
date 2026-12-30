@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 29
+    assert len(CATALOG) == 33
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -48,6 +48,23 @@ def test_mechanism_selects_without_promoting_diagnostics(capsys):
         with pytest.raises(SystemExit) as error:
             main(argv)
         assert error.value.code == 2
+
+
+@pytest.mark.parametrize("kind,pf", [("narrative", "PF30"), ("footer", "PF31"), ("memo", "PF32")])
+def test_narrative_mutations(kind, pf):
+    doc = build(Scenario(kind, "pdf", variant=1))
+    out = Observation(doc.expected, doc.physical, doc.account or "", "safe_to_export" if doc.validated else "review_recommended",
+                      opening=doc.bounds.opening, closing=doc.bounds.closing, validated=doc.validated, pages=doc.pages)
+    peer = replace(out, pages=(1,) * len(out.pages))
+    assert judge(doc, out, peer).ok
+    assert pf in judge(doc, out).unknown
+    for field, value in (("day", "2025-04-04"), ("memo", "PIX PAGINA 1 2"), ("ref", "999")):
+        altered = (replace(out.entries[0], **{field: value}), *out.entries[1:])
+        assert pf in judge(doc, replace(out, entries=altered), peer).failed
+    for mutation in (dict(entries=out.entries[:-2]), dict(parsed=out.parsed[::-1]), dict(opening=10881),
+                     dict(pages=()), dict(account="other"), dict(validated=not out.validated)):
+        assert pf in judge(doc, replace(out, **mutation), peer).failed
+        assert pf in judge(doc, out, replace(peer, **mutation)).failed
 
 
 def test_invalid_synthetic_input_is_not_a_product_failure():
@@ -245,6 +262,32 @@ def test_reordering_equal_amounts_changes_owner_without_changing_totals():
     changed = (replace(a, memo=b.memo), replace(b, memo=a.memo))
     result = judge(doc, Observation(changed, changed))
     assert result.failed == {"PF09", "PF19", "PF20"}
+
+
+def test_posting_mutations_detect_wrong_endpoints_and_displaced_balances():
+    doc = build(Scenario("reverse", "pdf"))
+    valid = Published((10000, 12000), (12000,), ("2031-05-02",), 1, (12000, 13000), True, ("calculated", "document"))
+    out = Observation(doc.expected, doc.expected, doc.account, "review_recommended",
+                      opening=10000, closing=12000, published=(valid,) * 3,
+                      positions=valid.positions, pages=(1, 1), opening_source="posting", inactive=(doc.witness.expected,) * 2)
+    assert judge(doc, out).ok
+    proof = doc.witness.expected
+    for wrong in (replace(proof, summary=(15000, 15001)), replace(proof, summary=(None, 15000)),
+                  replace(proof, origins=("analysis", "document")), replace(proof, origins=("manual", "calculated")),
+                  replace(proof, amounts=(), dates=(), ledgers=0)):
+        for pair in ((wrong, proof), (proof, wrong)):
+            assert "PF33" in judge(doc, replace(out, inactive=pair)).failed
+    for changed in (replace(out, opening_source=None), replace(out, validated=True),
+                    replace(out, positions=valid.positions[::-1]), replace(out, parsed=doc.expected[::-1])):
+        assert "PF33" in judge(doc, changed).failed
+    for wrong in (replace(valid, summary=(13000, 12000)), replace(valid, summary=(10001, 12001)),
+                  replace(valid, origins=("manual", "document")), replace(valid, origins=("calculated", "calculated")),
+                  replace(valid, inferred=False), replace(valid, positions=(12001, 12999)),
+                  replace(valid, amounts=(13000,)), replace(valid, dates=("2031-05-01",))):
+        for i in range(3):
+            slots = list(out.published)
+            slots[i] = wrong
+            assert "PF33" in judge(doc, replace(out, published=tuple(slots))).failed
 
 
 def test_scope_oracle_separates_preview_from_each_delivery():

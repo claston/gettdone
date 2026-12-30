@@ -4,7 +4,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 from app.application.normalization.text import normalize_upper_text as upper
-from app.application.parsers.pdf.bb_cash_controls import is_pending_deposit
+from app.application.parsers.pdf.bb_cash_controls import is_ledger_header, is_pending_deposit, signed_balance_role
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _lines, _row, day, fail, money
 
@@ -168,7 +168,9 @@ def parse_bb_split(pages, kind):
                 fail()
             blocked += 1
             continue
-        if normalized.startswith(("EXTRATO", "CLIENTE", "AGENCIA", "LANCAMENTOS", "DIA ", "TOTAL APLICACOES", "* SALDOS", "SUJEITOS")):
+        if is_ledger_header(normalized) or normalized.startswith((
+            "EXTRATO", "CLIENTE", "AGENCIA", "LANCAMENTOS", "TOTAL APLICACOES", "* SALDOS", "SUJEITOS",
+        )):
             continue
         dated = re.match(r"^(\d{2}/\d{2}/\d{4})\s+(.+)$", raw)
         if dated:
@@ -177,7 +179,7 @@ def parse_bb_split(pages, kind):
             date, content = dated.groups()
             if date != "00/00/0000":
                 current = day(date)
-            elif "SALDO DO DIA" not in normalized:
+            elif not re.search(rf"{NUMBER}\s*\([+-]\)$", content):
                 fail()
         else:
             date, content = None, raw
@@ -192,17 +194,22 @@ def parse_bb_split(pages, kind):
                                    source_line_refs=(*previous.source_line_refs, (page, line)))
             continue
         label, amount = value[1], money(value[2]) * (-1 if value[3] == "-" else 1)
-        compact = re.sub(r"\s", "", upper(label))
-        if "SALDOANTERIOR" in compact:
+        role = signed_balance_role(label)
+        if date == "00/00/0000" and role != "SALDODODIA":
+            fail()
+        if role == "SALDOANTERIOR":
             if opening is not None or rows or pending:
                 fail()
             opening = running = amount
-        elif "SALDODODIA" in compact or compact == "SALDO":
+        elif role:
             if pending or running is None or running != amount or not rows:
                 fail()
-            rows[-1] = replace(rows[-1], running_balance=float(amount), source_line_refs=(*rows[-1].source_line_refs, (page, line)))
+            # Keep the summary's provenance without replacing the day's position.
+            last = rows[-1]
+            rows[-1] = replace(last, source_line_refs=(*last.source_line_refs, (page, line)),
+                               running_balance=float(amount) if role == "SALDODODIA" else last.running_balance)
             checks += 1
-            if compact == "SALDO":
+            if role in {"SALDO", "SALDOATUAL"}:
                 closing = amount
                 closing_dates.add(current if dated else None)
         else:
@@ -213,13 +220,16 @@ def parse_bb_split(pages, kind):
                 pending = None
             if running is None or closing is not None or transaction_date is None or rows and transaction_date < rows[-1].transaction.date:
                 fail()
-            label = re.sub(r"^\d+\s+(?:\d+\s+)?", "", label)
+            columns = re.match(r"^\d{5}\s+(\d+)\s+(.+)$", label)
+            reference = columns[1] if columns else None
+            label = columns[2] if columns else re.sub(r"^\d+\s+(?:\d+\s+)?", "", label)
             running += amount
-            row = _row(source_page, source_line, transaction_date, label, amount)
+            row = _row(source_page, source_line, transaction_date, label, amount, reference=reference)
             if (source_page, source_line) != (page, line):
                 row = replace(row, source_line_refs=(*row.source_line_refs, (page, line)))
             rows.append(row)
     if pending or not rows or closing is None:
         fail()
     return VerifiedStatement(rows, kind, opening, closing, printed_balance_checks=checks, non_cash_entries=blocked,
+                             balances_are_printed=True,
                              closing_date=closing_dates.pop() if len(closing_dates) == 1 else None)

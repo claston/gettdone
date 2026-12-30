@@ -8,7 +8,7 @@ from typing import Literal
 
 from app.application.errors import PdfFinancialValidationError
 from app.application.normalization.text import normalize_upper_text
-from app.application.parsers.pdf.bb_cash_controls import is_pending_deposit
+from app.application.parsers.pdf.bb_cash_controls import is_ledger_header, is_pending_deposit, signed_balance_role
 from app.application.parsers.pdf.document_period import optional_document_period, period_contains
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction
 from app.application.parsers.pdf.statement_review import financial_mismatch
@@ -46,6 +46,9 @@ class VerifiedStatement:
     excluded_grid_pages: tuple[int, ...] = ()
     # Full postings retained only in the reader, outside the publication set.
     excluded_rows: tuple = ()
+    # Unlike an explicit summary, a last posting cannot cover missing pages.
+    closing_from_posting: bool = False
+    balance_period_mismatch: bool = False
 
 
 def fail(message="Não foi possível conferir todos os lançamentos e saldos impressos. Envie o extrato original completo."):
@@ -238,7 +241,8 @@ def _row(page, line, date, description, amount, balance=None, reference=None):
 
 def _bb(pages, kind):
     rows, opening, running, closing = [], None, None, None
-    closing_dates = set()
+    summaries = set()
+    scope_mismatch = False
     blocked = 0
     pending_label = ""
     pending_label_refs = []
@@ -257,6 +261,8 @@ def _bb(pages, kind):
             # balance. They are not part of the validated historical ledger.
             break
         if is_pending_deposit(raw):
+            if pending_label:
+                fail()
             blocked += 1
             continue
         match = re.match(rf"^({DATE})\s+(?:(.+?)\s+)?({NUMBER})\s*\(([+-])\)$", raw)
@@ -264,6 +270,11 @@ def _bb(pages, kind):
             if re.match(rf"^{DATE}\b", raw):
                 fail()
             label = normalize_upper_text(raw)
+            if is_ledger_header(label):
+                continue
+            if re.search(r"\([+-]\)$", raw):
+                # An unplaced value cannot be a continuation of the last memo.
+                fail()
             structured_history = (re.fullmatch(r"\d{5}\s+\d+\s+[^\d].+", raw)
                                   and not re.search(rf"{NUMBER}\s*(?:\([+-]\)|\*)$", raw))
             if structured_history or re.fullmatch(
@@ -272,14 +283,13 @@ def _bb(pages, kind):
                     fail()
                 pending_label = raw
                 pending_label_refs = [(page, line)]
-            elif pending_label and not label.startswith(("EXTRATO", "CLIENTE:", "PERIODO:", "DIA ", "LANCAMENTOS")):
+            elif pending_label:
                 pending_label += " " + raw
                 pending_label_refs.append((page, line))
             elif (
                 rows
                 and rows[-1].running_balance is None
                 and closing is None
-                and not label.startswith(("EXTRATO", "CLIENTE:", "PERIODO:", "DIA ", "LANCAMENTOS"))
             ):
                 previous = rows[-1]
                 rows[-1] = replace(
@@ -295,31 +305,39 @@ def _bb(pages, kind):
         description = description or ""
         amount = money(value) * (-1 if sign == "-" else 1)
         date = day(date)
-        normalized = normalize_upper_text(description)
-        compact = re.sub(r"\s", "", normalized)
-        if "SALDOANTERIOR" in compact:
+        role = signed_balance_role(description)
+        if role and pending_label:
+            fail()
+        if role == "SALDOANTERIOR":
             if opening is not None or rows:
                 fail()
             if date > start:
+                scope_mismatch = True
                 financial_mismatch()
             opening = running = amount
-        elif "SALDODODIA" in compact or compact == "SALDO":
-            if "SALDODODIA" in compact and opening is None and not rows and date < start:
+        elif role:
+            if role == "SALDODODIA" and opening is None and not rows and date < start:
                 opening = running = amount
                 continue
             if not period_contains(date, start, end):
+                scope_mismatch = True
                 financial_mismatch()
             if amount != running:
                 financial_mismatch()
+            # A later summary belongs to its own date. It cannot overwrite an
+            # independently printed day-end position on the last movement.
             if rows:
-                rows[-1] = replace(rows[-1], running_balance=float(amount), source_line_refs=(*rows[-1].source_line_refs, (page, line)))
-            if compact == "SALDO":
+                last = rows[-1]
+                rows[-1] = replace(last, source_line_refs=(*last.source_line_refs, (page, line)),
+                                   running_balance=float(amount) if role == "SALDODODIA" else last.running_balance)
+            if role in {"SALDO", "SALDOATUAL"}:
                 closing = amount
-                closing_dates.add(date)
+                summaries.add((date, amount))
         else:
             if running is None or closing is not None or rows and date < rows[-1].transaction.date:
                 fail()
             if not period_contains(date, start, end):
+                scope_mismatch = True
                 financial_mismatch()
             running += amount
             if pending_label:
@@ -333,8 +351,20 @@ def _bb(pages, kind):
             pending_label_refs = []
     if not rows or closing is None or pending_label:
         fail()
-    return VerifiedStatement(rows, kind, opening, closing, non_cash_entries=blocked,
-                             closing_date=closing_dates.pop() if len(closing_dates) == 1 else None)
+    if len(summaries) != 1:
+        financial_mismatch()
+        return VerifiedStatement(rows, kind, opening, None, non_cash_entries=blocked, balances_are_printed=True)
+    closing_date, closing = summaries.pop()
+    if closing_date < rows[-1].transaction.date:
+        scope_mismatch = True
+        financial_mismatch()
+    if not scope_mismatch and closing != running:
+        from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
+
+        if not validate_statement_completeness(pages):
+            rows[-1] = replace(rows[-1], warnings=[*rows[-1].warnings, "printed_summary_balance_mismatch"])
+    return VerifiedStatement(rows, kind, opening, closing, non_cash_entries=blocked, balances_are_printed=True,
+                             closing_date=closing_date, balance_period_mismatch=scope_mismatch)
 
 
 def _xp(pages, kind):

@@ -52,6 +52,8 @@ Compare o inventário de origem com a prévia mesmo quando o líquido fecha. No 
 
 **Histórico** — A [REL-02.6.1](rel-02-6-1-evidencias.md) separa rodapés comprovados no agrupado, Asaas e Bling e cabeçalhos de colunas repetidos no agrupado. Os [testes de integridade](../backend/tests/test_pdf_description_integrity.py) preservam complementos, referências e lançamentos com texto ambíguo. Em CF-11, os casos A e B exigem igualdade integral de históricos e FITIDs. Uma fração avulsa não comprova paginação.
 
+**Data e narrativa** — Em uma lista agrupada, a data do título governa o grupo. Uma referência dentro do histórico ou a emissão do extrato não altera o dia do movimento. Em uma tabela com horários, o contato encerra o complemento textual e a próxima linha financeira continua sujeita à validação. Uma seção de lançamentos futuros pode atravessar páginas. Nos extratos assinados, distinga a posição impressa da citação de saldo pelo papel da linha e das colunas. Veja [PF30 a PF32](h3-finance.md#narrativa-e-limites-do-grupo). Uma nova leitura pode recuperar operações e alterar o FITID por data ou histórico. Confira a conta e as ocorrências já importadas antes de reimportar.
+
 ## CF-02 Ordem e repetições
 
 **Produto** — Preserve repetições legítimas e páginas de cada bloco. Lacunas exigem revisão, sem afirmar continuidade.
@@ -107,6 +109,10 @@ Com investimentos, a abertura de caixa calculada pelo fechamento e pelos movimen
 **Testes** — [Agrupado](../backend/tests/test_grouped_balance_controls.py) contrasta `test_original_controls_are_not_individual_balances` e `test_available_snapshot_is_not_a_ledger_closing`. [Itaú](../backend/tests/test_itau_terminal_controls.py) contrasta `test_conventional_cash_controls_remain_verified` e `test_uncertain_terminal_is_not_silently_skipped`.
 
 ## CF-04 Cálculo e inferência
+
+**Ordem e autoridade** — Para um único livro, [posting_bounds](../backend/app/application/normalization/balance.py) confronta cada posição com o prefixo em centavos. A ordem da página identifica ocorrências. Datas ordenam dias, mas não provam a ordem dentro do dia. Preserve ordens específicas comprovadas pelo leitor. Sem essa informação, não permute lançamentos para fechar o saldo. Se o sentido for ambíguo ou as posições divergirem, preserve os movimentos e suspenda a inferência. A posição de uma carteira ou de outra conta não é evidência do caixa.
+
+**Materialização** — O [gravador](../backend/app/application/export_artifact_service.py) respeita extremos ausentes, mesmo com posições individuais. Uma abertura inferida na análise tem uma nota na célula de valor do XLSX comum. O vínculo distingue posição posterior e fechamento sem mudar os campos do resumo. A [seleção de saldos](../backend/app/application/balance_publication.py) vincula o valor à origem e à permissão de publicação. Um cálculo aprovado na análise conserva essa identificação. O resumo pode mostrar um fechamento calculado e identificado na revisão legada sem promovê-lo a `LEDGERBAL`. A mera existência da fotografia de revisão não prova o cálculo. Sem evidência suficiente na fotografia antiga, mantenha o extremo indeterminado. O CSV comum não contém extremos. A revisão preserva a série de origem e sua direção para restauração. Consulte [PF33](h3-finance.md#ordem-contábil-e-autoridade-dos-saldos) e os critérios de CF-10 e CF-11.
 
 **Hoje** — No extrato agrupado elegível, [`project_grouped_balances`](../backend/app/application/parsers/pdf/grouped_controls.py) pode inferir a abertura de uma posição posterior ou do fechamento datado do período. Marca a inferência para revisão. [`opening_from_posting` e `calculate_running_balances`](../backend/app/application/normalization/balance.py) consideram o trecho anterior e projetam posições. Fechamento calculado permanece distinto do impresso. Sem base de cálculo, mantenha o saldo desconhecido, distinto de zero.
 
@@ -165,6 +171,8 @@ Antes de editar, confira a [identidade de cada ocorrência](rel-04-4-1-11-identi
 **Hoje** — [`TempAnalysisStorage.get_convert_report_path`](../backend/app/application/storage_service.py) reutiliza arquivos sem ajustes. Em CF-07, salvar sem edições nem ajustes preserva a versão. [`LegacyAnalysisState._normalize_convert_overrides`](../backend/app/application/legacy_analysis_state.py) distingue saldo manual, inclusive zero, de ausência. Informá-lo não cria evidência impressa. Um GET com ajustes OFX pode gravar alterações. Confira CF-10.
 
 **Testes** — [`test_report_download_without_overrides_does_not_republish_legacy_metadata`](../backend/tests/test_s3_analysis_storage.py) proíbe escrita no S3 simulado. Em [saldos manuais](../backend/tests/test_review_balances.py), compare `test_explicit_closing_survives_later_edits_without_inventing_opening`, `test_manual_opening_only_is_not_an_observed_closing` e `test_manual_bounds_retain_original_controls_and_independent_difference`.
+
+**Extremos da revisão** — No [ciclo de revisão](../backend/tests/test_balance_provenance.py), a análise original, o controle documental, a projeção aritmética e o ajuste manual são evidências distintas, mesmo com valores iguais. Um extrato sem atividade pode ter fechamento próprio. Excluir todos os lançamentos não comprova ausência de atividade no documento. Informe a diferença em relação à referência original quando a comparação for possível. Uma alteração manual não comprova conciliação e não herda a data da observação substituída. Preserve os controles, as posições e as ressalvas para a restauração conforme CF-08.
 
 **Caso B** — O fechamento manual persiste após editar um valor. Informar só a abertura permite calcular posições, sem criar fechamento observado nem `LEDGERBAL`.
 

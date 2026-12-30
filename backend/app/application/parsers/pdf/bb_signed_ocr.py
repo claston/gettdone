@@ -6,6 +6,7 @@ from dataclasses import replace
 from app.application.errors import OcrFinancialAmbiguityError
 from app.application.normalization.explicit_signed_money import parse_parenthesized_signed_money
 from app.application.normalization.text import normalize_upper_text as upper
+from app.application.parsers.pdf.bb_cash_controls import signed_balance_role
 from app.application.parsers.pdf.followup_ocr import _headers, _source
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import VerifiedStatement, _row, day, fail
@@ -98,21 +99,20 @@ def parse_bb_signed_ocr(extraction):
             label = " ".join(line.text.strip() for line in history)
             if inline:
                 label = f"{inline} {label}".strip()
-            compact = upper(label).replace(" ", "")
+            role = signed_balance_role(label)
             if any(word.id in value.word_ids and word.text_type == "HANDWRITING" for word in page.words):
                 raise OcrFinancialAmbiguityError(MESSAGE)
-            is_control = "SALDOANTERIOR" in compact or "SALDODODIA" in compact or compact in {"SALDO", "SALDOATUAL"}
             original_date = date_text
             if re.fullmatch(r"\d{2}/\d{2}/20\d", date_text):
                 if len(years) != 1 or not next(iter(years)).startswith(date_text[-3:]):
                     raise OcrFinancialAmbiguityError(MESSAGE)
                 date_text = date_text[:6] + next(iter(years))
             if date_text == "00/00/0000":
-                if not is_control or current is None:
+                if not role or current is None:
                     fail(MESSAGE)
             else:
                 current = day(date_text)
-            if "SALDOANTERIOR" in compact:
+            if role == "SALDOANTERIOR":
                 if rows:
                     blocks.append((_block(rows, opening, closing, closing_date, checks, mismatch), None))
                     rows, checks, mismatch = [], 0, False
@@ -121,7 +121,7 @@ def parse_bb_signed_ocr(extraction):
                     fail(MESSAGE)
                 opening = running = amount
                 continue
-            if is_control:
+            if role:
                 if not rows:
                     fail(MESSAGE)
                 if running is not None:
@@ -135,7 +135,7 @@ def parse_bb_signed_ocr(extraction):
                     running = amount
                 rows[-1] = replace(rows[-1], running_balance=float(amount),
                     source_line_refs=(*rows[-1].source_line_refs, (page.page_number, value.line_index)))
-                if compact in {"SALDO", "SALDOATUAL"}:
+                if role in {"SALDO", "SALDOATUAL"}:
                     closing = amount
                     closing_date = current if date_text == original_date and date_text != "00/00/0000" else None
                 continue
