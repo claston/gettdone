@@ -65,6 +65,14 @@ def build_pdf_review_guidance(analysis):
                     "Confira no PDF as datas e se cada saldo inclui aplicações automáticas antes de exportar. "
                     "Os saldos inicial e final da conta não foram confirmados.",
                 }
+    if not mismatch and _get(analysis, "layout_inference_name") == "outlined_daily_cash_grid_v1":
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira os limites do trecho",
+            "message": "O desenho das letras e dos números permitiu ler o trecho. Os saldos diários não confirmam "
+                       "todas as operações das extremidades. Confira os lançamentos marcados e os dados da conta "
+                       "antes de importar o OFX. A cobertura do período não foi confirmada.",
+        }
     if not mismatch and "posting_outside_period" in warnings and metric("partial_statement"):
         return {
             "category": "validation_incomplete",

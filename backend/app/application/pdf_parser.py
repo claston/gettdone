@@ -398,6 +398,16 @@ def _parse_pdf_transactions_strict(
 
     if native_quality.requires_visual_extraction:
         _enforce_ocr_page_limit(page_count=_read_pdf_page_count(raw_bytes), max_ocr_pages=max_ocr_pages)
+        if not textract_forced and "dense_vector_paths" in native_quality.evidence:
+            from app.application.parsers.pdf.outlined_cash_grid import read_outlined_cash_grid
+
+            grid = read_outlined_cash_grid(raw_bytes)
+            if grid is not None:
+                statement, pages = grid
+                result = _build_verified_statement_result(statement, pages)
+                return _with_parse_observability(result, native_text_detected=0, textract_attempted=0,
+                    extraction_provider="native_pdfium_paths", export_recommendation="review_recommended",
+                    export_recommendation_reason="partial_statement", **quality_metrics)
         visual_bytes = prepare_visual_ocr_pdf(raw_bytes)
         if not textract_enabled:
             if not is_pdf_ocr_enabled():
