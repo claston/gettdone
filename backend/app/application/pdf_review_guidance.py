@@ -80,6 +80,17 @@ def _extraction_guidance(analysis, missing_agency):
                     "Confira no PDF as datas e se cada saldo inclui aplicações automáticas antes de exportar. "
                     "Os saldos inicial e final da conta não foram confirmados.",
                 }
+    if (not mismatch and not dependent and not metric("partial_statement")
+            and _get(analysis, "layout_inference_name") == "banco_do_brasil_extrato_conta_corrente_lancamentos_v1"
+            and metric("financial_controls_validated") and (scheduled := metric("scheduled_entries_excluded"))):
+        omitted = ("Ficou de fora 1 lançamento futuro." if scheduled == 1 else
+                   f"Ficaram de fora {scheduled} lançamentos futuros.")
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira os lançamentos efetivados",
+            "message": omitted + " Usamos o saldo da conta, sem somar as aplicações. "
+                       "Compare os débitos do período com os do extrato antes de importar o OFX.",
+        }
     if not mismatch and _get(analysis, "layout_inference_name") == "outlined_daily_cash_grid_v1":
         return {
             "category": "validation_incomplete",

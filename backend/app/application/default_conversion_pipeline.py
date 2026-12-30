@@ -508,6 +508,9 @@ def _extract_bank_account_metadata_from_header(raw_lines: list[str]) -> tuple[st
         return _normalize_account_identifier(match.group(1))
 
     for idx, line in enumerate(normalized_lines):
+        paired = re.fullmatch(r"AGENCIA\s*:\s*(\d{2}-\d)\s+CONTA\s*:\s*(\d{4,20}-\d)", line)
+        if paired and branch is None and account is None:
+            branch, account = paired.groups()
         if branch is None and re.search(r"\bAGENCIA\b", line):
             candidate = _extract_value_from_line(
                 line,
