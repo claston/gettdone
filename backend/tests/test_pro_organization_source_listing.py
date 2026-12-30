@@ -12,14 +12,15 @@ def test_file_listing_paginates_owner_metadata_without_loading_financial_payload
     db.row_factory = sqlite3.Row
     db.execute("CREATE TABLE conversion_batches (batch_id TEXT, identity_type TEXT, identity_id TEXT, expires_at TEXT)")
     db.execute("CREATE TABLE conversion_jobs (job_id TEXT, batch_id TEXT, status TEXT, created_at TEXT, "
-               "expires_at TEXT, document TEXT, result_payload TEXT)")
-    for number, owner in [(1, "owner"), (2, "owner"), (3, "other")]:
+               "expires_at TEXT, document TEXT, result_payload TEXT, identity TEXT)")
+    for number, owner in [(1, "owner"), (2, "owner"), (3, "other"), (7, "owner")]:
         db.execute("INSERT INTO conversion_batches VALUES (?, 'user', ?, ?)",
                    (f"batch_{number}", owner, (now + timedelta(hours=24)).isoformat()))
-        db.execute("INSERT INTO conversion_jobs VALUES (?, ?, 'completed', ?, ?, ?, ?)",
+        db.execute("INSERT INTO conversion_jobs VALUES (?, ?, 'completed', ?, ?, ?, ?, ?)",
             (f"job_{number}", f"batch_{number}", now.isoformat(), (now + timedelta(hours=24)).isoformat(),
              json.dumps({"filename": f"extrato-{number}.pdf", "storage_key": "private-storage-reference"}),
-             "PRIVATE FINANCIAL PAYLOAD MUST NOT BE FETCHED"))
+             "PRIVATE FINANCIAL PAYLOAD MUST NOT BE FETCHED",
+             json.dumps({"plan_code": "individual_prepaid"} if number == 7 else {})))
     queries = []
 
     class Cursor:
@@ -49,6 +50,7 @@ def test_file_listing_paginates_owner_metadata_without_loading_financial_payload
 
     repository = PostgresConversionBatchRepository(database_url="", connection_factory=connect)
     try:
+        # Job 7 belongs to this user, but must not enter their organization.
         first = repository.list_files_for_owner(identity_type="user", identity_id="owner", limit=1)
         assert len(first) == 1 and first[0].job_id == "job_2"
         second = repository.list_files_for_owner(identity_type="user", identity_id="owner", limit=1,
@@ -64,12 +66,12 @@ def test_file_listing_paginates_owner_metadata_without_loading_financial_payload
         ]:
             db.execute("INSERT INTO conversion_batches VALUES (?, 'user', 'owner', ?)",
                        (f"batch_{number}", batch_expiry.isoformat()))
-            db.execute("INSERT INTO conversion_jobs VALUES (?, ?, ?, ?, ?, '{}', NULL)",
+            db.execute("INSERT INTO conversion_jobs VALUES (?, ?, ?, ?, ?, '{}', NULL, NULL)",
                        (f"job_{number}", f"batch_{number}", status, now.isoformat(), job_expiry.isoformat()))
         active = repository.list_files_for_owner(identity_type="user", identity_id="owner", limit=2, active_only=True)
         assert [item.job_id for item in active] == ["job_2", "job_1"]
         assert repository.list_files_for_owner(identity_type="user", identity_id="owner", limit=2, active_only=True,
                                               before=(active[-1].created_at, active[-1].job_id)) == ()
-        assert db.execute("SELECT COUNT(*) FROM conversion_jobs").fetchone()[0] == 6
+        assert db.execute("SELECT COUNT(*) FROM conversion_jobs").fetchone()[0] == 7
     finally:
         db.close()

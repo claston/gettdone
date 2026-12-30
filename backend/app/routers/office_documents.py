@@ -53,7 +53,8 @@ def owned_record(batches, owner, job_id, *, allow_expired=False):
     if batches is None:
         raise HTTPException(503, 'Não foi possível consultar o documento. Tente novamente.')
     record = batches.repository.get(job_id)
-    if not record or record.job.identity.identity_type != 'user' or record.job.identity.identity_id != owner:
+    if (not record or record.job.identity.identity_type != 'user' or record.job.identity.identity_id != owner
+            or getattr(record.job.identity, "prepaid_subscription_id", None)):
         raise HTTPException(404, 'Documento não encontrado.')
     if not allow_expired and (record.expires_at <= datetime.now(timezone.utc)
                               or str(getattr(record.status, 'value', record.status)) == 'expired'):

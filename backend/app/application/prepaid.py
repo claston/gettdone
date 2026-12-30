@@ -53,18 +53,38 @@ def html_identity(access, identity):
     )
 
 
+def counters(conn, period):
+    from app.application.prepaid_delivery import installed as delivery_installed
+
+    sub = period["subscription_id"]
+    totals = dict(reserved_pages=0, processed_pages=0, compensated_pages=0)
+    if sub and delivery_installed(conn):
+        totals.update(conn.execute("""SELECT
+            coalesce(sum(pages) FILTER (WHERE state IN ('reserved','running','processed')),0) AS reserved_pages,
+            coalesce(sum(processed),0) AS processed_pages,
+            coalesce(sum(pages) FILTER (WHERE state='compensated'),0) AS compensated_pages
+            FROM assisted_attempts WHERE subscription_id=%s""", (sub,)).fetchone())
+    totals["debited_pages"] = conn.execute("""SELECT coalesce(sum(pages),0) AS n FROM assisted_debits
+                                             WHERE subscription_id=%s""", (sub,)).fetchone()["n"]
+    return totals
+
+
 def remaining(conn, period):
-    used = conn.execute("""SELECT coalesce(sum(pages),0) AS used FROM assisted_debits
-                           WHERE subscription_id=%s""", (period["subscription_id"],)).fetchone()["used"]
-    return period["pages"] - used
+    counts = counters(conn, period)
+    return period["pages"] - counts["debited_pages"] + counts["compensated_pages"] - counts["reserved_pages"]
 
 
 def quota(access, identity, *, required=0, debit=None, operation=None, expiry=False):
     sub = identity.prepaid_subscription_id
     if not sub or identity.identity_type != "user" or not access._use_postgres:
         raise QuotaExceededError
+    if debit is not None:
+        from app.application.prepaid_delivery import debit as commit_debit
+
+        return commit_debit(access, identity, operation, debit)
     with access._connect() as conn:
-        # A statement after the lock sees the latest committed debit or revocation.
+        # Share the order command lock with abort and reconciliation as well.
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('individual-prepaid',0))")
         conn.execute("SELECT id FROM assisted_orders WHERE subscription_id=%s FOR UPDATE", (sub,))
         now = access.now_provider()
         period = _current(conn, identity.identity_id, now)
@@ -73,18 +93,6 @@ def quota(access, identity, *, required=0, debit=None, operation=None, expiry=Fa
         if expiry:
             return period["ends_at"].astimezone(timezone.utc).isoformat()
         available = remaining(conn, period)
-        if debit is not None:
-            if not operation or debit < 1:
-                raise QuotaExceededError
-            prior = conn.execute("""SELECT pages FROM assisted_debits
-                WHERE subscription_id=%s AND operation_id=%s""", (sub, operation)).fetchone()
-            if prior:
-                if prior["pages"] != debit:
-                    raise QuotaExceededError
-                return available
-        if max(required, debit or 0) > available:
+        if required > available:
             raise QuotaExceededError
-        if debit:
-            conn.execute("INSERT INTO assisted_debits(subscription_id,operation_id,pages,occurred_at) VALUES (%s,%s,%s,%s)",
-                         (sub, operation, debit, now))
-        return available - (debit or 0)
+        return available

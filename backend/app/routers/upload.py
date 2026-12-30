@@ -27,6 +27,7 @@ from app.application import (
     MaxPagesPerFileExceededError,
 )
 from app.application import conversion_service as conversion_service_module
+from app.application import prepaid_delivery as delivery
 from app.application.conversion import document_preflight_service as document_preflight_service_module
 from app.application.conversion.contracts.payloads import ConvertResponse
 from app.application.conversion.document_preflight_service import (
@@ -108,6 +109,26 @@ def _inspect_pdf_scan_likely_from_path(filename: str, staged_path: Path) -> tupl
     return preflight.scanned_likely, preflight.estimated_pages_count
 
 
+def _admit_pdf(stage, file, request, use_case, **credentials):
+    if (Path(file.filename or "").suffix.lower() == ".pdf"
+            and isinstance(use_case, ConvertDocumentUseCase)
+            and any(credentials.get(k) for k in ("authorization", "user_token", "access_cookie_token"))):
+        try:
+            return use_case.conversion_job_factory.admit(
+                stage, request.headers.get("Idempotency-Key"), **credentials,
+            )
+        except Exception:
+            _cleanup_staged_upload(stage)
+            raise
+    return stage
+
+
+def _release_admission(stage, access):
+    ticket = getattr(stage, "prepaid_ticket", None)
+    if ticket and not ticket.replay:
+        delivery.release_unstarted(access, ticket.job_id, ticket.user_id)
+
+
 def _execute_conversion_and_build_response(
     *,
     file: UploadFile,
@@ -129,10 +150,14 @@ def _execute_conversion_and_build_response(
     document_preflight_service_module.TEXT_PDF_MAX_UPLOAD_SIZE_BYTES = TEXT_PDF_MAX_UPLOAD_SIZE_BYTES
     document_preflight_service_module.OCR_PDF_MAX_PAGES_PER_FILE = OCR_PDF_MAX_PAGES_PER_FILE
     document_preflight_service_module.OCR_PDF_MAX_UPLOAD_SIZE_BYTES = OCR_PDF_MAX_UPLOAD_SIZE_BYTES
-    document = UploadedDocument.from_staged_upload(
-        filename=file.filename or "",
-        staged_upload=staged_upload,
-    )
+    try:
+        document = UploadedDocument.from_staged_upload(
+            filename=file.filename or "", staged_upload=staged_upload,
+        )
+    except Exception:
+        if getattr(staged_upload, "prepaid_ticket", None):
+            _release_admission(staged_upload, use_case.conversion_job_factory.access_control_service)
+        raise
     result = use_case.execute(
         document=document,
         anonymous_fingerprint=anonymous_fingerprint,
@@ -147,9 +172,11 @@ def _execute_conversion_and_build_response(
 
 
 
-def _inspect_staged_pdf(*, file: UploadFile, staged_upload: _StagedUpload) -> tuple[bool, int | None]:
-    scanned_likely, total_pages = _inspect_pdf_scan_likely_from_path(file.filename or "", staged_upload.path)
-    return scanned_likely, total_pages
+def _inspect_staged_pdf(*, file: UploadFile, staged_upload: _StagedUpload) -> tuple[bool | None, int | None]:
+    ticket = getattr(staged_upload, "prepaid_ticket", None)
+    if ticket and ticket.replay:
+        return None, None
+    return _inspect_pdf_scan_likely_from_path(file.filename or "", staged_upload.path)
 
 
 async def _handle_conversion_upload_json(
@@ -194,6 +221,7 @@ async def _handle_conversion_upload_json(
     finally:
         if pending_lease is not None:
             pending_lease.release(outcome="rejected_before_submission")
+            _release_admission(staged_upload, access_control_service)
         _cleanup_staged_upload(staged_upload)
 
 
@@ -223,8 +251,12 @@ async def convert(
     try:
         enforce_upload_budget(access_control_service, request, authorization=authorization,
                               user_token=user_token, access_cookie_token=access_cookie_token)
-        staged_upload = await _stage_upload_to_temp_file(file)
-        scanned_likely, total_pages = _inspect_pdf_scan_likely_from_path(file.filename or "", staged_upload.path)
+        staged_upload = _admit_pdf(
+            await _stage_upload_to_temp_file(file), file, request, use_case,
+            anonymous_fingerprint=anonymous_fingerprint, user_token=user_token,
+            authorization=authorization, access_cookie_token=access_cookie_token,
+        )
+        scanned_likely, total_pages = _inspect_staged_pdf(file=file, staged_upload=staged_upload)
         conversion_future = capacity_controller.submit(
             capacity_lease,
             partial(
@@ -250,6 +282,7 @@ async def convert(
     finally:
         if pending_lease is not None:
             pending_lease.release(outcome="rejected_before_submission")
+            _release_admission(staged_upload, access_control_service)
         _cleanup_staged_upload(staged_upload)
 
 
@@ -281,7 +314,11 @@ async def conversion_upload_stream(
     try:
         enforce_upload_budget(access_control_service, request, authorization=authorization,
                               user_token=user_token, access_cookie_token=access_cookie_token)
-        staged_upload = await _stage_upload_to_temp_file(file)
+        staged_upload = _admit_pdf(
+            await _stage_upload_to_temp_file(file), file, request, use_case,
+            anonymous_fingerprint=anonymous_fingerprint, user_token=user_token,
+            authorization=authorization, access_cookie_token=access_cookie_token,
+        )
         logger.info(
             "conversion_upload_read_complete size_bytes=%s",
             staged_upload.size_bytes,
@@ -315,6 +352,7 @@ async def conversion_upload_stream(
         scanned_likely, total_pages = _inspect_staged_pdf(file=file, staged_upload=staged_upload)
     except Exception as exc:
         capacity_lease.release(outcome="preflight_failed")
+        _release_admission(staged_upload, access_control_service)
         _cleanup_staged_upload(staged_upload)
         return _build_failed_upload_streaming_response(exc)
     logger.info(
@@ -341,6 +379,7 @@ async def conversion_upload_stream(
         )
     except Exception:
         capacity_lease.release(outcome="stream_setup_failed")
+        _release_admission(staged_upload, access_control_service)
         _cleanup_staged_upload(staged_upload)
         raise
 

@@ -20,6 +20,7 @@ from app.application.conversion.document_preflight_service import (
     OCR_CONTEXT_UNIDENTIFIED_MODEL_FALLBACK,
 )
 from app.application.prepaid import CODE as PREPAID_INDIVIDUAL
+from app.application.prepaid_delivery import Unavailable
 
 logger = logging.getLogger(__name__)
 CORRUPTED_PDF_USER_MESSAGE = "Parece que seu arquivo PDF está corrompido."
@@ -153,6 +154,8 @@ def _raise_http_convert_error(exc: Exception, *, identity, access_control_servic
             status_code=400,
             detail="Missing or invalid identity context. Start an anonymous session or authenticate.",
         )
+    if isinstance(exc, Unavailable):
+        raise HTTPException(409, detail={"code": "individual_unavailable", "message": exc.message})
     if isinstance(exc, QuotaExceededError):
         raise HTTPException(
             status_code=429,

@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.application.prepaid_delivery import Ticket
 
 from app.application.errors import UnsupportedFileTypeError
 
@@ -13,6 +17,8 @@ class UploadedDocumentStage:
     path: Path
     size_bytes: int
     sha256_hex: str
+    prepaid_ticket: Ticket | None = None
+    meter_checked: bool = False
 
 
 @dataclass(frozen=True)

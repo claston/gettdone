@@ -26,6 +26,14 @@ class ConversionJobResultReference:
     payload: dict[str, object] | None = None
     s3_prefix: str | None = None
 
+    def retention_deadline(self, job: ConversionJob, default: datetime) -> datetime:
+        if not getattr(job.identity, "prepaid_subscription_id", None):
+            return default
+        analysis = (self.payload or {}).get("analysis")
+        if not isinstance(analysis, dict) or not analysis.get("expires_at"):
+            raise ValueError("Individual result requires an expiration time.")
+        return min(default, datetime.fromisoformat(analysis["expires_at"]))
+
 
 @dataclass(frozen=True, slots=True)
 class ConversionJobFailure:

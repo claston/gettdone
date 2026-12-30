@@ -84,6 +84,11 @@ class ConversionLambdaProcessor:
             self._log_outcome(record.job, trace_id=trace_id, outcome="already_terminal", started_at=started_at)
             return
 
+        # Individual uploads run inline only. A stale queue message must never
+        # claim, resume a canonical result or fetch a paid source.
+        if (getattr(record.job.identity, "prepaid_subscription_id", None)
+                or getattr(record.job.identity, "plan_code", None) == "individual_prepaid"):
+            raise ValueError("This conversion is not eligible for queued processing.")
         claimed = self.repository.claim_for_processing(
             job_id,
             lease_owner=lease_owner,

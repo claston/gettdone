@@ -99,9 +99,12 @@ class FilesystemConversionJobRepository:
         analysis_id = result.analysis_id.strip()
         if not analysis_id:
             raise ValueError("Completed conversion job requires an analysis id.")
-        normalized_result = ConversionJobResultReference(analysis_id=analysis_id)
         with self._lock:
             record = self._require(job_id)
+            # Individual uploads need a recoverable response even if the client
+            # disconnects. Keep the reference-only contract for other products.
+            payload = result.payload if record.job.identity.prepaid_subscription_id else None
+            normalized_result = ConversionJobResultReference(analysis_id=analysis_id, payload=payload)
             if record.status == ConversionJobStatus.COMPLETED and record.result == normalized_result:
                 return record
             self._require_transition(record, ConversionJobStatus.COMPLETED, {ConversionJobStatus.RUNNING})
@@ -164,11 +167,12 @@ class FilesystemConversionJobRepository:
     ) -> ConversionJobRecord:
         now = self._now()
         ttl = self.terminal_ttl_seconds if terminal else self.active_ttl_seconds
+        expires_at = now + timedelta(seconds=ttl)
         updated = replace(
             record,
             status=status,
             updated_at=now,
-            expires_at=now + timedelta(seconds=ttl),
+            expires_at=result.retention_deadline(record.job, expires_at) if result else expires_at,
             result=result,
             failure=failure,
         )

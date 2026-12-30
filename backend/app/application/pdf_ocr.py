@@ -56,6 +56,11 @@ def _extract_pdf_page_texts_with_ocr(
         raise InvalidFileContentError(PDF_OCR_DISABLED_MESSAGE)
     if enforce_file_size_limit:
         _enforce_pdf_ocr_file_size_limit(raw_bytes)
+    from app.application import prepaid_delivery
+
+    authorized = None
+    if prepaid_delivery.active():
+        authorized = prepaid_delivery.authorize_ocr(raw_bytes, first_page=page_indexes == (0,))
     _acquire_ocr_slot_or_raise()
 
     engine = _resolve_pdf_ocr_engine()
@@ -109,6 +114,8 @@ def _extract_pdf_page_texts_with_ocr(
         if any(page_index < 0 or page_index >= len(document) for page_index in selected_page_indexes):
             return []
         total_pages = len(selected_page_indexes)
+        if authorized is not None and authorized != total_pages:
+            raise InvalidFileContentError("Não foi possível confirmar a quantidade de páginas para leitura.")
         for progress_index, page_index in enumerate(selected_page_indexes, start=1):
             page = None
             bitmap = None
