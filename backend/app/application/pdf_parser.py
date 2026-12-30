@@ -237,6 +237,18 @@ def _original_visual_provenance(result, original, visual):
             if page in covered:
                 continue
             dates = possible_movement_dates(text, source_pages.get(page))
+            if (result.layout.layout_name == "sicoob_modern_printed_cash_columns_v1"
+                    and page == len(result.source_page_texts) and page > 1):
+                from collections import Counter
+
+                from app.application.parsers.pdf.sicoob_sections import terminal_dates
+
+                proof = terminal_dates(source_pages.get(page), future=bool(result.parse_metrics.get("scheduled_entries_excluded")))
+                if proof and Counter(dates) == proof:
+                    continue
+                if len(dates) >= 2 and len(re.findall(r"\d[\d.]*,\d{2}(?:[CD*]|\b)", text)) >= 2:
+                    missing.append(page)
+                    continue
             amounts = re.findall(r"\d[\d.]*,\d{2}\b", text)
             if len(dates) >= 2 and len(amounts) >= 2:
                 # An independently opened, balanced and closed table with

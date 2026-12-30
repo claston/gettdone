@@ -148,6 +148,14 @@ def statement_headers(parsed):
         facts = _header_facts(texts, parsed.layout_inference_name, scoped=bool(part.get("statement_account")))
         if monthly:
             bind_monthly_owner("\n".join(texts), facts)
+        if (parsed.layout_inference_name == "sicoob_modern_printed_cash_columns_v1"
+                and len(parts) == 1 and not part.get("statement_account")):
+            from app.application.parsers.pdf.sicoob_sections import split_account
+
+            if pair := split_account(parsed.source_extraction, numbers):
+                for key, value in zip(("bank_branch", "account_number"), pair, strict=True):
+                    if facts.setdefault(key, value) != value:
+                        facts.setdefault("conflicts", []).append(key)
         if any(len(owners[n]) > 1 for n in numbers):
             # A shared physical page does not establish the owner of a heading.
             facts.pop("currencies", None)

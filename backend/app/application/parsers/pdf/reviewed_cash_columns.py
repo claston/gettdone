@@ -9,6 +9,7 @@ from app.application.parsers.pdf.followup_ocr import _source
 from app.application.parsers.pdf.native_table_source import split_native_columns
 from app.application.parsers.pdf.row_geometry import nearest_row
 from app.application.parsers.pdf.sicoob_cash_controls import is_blocked_cheque_history
+from app.application.parsers.pdf.sicoob_sections import check_reference_witnesses, future_count, has_future_heading, reference
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.statement_row_context import (
     check_available_daily_intervals,
@@ -73,7 +74,10 @@ def parse_reviewed_cash(source, kind):
         "santander_app": (0.14, 0.68, 0.84, 0.13),
         "sicoob_modern": (0.21, 0.80, None, 0.105),
     }[kind]
-    text = "\n".join(line.text for p in source.pages for line in p.lines)
+    cash_pages = source.pages
+    if kind == "sicoob_modern" and has_future_heading(source.pages[-1]):
+        cash_pages = source.pages[:-1]
+    text = "\n".join(line.text for p in cash_pages for line in p.lines)
     years = set(re.findall(r"(?:0[1-9]|[12]\d|3[01])/\d{2}/(\d{4})", text))
     year = years.pop() if len(years) == 1 else None
     period = labelled_row_period(text) if kind == "sicoob_modern" else (None, None)
@@ -84,9 +88,15 @@ def parse_reviewed_cash(source, kind):
     opening_position, row_positions = None, []
     opening_date_token, opening_checks = None, 0
     rows, opening, controls, coverage = [], None, [], 0
-    non_cash = 0
+    non_cash = scheduled = 0
+    all_brl = kind == "sicoob_modern"
     ended = False
     for original in source.pages:
+        if kind == "sicoob_modern" and has_future_heading(original):
+            if not rows or ended or original is not source.pages[-1] or opening is None:
+                fail("Não foi possível confirmar onde terminam os lançamentos da conta e começam os agendamentos.")
+            scheduled = future_count(original)
+            continue
         if ended:
             if kind == 'sicoob_modern':
                 remainder = upper(' '.join(line.text for line in original.lines))
@@ -147,6 +157,7 @@ def parse_reviewed_cash(source, kind):
                     description=previous.transaction.description + ' ' + ' '.join(line.text for line in continuation)),
                     source_regions=(*previous.source_regions, *evidence.source_regions),
                     source_line_refs=(*previous.source_line_refs, *evidence.source_line_refs))
+        references_on_page = []
         for index, anchor in enumerate(anchors):
             cells = [line for line in cash if nearest_row(line, anchors) is anchor]
             values = [line for line in cells if balance_left is None or line.bbox["left"] < balance_left]
@@ -221,13 +232,14 @@ def parse_reviewed_cash(source, kind):
                     explicit = _AMOUNT.fullmatch(values[0].text.strip())
                     if not explicit or not any(explicit[index] for index in (1, 2, 4)):
                         fail("Um depósito Sicoob está sem marcador financeiro explícito.")
+            all_brl = all_brl and "R$" in values[0].text
             coverage += 1
             row_positions.append((page.page_number, index))
             references = [line for line in body if kind == 'sicoob_modern'
                           and date_right <= line.bbox['left'] < history_left
                           and abs(line.bbox['top'] - anchor.bbox['top']) < .004]
-            if len(references) > 1:
-                fail('Um movimento Sicoob tem referências de documento ambíguas.')
+            document = reference(references, anchors, anchor)
+            references_on_page.append(references)
             rows.append(
                 _source(
                     _row(
@@ -237,12 +249,15 @@ def parse_reviewed_cash(source, kind):
                         description,
                         _amount(values[0]),
                         _amount(balances[0]) if balances else None,
-                        reference=references[0].text if references else None,
+                        reference=document,
                     ),
                     page,
                     [anchor, *references, *history, *cells],
                 )
             )
+            if len(references) > 1:
+                rows[-1] = replace(rows[-1], warnings=[*rows[-1].warnings, "manual_review_recommended"])
+        check_reference_witnesses(references_on_page)
     if not rows:
         fail()
     if kind == "sicoob_modern":
@@ -300,5 +315,8 @@ def parse_reviewed_cash(source, kind):
         candidate_rows=coverage,
         printed_balance_checks=checks,
         non_cash_entries=non_cash,
+        scheduled_entries_excluded=scheduled,
+        document_period=period if all(period) and all(period[0] <= row.transaction.date <= period[1] for row in rows) else None,
+        posting_currency="BRL" if all_brl else None,
         balance_bounds_unavailable=not closing_control_available,
     )
