@@ -3521,7 +3521,34 @@ def _parse_tabular_statement_rows(
         )
         index += max(1, consumed)
 
+    if (opening_balance_anchor_index is not None and opening_running_balance is not None
+            and not (tabular_profile and uses_descending_running_balance(tabular_profile.profile_name))):
+        transactions = _resolve_adjacent_directions(
+            transactions, lines[opening_balance_anchor_index], opening_running_balance)
     return transactions, candidates
+
+
+def _resolve_adjacent_directions(rows, opening, initial_balance):
+    """An exact difference can distinguish signs even inside the comparison tolerance."""
+    if (not re.fullmatch(r"SALDO (?:ANTERIOR|INICIAL)\s+(?:R\$\s*)?[+-]?\s*[\d.]+,\d{2}\s*[CD]?",
+                         _normalize_text(opening.text))
+            or any(a.transaction.date > b.transaction.date for a, b in zip(rows, rows[1:]))):
+        return rows
+    result = list(rows)
+    previous, page, line = initial_balance, opening.page_number, opening.line_number
+    for i, row in enumerate(rows):
+        if (previous is None or row.running_balance is None or page != row.source_page
+                or line is None or row.source_line != line + 1):
+            break
+        delta = Decimal(str(row.running_balance)) - Decimal(str(previous))
+        amount = Decimal(str(row.transaction.amount))
+        if not row.has_explicit_amount_sign and amount and delta == -amount:
+            result[i] = _replace_parsed_transaction_amount(
+                parsed_row=row, amount=-row.transaction.amount, warning="amount_sign_from_printed_balances")
+        elif delta != amount:
+            break
+        previous, line = row.running_balance, row.source_line
+    return result
 
 
 def _supports_inherited_tabular_dates(tabular_profile: DeclarativeLayoutProfile | None) -> bool:

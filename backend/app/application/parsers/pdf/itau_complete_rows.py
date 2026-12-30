@@ -281,6 +281,14 @@ def complete_posting_histories(raw, result):
         dates = _date_anchors(words, columns)
         headings = {key for line in page.lines if _is_heading(line.text) for key in line.word_ids}
         postings = list(_posting_cells(words, columns, dates, rules[page.page_number-1], headings))
+        # A dated terminal label can be a genuine memo in Valor. Require
+        # positive evidence there, even when a displaced Saldo misses the row.
+        balance_dates = {rows[i].date for i in indices if upper(rows[i].description) == TERMINAL}
+        if balance_dates:
+            selected = [(rows[i].date, Decimal(str(rows[i].amount))) for i in indices if rows[i].date in balance_dates]
+            printed = [(p.date, p.amount) for p in postings if p.date in balance_dates]
+            if selected != printed:
+                fail("Não foi possível distinguir o saldo da conta de um lançamento. Confira as colunas Valor e Saldo no extrato.")
         # No lookup by value. Repeated entries must match in physical order.
         if [(rows[i].date, Decimal(str(rows[i].amount))) for i in indices] == [(p.date, p.amount) for p in postings]:
             for i, posting in zip(indices, postings, strict=True):

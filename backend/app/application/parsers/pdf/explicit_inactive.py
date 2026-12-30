@@ -43,6 +43,8 @@ def recognize_explicit_inactive(pages):
         return None
     lines = [upper(line).strip() for line in pages[0].splitlines() if line.strip()]
     text = " ".join(lines)
+    if "EXTRATO POR PERIODO" in lines and "CAIXA" in lines:
+        return _caixa_period(lines)
     if 'NENHUMA MOVIMENTACAO REALIZADA.' in text:
         return _nubank(lines, text)
     if 'A CONTA NAO FOI MOVIMENTADA' in text:
@@ -52,6 +54,51 @@ def recognize_explicit_inactive(pages):
     if all(key in text for key in ("BRADESCO", "NET EMPRESA", "EXTRATO MENSAL / POR PERIODO", "SMI.WSE.0004")):
         return _bradesco(lines, text)
     return None
+
+
+def _caixa_period(lines):
+    """A detached opening is context, not a movement or a verified closing."""
+    from app.application.parsers.pdf.verified_statements import optional_control_day
+
+    declaration = "NAO HA LANCAMENTOS PARA O PERIODO"
+    matches = [i for i, line in enumerate(lines) if line.rstrip(".") == declaration]
+    if len(matches) != 1 or matches[0] < 4:
+        return None
+    end = matches[0]
+    label, interval, opening, amount = lines[end-4:end]
+    period = re.fullmatch(rf"({DATE}) ATE ({DATE})", interval)
+    if (label not in {"PERIODO DOS LANCAMENTOS", "PERIODO DE LANCAMENTOS", "LANCAMENTOS DO PERIODO"}
+            or not period or opening != "SALDO ANTERIOR"
+            or not re.fullmatch(rf"R\$\s*{NUMBER}\s+[CD]", amount)):
+        return None
+    start, finish = (optional_control_day(token) for token in period.groups())
+    if not start or not finish or start > finish:
+        return None
+    header, footer = lines[:end-4], lines[end+1:]
+    from app.application.normalization.date import FULL_MONTH_PATTERN
+
+    # Account, query timestamp and month must each occupy exactly their own
+    # field. A free-form header could otherwise swallow a fragmented posting.
+    fields = " ".join(header)
+    if not re.fullmatch(
+            r"CAIXA (?:#PESSOAL )?EXTRATO POR PERIODO (?:CLIENTE [A-Z ]+ )?"
+            r"CONTA \d+\s*/\s*[\d.]+-[\dX] DATA " + DATE + r" - \d{2}:\d{2} MES (?:"
+            + FULL_MONTH_PATTERN + r")", fields):
+        return None
+    if header.count("CONTA") != 1 or header.count("DATA") != 1 or header.count("MES") != 1:
+        return None
+    if "CLIENTE" in header and (header.count("CLIENTE") != 1 or header.index("CONTA") != header.index("CLIENTE") + 2):
+        return None
+    if not footer or not any(line.startswith("SAC CAIXA") for line in footer):
+        return None
+    contact = r"(?:ALO CAIXA|SAC CAIXA|OUVIDORIA|PESSOAS COM [A-Z ]+)(?:: [\d -]+(?: \([A-Z ]+\))?)?"
+    if not all(re.fullmatch(contact, line) for line in footer):
+        return None
+    return "caixa_statement_ptbr", {
+        "statement_period_start": start, "statement_period_end": finish,
+        "document_coverage_validated": 1, "financial_controls_validated": 0,
+        "balance_validation_status": "not_available",
+    }
 
 
 def _nubank(lines, text):
