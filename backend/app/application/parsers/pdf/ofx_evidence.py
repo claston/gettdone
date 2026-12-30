@@ -152,6 +152,14 @@ def statement_headers(parsed):
         facts = _header_facts(texts, parsed.layout_inference_name, scoped=bool(part.get("statement_account")))
         if monthly:
             bind_monthly_owner("\n".join(texts), facts)
+        if (parsed.layout_inference_name == "c6_bank_extrato_mensal_tabela_tipo_descricao_valor_v1"
+                and len(parts) == 1 and not part.get("statement_account")):
+            from app.application.parsers.pdf.period_signed_tables import labelled_account
+
+            if pair := labelled_account(texts):
+                for key, value in zip(("bank_branch", "account_number"), pair, strict=True):
+                    if facts.setdefault(key, value) != value:
+                        facts.setdefault("conflicts", []).append(key)
         if (parsed.layout_inference_name == "caixa_statement_ptbr" and len(parts) == len(texts) == 1
                 and not part.get("statement_account") and (parsed.parse_metrics or {}).get("statement_no_activity")):
             from app.application.parsers.pdf.explicit_inactive import recognize_explicit_inactive

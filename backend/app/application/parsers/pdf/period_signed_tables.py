@@ -131,9 +131,19 @@ _POSITION = re.compile(r"^(?:\d\d/\d\d(?:/\d{2,4})? ){0,2}SA[L1I]DO DO DIA(?: \d
 _VALUE = re.compile(rf"(?<!\S)(?:[+-]\s*R\$\s*{NUMBER}|R\$\s*[+-]?\s*{NUMBER})$")
 _BOUNDARY = re.compile(r"^(?:AGENDAMENTOS?|(?:LANCAMENTOS|TRANSACOES|MOVIMENTACOES) (?:FUTUR[AO]S|PENDENTES|AGENDAD[AO]S)"
                        r"|CONTA\b|AGENCIA\b|C/C\b|CC\b|AG\b|PERIODO\b|INVESTIMENTOS\b|MOEDA\b)")
-_ACCOUNT = re.compile(r"(?:(?:AGENCIA|AG)\.?:? *([\d.-]+) *)?(?:CONTA(?: CORRENTE)?|C/C|CC):? *([\d.-]+)")
+_ACCOUNT = re.compile(r"(?:(?:AGENCIA|AG)\.?:? *([\d.-]+) *(?:• *)?)?(?:CONTA(?: CORRENTE)?|C/C|CC):? *([\d.-]+)")
 _MONTH = re.compile(rf"\b\w+\s+20\d{{2}}\s*\(\s*({DATE})\s+(?:[-–]\s*)?({DATE})\s*\)")
 _HEADER = re.compile(r"DATA (?:DATA LANCAMENTO CONTABIL|LANCAMENTO DATA CONTABIL|CONTABIL DATA LANCAMENTO) TIPO DESCRICAO VALOR")
+
+
+def labelled_account(pages):
+    pairs = {match.groups() for page in pages for line in page.splitlines()
+             if (match := _ACCOUNT.fullmatch(upper(line)))}
+    if len(pairs) == 1:
+        branch, number = pairs.pop()
+        if branch and re.fullmatch(r"\d{1,8}(?:-\d)?", branch) and re.fullmatch(r"\d{4,20}(?:-\d)?", number):
+            return branch, number
+    return None
 
 
 def corroborate_layers(native_source, visual):
@@ -208,11 +218,13 @@ def parse_two_date_statement(pages, extraction=None):
     from app.application.source_regions import evidence_regions
 
     rows, scope, pending = [], None, []
+    intervals = set()
     month_rows, totals, checks = [], {}, 0
     previous_balance = None
     since_balance = Decimal(0)
     waiting_balance = False
     reversed_dates = False
+    header_page = None
     last_page = 0
     identity = None
     covered = set()
@@ -243,6 +255,19 @@ def parse_two_date_statement(pages, extraction=None):
             raise ambiguous(last_page)
         last_page = page
         text = text.replace("−", "-")
+        if header_page is not None:
+            if header_page != page or text not in {
+                "LANCAMENTO CONTABIL TIPO DESCRICAO VALOR", "CONTABIL LANCAMENTO TIPO DESCRICAO VALOR",
+            }:
+                raise ambiguous(header_page)
+            reversed_dates = text.startswith("CONTABIL ")
+            header_page = None
+            continue
+        if text == "DATA DATA":
+            if pending or waiting_balance:
+                raise ambiguous(page)
+            header_page = page
+            continue
         account = _ACCOUNT.fullmatch(text)
         if account:
             if pending or waiting_balance or (identity is not None and identity != account.groups()) or (scope and not identity):
@@ -259,6 +284,7 @@ def parse_two_date_statement(pages, extraction=None):
             if pending or waiting_balance:
                 raise ambiguous(page)
             interval = _period(*month.groups())
+            intervals.add(interval)
             if interval == scope and page not in covered:
                 repeated = set(totals)
             else:
@@ -332,7 +358,7 @@ def parse_two_date_statement(pages, extraction=None):
         month_rows.append(amount)
         since_balance += amount
         pending = []
-    if pending or waiting_balance:
+    if pending or waiting_balance or header_page is not None:
         raise ambiguous(last_page)
     if covered and any(p not in covered for p in range(min(covered) + 1, len(pages) + 1) if pages[p - 1].strip()):
         fail("Não foi possível confirmar o conteúdo de uma página do extrato. Confira a continuação dos lançamentos.")
@@ -340,4 +366,5 @@ def parse_two_date_statement(pages, extraction=None):
     if not rows:
         fail()
     return VerifiedStatement(rows, C6, None, None, printed_balance_checks=checks, candidate_rows=len(rows),
+                             document_period=scope if len(intervals) == 1 else None,
                              balance_bounds_unavailable=True, posting_currency="BRL", visual_text="\n".join(visual_lines))
