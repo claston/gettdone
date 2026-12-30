@@ -126,6 +126,35 @@ def test_compensating_errors_or_unassigned_cells_prevent_recovery(edits, extra):
     assert recover_printed_marks(raw, edit_source(source, edits, extra)) is None
 
 
+@pytest.mark.parametrize("mark,left", [("d", .861), ("D", .756), ("d", .756)])
+def test_a_separate_direction_is_not_lost_outside_the_outline_window(mark, left):
+    raw, source = sample(count=5)
+    source = edit_source(source, {15: "12,50"}, [(mark, left, .2064)])
+    page = source.pages[0]
+    def shifted(items):
+        return [replace(c, bbox={**c.bbox, "top": .2015}) if i == 11 else c for i, c in enumerate(items)]
+    source = replace(source, pages=[replace(page, lines=shifted(page.lines), words=shifted(page.words))])
+    assert recover_printed_marks(raw, source) is None
+
+
+@pytest.mark.parametrize("evidence", ["12,50 D", "112,50", "-12,50"])
+def test_words_cannot_contradict_their_line_during_outline_recovery(evidence):
+    raw, source = sample(count=5)
+    page = source.pages[0]
+    words = [replace(word, text=evidence) if index == 11 else word for index, word in enumerate(page.words)]
+    assert recover_printed_marks(raw, replace(source, pages=[replace(page, words=words)])) is None
+
+
+@pytest.mark.parametrize("magnitude", ["20.00", "20 00", "1.020.00"])
+def test_unassigned_pairs_cannot_disappear_when_their_separators_are_degraded(magnitude):
+    raw, source = sample(count=5)
+    altered = edit_source(source, {}, [
+        ("06 / 02 / 2025 821 Pix Recebido", .1, .56), (magnitude + " C", .81, .56),
+        ("07 / 02 / 2025 144 Pix Enviado", .1, .62), (magnitude + " D", .81, .62),
+    ])
+    assert recover_printed_marks(raw, altered) is None
+
+
 def through_gateway(monkeypatch, raw, source):
     calls = []
 

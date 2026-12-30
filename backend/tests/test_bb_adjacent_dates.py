@@ -22,6 +22,8 @@ def ledger(*, x=.155, shift=0, fault=""):
         cells.append(("Movimento", x+.02, .115))
     if fault == "collision":
         cells += [("27/09/2026", .208, .22)]
+    if fault.startswith("movement:"):
+        cells.append((fault.removeprefix("movement:"), x, .26))
     if fault == "control":
         cells.append(("29/09/2026", x, .20))
     return source_pages([cells])
@@ -63,6 +65,13 @@ def test_repeated_separator_needs_valid_groups_sign_and_independent_control(toke
     assert [t.transaction.amount for t in r.rows] == [-1020,1020]
     assert "ocr_decimal_separator_recovered" in r.rows[0].warnings
     assert r.rows[0].external_reference_id == "1001"
+
+
+@pytest.mark.parametrize("text", ["02/1O/2026", "02/10/", "02 / 10 / 2026", "02/10/2026 03/10/2026",
+                                  "02/10/2026 0000 D", "02/10/2026 0000"])
+def test_an_unresolved_movement_cell_never_falls_back_to_a_book_date(text):
+    with statement_review_scope(), pytest.raises(PdfFinancialValidationError):
+        parse_bb_cash_ocr(ledger(fault="movement:" + text))
 
 
 def test_small_drift_in_a_single_book_column_does_not_create_movement_dates():

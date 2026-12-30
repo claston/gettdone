@@ -46,6 +46,37 @@ def _consensus(target, samples, key):
     return None
 
 
+def _consistent_cash_evidence(page, columns, dates):
+    """Account for signs and damaged decimals before regrouping any OCR words."""
+    words = {word.id: word for word in page.words}
+    left = min(columns["DOCUMENTO"] + .05, columns["VALOR R$"] - .035)
+    claimed = set()
+    if len(words) != len(page.words):
+        return False
+
+    def financial(item):
+        return (item.bbox and item.bbox["left"] >= left
+                and (item.text.strip().upper() in {"C", "D", "*", "-", "+", "−"}
+                     or re.search(r"\d[.,]\s*\d{2}(?!\d)", item.text)
+                     or re.fullmatch(r"\s*[+−-]?\s*[\d.]+\s+\d{2}\s*[CD*]?\s*", item.text, re.I)))
+
+    for line in page.lines:
+        children = [words[k] for k in line.word_ids if k in words]
+        if not financial(line) and not any(financial(w) for w in children):
+            continue
+        if (not children or len(children) != len(line.word_ids) or any(not w.bbox for w in children)
+                or claimed.intersection(line.word_ids) or len(set(line.word_ids)) != len(line.word_ids)):
+            return False
+        claimed.update(line.word_ids)
+        joined = "".join(w.text for w in sorted(children, key=lambda w: w.bbox["left"]))
+        if "".join(joined.split()).upper() != "".join(line.text.split()).upper():
+            return False
+        for item in [line, *children]:
+            if financial(item) and sum(abs(item.bbox["top"] - y) < .006 for y in dates.values()) != 1:
+                return False
+    return all(not financial(word) or word.id in claimed for word in page.words)
+
+
 def _read_grid(document, source, columns):
     signs, numbers, targets = [], [], []
     anchors = 0
@@ -61,6 +92,8 @@ def _read_grid(document, source, columns):
             return None
         if any(line.bbox and line.bbox["left"] < .17 and re.match(DATE, line.text)
                and not re.fullmatch(DATE, line.text) for line in page.lines):
+            return None
+        if not _consistent_cash_evidence(page, columns, dates):
             return None
         if not dates:
             continue
@@ -78,7 +111,7 @@ def _read_grid(document, source, columns):
         for item in lines:
             if not item.bbox or item.bbox["left"] < columns["VALOR R$"]-.035:
                 continue
-            if re.search(NUMBER, item.text) or item.text.strip() in {"C", "D", "*"}:
+            if re.search(NUMBER, item.text) or item.text.strip().upper() in {"C", "D", "*"}:
                 if sum(abs(item.bbox["top"]-y) < .006 for y in dates.values()) != 1:
                     return None
         for anchor, top in dates.items():

@@ -281,6 +281,16 @@ def _browser_title(line, lines, first):
 def _adjacent_movement_dates(first, lines):
     """Narrow browser prints may put both printed dates left of the old cut."""
     dated = [c for c in lines if re.fullmatch(DATE, c.text)]
+    book = [c for c in dated if c.bbox["left"] < .13]
+    # A malformed or merged date is evidence of a populated movement
+    # column. It must never be treated as an empty cell by the fallback.
+    for cell in lines:
+        if not .13 <= cell.bbox["left"] < .29 or re.fullmatch(DATE, cell.text):
+            continue
+        if (re.search(r"^[\dOIl]{1,2}\s*[/.-]\s*[\dOIl]{1,2}\s*[/.-]", cell.text.strip(), re.I)
+                and any(.035 < cell.bbox["left"] - c.bbox["left"]
+                        and abs(cell.bbox["top"] - c.bbox["top"]) < .008 for c in book)):
+            fail("A data de movimento está incompleta ou misturada a outro campo. Confira as datas no extrato.")
     near = [c for c in dated if .13 <= c.bbox["left"] <= .17]
     if not near or not any(c.bbox["left"] < .13 for c in dated):
         return {}
@@ -294,7 +304,6 @@ def _adjacent_movement_dates(first, lines):
     if (not starts or abs(left["top"]-right["top"]) > .008 or right["left"]-left["left"] < .045
             or max(left["top"], right["top"]) >= min(starts)):
         fail()
-    book = [c for c in dated if c.bbox["left"] < .13]
     bound = {}
     for cell in near:
         peers = [c for c in book if abs(c.bbox["top"]-cell.bbox["top"]) < .004]
