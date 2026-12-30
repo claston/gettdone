@@ -17,7 +17,11 @@ from app.application.source_regions import SourceRegion
 _TITLE = re.compile(r"EXTRATO MENSAL\s*/\s*POR PERIODO")
 _FOLIO = re.compile(r"FOLHA\s+(\d+)\s*/\s*(\d+)")
 _AMOUNT = re.compile(rf"-?{NUMBER}")
-_TRANSITION = re.compile(r"^(?:SALDO|TOTAL|RESUMO|CONTA|AGENCIA|AG|CC|C/C|EXTRATO|AGENDAMENTOS?|LANCAMENTOS? FUTUROS?)\b")
+_TRANSITION = re.compile(
+    r"^(?:SALDO|TOTAL|RESUMO|CONTA|AGENCIA|AG|CC|C/C|EXTRATO|AGENDAMENTOS?|LANCAMENTOS? FUTUROS?|"
+    r"(?:(?:TRANSAC|OPERAC|MOVIMENTAC|LIQUIDAC)(?:AO|OES)|COBRANCAS?|TRANSFERENCIAS?|COMPRAS?|"
+    r"ENTRADAS?|SAIDAS?) FUTURAS?|FUTURAS)\b"
+)
 _LAYOUT = "monthly_cash_fragment_native_v1"
 
 

@@ -35,6 +35,11 @@ def fragment(*, defect="", scale=1, reverse=False):
         a[-1] = ("PAGAMENTO", .16, .91)
     if defect == "scheduled":
         a.append(("PAGAMENTOS AGENDADOS", .16, .171))
+    if defect in {"TRANSAÇÕES FUTURAS", "Operação futura", "Transferências futuras", "Compras futuras",
+                  "Movimentações previstas", "Débitos previstos"}:
+        a.append((defect, .16, .171))
+    if defect == "payee":
+        b[5] = ("REM: FUTURA LTDA", .16, .18)
     if defect == "day":
         a.pop(5)
     if defect == "gap":
@@ -90,7 +95,13 @@ def test_fragment_cannot_derive_an_account_or_global_bounds_from_a_memo():
 
 @pytest.mark.parametrize("defect", ["gap", "day", "new_owner", "swapped", "overlap", "dangling", "unsigned",
                                     "noncash", "date", "continuation", "duplicate_reference", "precision",
-                                    "alias", "later", "far", "scheduled"])
+                                    "alias", "later", "far", "scheduled", "TRANSAÇÕES FUTURAS", "Operação futura",
+                                    "Transferências futuras", "Compras futuras", "Movimentações previstas", "Débitos previstos"])
 def test_a_partial_statement_cannot_discard_unresolved_money_or_scope(defect):
     with pytest.raises(InvalidFileContentError):
         parse_pdf_transactions(fragment(defect=defect))
+
+
+def test_future_word_in_a_named_counterparty_does_not_change_the_statement_scope():
+    result = parse_pdf_transactions(fragment(defect="payee"))
+    assert result.transactions[2].description == "TRANSFERENCIA PIX REM: FUTURA LTDA"
