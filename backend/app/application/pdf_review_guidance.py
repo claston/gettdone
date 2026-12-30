@@ -97,6 +97,14 @@ def build_pdf_review_guidance(analysis):
             + ("Os saldos ou totais também divergem. " if mismatch else "")
             + "Confira as duas tabelas e possíveis repetições no PDF antes de usar os arquivos.",
         }
+    origin_notice = ""
+    if (_get(analysis, "layout_inference_name") == "native_statement_origin_column_v1"
+            and not all(_get(analysis, key) for key in ("bank_code", "bank_branch", "account_number"))):
+        origin_notice = (" A coluna Ag/Origem indica a origem de cada lançamento. "
+                         "Confira o banco, a agência e a conta do extrato antes de importar o OFX.")
+        if not mismatch and not metric("partial_statement") and not dependent:
+            return {"category": "validation_incomplete", "title": "Confira a conta do extrato",
+                    "message": "A identificação da conta está incompleta." + origin_notice}
     if mismatch:
         partial = metric("partial_statement") or "partial_statement" in warnings
         if (metric("printed_interval_discrepancies") and not dependent and not partial
@@ -108,14 +116,14 @@ def build_pdf_review_guidance(analysis):
                 "title": "Confira os saldos do extrato",
                 "message": "Na leitura original, preservamos os valores impressos. A variação entre saldos do PDF "
                 "difere da soma dos lançamentos impressos no intervalo." + missing
-                + " Compare os lançamentos e os saldos no PDF antes de baixar." + _suffix(located),
+                + " Compare os lançamentos e os saldos no PDF antes de baixar." + _suffix(located) + origin_notice,
             }
         return {
             "category": "financial_discrepancy",
             "title": "Divergência financeira encontrada",
             "message": "Os lançamentos e os saldos ou totais de referência não conferem. Não foi possível confirmar a causa. "
             + ("A cobertura do período não foi confirmada. " if partial else "")
-            + "Confira a comparação no PDF antes de alterar valores ou concluir a revisão." + _suffix(located),
+            + "Confira a comparação no PDF antes de alterar valores ou concluir a revisão." + _suffix(located) + origin_notice,
         }
     grouped = next((part for part in _get(analysis, "document_parts") or []
                     if _get(part, "calculated_closing_balance") is not None), None)

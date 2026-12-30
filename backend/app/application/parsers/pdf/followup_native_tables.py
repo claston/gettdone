@@ -62,8 +62,12 @@ def _kind(text):
 
 
 def parse_followup_native_tables(raw, page_texts):
+    from app.application.parsers.pdf.origin_column_statement import is_origin_column_statement, parse_origin_column_statement
     from app.application.parsers.pdf.protocol_daily_cash import is_protocol_daily_cash, parse_protocol_daily_cash
 
+    if is_origin_column_statement("\n".join(page_texts)):
+        source = read_native_table_source(raw, preserve_text_objects=True)
+        return parse_origin_column_statement(source), source
     if is_protocol_daily_cash("\n".join(page_texts)):
         source = read_native_table_source(raw)
         return parse_protocol_daily_cash(source), source

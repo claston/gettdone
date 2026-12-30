@@ -1752,6 +1752,8 @@ def _build_verified_statement_result(statement, pages):
               if statement.closing_date and statement.closing is not None else {})
     if statement.posting_currency:
         ledger["posting_currency"] = statement.posting_currency
+    if statement.printed_interval_discrepancies:
+        ledger["printed_interval_discrepancies"] = statement.printed_interval_discrepancies
     if statement.balance_period_mismatch:
         ledger["balance_period_mismatch"] = 1
     if statement.document_period:
