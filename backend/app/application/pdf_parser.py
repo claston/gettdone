@@ -1154,7 +1154,24 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
             or is_santander_consolidated_scan(statement_extraction)
             or detect_financial_report("\n".join(segmentation.page_texts))):
         try:
-            text_mode_result = _parse_scanned_pdf_with_textract_text_pages(statement_extraction)
+            try:
+                text_mode_result = _parse_scanned_pdf_with_textract_text_pages(statement_extraction)
+            except PdfFinancialValidationError as missing:
+                if not getattr(missing, "bb_missing_printed_direction", False) or segmentation.parts:
+                    raise
+                from app.application.parsers.pdf.bb_printed_marks import recover_printed_marks
+
+                verified = recover_printed_marks(raw_bytes, statement_extraction)
+                if verified is None:
+                    raise
+                text_mode_result = _build_verified_statement_result(verified, _textract_page_texts(statement_extraction))
+                text_mode_result = _with_parse_observability(
+                    text_mode_result, export_recommendation="review_recommended",
+                    export_recommendation_reason="printed_ocr_cells_recovered",
+                    printed_ocr_cells_recovered=sum(
+                        len({"ocr_direction_from_printed_shape", "ocr_position_from_printed_shape"}.intersection(row.warnings))
+                        for row in verified.rows),
+                )
         except InvalidFileContentError as exc:
             # Textract succeeded; a later financial validation is not a failure
             # to run OCR. Keep these facts in both failure logs and captures.

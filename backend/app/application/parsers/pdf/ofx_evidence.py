@@ -171,6 +171,13 @@ def statement_headers(parsed):
                                  normalize_upper_text(texts[0]))
                 if pair:
                     facts.update(bank_branch=pair[1], account_number=pair[2])
+        if (parsed.layout_inference_name == "banco_do_brasil_autoatendimento_cd_ocr_v1"
+                and len(parts) == 1 and not part.get("statement_account") and 1 in numbers):
+            from app.application.parsers.pdf.bb_cash_ocr import labelled_header
+
+            for key, value in labelled_header(parsed.source_extraction).items():
+                if key != "period" and facts.setdefault(key, value) != value:
+                    facts.setdefault("conflicts", []).append(key)
         if (parsed.layout_inference_name == "sicoob_modern_printed_cash_columns_v1"
                 and len(parts) == 1 and not part.get("statement_account")):
             from app.application.parsers.pdf.sicoob_sections import split_account

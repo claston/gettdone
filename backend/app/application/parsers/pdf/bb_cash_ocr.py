@@ -1,5 +1,6 @@
 """Banco do Brasil cash columns from the auto-service print template."""
 
+import calendar
 import re
 from dataclasses import replace
 from decimal import Decimal
@@ -203,6 +204,42 @@ def is_bb_cash_ocr(text):
     )
 
 
+def labelled_header(extraction):
+    """The auto-service header pairs labels and values across separate OCR lines."""
+    if not extraction or not extraction.pages or extraction.provider != "aws_textract":
+        return {}
+    lines = [item for item in extraction.pages[0].lines if item.bbox]
+    headings = [item.bbox["top"] for item in lines if upper(item.text) == "DOCUMENTO"]
+    if len(headings) != 1:
+        return {}
+    fields = []
+    for role in ("AGENCIA", "CONTA CORRENTE", "PERIODO DO EXTRATO"):
+        labels = [line for page in extraction.pages for line in page.lines
+                  if line.bbox and line.bbox["left"] < .2 and upper(line.text) == role]
+        if len(labels) != 1 or labels[0].page_number != 1 or labels[0].bbox["top"] >= headings[0]:
+            return {}
+        label = labels[0].bbox
+        aligned = [item for item in lines if abs(item.bbox["top"]-label["top"]) < .004
+                   and item.bbox["left"] > label["left"]+label["width"]]
+        if len(aligned) != 1:
+            return {}
+        fields.append((label["top"], aligned[0].bbox["left"], upper(aligned[0].text)))
+    if not (fields[0][0] < fields[1][0] < fields[2][0]) or max(x for _, x, _ in fields)-min(x for _, x, _ in fields) > .01:
+        return {}
+    branch, account, period = (text for _, _, text in fields)
+    facts = {}
+    # OCR may join the first letter of the name to a numeric check digit.
+    # An adjacent X could be part of a name. Require a boundary in that case.
+    match = re.fullmatch(r"(\d{1,12}(?:\.\d{3})*-(?:\d|X(?=\s|$)))(?:\s*[A-Z]{2}.*)?", account)
+    if re.fullmatch(r"\d{3,6}-[\dX]", branch) and match and not re.search(r"[*•]", account):
+        facts.update(bank_branch=branch, account_number=match[1])
+    month = re.fullmatch(r"(0?[1-9]|1[0-2])(?:\s*/\s*|\s+)((?:19|20)\d{2})", period)
+    if month:
+        m, y = int(month[1]), int(month[2])
+        facts["period"] = (f"{y}-{m:02d}-01", f"{y}-{m:02d}-{calendar.monthrange(y, m)[1]}")
+    return facts
+
+
 def _limit_summary(lines):
     """A credit-cost schedule has prices and a due date outside the book column."""
     labels = [upper(line.text) for line in lines]
@@ -212,7 +249,7 @@ def _limit_summary(lines):
                         or "SALDO ANTERIOR" in label or "BALANCETE" in label for label in labels))
 
 
-def parse_bb_cash_ocr(extraction):
+def parse_bb_cash_ocr(extraction, *, printed=None):
     closing_date = None
     columns = _columns(extraction.pages[0])
     if not columns:
@@ -270,6 +307,8 @@ def parse_bb_cash_ocr(extraction):
                 fail("As colunas do extrato Banco do Brasil não mantêm uma escala identificável.")
             columns = {key: date_x+(value-first_date_x)*scale for key, value in base_columns.items()}
         lines = _column_lines(page, columns)
+        if printed is not None:
+            lines = printed.apply(page.page_number, lines)
         if extraction.provider == "aws_textract":
             repaired = []
             for item in lines:
@@ -426,7 +465,13 @@ def parse_bb_cash_ocr(extraction):
                     explicit_direction = ("821 PIX RECEBIDO", "144 PIX ENVIADO", "102 CHEQUE COMPENSADO",
                                           "429 TAR PROCESSAMENTO CHEQUE", "109 PAGAMENTO DE BOLETO")
                     if cell not in amounts or not label.startswith(explicit_direction):
-                        fail("Um valor Banco do Brasil está sem indicador C/D legível. Envie uma digitalização mais nítida.")
+                        from app.application.errors import PdfFinancialValidationError
+
+                        error = PdfFinancialValidationError(
+                            "Um valor Banco do Brasil está sem indicador C/D legível. Envie uma digitalização mais nítida.")
+                        if cell in amounts and extraction.provider == "aws_textract":
+                            error.bb_missing_printed_direction = True
+                        raise error
                     inferred_signs.add(cell.id)
                     if label.startswith("109 PAGAMENTO DE BOLETO"):
                         payment_signs.add(cell.id)
@@ -541,6 +586,8 @@ def parse_bb_cash_ocr(extraction):
                 row = replace(row, warnings=[*row.warnings, "manual_review_recommended", "ocr_trailing_mark_confirmed"])
             if any((page.page_number, item.id) in separator_repairs for item in values):
                 row = replace(row, warnings=[*row.warnings, "manual_review_recommended", "ocr_decimal_separator_recovered"])
+            if printed is not None:
+                row = printed.review(page.page_number, anchor, row, values)
             rows.append(row)
     last = finish_block()
     if not blocks:
