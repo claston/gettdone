@@ -145,6 +145,7 @@ def parse_middle_leaves(raw, pages):
     initial, total = map(int, folio.groups())
     _require(initial + len(pages) - 1 < total)
     rows, texts, ends = [], [], {}
+    undated = []
     previous = current = identity = carry = None
     with _PDFIUM_LOCK, pdfium.PdfDocument(raw) as document:
         _require(len(document) == len(pages))
@@ -160,19 +161,38 @@ def parse_middle_leaves(raw, pages):
                     observed = day(dates[0].text)
                     _require(observed <= issue_date and (current is None or current <= observed))
                     current = observed
-                _require(current is not None)
                 amount, balance = money(value.text), money(position.text)
                 for key, edge in (("debit" if amount < 0 else "credit", value.right), ("position", position.right)):
                     _require(abs(ends.setdefault(key, edge) - edge) < .009)
                 _require(previous is None or previous + amount == balance)
                 previous = balance
+                if current is None:
+                    # Only an initial continuation on the first available leaf.
+                    # Validate its complete cells and every balance transition,
+                    # including the one into the first dated row.
+                    money_float(amount)
+                    money_float(balance)
+                    undated.append({"page": i + 1, "line": value.index, "date": None})
+                    continue
                 evidence = [*dates, *history, ref, value, position]
                 row = _row(i + 1, value.index, current, " ".join(c.text for c in history),
                            money_float(amount), money_float(balance), ref.text)
                 rows.append(replace(row, source_line_refs=tuple((c.region.page, c.index) for c in evidence),
                                     source_regions=tuple(c.region for c in evidence)))
+            _require(current is not None)
     # Repeated identity and exact intervals prove a local sequence, not a
     # global opening, a closing, an issuer or an account to use for export.
     _require(len(ends) == 3 and len(rows) >= 3)
+    parts = None
+    if undated:
+        reason = "undated_prefix_excluded"
+        rows[0] = replace(rows[0], warnings=[*rows[0].warnings, reason])
+        parts = [
+            {"id": "statement-1", "document_type": "bank_statement", "pages": list(range(1, len(texts) + 1)),
+             "included_in_statement": True, "requires_review": True},
+            {"id": "additional-1", "document_type": "additional_entries", "pages": [1],
+             "included_in_statement": False, "requires_review": True, "reason": reason, "occurrences": undated},
+        ]
+    count = len(rows) + len(undated)
     return VerifiedStatement(rows, _LAYOUT, None, None, partial=True, balance_bounds_unavailable=True,
-                             printed_balance_checks=len(rows)-1, candidate_rows=len(rows), visual_text=""), tuple(texts)
+                             printed_balance_checks=count-1, candidate_rows=count, visual_text="", document_parts=parts), tuple(texts)

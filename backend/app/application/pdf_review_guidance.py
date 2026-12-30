@@ -112,6 +112,18 @@ def _extraction_guidance(analysis, missing_agency):
             "message": "Incluímos os lançamentos do período identificados nas tabelas. "
                        "Confira as datas no PDF. Não foi possível confirmar a cobertura nem o saldo de todo o período.",
         }
+    prefix = next((part for part in _get(analysis, "document_parts") or []
+                   if _get(part, "reason") == "undated_prefix_excluded" and not _get(part, "included_in_statement")), None)
+    if prefix and (count := len(_get(prefix, "occurrences") or [])):
+        missing = ("Ficou de fora 1 lançamento sem data" if count == 1 else
+                   f"Ficaram de fora {count} lançamentos sem data")
+        return {
+            "category": "financial_discrepancy" if mismatch else "validation_incomplete",
+            "title": "Conversão parcial do extrato",
+            "message": missing + " no início do trecho. Os totais incluem apenas a parte com datas confirmadas. "
+                       + ("Os saldos ou totais também divergem. " if mismatch else "")
+                       + "Confira as páginas anteriores e os dados da conta antes de importar o OFX.",
+        }
     if "undated_grid_excluded" in warnings:
         return {
             "category": "financial_discrepancy" if mismatch else "validation_incomplete",
