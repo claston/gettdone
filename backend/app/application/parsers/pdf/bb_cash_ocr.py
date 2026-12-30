@@ -216,11 +216,29 @@ def labelled_header(extraction):
     for role in ("AGENCIA", "CONTA CORRENTE", "PERIODO DO EXTRATO"):
         labels = [line for page in extraction.pages for line in page.lines
                   if line.bbox and line.bbox["left"] < .2 and upper(line.text) == role]
+        if role == "PERIODO DO EXTRATO" and not labels:
+            starts = [line for line in lines if upper(line.text) == "PERIODO DO" and line.bbox["left"] < .2]
+            if len(starts) != 1:
+                return {}
+            start = starts[0].bbox
+            ends = [line for line in lines if upper(line.text) == "EXTRATO"
+                    and abs(line.bbox["left"]-start["left"]) < .005
+                    and .004 < line.bbox["top"]-start["top"] < .018 and line.bbox["top"] < headings[0]]
+            if len(ends) != 1:
+                return {}
+            labels = [replace(starts[0], bbox={**start, "top": (start["top"]+ends[0].bbox["top"])/2})]
         if len(labels) != 1 or labels[0].page_number != 1 or labels[0].bbox["top"] >= headings[0]:
             return {}
         label = labels[0].bbox
         aligned = [item for item in lines if abs(item.bbox["top"]-label["top"]) < .004
                    and item.bbox["left"] > label["left"]+label["width"]]
+        if role == "CONTA CORRENTE" and len(aligned) == 2:
+            value, holder = sorted(aligned, key=lambda c: c.bbox["left"])
+            if (re.fullmatch(r"\d{1,12}-[\dX]", upper(value.text))
+                    and re.fullmatch(r"[A-Z][A-Z .&'-]+", upper(holder.text))
+                    and upper(holder.text) not in {"CONTA CORRENTE", "AGENCIA", "CONTA", "EXTRATO"}
+                    and holder.bbox["left"] > value.bbox["left"]+value.bbox["width"]):
+                aligned = [value]
         if len(aligned) != 1:
             return {}
         fields.append((label["top"], aligned[0].bbox["left"], upper(aligned[0].text)))
@@ -249,6 +267,48 @@ def _limit_summary(lines):
                         or "SALDO ANTERIOR" in label or "BALANCETE" in label for label in labels))
 
 
+def _browser_title(line, lines, first):
+    if upper(line.text) != "BANCO DO BRASIL" or not .4 < line.bbox["left"] < .65:
+        return False
+    stamp = re.compile(rf"{DATE},\s*\d{{2}}:\d{{2}}(?::\d{{2}})?")
+    times = [c for c in lines if c.bbox and c.bbox["left"] < .12 and stamp.fullmatch(c.text)
+             and abs(c.bbox["top"]-line.bbox["top"]) < .005]
+    return (len(times) == 1 and any(c.bbox and c.text == times[0].text and c.bbox["top"] < .12 for c in first.lines)
+            and any(c.bbox and upper(c.text) == "BANCO DO BRASIL" and c.bbox["top"] < .12
+                    and abs(c.bbox["left"]-line.bbox["left"]) < .015 for c in first.lines))
+
+
+def _adjacent_movement_dates(first, lines):
+    """Narrow browser prints may put both printed dates left of the old cut."""
+    dated = [c for c in lines if re.fullmatch(DATE, c.text)]
+    near = [c for c in dated if .13 <= c.bbox["left"] <= .17]
+    if not near or not any(c.bbox["left"] < .13 for c in dated):
+        return {}
+    if max(c.bbox["left"] for c in near) - min(c.bbox["left"] for c in dated) <= .02:
+        return {}
+    columns = [[c for c in first.lines if c.bbox and upper(c.text) == label] for label in ("BALANCETE", "MOVIMENTO")]
+    if not all(len(column) == 1 for column in columns):
+        fail()
+    left, right = (column[0].bbox for column in columns)
+    starts = [c.bbox["top"] for c in first.lines if c.bbox and re.fullmatch(DATE, c.text) and c.bbox["left"] < .13]
+    if (not starts or abs(left["top"]-right["top"]) > .008 or right["left"]-left["left"] < .045
+            or max(left["top"], right["top"]) >= min(starts)):
+        fail()
+    book = [c for c in dated if c.bbox["left"] < .13]
+    bound = {}
+    for cell in near:
+        peers = [c for c in book if abs(c.bbox["top"]-cell.bbox["top"]) < .004]
+        if len(peers) != 1 or peers[0].id in bound:
+            fail()
+        anchor = peers[0]
+        if (abs(anchor.bbox["left"]-left["left"]) > .025 or abs(cell.bbox["left"]-right["left"]) > .025
+                or cell.bbox["left"]-anchor.bbox["left"] < .05
+                or any(.17 < c.bbox["left"] < .29 and abs(c.bbox["top"]-anchor.bbox["top"]) < .008 for c in dated)):
+            fail()
+        bound[anchor.id] = cell
+    return bound
+
+
 def parse_bb_cash_ocr(extraction, *, printed=None):
     closing_date = None
     columns = _columns(extraction.pages[0])
@@ -266,13 +326,20 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
     page_slopes = {}
     separator_repairs = set()
     joined_movement_dates = {}
+    narrow_dates = {}
+    grouped_decimals = set()
     for page in extraction.pages:
         lines = [line for line in page.lines if line.bbox]
         # The book date precedes the optional movement date. Native text and
         # OCR may join both printed date cells into one LINE; keep its evidence
         # and use the first date as the ledger anchor, never the nearest amount.
         dates = []
+        separate = _adjacent_movement_dates(extraction.pages[0], lines) if has_document else {}
+        narrow_dates.update({(page.page_number, k): c for k, c in separate.items()})
+        movement_ids = {cell.id for cell in separate.values()}
         for item in lines:
+            if item.id in movement_ids:
+                continue
             match = re.fullmatch(rf'({DATE})(?:\s+({DATE}))?', item.text)
             if item.bbox['left'] < .17 and match:
                 dates.append(replace(item, text=match[1]))
@@ -312,6 +379,14 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
         if extraction.provider == "aws_textract":
             repaired = []
             for item in lines:
+                if (narrow_dates and item.bbox["left"] >= columns["VALOR R$"]-.035
+                        and item.bbox["left"]+item.bbox["width"] < columns["SALDO"]-.005):
+                    dotted = re.fullmatch(r"(\d{1,3}(?:\.\d{3})+)\.(\d{2})\s*([CD])", item.text, re.I)
+                    if dotted:
+                        grouped_decimals.add((page.page_number, item.id))
+                        item = replace(item, text=f"{dotted[1]},{dotted[2]} {dotted[3]}")
+                    if dotted or re.fullmatch(r"\d+\.\d{2}\s*[CD]", item.text, re.I):
+                        separator_repairs.add((page.page_number, item.id))
                 split_decimal = re.fullmatch(r"(\d+)\s+(\d{2})\s+([CD])", item.text, re.I)
                 if split_decimal and item.bbox["left"] >= columns["VALOR R$"]-.035:
                     separator_repairs.add((page.page_number, item.id))
@@ -351,6 +426,8 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
     partial = validate_statement_completeness(["\n".join(line.text for line in page.lines) for page in extraction.pages])
 
     def finish_block():
+        if grouped_decimals and (mismatch or closing is None or opening is None or partial):
+            fail()
         incomplete = partial or (closing is None and (continued or bool(blocks)))
         if (not rows or closing is None and not incomplete or not checks
                 or any(a.transaction.date > b.transaction.date for a, b in zip(rows, rows[1:]))):
@@ -381,7 +458,8 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
         if rows and closing is None and dates[0].bbox["top"] < .15:
             first_y = dates[0].bbox["top"]
             continuation = [line for line in lines if columns["HISTORICO"]-.02 <= line.bbox["left"] < columns["DOCUMENTO"]-.07
-                            and first_y-.05 <= line.bbox["top"] < first_y-.006]
+                            and first_y-.05 <= line.bbox["top"] < first_y-.006
+                            and not _browser_title(line, lines, extraction.pages[0])]
             if continuation:
                 previous = rows[-1]
                 extra = _source(previous, page, continuation)
@@ -412,6 +490,9 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
                          max_distance=.018 if native else .006) is anchor]
                 history = [item for item in history if item in cells]
                 label = "999 SALDO"
+            secondary = narrow_dates.get((page.page_number, anchor.id))
+            if secondary is not None and ("SALDO ANTERIOR" in label or label == "999 SALDO" or secondary not in cells):
+                fail()
             values = [item for item in financial if assigned[item.id] is anchor]
             if label == "999 SALDO":
                 values = [item for item in values if item in cells]
@@ -524,6 +605,11 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
                 continued = True
                 closing = closing_date = None
             amount = value(amounts[0])
+            if (page.page_number, amounts[0].id) in grouped_decimals and not balances:
+                # Without a same-row position require a later control on this page and a closed block.
+                if not any(cell.bbox["top"] > anchor.bbox["top"] and
+                           cell.bbox["left"]+cell.bbox["width"] >= columns["SALDO"]-.005 for cell in financial):
+                    fail()
             running += amount
             unreadable_balance_sign = bool(
                 balances
@@ -561,6 +647,8 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
             description = re.sub(r"^\d{3}\s+", "", " ".join(item.text for item in history))
             movement_dates = [item for item in cells if .17 < item.bbox["left"] < .29
                               and re.fullmatch(DATE, item.text) and abs(item.bbox["top"] - top) < .008]
+            if secondary is not None:
+                movement_dates.append(secondary)
             if len(movement_dates) > 1:
                 fail()
             # Keep the established movement-date priority regardless of whether
@@ -586,11 +674,25 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
                 row = replace(row, warnings=[*row.warnings, "manual_review_recommended", "ocr_trailing_mark_confirmed"])
             if any((page.page_number, item.id) in separator_repairs for item in values):
                 row = replace(row, warnings=[*row.warnings, "manual_review_recommended", "ocr_decimal_separator_recovered"])
+            if narrow_dates and extraction.provider == "aws_textract":
+                warnings = list(row.warnings)
+                for group, warning in ((amounts, "ocr_amount_confidence_unconfirmed"),
+                                       (balances, "ocr_control_confidence_unconfirmed"),
+                                       (refs, "ocr_reference_confidence_unconfirmed")):
+                    ids = {key for cell in group for key in cell.word_ids}
+                    if any(c.confidence is not None and c.confidence < 85
+                           for c in [*group, *(w for w in page.words if w.id in ids)]):
+                        warnings.append(warning)
+                row = replace(row, warnings=warnings)
             if printed is not None:
                 row = printed.review(page.page_number, anchor, row, values)
             rows.append(row)
     last = finish_block()
     if not blocks:
+        if narrow_dates:
+            period = labelled_header(extraction).get("period")
+            if period and all(period[0] <= row.transaction.date <= period[1] for row in rows):
+                last = replace(last, document_period=period, posting_currency="BRL")
         return last
     blocks.append((last, None))
     return VerifiedStatement([], LAYOUT, None, None, blocks=blocks)

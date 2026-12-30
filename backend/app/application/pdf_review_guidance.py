@@ -97,6 +97,13 @@ def build_pdf_review_guidance(analysis):
             + ("Os saldos ou totais também divergem. " if mismatch else "")
             + "Confira as duas tabelas e possíveis repetições no PDF antes de usar os arquivos.",
         }
+    if not mismatch and not dependent and not metric("partial_statement") and reason == "ocr_field_review":
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira os campos marcados",
+            "message": "A leitura de alguns campos ficou incerta. Confira os valores, os centavos e os saldos marcados no PDF."
+                       + (" Confira também o número do documento marcado." if "ocr_reference_confidence_unconfirmed" in warnings else ""),
+        }
     if (not mismatch and not dependent and not metric("partial_statement") and warnings &
             {"ocr_description_confidence_unconfirmed", "ocr_reference_confidence_unconfirmed"}):
         return {
