@@ -139,6 +139,11 @@ class PostgresConversionBatchRepository:
                         created=False,
                     )
                 for job in jobs:
+                    prepaid = getattr(job.identity, "prepaid_subscription_id", None)
+                    if prepaid and batch.files_count != 1:
+                        raise ValueError("Envie um PDF por vez para usar a franquia individual.")
+                    period_column = ", prepaid_subscription_id" if prepaid else ""
+                    period_value = ", %s" if prepaid else ""
                     intent_column = ', financial_intent' if job.financial_intent == 'explicit' else ''
                     intent_value = ', %s' if intent_column else ''
                     if intent_column:
@@ -155,8 +160,8 @@ class PostgresConversionBatchRepository:
                         f"""
                         INSERT INTO {self._jobs_table} (
                             job_id, batch_id, idempotency_key, status, document, identity,
-                            preflight_result, created_at, updated_at, expires_at{pro_column}{product_column}{intent_column}
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s{pro_value}{product_value}{intent_value})
+                            preflight_result, created_at, updated_at, expires_at{pro_column}{product_column}{intent_column}{period_column}
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s{pro_value}{product_value}{intent_value}{period_value})
                         """,
                         (
                             job.job_id,
@@ -165,13 +170,14 @@ class PostgresConversionBatchRepository:
                             ConversionJobStatus.UPLOADING.value,
                             self._jsonb(asdict(job.document)),
                             self._jsonb({key: value for key, value in asdict(job.identity).items()
-                                         if key not in {"quota_anchor_at", "team_subscription_id"} or value is not None}),
+                                         if key != "prepaid_subscription_id"
+                                         and (key not in {"quota_anchor_at", "team_subscription_id"} or value is not None)}),
                             self._jsonb(asdict(job.preflight_result)),
                             batch.created_at,
                             batch.created_at,
                             expires_at,
                         ) + ((job.ocr_mode,) if pro_column else ()) + ((job.product,) if product_column else ())
-                        + ((job.financial_intent,) if intent_column else ()),
+                        + ((job.financial_intent,) if intent_column else ()) + ((prepaid,) if prepaid else ()),
                     )
             return ConversionBatchSubmission(snapshot=self._snapshot(conn, batch.batch_id), created=True)
 
@@ -747,7 +753,7 @@ class PostgresConversionBatchRepository:
             idempotency_key=row["idempotency_key"],
             batch_id=row["batch_id"],
             document=ConversionDocumentReference(**document_payload),
-            identity=IdentityContext(**identity_payload),
+            identity=IdentityContext.from_job(identity_payload, row.get("prepaid_subscription_id")),
             preflight_result=DocumentPreflightResult(**preflight_payload),
             ocr_mode=row.get("ocr_mode", "standard"),
             product=row.get('product', 'free'),

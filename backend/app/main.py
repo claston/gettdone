@@ -36,6 +36,7 @@ from app.routers import (
     telemetry_router,
 )
 from app.routers.acquisition_survey import router as acquisition_survey_router
+from app.routers.assisted_offer import router as assisted_offer_router
 from app.routers.classification_shadow import router as classification_shadow_router
 from app.routers.conversion_pro import router as conversion_pro_router
 from app.routers.converter_team import router as converter_team_router
@@ -133,6 +134,7 @@ app.include_router(auth_router)
 app.include_router(client_router)
 app.include_router(converter_team_router)
 app.include_router(checkout_router)
+app.include_router(assisted_offer_router)
 app.include_router(contact_router)
 app.include_router(conversion_batches_router)
 app.include_router(conversion_pro_router)
@@ -213,6 +215,10 @@ async def team_error(_request: Request, exc: TeamError) -> JSONResponse:
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    if "/assisted-orders" in _request.url.path:
+        return JSONResponse(status_code=400, headers={"Cache-Control": "no-store"}, content={
+            "detail": "Confira os dados do pedido e tente novamente."
+        })
     if _request.url.path in {"/auth/forgot-password", "/auth/reset-password", "/auth/initial-access", "/checkout/payment-page"}:
         return JSONResponse(status_code=400, headers={"Cache-Control": "no-store"}, content={
             "detail": "Confira os campos informados. A senha deve ter entre 8 e 256 caracteres."

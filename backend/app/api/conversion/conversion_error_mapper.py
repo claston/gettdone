@@ -19,6 +19,7 @@ from app.application.conversion.document_preflight_service import (
     OCR_CONTEXT_SCANNED_PDF,
     OCR_CONTEXT_UNIDENTIFIED_MODEL_FALLBACK,
 )
+from app.application.prepaid import CODE as PREPAID_INDIVIDUAL
 
 logger = logging.getLogger(__name__)
 CORRUPTED_PDF_USER_MESSAGE = "Parece que seu arquivo PDF está corrompido."
@@ -65,6 +66,18 @@ def _build_quota_exceeded_detail(
     identity_type = str(getattr(identity, "identity_type", "anonymous") or "anonymous").strip().lower()
     quota_mode = str(getattr(identity, "quota_mode", "conversion") or "conversion").strip().lower()
     is_pages_mode = quota_mode == "pages"
+    if getattr(identity, "plan_code", None) == PREPAID_INDIVIDUAL:
+        try:
+            remaining = access_control_service.get_remaining_quota(identity) if access_control_service else None
+        except QuotaExceededError:
+            remaining = None
+        return {
+            "code": "prepaid_pages_unavailable", "identity_type": identity_type, "quota_mode": quota_mode,
+            "quota_limit": identity.quota_limit, "quota_remaining": remaining, "reset_at": None,
+            "message": "Não foi possível usar a franquia individual para este PDF. "
+                       "Confira a validade e o saldo com o atendimento.",
+            "upgrade_url": None, "support_url": "./contato.html?reason=quota", "plan_name": identity.plan_name,
+        }
     if identity_type == "anonymous":
         upgrade_url = "./signup.html?next=%2Fofx-convert.html&reason=quota"
     elif is_pages_mode:

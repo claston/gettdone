@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 
+from app.application.errors import QuotaExceededError
 from app.application.office_billing import imported_without_conversion
+from app.application.prepaid import CODE as PREPAID_INDIVIDUAL
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +51,8 @@ class QuotaValidatorService:
         if getattr(identity, "quota_mode", "conversion") != "pages":
             return 1
         pages_count = self._resolve_processed_pages(analysis)
+        if getattr(identity, "plan_code", None) == PREPAID_INDIVIDUAL and not pages_count:
+            raise QuotaExceededError
         return pages_count if pages_count is not None else 1
 
     def _resolve_processed_pages(self, analysis) -> int | None:
@@ -59,4 +63,4 @@ class QuotaValidatorService:
             page_count = int(metrics.get("page_count", 0) or 0)
         else:
             page_count = int(getattr(metrics, "page_count", 0) or 0)
-        return max(1, page_count)
+        return page_count if page_count > 0 else None

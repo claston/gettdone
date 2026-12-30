@@ -197,6 +197,8 @@ class FilesystemConversionJobRepository:
                 "idempotency_key": record.job.idempotency_key,
                 "document": asdict(record.job.document),
                 "identity": self._serialize_identity(record.job.identity),
+                **({"prepaid_subscription_id": record.job.identity.prepaid_subscription_id}
+                   if getattr(record.job.identity, "prepaid_subscription_id", None) else {}),
                 "preflight_result": asdict(record.job.preflight_result),
                 "batch_id": record.job.batch_id,
                 "ocr_mode": record.job.ocr_mode,
@@ -220,7 +222,7 @@ class FilesystemConversionJobRepository:
             job_id=job_payload["job_id"],
             idempotency_key=job_payload["idempotency_key"],
             document=ConversionDocumentReference(**job_payload["document"]),
-            identity=IdentityContext(**job_payload["identity"]),
+            identity=IdentityContext.from_job(job_payload["identity"], job_payload.get("prepaid_subscription_id")),
             preflight_result=DocumentPreflightResult(**job_payload["preflight_result"]),
             batch_id=job_payload.get("batch_id"),
             ocr_mode=job_payload.get("ocr_mode", "standard"),
@@ -250,6 +252,8 @@ class FilesystemConversionJobRepository:
             payload.pop("quota_anchor_at", None)
         if payload.get("team_subscription_id") is None:
             payload.pop("team_subscription_id", None)
+        # Older readers deserialize identity strictly, but ignore extra job metadata.
+        payload.pop("prepaid_subscription_id", None)
         return payload
 
     def _record_path(self, job_id: str) -> Path:

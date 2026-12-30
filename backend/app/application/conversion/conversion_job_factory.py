@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from app.application.conversion.contracts.documents import ConversionDocumentStore
@@ -9,6 +9,7 @@ from app.application.conversion.conversion_job import ConversionJob
 from app.application.conversion.conversion_job_cleanup_service import ConversionJobCleanupService
 from app.application.conversion.uploaded_document import UploadedDocument
 from app.application.errors import InvalidSessionTokenError, InvalidUserTokenError
+from app.application.prepaid import html_identity
 
 
 class ConversionIdentityResolver(Protocol):
@@ -43,6 +44,8 @@ class ConversionJobFactory:
             authorization=authorization,
             access_cookie_token=access_cookie_token,
         )
+        if document.file_type == "pdf":
+            identity = html_identity(self.access_control_service, identity)
         if self.cleanup_service is not None:
             self.cleanup_service.cleanup_expired()
         document_reference = self.document_store.store(document)
@@ -57,6 +60,9 @@ class ConversionJobFactory:
             submission = self.job_repository.submit(job)
             if not submission.created:
                 self.document_store.delete(document_reference)
+            if getattr(identity, "prepaid_subscription_id", None):
+                # PostgreSQL wraps even a single inline upload in an internal batch.
+                return replace(submission.record.job, batch_id=None)
             return submission.record.job
         except Exception:
             self.document_store.delete(document_reference)

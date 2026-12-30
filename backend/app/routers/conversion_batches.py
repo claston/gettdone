@@ -37,6 +37,7 @@ from app.application.conversion.journey import trace_id as safe_trace_id
 from app.application.conversion.quota_rejection_history import record_batch_quota_rejection
 from app.application.errors import AnalysisEditConflictError, AnalysisNotFoundError
 from app.application.ofx_text import ExportTextError
+from app.application.prepaid import html_identity
 from app.application.review_commands import ReviewCommandService
 from app.dependencies import (
     get_access_control_service,
@@ -187,6 +188,9 @@ def conversion_runtime(
             identity=identity,
             access_control_service=access_control_service,
         )
+        if identity and html_identity(access_control_service, identity) is not identity:
+            # Use the existing single-document endpoint even on direct-upload deployments.
+            effective_runtime = ConversionRuntimeConfig.from_mapping({"CONVERSION_BATCH_MAX_FILES": "1"})
     return ConversionRuntimeResponse(
         architecture_mode=effective_runtime.architecture_mode.value,
         upload_mode=effective_runtime.upload_mode.value,
@@ -231,6 +235,9 @@ def create_conversion_batch(
         pro_endpoint=_is_pro_batch_request(http_request),
         access=access_control_service,
     )
+    if (any(item.filename.strip().lower().endswith(".pdf") for item in request.files)
+            and html_identity(access_control_service, identity) is not identity):
+        raise HTTPException(409, "Atualize a página do conversor para enviar o PDF com sua franquia individual.")
     active_service = _require_direct_batch(
         runtime,
         service,

@@ -45,7 +45,12 @@ def test_postgres_upgrade_rollback_preserves_contracts(tmp_path):
                 query = sql.SQL("SELECT {} FROM {}.plan_versions WHERE is_public ORDER BY code").format(
                     columns, sql.Identifier(schema))
                 assert conn.execute(query).fetchall() == original
-                assert conn.execute(f'SELECT count(*) FROM "{schema}".plan_versions WHERE NOT is_public').fetchone()[0] == 3
+                private = conn.execute(f'''SELECT code,name,price_cents,quota_limit,billing_period,is_active
+                    FROM "{schema}".plan_versions WHERE NOT is_public ORDER BY code''').fetchall()
+                assert private == sorted([
+                    *((code, *terms, True) for code, terms in OFFERS.items()),
+                    ("individual_prepaid", "Individual pré-pago", 1990, 1200, "prepaid", False),
+                ])
         clock = [START]
         service = AccessControlService(state_file=tmp_path / "access.json", token_secret="black-test",
                                        database_url=url, database_schema=schema, now_provider=lambda: clock[0])

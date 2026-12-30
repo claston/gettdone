@@ -4,6 +4,8 @@ from datetime import datetime
 
 from app.application.black_friday import CODES, UNAVAILABLE_MESSAGE, is_available
 from app.application.converter_team import PLAN as TEAM_PLAN
+from app.application.prepaid import CODE as PREPAID_INDIVIDUAL
+from app.application.prepaid import has_commitment
 
 CHECKOUT_STATUS_REQUESTED = "REQUESTED"
 CHECKOUT_STATUS_AWAITING_PAYMENT = "AWAITING_PAYMENT"
@@ -44,6 +46,8 @@ def create_checkout_intent(
 
     if not normalized_code:
         raise ValueError("plan_code is required")
+    if normalized_code == PREPAID_INDIVIDUAL:
+        raise ValueError("plan not found")
     promotional = normalized_code in CODES
     if normalized_code == TEAM_PLAN and true_value is not True:
         raise ValueError("O plano Equipe está indisponível para contratação.")
@@ -103,6 +107,13 @@ def create_checkout_intent(
     )
     if plan is None:
         raise ValueError("plan not found")
+    if true_value is True:
+        accounts = conn.execute("""SELECT id FROM users WHERE id=%s OR lower(email)=%s
+                                    ORDER BY id FOR NO KEY UPDATE""", (normalized_user_id, clean_email)).fetchall()
+        if any(has_commitment(conn, row["id"], datetime.fromisoformat(now_iso)) for row in accounts):
+            if normalized_user_id:
+                raise ValueError("Confira o pedido ou período em andamento antes de contratar outro plano.")
+            raise ValueError("You already have an open order for this plan.")
 
     execute(
         conn,

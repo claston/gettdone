@@ -7,6 +7,8 @@ from app.application.active_plan_reader import read_active_user_plan as read_act
 from app.application.black_friday import CODES, PREPAID_CODE, add_months, is_available, seed_offers
 from app.application.converter_team import PLAN as TEAM_PLAN
 from app.application.errors import InvalidUserTokenError
+from app.application.prepaid import CODE as PREPAID_INDIVIDUAL
+from app.application.prepaid import has_commitment
 
 PlanTuple = tuple[str, str, int, str, int, int, int, bool, int]
 
@@ -39,6 +41,8 @@ def list_public_plans(
     )
     items: list[dict[str, str | int]] = []
     for row in rows:
+        if row["code"] == PREPAID_INDIVIDUAL:
+            continue
         if row["code"] == TEAM_PLAN and true_value is not True:
             continue
         if row["code"] != TEAM_PLAN and (str(row["code"]) in CODES) != is_available(now):
@@ -80,13 +84,17 @@ def activate_user_plan(
     normalized_code = str(plan_code or "").strip().lower()
     if not normalized_code:
         raise ValueError("plan_code is required")
-    lock = ""
+    if normalized_code == PREPAID_INDIVIDUAL:
+        raise ValueError("Confira o pagamento no pedido individual antes de liberar o acesso.")
+    lock = " FOR NO KEY UPDATE" if true_value is True else ""
     if normalized_code == TEAM_PLAN:
         if true_value is not True:
             raise ValueError("O plano Equipe está indisponível para ativação.")
         lock = " FOR UPDATE"
     if fetchone(conn, "SELECT id FROM users WHERE id = ?" + lock, (user_id,)) is None:
         raise InvalidUserTokenError
+    if true_value is True and has_commitment(conn, user_id, datetime.fromisoformat(now_iso)):
+        raise ValueError("Há um pedido ou período individual em andamento. Confira a conta antes da troca.")
     if normalized_code == TEAM_PLAN:
         current = read_active_user_plan(conn, fetchone=fetchone, user_id=user_id, now=datetime.fromisoformat(now_iso))
         if current and current["code"] == TEAM_PLAN:
