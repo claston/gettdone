@@ -65,6 +65,22 @@ def build_pdf_review_guidance(analysis):
                     "Confira no PDF as datas e se cada saldo inclui aplicações automáticas antes de exportar. "
                     "Os saldos inicial e final da conta não foram confirmados.",
                 }
+    if not mismatch and "posting_outside_period" in warnings and metric("partial_statement"):
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira as datas do extrato",
+            "message": "Há lançamentos fora do período indicado no PDF. Mantivemos as datas impressas. "
+                       "Confira os lançamentos marcados antes de exportar. A cobertura e os saldos do período não foram confirmados.",
+        }
+    if not mismatch and not metric("partial_statement") and warnings & {
+            "ocr_direction_from_printed_shape", "ocr_position_from_printed_shape"}:
+        return {
+            "category": "validation_incomplete",
+            "title": "Confira os valores marcados",
+            "message": "Usamos o desenho dos caracteres no PDF para ler campos que ficaram incompletos. "
+                       "Compare o sinal dos valores e os saldos marcados com o extrato antes de exportar."
+                       + (" Os depósitos pendentes ficaram fora da movimentação." if "pending_deposits_excluded" in warnings else ""),
+        }
     if not mismatch and any(_get(part, "reason") == "post_period_entries"
                             for part in _get(analysis, "document_parts") or []):
         return {

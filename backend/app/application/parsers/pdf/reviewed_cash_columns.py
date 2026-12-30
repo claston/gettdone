@@ -68,6 +68,12 @@ def _sicoob_marked_value(cell, markers):
 
 
 def parse_reviewed_cash(source, kind):
+    if kind == "santander_app":
+        from app.application.parsers.pdf.santander_compact import parse_compact_rows
+
+        compact = parse_compact_rows(source)
+        if compact is not None:
+            return compact
     history_left, value_left, balance_left, date_right = {
         "caixa_enriched": (0.24, 0.61, 0.79, 0.12),
         "pagme": (0.36, 0.68, 0.81, 0.13),
