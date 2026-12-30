@@ -7,6 +7,7 @@ from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.document_period import optional_document_period, period_contains
 from app.application.parsers.pdf.followup_ocr import _headers, _source
 from app.application.parsers.pdf.statement_review import financial_mismatch
+from app.application.parsers.pdf.sweep_native_statements import mercado_printed_balance
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _row, day, fail, money
 from app.application.sweep_statement_detection import MERCADO_PAGO
 
@@ -25,7 +26,8 @@ def parse_mercado_pago_ocr_grid(source):
         if len(matches) != 1:
             fail()
         return money(re.sub(r"\s+", "", matches[0]))
-    opening, closing = summary("SALDO INICIAL"), summary("SALDO FINAL")
+    opening = mercado_printed_balance(text, "SALDO INICIAL")
+    closing = mercado_printed_balance(text, "SALDO FINAL")
     inflows, outflows = abs(summary("ENTRADAS")), abs(summary("SAIDAS"))
     if start is not None and start > end:
         fail()
@@ -64,9 +66,9 @@ def parse_mercado_pago_ocr_grid(source):
             parsed = [_CURRENCY.fullmatch(line.text.strip()) for line in values]
             amount, balance = [money(re.sub(r"\s+", "", match["number"])) for match in parsed]
             annotation = any(match["duplicate"] or match["annotation"] for match in parsed)
-            if annotation and running+amount != balance:
+            if annotation and (running is None or running+amount != balance):
                 fail("A marca junto ao valor Mercado Pago não pode ser confirmada pelos saldos impressos.")
-            if running+amount != balance:
+            if running is not None and running+amount != balance:
                 financial_mismatch("Os movimentos Mercado Pago não fecham com os saldos impressos.")
             row = _source(_row(page.page_number, anchor.line_index, date, " ".join(line.text for line in history),
                                amount, balance, references[0].text), page, cells)
@@ -80,6 +82,9 @@ def parse_mercado_pago_ocr_grid(source):
             fail("Há valores Mercado Pago sem operação associada.")
     incoming = sum((Decimal(str(row.transaction.amount)) for row in rows if row.transaction.amount > 0), Decimal(0))
     outgoing = -sum((Decimal(str(row.transaction.amount)) for row in rows if row.transaction.amount < 0), Decimal(0))
-    if running != closing or incoming != inflows or outgoing != outflows:
+    if (closing is not None and running != closing) or incoming != inflows or outgoing != outflows:
         financial_mismatch("Os totais Mercado Pago não correspondem às movimentações impressas.")
-    return VerifiedStatement(rows, MERCADO_PAGO, opening, closing, printed_balance_checks=checks+3, candidate_rows=len(rows))
+    return VerifiedStatement(rows, MERCADO_PAGO, opening, closing, candidate_rows=len(rows), balances_are_printed=True,
+                             printed_balance_checks=checks + 3 - (opening is None) - (closing is None),
+                             opening_ambiguity_reason="unreadable_printed_balance" if opening is None else "",
+                             validation_failed=opening is None or closing is None)

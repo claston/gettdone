@@ -95,6 +95,8 @@ class TempAnalysisStorage(LegacyAnalysisState):
             metadata.pop("source_descriptions")
         if data.original_opening_inferred_from is None:
             metadata.pop("original_opening_inferred_from")
+        if not data.original_closing_calculated:
+            metadata.pop("original_closing_calculated")
         if data.original_closing_reference is None:
             metadata.pop("original_closing_reference")
         self.export_artifact_service.write_analysis_report_workbook(
@@ -108,8 +110,6 @@ class TempAnalysisStorage(LegacyAnalysisState):
             report_rows=report_rows,
             ofx_account_type=data.ofx_account_type,
             layout_inference_name=data.layout_inference_name,
-            opening_balance=data.opening_balance,
-            closing_balance=data.closing_balance,
             balance_bounds_unavailable=bool((data.pdf_processing_metrics or {}).get("balance_bounds_unavailable")),
             bank_branch=data.bank_branch if preserve_bank_metadata else None,
             account_number=data.account_number if preserve_bank_metadata else None,
@@ -117,7 +117,7 @@ class TempAnalysisStorage(LegacyAnalysisState):
             allow_layout_bank_fallback=not (data.pdf_processing_metrics or {}).get("statement_issuer_source"),
             **({"financial_document": data.financial_document} if data.financial_document is not None else {}),
             **({"statement_accounts": statement_scopes(data.document_parts)} if statement_scopes(data.document_parts) else {}),
-            **statement_export_options(metadata, data.closing_balance),
+            **statement_export_options(metadata, data.closing_balance, opening_balance=data.opening_balance),
         )
         _record_export_limits(metadata, report_rows, issue)
         if metadata.get("export_errors"):
@@ -423,8 +423,6 @@ class TempAnalysisStorage(LegacyAnalysisState):
             report_rows=report_rows,
             ofx_account_type=str(content.get("ofx_account_type") or "").strip() or None,
             layout_inference_name=str(content.get("layout_inference_name") or "").strip() or None,
-            opening_balance=opening_balance_value,
-            closing_balance=effective_overrides.get("closing_balance"),
             balance_bounds_unavailable=bool((content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable")),
             bank_branch=effective_overrides.get("bank_branch"),
             account_number=effective_overrides.get("account_number"),
@@ -433,7 +431,7 @@ class TempAnalysisStorage(LegacyAnalysisState):
             **({"financial_document": content["financial_document"]} if content.get("financial_document") is not None else {}),
             **({"statement_accounts": statement_scopes(content.get("document_parts"))}
                if statement_scopes(content.get("document_parts")) else {}),
-            **statement_export_options(content, effective_overrides.get("closing_balance")),
+            **statement_export_options(content, effective_overrides.get("closing_balance"), opening_balance=opening_balance_value),
         )
         _record_export_limits(content, report_rows, issue)
 
@@ -613,8 +611,6 @@ class TempAnalysisStorage(LegacyAnalysisState):
             report_rows=report_rows,
             ofx_account_type=str(content.get("ofx_account_type") or "").strip() or None,
             layout_inference_name=str(content.get("layout_inference_name") or "").strip() or None,
-            opening_balance=effective_overrides.get("opening_balance"),
-            closing_balance=effective_overrides.get("closing_balance"),
             balance_bounds_unavailable=bool((content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable")),
             bank_branch=effective_overrides.get("bank_branch"),
             account_number=effective_overrides.get("account_number"),
@@ -623,7 +619,8 @@ class TempAnalysisStorage(LegacyAnalysisState):
             **({"financial_document": content["financial_document"]} if content.get("financial_document") is not None else {}),
             **({"statement_accounts": statement_scopes(content.get("document_parts"))}
                if statement_scopes(content.get("document_parts")) else {}),
-            **statement_export_options(content, effective_overrides.get("closing_balance")),
+            **statement_export_options(content, effective_overrides.get("closing_balance"),
+                                       opening_balance=effective_overrides.get("opening_balance")),
         )
         _record_export_limits(content, report_rows, issue)
         if result.metadata_changed or previous_errors != content.get("export_errors"):

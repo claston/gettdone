@@ -1,28 +1,62 @@
 """Legacy analysis rules shared by review commands and artifact readers.
 
-Extracted unchanged from TempAnalysisStorage; this module performs no I/O.
+This module performs no I/O.
 """
 from dataclasses import asdict
 
-from app.application.balance_checks import parse_balance_check
+from app.application.balance_checks import parse_balance_check, statement_balance_check
+from app.application.balance_publication import original_observed, rejected_control
 from app.application.models import AnalysisData, BeforeAfterRow, TransactionRow
 from app.application.movement_conservation import legacy_opening
-from app.application.normalization.balance import calculate_running_balances, opening_from_posting
+from app.application.normalization.balance import calculate_running_balances, posting_bounds
 from app.application.normalization.money import money_float
-from app.application.review_balances import batch_balance_projection
+from app.application.review_balances import _REVIEW_METRICS, _restore_metrics, batch_balance_projection, movement_signature
 from app.application.source_regions import parse_source_regions
 from app.application.structured_conversion import build_structured_conversion_result_from_analysis_data
 
 
 def _is_confirmed_empty_statement(content: dict[str, object]) -> bool:
     metrics = content.get("pdf_processing_metrics")
+
+    def empty(key):
+        rows = content.get(key)
+        if rows == []:
+            return True
+        source = content.get("_legacy_balance_source") or {}
+        return bool(source.get("inactive") and isinstance(rows, list)
+                    and all(isinstance(row, dict) and row.get("is_deleted") for row in rows))
+
     return (
         content.get("transactions_total") == 0
         and isinstance(metrics, dict)
         and metrics.get("statement_no_activity") == 1
-        and content.get("preview_transactions") == []
-        and content.get("report_transactions") == []
+        and empty("preview_transactions") and empty("report_transactions")
     )
+
+
+def legacy_closing(content):
+    source = content.get("_legacy_balance_source") or {}
+    # Old no-activity snapshots also saved both original bounds. Never use
+    # their mutable compatibility fields as evidence on the next download.
+    if rejected_control(content, ()):
+        return None
+    inactive = _is_confirmed_empty_statement(content)
+    if source.get("closing_eligible") or (inactive and "inactive" not in source and not content.get("original_closing_calculated")):
+        return source.get("closing")
+    return None
+
+
+def _require_review(content):
+    metrics = content.get("pdf_processing_metrics")
+    if not metrics:
+        return
+    if "ocr_balance_arithmetic_matches" in metrics:
+        metrics["ocr_balance_arithmetic_matches"] = 0
+    source = content.get("_legacy_balance_source") or {}
+    if (metrics.get("financial_controls_validated") or metrics.get("export_recommendation") == "safe_to_export"
+            or source.get("inactive") or source.get("closing_observed") or content.get("statement_balance_check")):
+        metrics.update(financial_controls_validated=0, balance_validation_status="review_required",
+                       export_recommendation="review_recommended")
 
 
 class LegacyAnalysisState:
@@ -55,12 +89,8 @@ class LegacyAnalysisState:
     def _extract_convert_overrides(self, content: dict[str, object]) -> dict[str, float | str | None]:
         empty_statement = _is_confirmed_empty_statement(content)
         opening_raw = content.get("convert_opening_balance")
-        if opening_raw is None and empty_statement:
-            opening_raw = content.get("opening_balance")
         opening_balance = money_float(opening_raw) if opening_raw is not None else None
         closing_raw = content.get("convert_closing_balance")
-        if closing_raw is None and empty_statement:
-            closing_raw = content.get("closing_balance")
         closing_balance = money_float(closing_raw) if closing_raw is not None else None
         preserve_bank_metadata = (content.get("file_type") == "ofx"
                                   or content.get("file_type") == "pdf" and content.get("financial_document") is None)
@@ -232,6 +262,7 @@ class LegacyAnalysisState:
             statement_balance_check=parse_balance_check(content.get("statement_balance_check")),
             original_opening_inferred_from=content.get("original_opening_inferred_from"),
             original_closing_reference=content.get("original_closing_reference"),
+            original_closing_calculated=content.get("original_closing_calculated", False),
             bank_name=str(content.get("bank_name") or "").strip() or None,
             bank_branch=str(content.get("bank_branch") or "").strip() or None,
             account_number=str(content.get("account_number") or "").strip() or None,
@@ -291,100 +322,94 @@ class LegacyAnalysisState:
         return credit if has_credit else -debit
 
 
-    def _resolve_balance_bounds(
-        self,
-        rows: list[TransactionRow],
-        *,
-        opening_balance_hint: float | str | None = None,
-        closing_balance_hint: float | str | None = None,
-    ) -> tuple[float | None, float | None]:
-        opening_balance = self._coerce_balance_value(opening_balance_hint)
-        if opening_balance is None:
-            for item in rows:
-                if legacy_opening(item):
-                    opening_balance = round(float(item.amount), 2)
-                    break
-            if opening_balance is None:
-                opening_balance = opening_from_posting(rows)
+    def _legacy_source(self, content, original_rows):
+        metrics = content.get("pdf_processing_metrics") or {}
+        source = content.get("_legacy_balance_source")
+        if source is None:
+            original = [r for r in self._parse_transaction_rows(original_rows) if not r.is_deleted]
+            controls = [r for r in original if legacy_opening(r)]
+            chain = posting_bounds(original) if not controls else None
+            seed = content.get("opening_balance")
+            inferred = False
+            if seed is None and not metrics.get("opening_balance_ambiguous") and not metrics.get("partial_statement"):
+                if len(controls) == 1:
+                    seed = controls[0].amount
+                elif (chain and not metrics.get("selected_parser") and not content.get("financial_document")
+                      and content.get("ofx_account_type") != "credit_card" and len(original) > 1
+                      and all(not r.transaction_id and r.running_balance is not None for r in original)
+                      and (content.get("closing_balance") is None or chain.closing == content["closing_balance"])):
+                    seed, inferred = chain.opening, True
+            source = content["_legacy_balance_source"] = {
+                "signature": movement_signature(original), "seed": seed, "inferred": inferred,
+                "opening": content.get("opening_balance"),
+                "closing": content.get("closing_balance") if content.get("convert_closing_balance") is None else None,
+                "positions": [r.running_balance for r in original],
+                "descending": chain.descending if chain else bool(original and original[0].date > original[-1].date),
+            }
+            if content.get("statement_balance_check"):
+                source["check"] = content["statement_balance_check"]
+            # Keep eligibility from before the first edit, even if all rows
+            # are subsequently deleted. An old projection is not a control.
+            if not original_rows and metrics.get("statement_no_activity"):
+                source["inactive"] = True
+            if (source["closing"] is not None and not content.get("original_closing_calculated")
+                    and not metrics.get("balance_bounds_unavailable") and not metrics.get("statement_blocks_count")):
+                if original_observed(content, "closing", source["closing"]):
+                    source["closing_observed"] = True
+                if (metrics.get("financial_controls_validated") or source.get("inactive")) and not rejected_control(content, original):
+                    source["closing_eligible"] = True
+        # Older versions saved positions without the original review flags.
+        # Capture available evidence before a manual change marks it for review.
+        if metrics and "metrics" not in source:
+            source["metrics"] = {k: metrics[k] for k in _REVIEW_METRICS if k in metrics}
+        return source
 
-        manual_closing_balance = self._coerce_balance_value(closing_balance_hint)
-        if manual_closing_balance is not None:
-            return opening_balance, manual_closing_balance
+    def _set_legacy_closing(self, content, original_rows, closing):
+        self._legacy_source(content, original_rows)
+        content["closing_balance"] = closing
+        _require_review(content)
 
-        last_balance_index: int | None = None
-        closing_balance: float | None = None
-        for index, item in enumerate(rows):
-            if item.running_balance is None:
-                continue
-            last_balance_index = index
-            closing_balance = round(float(item.running_balance), 2)
-        if closing_balance is not None and last_balance_index is not None:
-            trailing_amount = sum(float(item.amount) for item in rows[last_balance_index + 1 :])
-            return opening_balance, round(closing_balance + trailing_amount, 2)
-
-        if opening_balance is not None:
-            transaction_amounts = sum(float(item.amount) for item in rows if not legacy_opening(item))
-            return opening_balance, round(opening_balance + transaction_amounts, 2)
-
-        return None, None
-
-
-    def _resolve_recalculation_opening_balance(
-        self,
-        *,
-        original_rows: list[dict[str, object]] | list[TransactionRow],
-        current_rows: list[TransactionRow],
-        content: dict[str, object],
-        requested_opening_balance: float | str | None,
-        persisted_opening_balance: float | str | None,
-    ) -> float | None:
-        for candidate in (
-            requested_opening_balance,
-            persisted_opening_balance,
-            content.get("opening_balance"),
-        ):
-            coerced = self._coerce_balance_value(candidate)
-            if coerced is not None:
-                return coerced
-
-        original_parsed_rows = (
-            original_rows
-            if original_rows and isinstance(original_rows[0], TransactionRow)
-            else self._parse_transaction_rows(original_rows)
-        )
-        if (content.get("pdf_processing_metrics") or {}).get("balance_bounds_unavailable"):
-            return None
-        original_opening_balance, _ = self._resolve_balance_bounds(original_parsed_rows)
-        if original_opening_balance is not None:
-            return original_opening_balance
-
-        current_opening_balance, _ = self._resolve_balance_bounds(current_rows)
-        return current_opening_balance
-
-
-    def _recalculate_running_balances(
-        self,
-        *,
-        preview_rows: list[TransactionRow],
-        report_rows: list[TransactionRow],
-        opening_balance: float | None,
-    ) -> None:
-        has_balance_context = opening_balance is not None or any(
-            row.running_balance is not None for row in report_rows
-        )
-        if not has_balance_context:
-            return
-
-        calculate_running_balances(preview_rows, report_rows, opening_balance, is_opening=legacy_opening)
-
-
-    def _coerce_balance_value(self, value: float | str | None) -> float | None:
-        if value is None or value == "":
-            return None
-        try:
-            return round(float(value), 2)
-        except (TypeError, ValueError):
-            return None
+    def _recalculate_running_balances(self, *, content, original_rows, preview_rows, report_rows, overrides):
+        """A legacy edit can use the original ledger, never the edited prefix."""
+        metrics = content.get("pdf_processing_metrics") or {}
+        opening, closing = overrides.get("opening_balance"), overrides.get("closing_balance")
+        if metrics.get("balance_bounds_unavailable") or metrics.get("statement_blocks_count"):
+            _require_review(content)
+            return opening, closing
+        source = self._legacy_source(content, original_rows)
+        if source.get("inactive"):
+            metrics["statement_no_activity"] = int(not any(not r.is_deleted for r in report_rows))
+        if opening is None and movement_signature(report_rows) == source["signature"]:
+            saved = iter(source["positions"])
+            for left, right in zip(preview_rows, report_rows, strict=True):
+                left.running_balance = right.running_balance = None if right.is_deleted else next(saved)
+            source.pop("calculated_closing", None)
+            content["statement_balance_check"] = source.get("check")
+            if closing is not None:
+                _require_review(content)
+                return source["opening"], closing
+            if "metrics" in source:
+                _restore_metrics(metrics, source)
+            if not source.get("inactive"):
+                content.pop("_legacy_balance_source")
+            return source["opening"], source["closing"]
+        if opening is None:
+            opening = source["seed"]
+        if source["descending"]:
+            preview_rows, report_rows = preview_rows[::-1], report_rows[::-1]
+        calculated = calculate_running_balances(preview_rows, report_rows, opening, is_opening=legacy_opening)
+        source.pop("calculated_closing", None)
+        if calculated is not None:
+            source["calculated_closing"] = calculated
+        _require_review(content)
+        original = source["closing"] if source.get("closing_observed") else legacy_closing(content)
+        if original is not None and calculated is not None and not metrics.get("partial_statement"):
+            movements = [r.amount for r in report_rows if not r.is_deleted and not legacy_opening(r)]
+            check = statement_balance_check(opening, sum(v for v in movements if v > 0),
+                                            sum(v for v in movements if v < 0), original, len(movements),
+                                            net_yield=metrics.get("printed_net_yield"))
+            content["statement_balance_check"] = asdict(check) if check else None
+        return opening, closing if closing is not None else original if original is not None else calculated
 
 
     @staticmethod

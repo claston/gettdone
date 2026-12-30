@@ -1,6 +1,6 @@
 # H3 · Propriedades financeiras
 
-Use este roteiro junto ao [mapa de contratos](financial-contracts.md) para conferir uma alteração com fatos sintéticos. O H3 observa a prévia e, em PF22, os arquivos gerados localmente. Preserve as verificações HTTP de exportação, revisão, FITID V2, S2 e compatibilidade do percurso alterado.
+Use este roteiro junto ao [mapa de contratos](financial-contracts.md) para conferir uma alteração com fatos sintéticos. O H3 observa a prévia e, em PF22 e PF33, os arquivos gerados localmente. Preserve as verificações HTTP de exportação, revisão, FITID V2, S2 e compatibilidade do percurso alterado.
 
 ## Começar pela decisão financeira
 
@@ -86,8 +86,18 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 27 | G `binding`, duas datas e posições na mesma coluna dos lançamentos | Cada ocorrência mantém sua quantia assinada e a linha de origem, inclusive quando uma permuta preserva todas as somas | CF-01/02/03/05/06/11 |
 | 28 | T `money`, `damaged`, `opposed`, `opposed_suffix`, `missing_direction` | Preservar centavos e direção entre grafias equivalentes ou suspender antes da seleção se os indícios se contradizem ou faltam | CF-01/02/11 |
 | 29 | G `day`, `day_mismatch`, `day_tie`, `day_missing` | Vincular dia e linha física antes de herdar. Preservar o grupo aberto, suspender dúvida material e conferir saldos separadamente | CF-02/03/06/11 |
+| 30 | P `narrative`, data anterior e futura nos históricos de um par | Preservar o dia do grupo, o débito e o estorno mesmo com emissão entre eles | CF-01/02/06 |
+| 31 | P `footer`, contato e tabela repetida | Conservar a sequência física em S2, a ordem contábil da prévia e a abertura inferida em revisão | CF-01/02/04/05 |
+| 32 | P `memo`, citação de saldo e histórico repartido | Manter documento, texto, página e valores do par entre controles genuínos, sem incorporar cabeçalho | CF-01/02/03/11 |
+| 33 | P `forward`, `reverse`, `intraday`, `cent_conflict` | O sentido da apresentação não cria um saldo. Conferir as posições por ocorrência e a indicação de inferência a cada entrega | CF-03/04/07/08/10/11 |
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
+
+### Narrativa e limites do grupo
+
+Em `backend`, execute `python -m tests.h3_finance quick --pf PF30` e repita para PF31 e PF32. Cada [livro](../backend/tests/h3_finance/narratives.py) declara as ocorrências antes da renderização. A variante desloca a quebra ou a emissão, preserva o livro e muda a página esperada. Confira os dois percursos contra a referência, inclusive quando o líquido for zero. PF31 compara as duas ordens separadamente porque o documento apresenta os horários do mais recente para o mais antigo.
+
+Os [testes de fronteira](../backend/tests/test_statement_narratives.py) distinguem mudança de conta, título danificado, contato, seção de agendamentos e citação em uma operação. Os [downloads](../backend/tests/test_narrative_downloads.py) verificam a grafia do OFX e o histórico normalizado nos demais formatos antes e depois de editar, excluir e restaurar o débito. Nenhum desses testes estima a frequência das variantes em documentos reais.
 
 ### Dia da movimentação em OCR
 
@@ -142,6 +152,16 @@ Em `backend`, execute `python -m tests.h3_finance quick --mechanism celulas`. No
 Execute `quick --mechanism intervalos`. Os [livros de controle](../backend/tests/h3_finance/intervals.py) cruzam abertura presente ou ausente, histórico repartido, documento sem lote e diferenças que se compensam. PF20 verifica as ocorrências e PF21 verifica os extremos. PF23 falha também se o leitor omitir uma comparação, validar globalmente uma divergência ou dispensar a revisão exigida.
 
 Para outra família, declare em `IntervalDocument` os fatos, os limites publicáveis e os resultados esperados antes de renderizar. Conte apenas intervalos entre controles independentes do mesmo escopo. Use zero para nenhuma diferença observada e `None` quando não houver evidência para atribuí-la. Confira a origem no teste da mensagem e o conteúdo de cada download separadamente. A propriedade não prova sozinha a cobertura de uma nova representação.
+
+### Ordem contábil e autoridade dos saldos
+
+Em `backend`, use `python -m tests.h3_finance quick --mechanism ordem-contabil`. O [livro](../backend/tests/h3_finance/postings.py) declara antes da renderização um crédito de 30, um débito de 10 e suas posições de 130 e 120. A apresentação inversa conserva abertura de 100 e fecho de 120. O par intradiário requer uma única direção compatível. Uma divergência de um centavo suspende a inferência, preservando posições e movimentos para revisão.
+
+A PF33 compara seleção, prévia, posição de cada linha no XLSX, valor e origem de cada extremo, resumo e controle datado no OFX inicial, após edição de histórico e na regeneração. Cada livro tem uma [contraprova sem movimentos](../backend/tests/h3_finance/postings.py) com esperados independentes para a edição e a reabertura. A conta pode coincidir com o fechamento original ou divergir dele. Um zero calculado não autoriza um saldo no OFX. A troca manual pelo mesmo valor não transfere a data de uma observação documental.
+
+As [contraprovas de PF30 a PF33](../backend/tests/test_narrative_balance_authority.py) atravessam as mesmas fronteiras. Separe dados do titular e saldos das citações no histórico, inclusive em agendamentos. Um contador repetido na mesma página só confirma a mesma informação. Contagens contraditórias ou páginas ausentes suspendem a reconstrução da abertura. Conserve o dia da última posição separado da data do resumo. Havendo dois fechamentos incompatíveis, a ordem de impressão não decide entre eles. Fora do período, não compare o resumo com o fluxo daquele mês. Confira a restauração após editar o valor e a elegibilidade do OFX ao repetir uma exportação com o destino já configurado.
+
+Os [testes de proveniência](../backend/tests/test_balance_provenance.py) também confrontam a versão salva, o cálculo auxiliar e os arquivos após exclusão integral, restauração, ajuste pelo download e regeneração em armazenamento local e de objetos simulado. Os [testes de entrega](../backend/tests/test_balance_authority.py) incluem ausência de autorização mesmo com uma cadeia aritmeticamente coerente, HTTP nos dois produtos, exclusão, restauração e reimportação. Nenhum desses testes comprova que um extrato real esteja completo.
 
 ### Escopo e publicação de saldos
 

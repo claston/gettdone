@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 
 from app.application.balance_checks import statement_balance_check
-from app.application.normalization.balance import calculate_running_balances, opening_from_posting
+from app.application.normalization.balance import calculate_running_balances, posting_bounds
 from app.application.normalization.pdf_amount_tokens import parse_pdf_amount
 from app.application.normalization.pdf_row_match_rules import is_amount_only_row
 from app.application.normalization.text import normalize_upper_text
@@ -124,7 +124,17 @@ def project_grouped_balances(part, metrics, preview, report, credits, outflows):
     if descending:
         preview, report = preview[::-1], report[::-1]
     if opening is None and not part["requires_review"]:
-        opening = opening_from_posting(report)
+        # Groups have already been oriented by the reader. Do not fall back
+        # to the summary if an individual position contradicts the chain.
+        if any(r.running_balance is not None for r in report):
+            chain = posting_bounds(report, descending=False)
+            if not chain or (closing is not None and closing != chain.closing):
+                part["printed_position_sequences"] = [r.source_sequence for r in report if r.running_balance is not None]
+                part["requires_review"] = True
+                metrics.update(balance_validation_status="review_required", financial_controls_validated=0,
+                               export_recommendation="review_recommended")
+                return None, closing, None
+            opening = chain.opening
         reason = "opening_inferred_from_posting"
         if opening is None and closing is not None and period and end == period["end_date"]:
             opening = round(closing - credits - outflows, 2)
