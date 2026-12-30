@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
+from app.application.errors import PdfFinancialValidationError
 from app.application.models import NormalizedTransaction
 from app.application.normalization.pdf_amount_tokens import has_explicit_amount_sign, parse_pdf_amount
 from app.application.normalization.pdf_row_date_rules import parse_row_date
@@ -44,6 +45,29 @@ class BradescoNetEmpresaLayoutParser:
             selected_parser="layout_specific_bradesco_net_empresa",
             selection_reason="layout_specific_bradesco_net_empresa:fixed_credit_debit_balance_rows",
         )
+
+
+def validate_cash_visibility(source):
+    """Flattening the last two amounts cannot resolve clipped or stacked cells."""
+    for page in source.pages:
+        values = []
+        for item in page.lines:
+            box = item.bbox
+            if not box or box["left"] < .45 or not _AMOUNT_PATTERN.fullmatch(item.text.replace(" ", "")):
+                continue
+            x, y = box["left"], box["top"]
+            right, bottom = x+box["width"], y+box["height"]
+            if right > 1.001 or y < -.001 or bottom > 1.001:
+                raise PdfFinancialValidationError(
+                    "Há valores fora da área visível do extrato. Exporte o PDF novamente com todas as colunas na página.")
+            for left, top, end, base in values:
+                if top >= bottom or base <= y:
+                    continue
+                if (min(bottom, base)-max(y, top) > .5*min(base-top, bottom-y)
+                        and min(right, end)-max(x, left) > .1*min(end-left, right-x)):
+                    raise PdfFinancialValidationError(
+                        "Há valores sobrepostos no extrato. Exporte o PDF novamente com espaço entre as colunas.")
+            values.append((x, y, right, bottom))
 
 
 def _parse_statement_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:

@@ -895,6 +895,12 @@ def _parse_pdf_transactions_strict(
     if using_native_text and (context.source_extraction is None or primary_result.parse_metrics.get("selected_parser") == "grouped"):
         primary_result = _maybe_upgrade_native_parse_with_layout_text(raw_bytes=raw_bytes, baseline_result=primary_result)
         primary_result = _complete_native_histories(raw_bytes, primary_result)
+    if (using_native_text and primary_result.parse_metrics.get("selected_parser") == "layout_specific_bradesco_net_empresa"
+            and b"%PDF-" in raw_bytes[:1024]):
+        from app.application.parsers.pdf.layout_specific.bradesco_net_empresa import validate_cash_visibility
+        from app.application.parsers.pdf.native_table_source import read_native_table_source
+
+        validate_cash_visibility(read_native_table_source(raw_bytes, preserve_text_objects=True))
     primary_result = _with_parse_observability(
         primary_result,
         textract_attempted=textract_attempted,
