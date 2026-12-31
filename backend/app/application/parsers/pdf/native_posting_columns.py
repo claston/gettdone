@@ -1,5 +1,6 @@
 """Native posting grids with separate history, detail, amount and position objects."""
 import re
+from collections import defaultdict
 from dataclasses import replace
 from decimal import Decimal
 
@@ -42,8 +43,6 @@ def _right(c):
 def _monetary_fields(cells, mid):
     # Join contiguous glyphs *before* assigning roles. A single amount
     # drawn across the divider is not evidence for a second figure.
-    if _left(cells[0]) >= mid:
-        fail("Não foi possível identificar o valor do lançamento separado do saldo. Confira as colunas do extrato.")
     groups = [[cells[0]]]
     for a, b in zip(cells, cells[1:]):
         gap = _left(b) - _right(a)
@@ -85,7 +84,22 @@ def _columns(cells, words):
     return columns
 
 
-def _posting(page, cells, columns):
+def _check_right_alignment(pairs):
+    # Two fragments on the Saldo side do not prove a posting. A short,
+    # right-aligned value must share BOTH end stops with unambiguous pairs
+    # in the same grid. Never use the balance arithmetic to assign a role.
+    for (mid, balance, tolerance), rows in pairs.items():
+        if not any(left >= mid for left, _, _, _ in rows):
+            continue
+        anchors = [(end, last) for left, end, start, last in rows if left < mid and start >= balance]
+        limits = [(max(edges) - tolerance, min(edges) + tolerance) for edges in zip(*anchors)]
+        for left, end, start, last in rows:
+            if left >= mid and (start < balance or len(anchors) < 2 or any(
+                    not low <= edge <= high for edge, (low, high) in zip((end, last), limits, strict=True))):
+                fail("Não foi possível identificar o valor do lançamento separado do saldo. Confira as colunas do extrato.")
+
+
+def _posting(page, cells, columns, pairs):
     # A long description can overprint a short amount. It must still be a
     # separate object starting in its own column. Never split a flat string
     # at a digit, or recover a missing amount by subtracting positions.
@@ -117,6 +131,9 @@ def _posting(page, cells, columns):
             or any(unsettled_heading(c.text) for c in memo)):
         fail()
     value, balance = _amount(amount), _amount(position) if position else None
+    if position:
+        pairs[mid, x[4], columns[3].bbox["width"] / 8].append(
+            (_left(amount[0]), _right(amount[-1]), _left(position[0]), _right(position[-1])))
     row = _row(page.page_number, when.line_index, posted, description, value, balance)
     if _right(memo[-1]) > _left(amount[0]):
         row = replace(row, warnings=[*row.warnings, "manual_review_recommended", "native_amount_overlap"])
@@ -179,6 +196,7 @@ def parse_native_posting_columns(raw, pages):
         return None
     source = read_native_table_source(raw, preserve_text_objects=True)
     rows, headers = [], []
+    pairs = defaultdict(list)
     columns = currency = None
     for page in source.pages:
         words = {w.id: w for w in page.words}
@@ -206,9 +224,10 @@ def parse_native_posting_columns(raw, pages):
             if len(cells) == 1 and index and rows:
                 rows[-1] = _continuation(rows[-1], page, cells[0], columns, bands[index-1][0])
                 continue
-            rows.append(_posting(page, cells, columns))
+            rows.append(_posting(page, cells, columns, pairs))
     if columns is None:
         return None
+    _check_right_alignment(pairs)
     headers = _header_fields(headers)
     if not rows or not any(_TITLE.fullmatch(h) for h in headers):
         fail()

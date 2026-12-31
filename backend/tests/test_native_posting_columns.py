@@ -294,6 +294,41 @@ def test_split_position_cannot_create_a_posting_when_value_column_is_empty(x, sh
     assert parsed.canonical_transactions[-1].running_balance == 234.56
 
 
+def right_aligned_grid():
+    pages, _ = grid(overlap=False)
+
+    def align(x, y, text):
+        if y < 700 and x in (393, 500):
+            width = sum(8 * {"-": .333, ",": .278}.get(char, .556) for char in text)
+            x = (460 if x == 393 else 555) - width
+        return x, y, text
+
+    return [[align(*cell) for cell in page] for page in pages]
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+@pytest.mark.parametrize("shuffled", [True, False])
+def test_short_right_aligned_posting_uses_both_printed_edges_across_pages(reverse, shuffled):
+    pages = right_aligned_grid()
+    if not reverse:
+        pages = [[cell for cell in pages[0] if cell[1] >= 700] + pages[1],
+                 [cell for cell in pages[0] if cell[1] < 700]]
+        pages = [[(x, 1360 - y if y < 700 else y, t) for x, y, t in page] for page in pages]
+    pages[1].extend(cell for cell in pages[0] if cell[1] == 707)
+    parsed = parse_pdf_transactions(positioned_pdf(pages, shuffled=shuffled))
+    expected = [(-9, 91), (-2.5, 88.5), (3.25, 91.75), (-3.25, 88.5)]
+    assert [(r.amount, r.running_balance) for r in parsed.canonical_transactions] == (
+        expected[::-1] if reverse else expected)
+
+
+@pytest.mark.parametrize("offset,position", [(7, 0), (0, -11), (0, -48)])
+def test_short_figure_without_matching_edges_cannot_supply_missing_cash(offset, position):
+    pages = right_aligned_grid()
+    pages[1] = [(x + {"-9": offset, "91,00": position}.get(t, 0), y, t) for x, y, t in pages[1]]
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(positioned_pdf(pages))
+
+
 @pytest.mark.parametrize("x", [455, 459, 465])
 def test_wide_position_cannot_occupy_a_missing_value(x):
     pages, _ = grid()

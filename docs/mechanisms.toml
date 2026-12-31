@@ -1259,6 +1259,8 @@ testes = [
   "backend/tests/test_native_posting_columns.py::test_compensating_changes_cannot_rewrite_printed_amounts_or_hide_bad_intervals",
   "backend/tests/test_native_posting_columns.py::test_same_day_reverse_chain_does_not_supply_global_balances",
   "backend/tests/test_native_posting_columns.py::test_split_position_cannot_create_a_posting_when_value_column_is_empty",
+  "backend/tests/test_native_posting_columns.py::test_short_right_aligned_posting_uses_both_printed_edges_across_pages",
+  "backend/tests/test_native_posting_columns.py::test_short_figure_without_matching_edges_cannot_supply_missing_cash",
   "backend/tests/test_native_posting_columns.py::test_payee_branch_in_detail_column_is_never_the_ofx_owner",
 ]
 
