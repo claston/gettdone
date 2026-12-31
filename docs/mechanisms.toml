@@ -907,7 +907,7 @@ sintoma = "Travessão no fechamento impede ler movimentos."
 evidencia = "A base rejeita o traço antes da tabela. Substituir apenas o fechamento por cifra permite chegar à leitura das posições, que também exigia números. O livro numérico de controle continua disponível."
 decisao = "Avaliar disponibilidade dos movimentos e totais por direção separadamente da elegibilidade do saldo."
 evitar = "Tratar ausência como zero pode fabricar LEDGERBAL."
-contraprova = "Comparar zero impresso, travessão, saldo contraditório e total incompatível."
+contraprova = "Comparar zero impresso, traço e totais contraditórios. Separar agência do histórico e conta do rodapé. Preservar o dígito separado e recusar campos truncados ou concorrentes."
 lacuna = "Totais iguais não detectam troca de históricos ou de quantias da mesma direção. A conta do rodapé e a moeda declarada podem renumerar FITIDs de livros antes aceitos."
 destino = "revisão de saldos"
 fonte = "EXP-065C · 9f0a8e2 → b5aa06a · EXP-065D3 sobre a1d19af"
@@ -920,6 +920,10 @@ codigo = [
 ]
 testes = [
   "backend/tests/test_btg_summary_statement.py::test_btg_summary_parses_all_wrapped_rows_and_separates_amounts_from_balances",
+  "backend/tests/test_control_authority.py::test_btg_counterparty_in_a_posting_is_not_the_statement_owner",
+  "backend/tests/test_control_authority.py::test_btg_footer_preserves_the_whole_check_digit",
+  "backend/tests/test_control_authority.py::test_btg_footer_never_publishes_an_account_prefix",
+  "backend/tests/test_control_authority.py::test_btg_never_attributes_a_beneficiary_account_to_the_statement",
   "backend/tests/test_control_authority.py::test_checked_turnover_does_not_supply_missing_balances",
   "backend/tests/test_control_authority.py::test_turnover_cannot_legitimize_unassigned_evidence",
   "backend/tests/test_control_authority.py::test_document_scope_and_only_printed_closing_reach_downloads",
@@ -1095,7 +1099,7 @@ sintoma = "O fechamento absorve outro título ou a agenda reaparece como caixa."
 evidencia = "Na réplica, o cabeçalho do anexo entra no histórico do último grupo. Com rótulo alinhado, a base lê a posição e inclui um débito futuro. Sem anexo, o livro fecha nas duas versões."
 decisao = "Separar a grade por título e colunas. Exigir que todas as linhas pertençam à conta e que as datas agendadas sejam posteriores ao saldo datado. Conferir data de movimento antes da contábil."
 evitar = "Cortar na palavra saldo pode ocultar operações. Um controle sem quantia precisa de papel próprio e direção inequívoca."
-contraprova = "Mover a agenda para a folha seguinte. Introduzir débito órfão antes do saldo, segunda conta, data parcial, título ausente e efetivação contraditória."
+contraprova = "Mover a agenda para a folha seguinte. Variar débito órfão, segunda conta, data parcial, título ausente e efetivação contraditória. Uma moeda nos limites não identifica a moeda da coluna de lançamentos."
 lacuna = "Faltam outras geometrias de anexo e cabeçalhos de agenda no OCR. Não transferir automaticamente o recorte para as posições combinadas com investimentos."
 destino = "revisão de cobertura"
 fonte = "EXP-065C e EXP-065D3 sobre a1d19af"
@@ -1104,6 +1108,7 @@ cf = ["CF-01", "CF-02", "CF-03", "CF-06", "CF-10", "CF-11"]
 codigo = [
   "backend/app/application/parsers/pdf/bb_native_appendix.py::cash_schedule",
   "backend/app/application/parsers/pdf/bb_native_appendix.py::check_cash_scope",
+  "backend/app/application/parsers/pdf/bb_cash_ocr.py::_brl_posting_header",
   "backend/app/application/parsers/pdf/bb_cash_ocr.py::parse_bb_cash_ocr",
 ]
 testes = [
@@ -1111,6 +1116,7 @@ testes = [
   "backend/tests/test_control_authority.py::test_future_table_on_next_page_does_not_reopen_the_book",
   "backend/tests/test_control_authority.py::test_future_heading_cannot_hide_a_second_book_or_unowned_amount",
   "backend/tests/test_control_authority.py::test_cash_schedule_requires_one_confirmed_owner_and_all_dates",
+  "backend/tests/test_control_authority.py::test_bb_currency_requires_a_posting_column_not_a_limit",
 ]
 
 [[mecanismo]]

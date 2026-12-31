@@ -36,6 +36,73 @@ def assert_book(a, book):
             assert actual.source_regions
 
 
+@pytest.mark.parametrize("memo", ["SAQUE AGÊNCIA 1234", "TED ENVIADA AGÊNCIA 0099 CONTA 008811"])
+def test_btg_counterparty_in_a_posting_is_not_the_statement_owner(memo):
+    book = btg_book(8)
+    pages = btg_pages(book)
+    pages[0][11] = pages[0][11].replace(book[-1].memo, memo)
+    a = analysis(generate_native_text_pdf(tuple(map(tuple, pages))))
+    assert (a.bank_branch, a.account_number) == ("0012", "00072841")
+    assert a.transactions_total == len(book)
+    assert a.preview_transactions[-1].description == memo.replace("Ê", "E")
+
+
+@pytest.mark.parametrize("suffix", [" - 7", "- 7", " -X", "\n-7"])
+def test_btg_footer_preserves_the_whole_check_digit(suffix):
+    pages = btg_pages(btg_book(8))
+    for page in pages:
+        page[-2] = page[-2].replace("00072841", "00072841" + suffix)
+    a = analysis(generate_native_text_pdf(tuple(map(tuple, pages))))
+    assert a.account_number == "00072841" + "".join(suffix.split())
+
+
+@pytest.mark.parametrize("suffix", [" - 77", " - *", " 12", " - 7X", " ****", " · Conta 22222-3"])
+def test_btg_footer_never_publishes_an_account_prefix(suffix):
+    pages = btg_pages(btg_book(8))
+    for page in pages:
+        page[-2] = page[-2].replace("00072841", "00072841" + suffix)
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(generate_native_text_pdf(tuple(map(tuple, pages))))
+
+
+@pytest.mark.parametrize("separator", [" - ", " – ", " | ", "\n"])
+def test_btg_owner_separators_are_distinct_from_the_check_digit(separator):
+    pages = btg_pages(btg_book(8))
+    for page in pages:
+        page[-2] = ("Titular: LOJA FICTÍCIA · " + page[-2]).replace("00072841", "00072841-7").replace(" · ", separator)
+    a = analysis(generate_native_text_pdf(tuple(map(tuple, pages))))
+    assert (a.bank_branch, a.account_number, a.transactions_total) == ("0012", "00072841-7", 8)
+
+
+@pytest.mark.parametrize("role", ["payee", "separate_payee", "memo_only"])
+def test_btg_never_attributes_a_beneficiary_account_to_the_statement(role):
+    pages = btg_pages(btg_book(8))
+    for page in pages:
+        if role != "memo_only":
+            page[-2] = "Dados do destinatário" + (" " if role == "payee" else "\n") + page[-2]
+        else:
+            page[-2] = "PDF gerado em 02/02/2034"
+            page.insert(0, "Extrato conta corrente")
+    if role == "memo_only":
+        pages[0][12] = "03/01/2034 TED BANCO 208 AGÊNCIA 0003 CONTA 000044-6"
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(generate_native_text_pdf(tuple(map(tuple, pages))))
+
+
+@pytest.mark.parametrize("header", ["Valor", "Valor USD", "Valor R$"])
+@pytest.mark.parametrize("complete", [False, True])
+def test_bb_currency_requires_a_posting_column_not_a_limit(header, complete):
+    opening, book, closing = bb_book(8)
+    pages = bb_pages(book, opening, closing, appendix=False, split=False)
+    pages[0] = [(x, y, header if s == "Valor R$" else s) for x, y, s in pages[0]]
+    pages[0].extend([(300, 752, "Limites disponíveis"), (472, 752, "Valor R$")])
+    if complete:
+        pages[0].extend([(255, 752, "Histórico"), (538, 752, "Saldo")])
+    p = parse_pdf_transactions(positioned_pdf(pages))
+    assert len(p.transactions) == len(book)
+    assert p.parse_metrics.get("posting_currency") == ("BRL" if header == "Valor R$" else None)
+
+
 @pytest.mark.parametrize("dash", ["-", "–", "—"])
 def test_checked_turnover_does_not_supply_missing_balances(dash):
     book = btg_book()

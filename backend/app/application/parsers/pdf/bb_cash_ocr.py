@@ -89,6 +89,23 @@ def _columns(page):
     return None
 
 
+def _brl_posting_header(page, first_date):
+    """Require Valor R$ in the same printed header as the posting columns."""
+    anchors = [word for word in page.words if word.bbox and upper(word.text) == "HISTORICO"
+               and word.bbox["top"] < first_date]
+    # An earlier limits table can have the same headings in a different unit.
+    for anchor in sorted(anchors, key=lambda word: word.bbox["top"], reverse=True):
+        words = sorted((word for word in page.words if word.bbox and
+                        abs(word.bbox["top"] - anchor.bbox["top"]) < max(.002, anchor.bbox["height"] * .4)),
+                       key=lambda word: word.bbox["left"])
+        labels = [upper(word.text) for word in words]
+        if "VALOR" in labels and "SALDO" in labels:
+            value = labels.index("VALOR")
+            return (labels.count("VALOR") == 1 and labels.index("HISTORICO") < value
+                    and labels[value+1:labels.index("SALDO")] == ["R$"])
+    return False
+
+
 def _column_lines(page, columns):
     """Separate merged column cells using their words, retaining source line IDs."""
     result = []
@@ -722,9 +739,8 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
         check_cash_scope(frames, rows)
         last = replace(last, scheduled_entries_excluded=len(future_dates))
     if not blocks:
-        if extraction.provider == "native_pdfium_text" and any(
-                upper(item.text) == "VALOR R$" and item.bbox and item.bbox["top"] < frames[0][2][0].bbox["top"]
-                for item in frames[0][0].lines):
+        if extraction.provider == "native_pdfium_text" and _brl_posting_header(
+                frames[0][0], frames[0][2][0].bbox["top"]):
             last = replace(last, posting_currency="BRL")
         if narrow_dates:
             period = labelled_header(extraction).get("period")

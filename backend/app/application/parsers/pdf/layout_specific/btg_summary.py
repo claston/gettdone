@@ -28,8 +28,10 @@ _ROW = re.compile(rf"^({_DATE})(?:\s+(.*))?$")
 _VALUES = re.compile(rf"^(.+?)\s+({_CURRENCY})\s+({_POSITION})$")
 _ANCHOR = re.compile(rf"^SALDO DE (ABERTURA|FECHAMENTO)\s+({_POSITION})$")
 _PAGE = re.compile(r"(?:^|\s)(\d{1,4})\s*/\s*(\d{1,4})$")
-_PAIR = r"AGENCIA:?\s+(\d+(?:-[\dX])?)\s*[·|–-]?\s*CONTA:?\s+(\d+(?:\.\d+)*(?:-[\dX])?)(?=\s|$|[·|,;])"
+_PAIR = (r"AGENCIA:?\s+(\d+(?:\s*-\s*[\dX])?)\s*[·|–-]?\s*"
+         r"CONTA:?\s+(\d+(?:\.\d+)*(?:\s*-\s*[\dX])?)(?=\s*(?:[·|,;]|(?:[-–—]\s*)?PDF GERADO EM\b|$))")
 _ACCOUNT = re.compile(r"\bBANCO (\d{3})\s*[·|–-]?\s*" + _PAIR)
+_AGENCY_ACCOUNT = re.compile(r"\b" + _PAIR)
 _CHART_TICK = re.compile(r"^R\$\s*\d{1,3}(?:\.\d{3})*$")
 _TABLE = "DATA DE LANCAMENTO DESCRICAO DO LANCAMENTO ENTRADAS/SAIDAS SALDO"
 _MESSAGE = "Não foi possível validar todas as movimentações e os totais do extrato BTG Pactual. Confira se o PDF está completo e legível."
@@ -54,17 +56,21 @@ def _position(value: str) -> Decimal | None:
     return _money(value) if "R$" in value else None
 
 
+def _fields(match):
+    return tuple(re.sub(r"\s+", "", part) for part in match.groups())
+
+
 def footer_account(pages):
     """The labelled account is in the print footer, below the posting grid."""
     owners = set()
     for page in pages:
         lines = [normalize_upper_text(line) for line in page.splitlines()]
         for index, line in enumerate(lines):
-            if line != "EXTRATO CONTA CORRENTE":
+            if line != "EXTRATO CONTA CORRENTE" or _TABLE not in " ".join(lines[:index]):
                 continue
-            footer = " ".join(lines[index + 1:])
-            if "PDF GERADO EM" in footer:
-                owners.update(m.groups() for m in _ACCOUNT.finditer(footer.split("PDF GERADO EM")[0]))
+            footer, printed, _ = " ".join(lines[index + 1:]).partition("PDF GERADO EM")
+            if printed:
+                owners.update(_fields(m) for m in _ACCOUNT.finditer(footer + printed))
     if len(owners) == 1:
         bank, branch, account = owners.pop()
         if bank == "208":
@@ -82,20 +88,35 @@ class _Summary:
     outflows: Decimal
 
 
-def _summary(lines: list[_PdfLine]) -> _Summary:
-    texts = [normalize_upper_text(line.text) for line in lines]
+def _check_statement_owner(lines, ledger):
+    # A posted transfer may name its counterparty's bank, agency and account.
+    # Only remove text that actually belongs to a complete ledger row.
+    posted = {(part.page_number, part.line_number) for row in ledger for part in row.source}
     # A continuation may repeat the branch/account without the issuer.
     # Never bind it to another page on the strength of a numeric prefix.
     pairs = set()
     accounts = set()
     for page in {line.page_number for line in lines}:
-        text = " ".join(t for t, line in zip(texts, lines, strict=True) if line.page_number == page)
-        accounts.update(match.groups() for match in _ACCOUNT.finditer(text))
-        for label in re.finditer(r"\bAGENCIA:?\s+(?=[\d*•])", text):
-            match = re.compile(_PAIR).match(text, label.start())
-            if not match:
+        metadata = [normalize_upper_text(line.text) for line in lines
+                    if line.page_number == page and (page, line.line_number) not in posted]
+        text = "\n".join(metadata)
+        for match in _ACCOUNT.finditer(text):
+            context = text[:match.start()].rsplit("EXTRATO CONTA CORRENTE", 1)[-1]
+            if re.search(r"\b(?:DESTINATARIO|BENEFICIARIO|FAVORECIDO|CONTRAPARTE|RECEBEDOR|PAGADOR|REMETENTE)\b",
+                         context):
                 _fail()
-            pairs.add(match.groups())
+            accounts.add(_fields(match))
+        matches = list(_AGENCY_ACCOUNT.finditer(text))
+        pairs.update(_fields(match) for match in matches)
+        # An unmatched or truncated label is evidence of an unresolved owner.
+        if re.search(r"\b(?:AGENCIA|CONTA):?\s+[\d*•]", _AGENCY_ACCOUNT.sub("", text)):
+            _fail()
+    if len(accounts) != 1 or next(iter(accounts))[0] != "208" or len(pairs) != 1:
+        _fail()
+
+
+def _summary(lines: list[_PdfLine]) -> _Summary:
+    texts = [normalize_upper_text(line.text) for line in lines]
     # OCR may put a label, its date and its amount on separate lines.
     texts = [" ".join(texts[i:i+width]) for i in range(len(texts)) for width in (1, 2, 3)]
     periods = {(_date(match[1]), _date(match[2])) for text in texts if (match := _PERIOD.match(text))}
@@ -104,9 +125,7 @@ def _summary(lines: list[_PdfLine]) -> _Summary:
         for text in texts if (match := _SUMMARY_BALANCE.fullmatch(text))
     }
     totals = {(match[1], _money(match[2])) for text in texts if (match := _SUMMARY_TOTAL.fullmatch(text))}
-    if len(balances) != 2 or len(totals) != 2 or len(accounts) != 1 or len(pairs) != 1:
-        _fail()
-    if next(iter(accounts))[0] != "208":
+    if len(balances) != 2 or len(totals) != 2:
         _fail()
     try:
         start, end = unique_document_period(periods, parse_date=lambda value: value)
@@ -215,6 +234,7 @@ class BtgSummaryLayoutParser:
         pages = sorted({line.page_number for line in lines})
         ledger = [row for ordinal, page in enumerate(pages, start=1)
                   for row in _page_rows([line for line in lines if line.page_number == page], ordinal=ordinal, total_pages=len(pages))]
+        _check_statement_owner(lines, ledger)
         if ledger and ledger[0].kind == "ABERTURA" and ledger[-1].kind == "FECHAMENTO":
             ledger.reverse()
         if len(ledger) < 3 or ledger[0].kind != "FECHAMENTO" or ledger[-1].kind != "ABERTURA":
