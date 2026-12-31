@@ -27,6 +27,20 @@ def test_monthly_graph_reaches_selection_and_preview_in_printed_order(reverse):
     assert result.validated and not result.balance_alerts
 
 
+@pytest.mark.parametrize("dated", [False, True])
+def test_only_an_undated_opening_can_precede_the_first_month(dated):
+    blocks = tuple(b for b in graph(dated=dated, continuation=False)
+                   if b["Page"] == 1 and b["Geometry"]["BoundingBox"]["Top"] not in (.14, .88))
+    result = observe("ocr", ("text", blocks))
+    if dated:
+        assert result.blocked
+    else:
+        expected = tuple(Fact(d, v, memo.replace("É", "E").replace("/", " "), ref)
+                         for d, v, memo, ref, _ in BOOK[:2])
+        assert result.entries == result.parsed == expected
+        assert result.validated and (result.opening, result.closing, result.checks) == (OPENING, 23400, 1)
+
+
 @pytest.mark.parametrize("options", [{}, {"reverse": True}, {"dated": False}, {"continuation": False},
                                      {"scale": .84, "tilt": .012}, {"scale": 1.07, "tilt": -.009}])
 def test_month_boundaries_do_not_truncate_cash_or_own_the_next_day(options):

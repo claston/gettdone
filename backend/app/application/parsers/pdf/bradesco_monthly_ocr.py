@@ -219,6 +219,10 @@ def parse_bradesco_monthly(extraction):
         for title in (cell for cell in lines if _heading(cell) == "DIA"
                       and abs(cell.bbox["left"] - date_x) < (description_x - date_x) / 2):
             start = max((ordinate(v) for v in values if ordinate(v) < ordinate(title)), default=0)
+            # Before any month, only an undated opening can pass the row
+            # checks below. Its position needs no calendar interpretation.
+            if physical == 1 and not start and ordinate(title) < months[0][0]:
+                continue
             if len({(m, y) for pos, m, y in months if start < pos < ordinate(title)}) != 1:
                 fail("Não foi possível confirmar o mês da nova tabela. Confira o período no extrato.")
         if _weak(values, words):
@@ -284,16 +288,17 @@ def parse_bradesco_monthly(extraction):
                 fail()
             amount = money(token.strip("-")) * (-1 if "-" in token else 1)
             applicable = [month for month in months if month[0] < y]
-            if not applicable:
-                fail()
-            _, month, year = applicable[-1]
             if label == "SALDO ANTERIOR":
-                if opening is not None or rows:
+                if opening is not None or rows or (printed and not applicable):
                     fail()
                 if printed:
+                    _, month, year = applicable[-1]
                     opening_date = day(f"{int(printed.text):02d}/{month:02d}/{year}")
                 opening = running = amount
                 continue
+            if not applicable:
+                fail()
+            _, month, year = applicable[-1]
             if label.startswith("SALDO EM"):
                 control = re.fullmatch(r"SALDO EM (\d{2}/\d{2})", label)
                 if (printed or not control or current_date is None
