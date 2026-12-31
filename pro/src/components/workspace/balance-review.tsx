@@ -298,6 +298,9 @@ export function TransactionReviewNote({
         {reviewWarningText(warnings)}
       </p>
     );
+  const remaining = warnings.filter(
+    (code) => code !== "balance_consistency_failed",
+  );
   return (
     <details id={id} className="transaction-review-note">
       <summary>
@@ -311,9 +314,7 @@ export function TransactionReviewNote({
         </button>
       )}
       <p>Confira o lançamento e os saldos de referência no PDF.</p>
-      {warnings.some((code) => code !== "balance_consistency_failed") && (
-        <p>{reviewWarningText([])}</p>
-      )}
+      {remaining.length > 0 && <p>{reviewWarningText(remaining)}</p>}
     </details>
   );
 }

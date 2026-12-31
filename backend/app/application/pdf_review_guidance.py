@@ -219,6 +219,12 @@ def _statement_guidance(analysis, missing_agency):
                     "message": "A identificação da conta está incompleta." + origin_notice}
     if mismatch:
         partial = metric("partial_statement") or "partial_statement" in warnings
+        uncertain = [field for field, code in (
+            ("o histórico", "ocr_description_confidence_unconfirmed"),
+            ("o número do documento", "ocr_reference_confidence_unconfirmed"),
+        ) if code in warnings]
+        if uncertain:
+            origin_notice += " Nos lançamentos marcados, compare também " + " e ".join(uncertain) + " com o PDF."
         if (metric("printed_interval_discrepancies") and not dependent and not partial
                 and not metric("ocr_unresolved_rows") and metric("statement_row_coverage_rate") == 1
                 and metric("statement_rows_expected") == metric("statement_rows_parsed") > 0):

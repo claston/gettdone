@@ -2008,6 +2008,7 @@
     for (const warning of ["date_year_from_statement_period", "native_amount_recovered_from_balances",
       "ocr_control_confidence_unconfirmed", "ocr_controls_unavailable", "ocr_structure_review_required",
       "ocr_date_confidence_unconfirmed", "ocr_amount_confidence_unconfirmed",
+      "ocr_description_confidence_unconfirmed", "ocr_reference_confidence_unconfirmed",
       "ocr_date_year_completed", "ocr_numeric_separator_normalized", "ocr_direction_normalized", "ocr_amount_recovered_from_summary",
       "scheduled_transactions_excluded", "pending_deposits_excluded", "ocr_duplicate_sign_normalized",
       "amount_sign_from_printed_balances", "amount_sign_from_explicit_payment_label", "ocr_sign_stroke_overlap_confirmed", "ocr_trailing_mark_confirmed",
@@ -2736,6 +2737,8 @@
   function mapWarningTypeLabel(value) {
     if (value === "ocr_amount_confidence_unconfirmed") return "Valor a conferir";
     if (value === "ocr_date_confidence_unconfirmed") return "Data a conferir";
+    if (value === "ocr_description_confidence_unconfirmed") return "Histórico a conferir";
+    if (value === "ocr_reference_confidence_unconfirmed") return "Documento a conferir";
     if (value === "statement_account_edited") return "Extrato editado";
     if (value === "date_year_from_statement_period") return "Ano completado pelo período";
     if (value === "native_amount_recovered_from_balances") return "Centavos estimados";
@@ -2791,6 +2794,8 @@
     if (value === "amount_sign_from_explicit_payment_label") return "A indicação de débito não foi lida. O lançamento foi tratado como saída pelo histórico de pagamento e pela conferência do saldo impresso. Confira a indicação no PDF antes de exportar.";
     if (value === "ocr_date_confidence_unconfirmed") return "A leitura da data é incerta. Confira a data no PDF.";
     if (value === "ocr_amount_confidence_unconfirmed") return "A leitura do valor é incerta. Confira o valor no PDF.";
+    if (value === "ocr_description_confidence_unconfirmed") return "A leitura é incerta. Confira o histórico no PDF.";
+    if (value === "ocr_reference_confidence_unconfirmed") return "A leitura é incerta. Confira o número do documento no PDF.";
     if (value === "ocr_control_confidence_unconfirmed") return "Confira os saldos no PDF: a leitura desses valores teve confiança abaixo do limite. Esse aviso se refere aos controles do documento.";
     if (value === "ocr_controls_unavailable") return "Não foi possível identificar os saldos de abertura e fechamento para conferir o documento.";
     if (value === "ocr_structure_review_required") return "A organização de algumas linhas precisa de conferência no PDF. Esse aviso se refere ao documento.";

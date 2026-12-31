@@ -244,6 +244,8 @@ describe("documentos e lotes já abertos", () => {
   it.each([
     ["ocr_date_confidence_unconfirmed", "date"],
     ["ocr_amount_confidence_unconfirmed", "credit"],
+    ["ocr_description_confidence_unconfirmed", "description"],
+    ["ocr_reference_confidence_unconfirmed", "documentNumber"],
   ])("localiza %s no campo afetado", async (warning, field) => {
     const payload = structuredClone(batchPayload);
     const job = payload.jobs[0];

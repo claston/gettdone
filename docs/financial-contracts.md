@@ -28,6 +28,8 @@ Identifique blocos independentes, extraia todos os movimentos, tente conciliar c
 
 Prefira políticas compartilhadas. Cubra esses limites nos [testes de múltiplos períodos](../backend/tests/test_multi_period_statements.py) e confira `test_repeated_blocks_of_one_account_keep_distinct_ofx_transaction_ids` na [exportação por conta](../backend/tests/test_statement_account_exports.py). Separar manualmente por mês é uma saída temporária.
 
+Na grade mensal OCR, separe dia da posição inicial, dia do movimento e mudança de mês. Um novo título no meio da folha não governa as linhas anteriores. Reproduza M36 com o [grafo mensal fictício](../backend/tests/fixtures/monthly_rollover.py), compare os [cortes de página](../backend/tests/test_monthly_rollover.py) e confira a [entrega sob revisão](../backend/tests/test_monthly_ocr_downloads.py).
+
 ## CF-01 Movimentos e sinais
 
 **Produto** — Preserve data, histórico, centavos, sinal e origem. Não invente campos ilegíveis nem importe avisos como movimentos.
