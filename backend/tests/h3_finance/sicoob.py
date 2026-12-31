@@ -6,6 +6,7 @@ from .ocr_graph import swap_lines, text_graph
 from .oracle import Bounds, Fact, ScopedDocument, TerminalDocument
 
 PAIRS = ("fragment", "agenda", "period_order")
+QUOTED = ("quoted_period", "quoted_full")
 HOLDS = ("no_witness", "control_witness", "far_reference", "no_heading", "orphan", "no_year", "two_periods")
 
 
@@ -27,7 +28,8 @@ def book(kind, credit, year=2032, *, crossing=False):
     debit = 900 + credit % 137
     opening = 25600
     suffix = credit % 10
-    incoming = Fact(first.isoformat(), credit, "PIX RECEBIDO", f"31 {suffix}" if reference else "")
+    memo = f"CONTRATO PERIODO 01 07 {year - 1} 31 07 {year - 1}" if kind in QUOTED else "PIX RECEBIDO"
+    incoming = Fact(first.isoformat(), credit, memo, f"31 {suffix}" if reference else "")
     paid = Fact(second.isoformat(), -debit, "PAGAMENTO LUA")
     witness = f"86 {(suffix + 3) % 10}" if reference and kind not in ("no_witness", "control_witness") else ""
     postings = (incoming, Fact(paid.day, paid.cents, paid.memo, witness), paid)
@@ -37,12 +39,21 @@ def book(kind, credit, year=2032, *, crossing=False):
     return CashBook("58002-4", (start, end), postings, scheduled, Bounds(opening, closing, paid.day))
 
 
+def posting_cells(lines):
+    # Stable printed anchors of the three postings, including both identical debits.
+    # A split before the twins changes their serialized indices, never their owner.
+    indices = {line["Id"]: i for i, line in enumerate(lines, 1)}
+    return tuple((1, indices[key]) for key in ("day-1", "day-3", "day-4"))
+
+
 def ledger(kind, variant, credit, *, year=2032, crossing=False, full_dates=False, shift=0):
     from .cases import codes, money
 
-    if (kind not in PAIRS + HOLDS or variant not in ((0, 1) if kind in PAIRS else (0,))
+    if (kind not in PAIRS + QUOTED + HOLDS or variant not in ((0, 1) if kind in PAIRS + ("quoted_period",) else (0,))
+            or kind in QUOTED and (crossing or full_dates)
             or full_dates and kind == "no_year" or not -.02 <= shift <= .4):
         raise ValueError("unsupported Sicoob recipe")
+    full_dates = full_dates or kind == "quoted_full"
     cash = book(kind, credit, year, crossing=crossing)
     first, second, last = cash.postings
     start, end = cash.period
@@ -62,7 +73,11 @@ def ledger(kind, variant, credit, *, year=2032, crossing=False, full_dates=False
         cell(f"day-{key}", day, .035, y, page=page)
         if fact.ref:
             cell(f"ref-{key}", fact.ref, .119, y, .044, page)
-        cell(f"memo-{key}", fact.memo, .25, y, page=page)
+        memo = fact.memo
+        if kind in QUOTED and key == "1":
+            # The quoted contract is a narrative, never a second statement header.
+            memo = f"CONTRATO PERÍODO: 01/07/{year - 1} - 31/07/{year - 1}"
+        cell(f"memo-{key}", memo, .25, y, page=page)
         marker = "C" if fact.cents >= 0 else "D"
         cell(f"value-{key}", f"R$ {money(abs(fact.cents))}{marker}", .844, y, page=page)
 
@@ -97,12 +112,12 @@ def ledger(kind, variant, credit, *, year=2032, crossing=False, full_dates=False
 
     split = kind == "fragment" and variant or kind in ("no_witness", "control_witness", "far_reference")
     blocks = text_graph(lines, split="ref-1" if split else None, offset=.026 if kind == "far_reference" else 0)
-    if kind == "period_order" and variant:
+    if kind == "quoted_full" or kind in ("period_order", "quoted_period") and variant:
         blocks = swap_lines(blocks, "label", "range")
     rows = ("text", blocks)
     if kind in HOLDS:
         return ScopedDocument(None, codes(12), rows)
-    props = codes(10, 13, 14, 20, 21)
+    props = codes(10, 13, 14, 20, 21, 23)
     if kind == "fragment":
         props |= codes(9, 19)
     if kind == "agenda":
@@ -112,6 +127,8 @@ def ledger(kind, variant, credit, *, year=2032, crossing=False, full_dates=False
     warning = {"agenda": "scheduled_transactions_excluded", "fragment": "manual_review_recommended"}.get(kind, "")
     if variant and warning:
         props |= codes(11)
+    encoded = (b for b in blocks if b["BlockType"] == "LINE" and b["Page"] == 1)
     return TerminalDocument(cash.postings, props, rows, cash.account, bounds=cash.bounds,
+                            cells=posting_cells(encoded), control_cells=posting_cells(lines),
                             scheduled=len(cash.scheduled) if terminal and variant else 0,
                             warning=warning if variant else "")

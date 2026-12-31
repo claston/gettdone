@@ -18,8 +18,9 @@ def mapped(doc):
     return map_textract_blocks_to_extraction(document_hash="synthetic", blocks=doc.rows[1]).pages
 
 
-def test_only_period_line_order_changes():
-    control, trigger = pair("period_order")
+@pytest.mark.parametrize("kind", ["period_order", "quoted_period"])
+def test_only_period_line_order_changes(kind):
+    control, trigger = pair(kind)
     assert control.expected == trigger.expected
     left, right = control.rows[1], trigger.rows[1]
     assert sorted(left, key=lambda b: b["Id"]) == sorted(right, key=lambda b: b["Id"])
@@ -33,7 +34,8 @@ def test_only_period_line_order_changes():
     assert first.words == other.words
     assert {line.id: replace(line, line_index=0) for line in first.lines} == {
         line.id: replace(line, line_index=0) for line in other.lines}
-    assert select("diagnose", mechanism="ordem-periodo") == (Scenario("period_order", "ocr", variant=1, diagnostic=True),)
+    route = "ordem-periodo" if kind == "period_order" else "periodo-citado"
+    assert f"{kind}-ocr-1" in {case.name for case in select("diagnose", mechanism=route)}
 
 
 def test_fragment_keeps_the_two_printed_words():
@@ -45,6 +47,22 @@ def test_fragment_keeps_the_two_printed_words():
     parts = [line for line in split.lines if set(line.word_ids) & set(intact.word_ids)]
     assert len(parts) == 2 and " ".join(p.text for p in parts) == ref
     assert tuple(w for p in parts for w in p.word_ids) == intact.word_ids
+
+
+def test_quoted_year_is_not_the_posting_year():
+    normal, inverted = pair("quoted_period")
+    full = build(Scenario("quoted_full", "ocr"))
+    assert normal.expected == inverted.expected == full.expected
+    assert tuple(f.day for f in full.expected) == ("2038-07-03", "2038-07-05", "2038-07-05")
+    assert "2037" in full.expected[0].memo
+    wrong = tuple(replace(f, day="2037" + f.day[4:]) for f in inverted.expected)
+    out = Observation(wrong, wrong, inverted.account, "safe_to_export", opening=inverted.bounds.opening,
+                      closing=inverted.bounds.closing, pages=(1, 1, 1), cells=inverted.cells,
+                      bank=("756", None, "BRL"), checks=2, validated=True,
+                      positions=(25600 + wrong[0].cents, None, inverted.bounds.closing))
+    verdict = judge(inverted, out, out)
+    assert "PF13" not in verdict.failed | verdict.unknown
+    assert "PF20" in verdict.failed and verdict.result == "divergence"
 
 
 def test_agenda_contrast_removes_only_the_terminal_page():
@@ -92,13 +110,24 @@ def test_equal_totals_and_agreeing_stages_do_not_prove_the_source(kind):
     control, trigger = pair(kind)
     a, b, c = trigger.expected
     peer = Observation(trigger.expected, trigger.expected, trigger.account, opening=trigger.bounds.opening,
-                       closing=trigger.bounds.closing, pages=(1, 1, 1), validated=True)
-    out = replace(peer, warnings=((trigger.warning,), (), ()), scheduled=trigger.scheduled, advice="review_recommended")
+                       closing=trigger.bounds.closing, pages=(1, 1, 1), validated=True, cells=control.cells,
+                       bank=("756", None, "BRL"), checks=2,
+                       positions=(trigger.bounds.opening + a.cents, None, trigger.bounds.closing))
+    out = replace(peer, warnings=((trigger.warning,), (), ()), scheduled=trigger.scheduled,
+                  advice="review_recommended", cells=trigger.cells)
     assert judge(trigger, out, peer).ok
     assert "PF20" in judge(trigger, replace(out, pages=(1, 2, 1)), peer).failed
     assert "PF04" in judge(trigger, out, replace(peer, parsed=(a, c))).failed
+    x, y, z = out.cells
+    for cells in ((x, y, y), (x, z, y)):
+        assert "PF20" in judge(trigger, replace(out, cells=cells), peer).failed
+    assert "PF04" in judge(trigger, out, replace(peer, cells=peer.cells[::-1])).failed
+    for change in (dict(bank=("001", "1234", "USD")), dict(checks=0), dict(positions=()), dict(mismatch=True)):
+        assert "PF23" in judge(trigger, replace(out, **change), peer).failed
+        assert "PF04" in judge(trigger, out, replace(peer, **change)).failed
     if trigger.warning:
         assert "PF11" in judge(trigger, replace(out, warnings=()), peer).failed
+        assert "PF04" in judge(trigger, out, replace(peer, warnings=out.warnings)).failed
     if trigger.scheduled:
         assert "PF06" in judge(trigger, replace(out, scheduled=1), peer).failed
     for wrong in ((replace(a, ref="0"), b, c), (replace(a, day=b.day), b, c),

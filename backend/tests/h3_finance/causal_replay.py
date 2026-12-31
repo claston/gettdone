@@ -16,7 +16,8 @@ AFTER = "2004692a63d9a1687979b033ebc0e2581847b3fd"
 ORDER = "b5aa06a8e01e0712bda71cf42566381a64702735"
 OLD_DAY = "1aa3ef8b0e4784be1a3d1c81ccd62b6a129a5a29"
 NEW_DAY = "a7780aeae08aa1b5b66104fa9e4d40ec763e606f"
-REVISIONS = (BEFORE, AFTER, ORDER, OLD_DAY, NEW_DAY)
+QUOTED = "a1d19af4f83b27a3aef73d63004ae5897ba3b746"
+REVISIONS = (BEFORE, AFTER, ORDER, OLD_DAY, NEW_DAY, QUOTED)
 
 
 def contrast(revision, kind, variant, doc):
@@ -79,10 +80,40 @@ def contrast(revision, kind, variant, doc):
     return "exact"
 
 
+def quoted_contrast():
+    """The memo can supply a wrong year to both stages even with two valid checks."""
+    from app.application.parsers.pdf import reviewed_cash_columns as cash
+    from app.application.parsers.pdf import statement_row_context as dates
+    from tests.h3_finance.cases import Scenario, build
+    from tests.h3_finance.oracle import signature
+    from tests.h3_finance.reader import observe
+
+    for kind, variant in (("quoted_period", 0), ("quoted_period", 1), ("quoted_full", 0)):
+        doc = build(Scenario(kind, "ocr", cents=4321, variant=variant))
+        with (patch.object(cash, "contextual_row_date", wraps=cash.contextual_row_date) as resolve,
+              patch.object(dates, "unique_document_period", wraps=dates.unique_document_period) as coverage):
+            out = observe("ocr", doc.rows)
+        if kind == "quoted_period" and not variant:
+            assert out.blocked and not resolve.called
+            assert coverage.call_args.args[0] == [("01/07/2038", "31/07/2038"), ("01/07/2037", "31/07/2037")]
+            decision = "conflicting periods before dating"
+        else:
+            assert resolve.call_args_list[0].args[1] == ("2037-07-01", "2037-07-31")
+            wanted = signature(doc.expected)
+            if variant:
+                wanted = tuple(("2037" + day[4:], *fields) for day, *fields in wanted)
+            assert signature(out.entries) == signature(out.parsed) == wanted
+            assert out.validated and out.checks == 2 and out.advice == "safe_to_export"
+            decision = "memo supplied 2037 instead of 2038" if variant else "exact"
+        print(json.dumps(dict(revision=QUOTED[:7], kind=kind, variant=variant, decision=decision)))
+
+
 def replay(revision):
     from tests.h3_finance.sicoob import PAIRS, ledger
     from tests.h3_finance.temporal import linked_day
 
+    if revision == QUOTED:
+        return quoted_contrast()
     kinds = ("linked_day",) if revision in (OLD_DAY, NEW_DAY) else PAIRS
     for kind in kinds:
         for seed in ((0,) if kind == "linked_day" else (17, 29, 58, 94)):

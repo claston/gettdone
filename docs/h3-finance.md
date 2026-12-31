@@ -220,17 +220,19 @@ Na raiz, consulte `scripts/knowledge.py M04 M05 M22 --json` com o Python do proj
 & $py -m tests.h3_finance quick --mechanism dia-vinculado
 & $py -m tests.h3_finance list --mechanism ordem-periodo
 & $py -m tests.h3_finance diagnose --mechanism ordem-periodo
+& $py -m tests.h3_finance diagnose --mechanism periodo-citado
 & $py -m tests.h3_finance.causal_replay
 ```
 
 | Livro e transformação | Primeira decisão a conferir | Proteção |
 | --- | --- | --- |
 | M04 · `fragment` divide uma LINE mantendo as duas palavras e o espaço | Duas referências em `parse_reviewed_cash` na b1f7216. Na 2004692 a adjacência e outra operação com padrão íntegro permitem a união | PF04/09/19/20 e aviso PF11. Distância excessiva, ausência de testemunha ou testemunha em saldo exigem suspensão PF12 |
-| M05 · `agenda` acrescenta uma página após o mesmo caixa decrescente | Na b1f7216 a data futura chega a `contextual_row_date`. Na 2004692 a página é delimitada antes do período e duas exclusões são demonstradas | PF01/06/10/11. Débitos gêmeos, exclusão, aviso e controles. Sem título ou com órfão após o resumo, suspender |
+| M05 · `agenda` acrescenta uma página após o mesmo caixa decrescente | Na b1f7216 a data futura chega a `contextual_row_date`. Na 2004692 a página é delimitada antes do período e duas exclusões são demonstradas | PF01/06/10/11/20. Débitos gêmeos com linhas de origem distintas, exclusão, aviso e controles. Sem título ou com órfão após o resumo, suspender |
 | M22 · `period_order` permuta só as duas LINE do período | `labelled_row_period` perde o intervalo serializado. O leitor não usa o ano avulso e recusa o dia abreviado | PF04/14/20. Em a1d19af o controle passa e o diagnóstico termina com código 1 por recusa excessiva. Conferir datas completas, virada de ano e períodos incompatíveis antes de promover |
+| M22 · `quoted_period` mantém julho de 2038 no cabeçalho e julho de 2037 no histórico do crédito | Na ordem comum os intervalos conflitam. Inverter só as duas LINE do cabeçalho deixa o histórico governar as três datas abreviadas. A seleção e a prévia concordam no ano errado mesmo com dois controles e recomendação segura | PF13 passa na inversão. PF20 detecta a troca. Diagnósticos 0 e 1 devem voltar a entregar 2038 antes da promoção. `quoted_full` protege as datas completas na ordem invertida |
 | Bradesco · `linked_day` reaproveita o [livro mensal](../backend/tests/h3_finance/temporal.py) com palavras e desloca o segundo dia | Na 1aa3ef8 a faixa estreita perde o dia 03 e a linha herda 02 mesmo com saldo correto. Na a7780ae o dia pertence à ocorrência | PF29 verifica o dia, a região e a célula de origem |
 
-O [replay histórico](../backend/tests/h3_finance/causal_replay.py) é opcional e requer os cinco commits no Git local. Executa cada versão de `backend/app` em processo separado e diretório temporário. Confere 76 leituras pelo intermediário e falha se a decisão histórica ou o controle não corresponder. Sucesso significa reproduzir o contraste, inclusive a falha antiga. O `quick` usa o produto atual até a prévia. PF13 compara a seleção com a prévia. PF20 compara ambas com a fonte. Os [testes de mutação](../backend/tests/test_causal_documents.py) conservam a soma e atacam as duas etapas juntas. Nenhum desses caminhos mede entrega por download ou E5.
+O [replay histórico](../backend/tests/h3_finance/causal_replay.py) é opcional e requer os seis commits no Git local. Executa cada versão de `backend/app` em processo separado e diretório temporário. Confere 76 leituras pelo intermediário e três até a prévia em a1d19af. Falha se a decisão histórica ou o controle não corresponder. Sucesso significa reproduzir o contraste, inclusive a falha antiga. O `quick` usa o produto atual até a prévia. PF13 compara a seleção com a prévia. PF20 compara ambas com a fonte. PF23 verifica também as posições, a moeda e os controles Sicoob. Os [testes de mutação](../backend/tests/test_causal_documents.py) conservam a soma e atacam as duas etapas juntas. Nenhum desses caminhos mede entrega por download ou E5.
 
 Para acrescentar uma variação, congele primeiro os fatos e a disponibilidade. Altere uma dimensão por vez e confira também controles e avisos. Exemplo de reserva fora da CI, em `backend`:
 

@@ -201,6 +201,8 @@ def build(s: Scenario) -> Document:
         raise ValueError("missing synthetic field")
     if any(type(n) is not int or not 0 < n <= 999999 for n in (s.cents, *s.more)):
         raise ValueError("invalid synthetic movement")
+    if s.fmt == "ocr" and s.kind in sicoob.QUOTED:
+        return sicoob.ledger(s.kind, s.variant, s.cents, year=2038)
     if s.fmt == "ocr" and s.kind in sicoob.PAIRS + sicoob.HOLDS:
         return sicoob.ledger(s.kind, s.variant, s.cents)
     if s.fmt == "ocr" and s.kind == "linked_day" and s.variant in (0, 1):
@@ -280,6 +282,8 @@ CASES = (
     *(Scenario(kind, "ocr") for kind in sicoob.HOLDS),
     Scenario("period_order", "ocr"),
     Scenario("period_order", "ocr", variant=1, diagnostic=True),
+    Scenario("quoted_full", "ocr", cents=4321),
+    *(Scenario("quoted_period", "ocr", cents=4321, variant=i, diagnostic=True) for i in (0, 1)),
     *(Scenario(kind, "pdf", variant=i) for kind in ("narrative", "footer", "memo") for i in range(2)),
     Scenario("posted"),
     *(Scenario(kind, "pdf") for kind in postings.KINDS),
