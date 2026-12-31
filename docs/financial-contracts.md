@@ -32,6 +32,10 @@ Na grade mensal OCR, separe dia da posição inicial, dia do movimento e mudanç
 
 ## CF-01 Movimentos e sinais
 
+**Valor e posição em colunas nativas** — Na [grade com descrição](../backend/tests/test_native_posting_columns.py), preserve a quantia assinada mesmo quando o texto a cobre. Confira o sinal e todos os objetos da célula antes de interpretar uma posição opcional. A direção da cadeia serve para comparar intervalos. Preserve a ordem impressa e sinalize a sobreposição na revisão. Um saldo de cabeçalho sem data não autoriza os extremos em CF-10.
+
+Na [grade com origem e documento](../backend/tests/test_bb_positioned_cash.py), mantenha referência, complemento e valor com a ocorrência de origem. Compare a conta declarada com a conta no OFX. Uma agência corrigida ou um histórico mais completo pode mudar o FITID V2 em CF-11. Confira lançamentos já importados antes de repetir a importação.
+
 **Produto** — Preserve data, histórico, centavos, sinal e origem. Não invente campos ilegíveis nem importe avisos como movimentos.
 
 **CSV e XLSX** — Na [célula monetária](../backend/app/application/normalization/amount.py), confira a grafia completa antes de remover separadores. Espaços entre moeda e parênteses preservam o débito. Valide o agrupamento, os dígitos e a precisão. Uma magnitude sem sinal pode receber a direção declarada. Sinal explícito, parênteses, sufixo D/C, tipo financeiro e coluna de débito ou crédito preenchida devem concordar. O conflito ou um dígito incerto suspende a leitura antes de S2. Um zero sem sinal na coluna oposta pode acompanhar uma única quantia não nula.
@@ -57,6 +61,8 @@ Compare o inventário de origem com a prévia mesmo quando o líquido fecha. No 
 **Data e narrativa** — Em uma lista agrupada, a data do título governa o grupo. Uma referência dentro do histórico ou a emissão do extrato não altera o dia do movimento. Em uma tabela com horários, o contato encerra o complemento textual e a próxima linha financeira continua sujeita à validação. Uma seção de lançamentos futuros pode atravessar páginas. Nos extratos assinados, distinga a posição impressa da citação de saldo pelo papel da linha e das colunas. Veja [PF30 a PF32](h3-finance.md#narrativa-e-limites-do-grupo). Uma nova leitura pode recuperar operações e alterar o FITID por data ou histórico. Confira a conta e as ocorrências já importadas antes de reimportar.
 
 ## CF-02 Ordem e repetições
+
+**Continuação da grade** — Identifique a faixa inteira de período ou emissão antes de separar a data. Confira as linhas acima das colunas repetidas. Um contato de atendimento no fim da página só pode ser excluído com contexto institucional e sintaxe completa. [Casos de fronteira](../backend/tests/test_statement_context_boundaries.py) cobrem contradição de conta e moeda, operações antes das colunas, datas avulsas e valores compensatórios. Confira CF-06 se o período divergir.
 
 **Produto** — Preserve repetições legítimas e páginas de cada bloco. Lacunas exigem revisão, sem afirmar continuidade.
 

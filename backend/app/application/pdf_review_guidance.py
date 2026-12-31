@@ -106,6 +106,17 @@ def _statement_guidance(analysis, missing_agency):
         return {"category": "information", "title": "Extrato sem movimentação",
                 "message": "O extrato informa que não houve lançamentos no mês. O saldo da consulta não confirma "
                            "o saldo final do período. Confira a conta e o mês no PDF."}
+    if _get(analysis, "layout_inference_name") == "native_posting_columns_v1":
+        conflict = "A variação entre os saldos não confere com os lançamentos. " if mismatch else ""
+        coverage = ("Não foi possível confirmar o período completo. " if metric("document_period_unavailable")
+                    or metric("partial_statement") else "")
+        detail = ("Há texto sobre o valor no PDF. Confira os valores e os históricos marcados antes de importar o OFX. "
+                  if "native_amount_overlap" in warnings else "Confira os valores no extrato antes de importar o OFX. ")
+        return {
+            "category": "financial_discrepancy" if mismatch else "validation_incomplete",
+            "title": "Confira os lançamentos no extrato",
+            "message": conflict + coverage + detail + "Os saldos inicial e final do período não foram confirmados.",
+        }
     if (not mismatch and not metric("partial_statement") and reason == "incomplete_printed_positions"):
         message = ("O extrato não informa o saldo final." if _get(analysis, "closing_balance") is None else
                    "O extrato não informa todos os saldos.")

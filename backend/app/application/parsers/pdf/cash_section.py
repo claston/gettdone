@@ -25,6 +25,18 @@ def unposted_status(text):
         r"|\bPENDENTES?\b", label))
 
 
+_UNSETTLED_POSTING = re.compile(
+    r"\b(?:CANCELAD[OA]|REJEITAD[OA]|BLOQUEAD[OA]|PROVISIONAD[OA]|"
+    r"NAO (?:EFETIVAD[OA]|REALIZAD[OA]|CONCLUID[OA]|PROCESSAD[OA])|EM (?:ANALISE|APROVACAO|PROCESSAMENTO)|"
+    r"A (?:CONFIRMAR|COMPENSAR|EFETIVAR|LIQUIDAR|REALIZAR))S?\b"
+)
+
+
+def unsettled_posting(description):
+    """Check the complete posting again after attaching each detail line."""
+    return unsettled_heading(description) or bool(_UNSETTLED_POSTING.search(upper(description)))
+
+
 def scheduled_title(label):
     # A status inside a memo, a singular payment or a summary is not a section.
     title = upper(label or "").strip(" -:•")

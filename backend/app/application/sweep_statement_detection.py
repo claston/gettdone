@@ -14,6 +14,12 @@ INFINITEPAY = "infinitepay_movimentacoes_data_hora_ocr_v1"
 PAGBANK = "pagbank_extrato_financeiro_disponivel_ocr_v1"
 
 
+def sicredi_columns(compact):
+    return all(marker in compact for marker in (
+        "COOPERATIVA:", "SALDOANTERIOR", "DOCUMENTO", "VALOR(R$)", "SALDO(R$)",
+    ))
+
+
 def identify_sweep_statement(text):
     normalized = upper(text)
     compact = normalized.replace(" ", "")
@@ -21,9 +27,7 @@ def identify_sweep_statement(text):
         marker in compact for marker in ("DATAMOVIM.", "DEP.ORIGEM", "HISTORICO", "DOCUMENTO", "VALOR", "SALDO")
     ):
         return BB_SISBB
-    if "SICREDIFONE" in compact and all(
-        marker in compact for marker in ("COOPERATIVA:", "SALDOANTERIOR", "DOCUMENTO", "VALOR(R$)", "SALDO(R$)")
-    ):
+    if "SICREDIFONE" in compact and sicredi_columns(compact):
         return SICREDI
     if "OUVIDORIA CREDISIS" in normalized and all(
         marker in normalized for marker in ("SALDO FINAL", "SALDO ANTERIOR", "CODIGO", "DESCRICAO")
