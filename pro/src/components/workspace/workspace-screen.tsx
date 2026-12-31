@@ -619,7 +619,7 @@ export function WorkspaceScreen({
           <div className="progress-track">
             <span style={{ width: `${progress}%` }} />
           </div>
-          <span className="pending-copy">{pending} pendências</span>
+          <span className="pending-copy">{pending} {pending === 1 ? "pendência" : "pendências"}</span>
         </div>
         <div className="header-actions">
           {!embedded && (

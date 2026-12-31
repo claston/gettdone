@@ -437,8 +437,13 @@ a {
 
 /* Review workspace */
 .workspace {
+  --ink-500: #506078;
+  --green-600: #08734e;
+  --amber-700: #824700;
+  --red-600: #af2437;
+  --blue-600: #0962cb;
   height: 100vh;
-  min-width: 1120px;
+  min-width: 0;
   display: grid;
   grid-template-columns: 54px minmax(0, 1fr);
   grid-template-rows: 69px auto minmax(0, 1fr) 31px;
@@ -1776,9 +1781,39 @@ button.save-indicator {
   cursor: pointer;
 }
 @media (max-width: 700px) {
-  .workspace .transactions-panel { overflow-y: auto; }
+  .workspace:has(.transaction-table) { height: auto; min-height: 100dvh; grid-template-rows: auto auto auto auto; }
+  .workspace .workspace-body:has(.transaction-table) { overflow: visible; }
+  .workspace .transactions-panel:has(.transaction-table) { overflow: visible; }
+  .workspace:has(.transaction-table) .conversion-panel { align-self: start; position: sticky; top: 0; }
+  .workspace .transactions-panel:has(.transaction-table) .transactions-toolbar { flex: none; }
+  .workspace .grid-legend { flex-wrap: wrap; font-size: 11px; padding-block: 5px; }
   .workspace .transactions-panel > .page-sync-notice { flex-shrink: 0; max-height: none; }
-  .workspace .transactions-panel .table-scroll:has(.transaction-table) { flex: 1 0 250px; }
+  .workspace .transactions-panel .table-scroll:has(.transaction-table) {
+    flex: auto;
+    max-height: max(560px, 85dvh);
+    overflow: auto;
+  }
+}
+.workspace .conversion-meta { color: var(--ink-500); }
+.workspace .table-scroll:has(.transaction-table) { container-type: inline-size; }
+.workspace .table-scroll .transaction-table { min-width: 0; }
+.workspace .table-scroll .transaction-table th:nth-child(2) { width: auto; }
+.workspace .table-scroll .transaction-table th.document-column { width: 68px; }
+.workspace .table-scroll .transaction-table th.amount-column { width: 87px; }
+.workspace .transaction-table td[data-label] input { padding-inline: 2px; }
+@container (min-width: 510px) {
+  .workspace .transaction-table tr:has(.transaction-review-note) td {
+    vertical-align: top;
+  }
+  .workspace .transaction-table .transaction-review-note {
+    position: relative;
+    width: min(54ch, calc(100cqi - 100px));
+    padding: 4px 6px;
+    background: #fff8e7;
+    border-radius: 4px;
+  }
+}
+@container (max-width: 509px) {
   .workspace .table-scroll .transaction-table,
   .workspace .transaction-table tbody { display: block; min-width: 0; width: 100%; }
   .workspace .transaction-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -1794,6 +1829,25 @@ button.save-indicator {
   .workspace .transaction-table td[data-label]::before { content: attr(data-label); color: #43546a; font-size: 12px; font-weight: 600; }
   .workspace .transaction-table .editable-wrap input { font-size: 13px; height: 36px; padding-inline: 3px; }
   .workspace .transaction-table .row-action { width: 40px; height: 40px; margin-left: auto; }
+}
+@container (min-width: 360px) and (max-width: 509px) {
+  .workspace .transaction-table tr[data-transaction-id] {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) 40px;
+  }
+  .workspace .transaction-table tr[data-transaction-id] td:nth-child(2) {
+    grid-column: 2 / 4;
+    grid-row: 1;
+  }
+  .workspace .transaction-table tr[data-transaction-id] td:nth-child(3) { grid-column: 1; }
+  .workspace .transaction-table tr[data-transaction-id] td:nth-child(6) { grid-column: 1 / 3; }
+  .workspace .transaction-table tr[data-transaction-id] td:last-child { grid-column: 4; grid-row: 1; }
+}
+@container (max-width: 285px) {
+  .workspace .transaction-table tr[data-transaction-id] td:is(:nth-child(4), :nth-child(5), :nth-child(6)) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 700px) {
   .workspace .transactions-panel .transaction-filters { flex-wrap: wrap; height: auto; flex-shrink: 0; }
   .workspace .transactions-panel .transaction-filters button { font-size: 12px; }
 }
@@ -2274,6 +2328,14 @@ kbd {
 @media (max-width: 1000px) {
   .workspace .resizable-panels.data-first {
     grid-template-rows: minmax(0, 1fr) minmax(240px, 42%);
+  }
+}
+@media (max-width: 700px) {
+  .workspace .resizable-panels.data-first:has(.transaction-table) {
+    grid-template-rows: auto max(65dvh, 380px);
+  }
+  .workspace .resizable-panels:not(.data-first):has(.transaction-table) {
+    grid-template-rows: max(65dvh, 380px) auto;
   }
 }
 .conversion-views {

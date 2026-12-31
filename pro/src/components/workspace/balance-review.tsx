@@ -197,6 +197,46 @@ export function BalanceReviewNotice({
           Os totais podem estar incompletos. Confira o PDF antes de baixar.
         </p>
       )}
+      {(summaryWarning || conversion.statementBalanceCheck) && (
+        <p>
+          <strong>
+            Saldo final não confere com o saldo de abertura e os lançamentos.
+          </strong>
+        </p>
+      )}
+      {conversion.statementBalanceCheck && (
+        <>
+          <div className="review-comparison">
+            <p>
+              Saldo calculado:{" "}
+              <strong>
+                {money(conversion.statementBalanceCheck.expectedBalance)}
+              </strong>
+            </p>
+            <p>
+              Saldo informado:{" "}
+              <strong>
+                {money(conversion.statementBalanceCheck.reportedBalance)}
+              </strong>
+            </p>
+            <p>
+              Diferença (informado − calculado):{" "}
+              <strong>
+                {difference(conversion.statementBalanceCheck.difference)}
+              </strong>
+            </p>
+          </div>
+          {guidance}
+          <details>
+            <summary>Ver cálculo do saldo final</summary>
+            <BalanceEquation
+              check={conversion.statementBalanceCheck}
+              statement
+              showResult={false}
+            />
+          </details>
+        </>
+      )}
       {reviewGuidance && (
         <p className="review-guidance">
           <strong>{reviewGuidance.title}</strong> {reviewGuidance.message}
@@ -287,13 +327,6 @@ export function BalanceReviewNotice({
             : "Confira os valores e os saldos dessas linhas no PDF."}
         </span>
       )}
-      {(summaryWarning || conversion.statementBalanceCheck) && (
-        <p>
-          <strong>
-            Saldo final não confere com o saldo de abertura e os lançamentos.
-          </strong>
-        </p>
-      )}
       {financialWarning &&
         reviewGuidance?.category !== "financial_discrepancy" && (
           <p>
@@ -301,39 +334,6 @@ export function BalanceReviewNotice({
             convertidos.
           </p>
         )}
-      {conversion.statementBalanceCheck && (
-        <>
-          <div className="review-comparison">
-            <p>
-              Saldo calculado:{" "}
-              <strong>
-                {money(conversion.statementBalanceCheck.expectedBalance)}
-              </strong>
-            </p>
-            <p>
-              Saldo informado:{" "}
-              <strong>
-                {money(conversion.statementBalanceCheck.reportedBalance)}
-              </strong>
-            </p>
-            <p>
-              Diferença (informado − calculado):{" "}
-              <strong>
-                {difference(conversion.statementBalanceCheck.difference)}
-              </strong>
-            </p>
-          </div>
-          {guidance}
-          <details>
-            <summary>Ver cálculo do saldo final</summary>
-            <BalanceEquation
-              check={conversion.statementBalanceCheck}
-              statement
-              showResult={false}
-            />
-          </details>
-        </>
-      )}
       {balanceWarning &&
         !conversion.statementBalanceCheck &&
         (!reviewGuidance || changedAmounts) &&
