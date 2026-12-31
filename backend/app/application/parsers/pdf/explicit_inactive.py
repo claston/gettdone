@@ -1,4 +1,4 @@
-"""Recognize complete, explicitly inactive XP and Bradesco statement templates."""
+"""Recognize explicitly inactive statements only within a complete scope."""
 import re
 from calendar import monthrange
 from datetime import date
@@ -10,6 +10,7 @@ XP = "xp_empresas_extrato_conta_digital_pj_v1"
 BRADESCO = "bradesco_net_empresa_explicit_no_activity_v1"
 BB = 'bb_explicit_no_activity_v1'
 NUBANK = 'nubank_explicit_no_activity_v1'
+C6 = "c6_explicit_no_activity_v1"
 
 
 def read_native_inactive(raw, pages):
@@ -43,6 +44,8 @@ def recognize_explicit_inactive(pages):
         return None
     lines = [upper(line).strip() for line in pages[0].splitlines() if line.strip()]
     text = " ".join(lines)
+    if is_c6_inactive_candidate(text):
+        return _c6_month(text)
     if "EXTRATO POR PERIODO" in lines and "CAIXA" in lines:
         return _caixa_period(lines)
     if 'NENHUMA MOVIMENTACAO REALIZADA.' in text:
@@ -54,6 +57,65 @@ def recognize_explicit_inactive(pages):
     if all(key in text for key in ("BRADESCO", "NET EMPRESA", "EXTRATO MENSAL / POR PERIODO", "SMI.WSE.0004")):
         return _bradesco(lines, text)
     return None
+
+
+def is_c6_inactive_candidate(text):
+    return bool(re.search(r"\bC6\s*BANK\b", text) and re.search(
+        r"\b(?:SEM|NAO (?:HA|HOUVE|EXISTEM?|FORAM ENCONTRAD[OA]S)|NENHUM[A]?) "
+        r"(?:LANCAMENTOS?|MOVIMENTACAO|MOVIMENTACOES|MOVIMENTOS?|TRANSACOES)\b", text))
+
+
+def inactive_text_pages(extraction, pages):
+    """Only the single-column monthly declaration admits geometric reordering."""
+    if len(pages) != 1 or not is_c6_inactive_candidate(upper(pages[0])):
+        return pages
+    lines = extraction.pages[0].lines
+    if not lines or not all(line.bbox and line.bbox.get("height", 0) > 0 and "top" in line.bbox for line in lines):
+        return pages
+    ordered = sorted(lines, key=lambda line: line.bbox["top"])
+    if any(a.bbox["top"] + a.bbox["height"] > b.bbox["top"] for a, b in zip(ordered, ordered[1:])):
+        return pages
+    return ("\n".join(line.text for line in ordered),)
+
+
+def _c6_month(text):
+    """A query snapshot has its own date, even across New Year.
+
+    LINE breaks may divide any label from its value. Consume the whole page
+    before a detached month or emission date can enter the posting grammar.
+    """
+    from app.application.errors import InvalidFileContentError
+    from app.application.normalization.date import FULL_MONTH_PATTERN, FULL_MONTH_TO_NUMBER, parse_statement_date
+
+    civil = rf"(?:{DATE}|\d{{1,2}} DE (?:{FULL_MONTH_PATTERN}) DE \d{{4}})"
+    match = re.fullmatch(
+        rf"(?:EXTRATO EXPORTADO NO DIA (?P<issue>{civil}) AS (?:[01]\d|2[0-3]):[0-5]\d )?"
+        r"C6\s*BANK AGENCIA:?\s*\d{1,8} CONTA:?\s*(?:\d{4,20}|\d{1,3}(?:\.\d{3}){1,5})(?:-\d)? EXTRATO "
+        rf"PERIODO:?(?: DE)? (?P<start>{civil}) (?:ATE|A) (?P<end>{civil}) "
+        rf"SALDO DO DIA (?P<snapshot>{civil}) R\$\s*-?{NUMBER} "
+        rf"(?P<month>{FULL_MONTH_PATTERN}) (?P<year>\d{{4}}) \((?P<first>{DATE}) (?:A )?(?P<last>{DATE})\) "
+        r"ENTRADAS:?\s*R\$\s*0,00 SAIDAS:?\s*R\$\s*0,00 SEM (?:LANCAMENTOS|MOVIMENTACAO) NO (?:MES|PERIODO)[.!]?"
+        r"(?: INFORMACOES SUJEITAS A ALTERACAO ATE O FINAL DO DIA[.]?)?"
+        rf"(?: DATA DE EMISSAO:? (?P<printed>{DATE}))?(?: PAGINA 1 (?:DE|/) 1)?", text)
+    if not match:
+        return None
+    try:
+        dates = {key: parse_statement_date(match[key], fallback_year=None)
+                 for key in ("start", "end", "first", "last", "snapshot", "issue", "printed") if match[key]}
+        year, month = int(match["year"]), FULL_MONTH_TO_NUMBER[match["month"]]
+        start = date(year, month, 1).isoformat()
+        end = date(year, month, monthrange(year, month)[1]).isoformat()
+    except (InvalidFileContentError, ValueError):
+        return None
+    issued = {dates[key] for key in ("issue", "printed") if key in dates}
+    if (dates["first"] != start or dates["last"] != end or dates["start"] != start or dates["end"] != end
+            or len(issued) > 1 or any(stamp < end or dates["snapshot"] > stamp for stamp in issued)):
+        return None
+    return C6, {
+        "statement_period_start": start, "statement_period_end": end,
+        "document_coverage_validated": 1, "financial_controls_validated": 0,
+        "balance_bounds_unavailable": 1, "balance_validation_status": "not_available", "posting_currency": "BRL",
+    }
 
 
 def _caixa_period(lines):

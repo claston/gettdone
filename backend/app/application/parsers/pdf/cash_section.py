@@ -17,6 +17,14 @@ def unsettled_heading(text):
     return bool(_UNSETTLED_HEADING.match(upper(text).strip(" -:•")))
 
 
+def unposted_status(text):
+    """A payment status can contradict the role suggested by a cash grid."""
+    label = re.sub(r"^\d{3}\s+", "", upper(text))
+    return unsettled_heading(label) or bool(re.search(
+        r"\b(?:NAO (?:EFETIVAD|REALIZAD|CONCLUID)|CANCELAD|RECUSAD|PROGRAMAD|AGENDAD)[OA]S?\b"
+        r"|\bPENDENTES?\b", label))
+
+
 def scheduled_title(label):
     # A status inside a memo, a singular payment or a summary is not a section.
     title = upper(label or "").strip(" -:•")

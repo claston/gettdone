@@ -1146,7 +1146,7 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
 
         return _with_parse_observability(apply_statement_review(accounts), textract_mode=textract_mode,
                                          textract_used=1, extraction_provider="aws_textract")
-    inactive = _explicit_inactive_result(_textract_page_texts(extraction))
+    inactive = _explicit_inactive_result(source_pages, extraction=extraction)
     if inactive is not None:
         return replace(inactive, source_extraction=extraction,
                        source_layout_lines=tuple(tuple(page.lines) for page in extraction.pages))
@@ -1384,7 +1384,7 @@ def _parse_scanned_pdf_with_textract_text_pages_strict(extraction) -> PdfParseRe
     accounts = parse_ocr_account_blocks(extraction, _parse_textract_text_pages_impl, _build_verified_statement_result)
     if accounts is not None:
         return accounts
-    inactive = _explicit_inactive_result(_textract_page_texts(extraction))
+    inactive = _explicit_inactive_result(_textract_page_texts(extraction), extraction=extraction)
     if inactive is not None:
         return replace(inactive, source_extraction=extraction,
                        source_layout_lines=tuple(tuple(page.lines) for page in extraction.pages))
@@ -1896,9 +1896,11 @@ def _build_verified_statement_result(statement, pages):
     return review_balance_dependencies(result)
 
 
-def _explicit_inactive_result(page_texts):
-    from app.application.parsers.pdf.explicit_inactive import recognize_explicit_inactive
+def _explicit_inactive_result(page_texts, *, extraction=None):
+    from app.application.parsers.pdf.explicit_inactive import inactive_text_pages, recognize_explicit_inactive
 
+    if extraction is not None:
+        page_texts = inactive_text_pages(extraction, page_texts)
     recognized = recognize_explicit_inactive(page_texts)
     if recognized is None:
         return None

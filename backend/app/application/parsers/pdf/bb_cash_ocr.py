@@ -9,6 +9,7 @@ from statistics import median
 from app.application.normalization.ocr_numeric_separators import normalize_ocr_numeric_separators
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.bb_cash_controls import is_pending_deposit
+from app.application.parsers.pdf.bb_native_appendix import cash_schedule, check_cash_scope
 from app.application.parsers.pdf.followup_ocr import _headers, _source
 from app.application.parsers.pdf.page_financial_fragments import preceding_page_amounts
 from app.application.parsers.pdf.row_geometry import local_row_slopes, nearest_row, row_slope
@@ -86,6 +87,23 @@ def _columns(page):
     if len(candidates) == 1:
         return {**others, "HISTORICO": candidates[0].bbox["left"]}
     return None
+
+
+def _brl_posting_header(page, first_date):
+    """Require Valor R$ in the same printed header as the posting columns."""
+    anchors = [word for word in page.words if word.bbox and upper(word.text) == "HISTORICO"
+               and word.bbox["top"] < first_date]
+    # An earlier limits table can have the same headings in a different unit.
+    for anchor in sorted(anchors, key=lambda word: word.bbox["top"], reverse=True):
+        words = sorted((word for word in page.words if word.bbox and
+                        abs(word.bbox["top"] - anchor.bbox["top"]) < max(.002, anchor.bbox["height"] * .4)),
+                       key=lambda word: word.bbox["left"])
+        labels = [upper(word.text) for word in words]
+        if "VALOR" in labels and "SALDO" in labels:
+            value = labels.index("VALOR")
+            return (labels.count("VALOR") == 1 and labels.index("HISTORICO") < value
+                    and labels[value+1:labels.index("SALDO")] == ["R$"])
+    return False
 
 
 def _column_lines(page, columns):
@@ -287,7 +305,7 @@ def _adjacent_movement_dates(first, lines):
     for cell in lines:
         if not .13 <= cell.bbox["left"] < .29 or re.fullmatch(DATE, cell.text):
             continue
-        if (re.search(r"^[\dOIl]{1,2}\s*[/.-]\s*[\dOIl]{1,2}\s*[/.-]", cell.text.strip(), re.I)
+        if (re.search(r"^[\dOIl?X]{1,2}\s*(?:/|[.-]\s*[\dOIl?X]{1,2}\s*[.-])", cell.text.strip(), re.I)
                 and any(.035 < cell.bbox["left"] - c.bbox["left"]
                         and abs(cell.bbox["top"] - c.bbox["top"]) < .008 for c in book)):
             fail("A data de movimento está incompleta ou misturada a outro campo. Confira as datas no extrato.")
@@ -337,8 +355,15 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
     joined_movement_dates = {}
     narrow_dates = {}
     grouped_decimals = set()
+    future_dates = ()
     for page in extraction.pages:
         lines = [line for line in page.lines if line.bbox]
+        if extraction.provider == "native_pdfium_text":
+            lines, future_dates = cash_schedule(lines)
+            if future_dates and page is not extraction.pages[-1]:
+                fail()
+            if future_dates and not lines and frames:
+                continue
         # The book date precedes the optional movement date. Native text and
         # OCR may join both printed date cells into one LINE; keep its evidence
         # and use the first date as the ledger anchor, never the nearest amount.
@@ -355,6 +380,16 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
                 if match[2]:
                     joined_movement_dates[page.page_number, item.id] = match[2]
         dates.sort(key=lambda item: item.bbox['top'])
+        if extraction.provider == "native_pdfium_text" and dates:
+            # A different grid after the first book date needs its own section
+            # authority. Its amounts cannot inherit posted cash semantics.
+            for title in lines:
+                if upper(title.text) not in {"DATA", "DIA"} or title.bbox["top"] <= dates[0].bbox["top"]:
+                    continue
+                labels = {upper(c.text) for c in lines
+                          if abs(c.bbox["top"] - title.bbox["top"]) < title.bbox["height"] * .4}
+                if "HISTORICO" in labels and labels.intersection({"VALOR", "VALOR R$"}):
+                    fail()
         if not dates:
             # An insert can be blank or institutional. A financial cell
             # without its book date still goes through the ambiguity guard.
@@ -382,7 +417,7 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
             if not .8 <= scale <= 1.2:
                 fail("As colunas do extrato Banco do Brasil não mantêm uma escala identificável.")
             columns = {key: date_x+(value-first_date_x)*scale for key, value in base_columns.items()}
-        lines = _column_lines(page, columns)
+        lines = _column_lines(replace(page, lines=lines), columns)
         if printed is not None:
             lines = printed.apply(page.page_number, lines)
         if extraction.provider == "aws_textract":
@@ -697,7 +732,16 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
                 row = printed.review(page.page_number, anchor, row, values)
             rows.append(row)
     last = finish_block()
+    if future_dates:
+        if (blocks or not closing_date or closing is None or min(future_dates) <= closing_date
+                or rows[-1].transaction.date > closing_date):
+            fail()
+        check_cash_scope(frames, rows)
+        last = replace(last, scheduled_entries_excluded=len(future_dates))
     if not blocks:
+        if extraction.provider == "native_pdfium_text" and _brl_posting_header(
+                frames[0][0], frames[0][2][0].bbox["top"]):
+            last = replace(last, posting_currency="BRL")
         if narrow_dates:
             period = labelled_header(extraction).get("period")
             if period and all(period[0] <= row.transaction.date <= period[1] for row in rows):
