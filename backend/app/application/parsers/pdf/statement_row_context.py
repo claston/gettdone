@@ -17,7 +17,9 @@ _PERIOD = re.compile(rf"PERIODOS?(?: DO EXTRATO)?\s*:?\s*(?:DE\s+)?{_RANGE}")
 _LABEL = re.compile(r"^PERIODOS?\b")
 _TABLE = re.compile(r"^(?:DATA(?:$| (?:DOCUMENTO|HISTORICO)\b)|VALOR(?: \(R\$\))?$|LANCAMENTO \(R\$\)$|RESUMO$|TOTALIZADORES$)")
 _ADMIN = re.compile(r"^(?:DATA (?:DE )?)?(?:EMISSAO|EMITIDO|IMPRESSAO|IMPRESSO|VENCIMENTO|PAGINA|AGENDAMENTO)\b")
-_ISSUE_FIELD = re.compile(rf"(?:DATA (?:DE )?)?(?:EMISSAO|EMITIDO|IMPRESSAO|IMPRESSO)(?: EM)? *:? *{DATE}(?:,? \d{{2}}:\d{{2}}(?::\d{{2}})?)?")
+_ISSUE_FIELD = re.compile(
+    rf"(?:DATA (?:DE )?)?(?:EMISSAO|EMITIDO|IMPRESSAO|IMPRESSO)(?: EM)? *:? *{DATE}(?:,? \d{{2}}:\d{{2}}(?::\d{{2}})?)?"
+)
 
 
 def labelled_row_period(text):
