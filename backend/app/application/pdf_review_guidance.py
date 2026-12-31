@@ -28,6 +28,21 @@ def build_pdf_review_guidance(analysis):
                       }
                       and not _get(analysis, "bank_branch") and not _get(analysis, "convert_bank_branch"))
     guidance = _extraction_guidance(analysis, missing_agency)
+    scheduled = _get(review_metrics(analysis), "scheduled_entries_excluded")
+    if _positive_int(scheduled) and _get(analysis, "layout_inference_name") in {
+        "generic_statement_ptbr", "cresol_signed_cash_columns_v1", "maree_signed_cash_columns_v1",
+    }:
+        note = ("1 lançamento futuro ou pendente ficou fora dos totais e dos arquivos." if scheduled == 1 else
+                f"{scheduled} lançamentos futuros ou pendentes ficaram fora dos totais e dos arquivos.")
+        if guidance and guidance["category"] == "financial_discrepancy":
+            return {**guidance, "message": guidance["message"] + " " + note}
+        metrics = review_metrics(analysis)
+        if guidance and any(_get(metrics, k) for k in (
+                "partial_statement", "document_period_unavailable", "ocr_unresolved_rows", "opening_balance_ambiguous")):
+            return {**guidance, "message": note + " " + guidance["message"]}
+        bounds = (" Os saldos do período não foram confirmados." if _get(metrics, "balance_bounds_unavailable") else "")
+        return {"category": "validation_incomplete", "title": "Confira os lançamentos efetivados",
+                "message": note + bounds + " Compare as datas e os valores com o extrato antes de importar o OFX."}
     if not missing_agency:
         return guidance
     if not guidance:

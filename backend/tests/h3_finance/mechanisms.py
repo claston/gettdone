@@ -16,6 +16,9 @@ class Route:
 
 
 MECHANISMS = {
+    "valor-posicao": Route("Valor abreviado confundido com saldo ou aviso deslocado", "PF34",
+                           tuple(f"{kind}-pdf-{i}" for kind in ("precision", "displaced") for i in (1, 2)),
+                           "backend/tests/test_variable_positions.py::test_every_position_and_signed_movement_survives_in_printed_order"),
     "data-narrativa": Route("Referência tratada como data do grupo", "PF30", ("narrative-pdf-0", "narrative-pdf-1")),
     "rodape": Route("Perda de operações após contato", "PF31", ("footer-pdf-0", "footer-pdf-1")),
     "controle-citado": Route("Histórico tratado como saldo", "PF32", ("memo-pdf-0", "memo-pdf-1")),

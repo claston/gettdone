@@ -39,6 +39,7 @@ CATALOG = {
     "PF31": "Continuidade após rodapé e abertura inferida",
     "PF32": "Controle impresso distinto da narrativa do lançamento",
     "PF33": "Ordem contábil e autoridade dos saldos materializados",
+    "PF34": "Valor, posição e localização das divergências por intervalo",
 }
 
 
@@ -137,6 +138,7 @@ class Observation:
     day_boxes: tuple = ()
     opening_source: str | None = None
     inactive: tuple[Published, ...] = ()
+    balance_alerts: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -254,6 +256,15 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                        and not stage.mismatch and stage.validated == doc.validated
                        and stage.advice == ("safe_to_export" if doc.validated else "review_recommended")
                        for stage, pages in stages)
+        elif code == "PF34":
+            if peer is None:
+                unknown.add(code)
+                continue
+            good = all(not stage.blocked and signature(stage.parsed) == signature(stage.entries) == signature(want)
+                       and stage.positions == doc.positions and stage.balance_alerts == doc.balance_alerts
+                       and stage.pages == (1,) * len(want)
+                       and (not doc.balance_alerts or stage.advice == "review_recommended" and not stage.validated)
+                       for stage in (out, peer))
         elif code == "PF33":
             inferred = doc.bounds.opening is not None
             good = (good and signature(out.parsed) == actual == signature(want)

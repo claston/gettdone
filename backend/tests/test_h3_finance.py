@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 33
+    assert len(CATALOG) == 34
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -65,6 +65,21 @@ def test_narrative_mutations(kind, pf):
                      dict(pages=()), dict(account="other"), dict(validated=not out.validated)):
         assert pf in judge(doc, replace(out, **mutation), peer).failed
         assert pf in judge(doc, out, replace(peer, **mutation)).failed
+
+
+def test_position_alerts_are_occurrence_specific_even_if_the_net_is_unchanged():
+    doc = build(Scenario("displaced", "pdf", variant=2))
+    out = Observation(doc.expected, doc.expected, advice="review_recommended", positions=doc.positions,
+                      balance_alerts=(1, 2), pages=(1, 1, 1))
+    assert judge(doc, out, out).ok
+    assert "PF34" in judge(doc, out).unknown
+    a, b, c = doc.expected
+    wrong = (replace(a, cents=-3000), replace(b, cents=4050), c)
+    for mutation in (dict(entries=wrong, parsed=wrong), dict(positions=doc.positions[::-1]),
+                     dict(balance_alerts=(0, 1)), dict(balance_alerts=()), dict(validated=True)):
+        altered = replace(out, **mutation)
+        assert "PF34" in judge(doc, altered, out).failed
+        assert "PF34" in judge(doc, out, altered).failed
 
 
 def test_invalid_synthetic_input_is_not_a_product_failure():

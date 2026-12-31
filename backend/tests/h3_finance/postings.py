@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 
-from .oracle import Bounds, Fact, Published, ScopedDocument
+from .oracle import Bounds, Document, Fact, Published, ScopedDocument
 
 KINDS = ("forward", "reverse", "intraday", "cent_conflict")
 
@@ -34,6 +34,32 @@ INACTIVE = {
 class PostingDocument(ScopedDocument):
     positions: tuple[int, ...] = ()
     witness: Inactive | None = None
+
+
+@dataclass(frozen=True)
+class PositionGrid(Document):
+    positions: tuple[int, ...] = ()
+    balance_alerts: tuple[int, ...] = ()
+
+
+def position_grid(kind, variant):
+    facts = (Fact("2031-05-03", 1400, "ESTORNO"), Fact("2031-05-02", -350, "PIX LIMA"),
+             Fact("2031-05-01", -350, "PIX LIMA"))
+    offset = kind == "displaced"
+    positions = (-3000, -4200 if offset else -4400, -4050)
+    fields = ("14", "-3,5", "-3,5") if variant else ("14,00", "-3,50", "-3,50")
+    balances = ("-30,00", "-42,00" if offset else "-44,00", "-40,50")
+    header = ("Data", "Lançamento", "Valor", "Saldo")
+    rows = [("03/05/2031", "ESTORNO", fields[0], balances[0]),
+            ("02/05/2031", "PIX LIMA", fields[1], balances[1]),
+            ("01/05/2031", "PIX LIMA", fields[2], balances[2])]
+    if variant == 2:
+        header, *rows = [(d, h, b, v) for d, h, v, b in [header, *rows]]
+    properties = {"PF13", "PF16", "PF20"}
+    if variant:
+        properties.update(("PF04", "PF34"))
+    return PositionGrid(facts, frozenset(properties), (("Extrato de conta corrente", header, *rows),),
+                        positions=positions, balance_alerts=(1, 2) if offset else ())
 
 
 def ledger(kind):

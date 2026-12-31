@@ -15,3 +15,12 @@ _UNSETTLED_HEADING = re.compile(
 
 def unsettled_heading(text):
     return bool(_UNSETTLED_HEADING.match(upper(text).strip(" -:•")))
+
+
+def scheduled_title(label):
+    # A status inside a memo, a singular payment or a summary is not a section.
+    title = upper(label or "").strip(" -:•")
+    title = re.sub(r"\s*\(\d+\)$", "", title).rstrip(":")
+    if title == "AGENDAMENTOS FUTUROS" or re.match(r"^LANCAMENTOS FUTUROS\b", title):
+        return True
+    return title.partition(" ")[0].endswith("S") and bool(_UNSETTLED_HEADING.fullmatch(title))

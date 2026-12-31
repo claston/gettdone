@@ -21,7 +21,8 @@ from app.application.parsers.pdf.models import _PdfLine
 
 _BALANCE = r"SALDO(?: ATUAL| DISPONIVEL)?"
 _VALUE = re.compile(
-    rf"DATA (?:HISTORICO|DESCRICAO)(?: (DOCUMENTO|DOC\.?))? ((?:VALOR|MOVIMENTO) {_BALANCE}|{_BALANCE} (?:VALOR|MOVIMENTO))"
+    r"DATA (?:HISTORICO|DESCRICAO(?: DA OPERACAO)?|LANCAMENTO(?: DESCRICAO)?)(?: (DOCUMENTO|DOC\.?))? "
+    rf"((?:VALOR|MOVIMENTO) {_BALANCE}|{_BALANCE} (?:VALOR|MOVIMENTO))"
 )
 _TYPED = re.compile(
     r"DATE (?:(?:TRANSACTION )?TYPE DESCRIPTION|DESCRIPTION (?:TRANSACTION )?TYPE) AMOUNT"
@@ -142,6 +143,42 @@ def directional_value(raw: str, direction: str, page: int) -> float:
     return abs(value) if direction == "credit" else -abs(value)
 
 
+_SHORT_VALUE = re.compile(
+    r"(?<!\S)(?:[+−-]? *(?:R\$ *)?|R\$ *[+−-] *)"
+    r"(?P<number>\d{1,3}(?:\.\d{3})+,\d|\d+(?:,\d)?)(?: *[CD])?(?!\S)", re.I
+)
+
+
+def _full_precision(match: re.Match) -> str:
+    end = match.end("number") - match.start()
+    return match[0][:end] + ("0" if "," in match["number"] else ",00") + match[0][end:]
+
+
+def _compact_pair(rest, roles, page):
+    """Only a signed amount or fractional spelling can distinguish a compact pair from a numeric memo."""
+    tokens = find_amount_tokens(rest)
+    if len(tokens) != 1:
+        return None
+    position = tokens[0]
+    first = roles[0] == "amount"
+    if first and rest[position.end:].strip():
+        return None
+    part = rest[:position.start].rstrip() if first else rest[position.end:]
+    raw = next((m for m in _SHORT_VALUE.finditer(part) if m.end() == len(part)), None)
+    if not raw or (not first and part[:raw.start()].strip()):
+        if first and re.search(r"(?:^|\s)[+−-]?\d+,\d{3,}$", part):
+            raise ambiguous(page)
+        return None
+    if raw[0].strip().isdigit():
+        return None
+    prefix = part[:raw.start()].rstrip()
+    if re.search(r"(?:^|\s)(?:[+−-]|R\$|[+−-]?\d+,\d+)$", prefix):
+        raise ambiguous(page)
+    start = 0 if first else position.end
+    amount = AmountToken(_full_precision(raw).strip(), start + raw.start(), start + raw.end())
+    return [amount, position] if first else [position, amount]
+
+
 def _signed_token(token: AmountToken) -> AmountToken:
     # A sign after a currency prefix is not at the start of the raw cell.
     bare = re.sub(r"^(?:US|R)\$\s*", "", token.value, flags=re.I)
@@ -249,6 +286,45 @@ class StatementColumns:
         if len(words) < 2:
             raise ambiguous(line.page_number)
         return direction_for_type(kind[0], line.page_number)
+
+    def monetary_tokens(self, line: _PdfLine, rest: str) -> list[AmountToken]:
+        """Read whole cells before the two-decimal tokenizer can discard the posting."""
+        tokens = find_amount_tokens(rest)
+        if "balance" not in self.roles:
+            return tokens
+        if not self.starts or "  " not in rest:
+            if len(tokens) == 1 and (pair := _compact_pair(rest, self.roles, line.page_number)):
+                return pair
+            return tokens
+        # Layout text is accepted only after agreement with the plain view. Use
+        # the current grid's separation, never a page-width cutoff or a delta.
+        offset = line.text.index(rest)
+        gap = self.starts[1] - self.starts[0]
+        fields = [m for m in re.finditer(r"\S+(?: \S+)*", rest)
+                  if 2 * (self.starts[0] - offset - m.start()) < gap]
+        if not fields or len(fields) > 2:
+            return tokens
+        found = []
+        for field in fields:
+            start = field.start() + offset
+            distances = [abs(start - anchor) for anchor in self.starts]
+            if min(distances) * 2 >= gap:
+                return tokens
+            role = self.roles[distances.index(min(distances))]
+            if found and role == found[0][0]:
+                raise ambiguous(line.page_number)
+            value = re.sub(r"(?<=\d), (?=\d)", ",", field[0])
+            if not is_amount_like(value):
+                if not (number := _SHORT_VALUE.fullmatch(value)):
+                    raise ambiguous(line.page_number)
+                value = _full_precision(number)
+            check_cell_signs(value, line.page_number)
+            found.append((role, AmountToken(value, field.start(), field.end())))
+        if any(t.start < fields[0].start() for t in tokens):
+            raise ambiguous(line.page_number)
+        if len(found) == 1 and found[0][0] == "balance" and not is_statement_control(rest[:fields[0].start()]):
+            raise ambiguous(line.page_number)
+        return [token for _, token in found]
 
     def select(self, line: _PdfLine, rest: str, tokens: list[AmountToken]) -> SelectedTabularAmount:
         first = tokens[0]
@@ -515,10 +591,49 @@ def _only_signed_inline_movements(lines: list[_PdfLine]) -> bool:
         if not match:
             continue
         tokens = find_amount_tokens(match["rest"])
-        if len(tokens) != 1 or not has_explicit_amount_sign(tokens[0].value):
+        if (len(tokens) != 1 or not has_explicit_amount_sign(tokens[0].value)
+                or _compact_pair(match["rest"], ("amount", "balance"), line.page_number)):
             return False
         found = True
     return found
+
+
+def _check_sparse_cells(compact, variable):
+    """A sign alone is ambiguous when both compact columns can carry it."""
+    pairs = [(amount, position) for _, amount, position in compact if position is not None]
+    if not pairs:
+        return
+    distinct = all(has_explicit_amount_sign(a) and not has_explicit_amount_sign(b) for a, b in pairs)
+    previous = None
+    for i, (line, amount, position) in enumerate(compact):
+        if position is None:
+            if variable or not has_explicit_amount_sign(amount):
+                raise ambiguous(line.page_number)
+            if distinct:
+                if i == 0:
+                    # No previous position anchors this first row. Require a
+                    # named operation and no competing trailing number.
+                    from app.application.parsers.pdf.grouped_pagination import _POSTING
+
+                    rest = match_tabular_date_prefix(line.text)["rest"]
+                    memo = normalize_upper_text(rest[:find_amount_tokens(rest)[0].start])
+                    if (not _POSTING.match(memo) or not posting_sign_agrees(memo, amount)
+                            or re.search(r"(?:^| )[+-]?\d+$", memo)):
+                        raise ambiguous(line.page_number)
+                continue
+            if previous is None or i == len(compact) - 1:
+                raise ambiguous(line.page_number)
+        elif not distinct:
+            if previous is not None and i > previous + 1:
+                # Check an entire gap in either physical order. Never solve for
+                # a missing value or change a printed sign to make it close.
+                gap = compact[previous:i + 1]
+                values = [Decimal(str(checked_value(a, row.page_number))) for row, a, _ in gap]
+                left = Decimal(str(checked_value(gap[0][2], gap[0][0].page_number)))
+                right = Decimal(str(checked_value(position, line.page_number)))
+                if right - left != sum(values[1:]) and left - right != sum(values[:-1]):
+                    raise ambiguous(gap[1][0].page_number)
+            previous = i
 
 
 def _confirm_compact_references(bound):
@@ -562,6 +677,8 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
     requires_binding = single_value_profile or any(
         h.typed or h.roles != ("amount", "balance") or h.document or h.starts for h in headers.values())
     counts = set()
+    compact = []
+    short_pair_page = None
     bound = []
     columns = None
     pending = False
@@ -619,7 +736,7 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
         if not match:
             raise ambiguous(line.page_number)
         rest = match["rest"].strip()
-        tokens = find_amount_tokens(rest)
+        tokens = columns.monetary_tokens(line, rest)
         if not tokens:
             raise ambiguous(line.page_number)
         label = normalize_upper_text(rest[:tokens[0].start]).rstrip(":")
@@ -649,11 +766,24 @@ def bind_statement_columns(lines: list[_PdfLine], *, single_value_profile: bool)
                 raise ambiguous(line.page_number)
             continue
         if not _opening(label):
+            if "balance" in columns.roles and not columns.starts:
+                if len(tokens) == 2:
+                    amount, position = tokens if columns.roles[0] == "amount" else reversed(tokens)
+                    compact.append((line, amount.value, position.value))
+                    if any(t.value != rest[t.start:t.end] for t in tokens):
+                        short_pair_page = line.page_number
+                        requires_binding = True
+                elif len(tokens) == 1:
+                    if re.search(r"(?:^| )[+\-]?[0-9OIL]+[,.][0-9OIL]+$", label):
+                        raise ambiguous(line.page_number)
+                    compact.append((line, tokens[0].value, None))
             counts.add(len(tokens))
             requires_binding |= (len(tokens) > 2 or len(fragments) > 1
                                  or (len(tokens) == 2 and not has_explicit_amount_sign(tokens[0].value)))
         refs = tuple((f.page_number, f.line_number) for f in fragments) if len(fragments) > 1 else ()
         bound.append((line, columns, refs))
+    if 2 in counts and 1 in counts:
+        _check_sparse_cells(compact, short_pair_page is not None)
     if not bound and requires_binding:
         raise ambiguous(lines[next(iter(headers))].page_number)
     if any(h.document and not h.starts for h in headers.values()):

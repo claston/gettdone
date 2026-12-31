@@ -16,6 +16,21 @@ def analysis(**metrics):
     }
 
 
+@pytest.mark.parametrize("count", [1, 8])
+def test_schedule_exclusion_never_hides_a_difference_or_incomplete_coverage(count):
+    data = dict(analysis(scheduled_entries_excluded=count, balance_bounds_unavailable=1),
+                layout_inference_name="generic_statement_ptbr")
+    guidance = build_pdf_review_guidance(data)
+    assert f"{count} lançamento" in guidance["message"] and "fora dos totais" in guidance["message"]
+    assert "saldos do período não foram confirmados" in guidance["message"]
+    data["pdf_processing_metrics"]["partial_statement"] = 1
+    assert "cobertura" in build_pdf_review_guidance(data)["message"]
+    data["pdf_processing_metrics"]["balance_consistency_failed"] = 1
+    conflict = build_pdf_review_guidance(data)
+    assert conflict["category"] == "financial_discrepancy"
+    assert "não conferem" in conflict["message"] and f"{count} lançamento" in conflict["message"]
+
+
 def shared_reference():
     return analysis(
         financial_controls_validated=1,
