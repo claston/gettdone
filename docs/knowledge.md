@@ -22,7 +22,7 @@ A [consulta](../scripts/knowledge.py) lê apenas o [catálogo](mechanisms.toml) 
 
 A coluna `decisao` orienta um diagnóstico. Só o [contrato vigente](financial-contracts.md) estabelece a regra. Confira a [arquitetura](architecture.md) e o estado da [ADR relacionada](decisions/062.md) antes de reutilizar uma proposta. As PF são pontos de entrada no [H3](h3-finance.md#localizar-um-mecanismo). Um teste nomeado não comprova toda a contraprova proposta. A fonte identifica a síntese histórica e revisões para inspeção com `git show`. O primeiro conjunto foi conferido em `b5aa06a` a partir da EXP-065B. Sua consulta independe dos cadernos locais.
 
-M18, M26 e M27 distinguem os testes presentes na base dos contrastes sintéticos da EXP-065D1 em `b500037`. Para reavaliar uma ficha, confira se a revisão relevante contém a proteção e repita o contraste. A existência de outra candidata não promove o nível de transferência da ocorrência anterior.
+Na revisão `427c956`, a EXP-065D1 acrescentou testes de agenda móvel (M18), precisão e avisos (M26 e M30) e recuo da posição (M27). Os níveis históricos da D1 distinguem a estrutura inicial E2, a grade E3 e a perda da primeira palavra E4. A equivalência E4 de M27 é independente dos dois pares da EXP-065A. Confira se a sua revisão contém a proteção e repita o contraste antes de estender uma conclusão.
 
 ## Da primeira pista ao encerramento
 

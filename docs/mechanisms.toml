@@ -511,26 +511,29 @@ titulo = "Seção futura em posição variável"
 etapa = "seção"
 documentos = ["extrato", "PDF"]
 estado = "observação"
-nivel = "não medido"
-protecao = "parcial"
+nivel = "E2"
+protecao = "direta"
 adr = "062-03"
-alcance = "Quadros futuros em posição variável"
+alcance = "Quadro inicial na transferência histórica. Posição variável nos testes sintéticos."
 sintoma = "Agenda entra no caixa apesar de soma e data plausíveis."
 evidencia = "Há guarda mensal. Na réplica da EXP-065D1, a leitura linear aceitou linhas datadas sem considerar a seção. Tirar só o título não separou a agenda."
 decisao = "Inventariar entrada e saída de cada seção, inclusive retomada dos efetivos. Distinguir M05 e M20."
 evitar = "Proibir Futura apaga contrapartes. Deduplicar por valor apaga gêmeos."
 contraprova = "Mover só a agenda antes, entre e depois dos efetivos com gêmeos e empresa Futura."
-lacuna = "Conferir se o teste de agenda móvel da candidata b500037 alcança a rota atual e verificar o aviso."
-destino = "EXP-065D1"
-fonte = "EXP-065 · 63798a2 → 0ba457c → 81f9afb"
+lacuna = "A geometria e os títulos exatos da origem não foram reproduzidos."
+destino = "revisão de caixa"
+fonte = "EXP-065 e EXP-065D1 · 63798a2 → 81f9afb → 427c956"
 pf = ["PF01", "PF06", "PF10", "PF20"]
 cf = ["CF-01", "CF-02", "CF-06"]
 codigo = [
   "backend/app/application/parsers/pdf/cash_section.py::unsettled_heading",
+  "backend/app/application/parsers/pdf/scheduled_cash_statement.py::scheduled_cash_statement",
   "backend/app/application/parsers/pdf/monthly_cash_fragment.py::_rows",
 ]
 testes = [
   "backend/tests/test_monthly_cash_fragment.py::test_future_word_in_a_named_counterparty_does_not_change_the_statement_scope",
+  "backend/tests/test_scheduled_cash_sections.py::test_schedule_before_between_and_after_identical_cash",
+  "backend/tests/test_scheduled_cash_sections.py::test_descending_intervals_and_each_occurrence_survive_conversion",
   "backend/tests/test_origin_column_statement.py::test_an_unsettled_section_heading_cannot_validate_a_cash_flow",
   "backend/tests/test_monthly_cash_fragment.py::test_a_partial_statement_cannot_discard_unresolved_money_or_scope",
 ]
@@ -751,26 +754,30 @@ titulo = "Saldo substitui a quantia na grade"
 etapa = "seleção"
 documentos = ["extrato", "PDF"]
 estado = "hipótese"
-nivel = "não medido"
-protecao = "correlata"
+nivel = "E3"
+protecao = "parcial"
 adr = "062-02"
-alcance = "Grade genérica descendente com duas cifras"
+alcance = "Grade genérica descendente com duas cifras. Hipótese sobre a grafia original, contraste direto na réplica."
 sintoma = "A contagem está certa, mas a quantia coincide em módulo com a posição vizinha."
 evidencia = "A troca chegou à prévia. Na réplica da EXP-065D1, exigir centavos completos deixou apenas a posição. A grafia causal na origem continua incerta."
 decisao = "Traçar tokens e papéis antes de tabular_preferred_on_row_count_gap. Comparar com M01 e M27."
 evitar = "Confiar na contagem ou em S2 propaga a troca aos arquivos."
 contraprova = "Variar precisão com posição fixa, depois só a posição. Preservar valor legitimamente igual ao saldo."
-lacuna = "Conferir precisão e aviso na árvore alvo. A candidata b500037 exercita a réplica. PF28 em tabelas não prova esta grade."
-destino = "EXP-065D1"
-fonte = "EXP-065C · 0c2c6ef → af40230 → b5aa06a"
-pf = ["PF05", "PF16", "PF20", "PF27", "PF28"]
+lacuna = "PF34 cobre as variantes sintéticas. Falta provar o gatilho tipográfico da origem e a transferência para outra grade."
+destino = "revisão de caixa"
+fonte = "EXP-065C e EXP-065D1 · b5aa06a → 427c956"
+pf = ["PF05", "PF16", "PF20", "PF27", "PF34"]
 cf = ["CF-01", "CF-03", "CF-06"]
 codigo = [
   "backend/app/application/pdf_parser.py::_parse_tabular_statement_rows",
   "backend/app/application/pdf_parser.py::_resolve_tabular_column_role",
   "backend/app/application/normalization/pdf_parser_selection.py::select_parsed_rows",
+  "backend/app/application/parsers/pdf/statement_columns.py::bind_statement_columns",
 ]
 testes = [
+  "backend/tests/test_variable_positions.py::test_every_position_and_signed_movement_survives_in_printed_order",
+  "backend/tests/test_variable_positions.py::test_an_unresolved_cell_must_not_fall_back_to_the_position",
+  "backend/tests/test_variable_positions.py::test_documentary_difference_preserves_amounts_and_both_transitions",
   "backend/tests/test_h3_finance.py::test_occurrence_oracle_rejects_compensated_errors_and_unproved_ownership",
   "backend/tests/test_document_balance_roles.py::test_positions_without_printed_amounts_cannot_be_exported_as_postings",
 ]
@@ -781,26 +788,30 @@ titulo = "Recuo transforma controle em lançamento"
 etapa = "geometria"
 documentos = ["extrato", "PDF", "nativo"]
 estado = "demonstrada"
-nivel = "não medido"
-protecao = "correlata"
+nivel = "E4"
+protecao = "direta"
 adr = "062-02"
-alcance = "Cresol, limite de coluna na grade consolidada"
+alcance = "Cresol, perda da primeira palavra da posição no limite da coluna. E4 histórico da EXP-065D1."
 sintoma = "Pequeno recuo acrescenta lançamentos sem perder efetivos."
-evidencia = "Ao cruzar a fronteira fixa o rótulo se fragmenta. O contraste coerente recupera os controles."
+evidencia = "Na base, cruzar o corte fixo fragmentava o rótulo e criava lançamentos. Após vincular a célula à data, os dois recuos preservam os controles e o caixa."
 decisao = "Confrontar célula completa e âncoras locais. Separar a cobertura da agenda de M18."
 evitar = "Mover só WORD cria suporte inconsistente. Mudar o limiar desloca o defeito."
 contraprova = "Deslocar LINE e WORD juntos nos dois sentidos e variar escala. Manter histórico Saldo e futuros fora do caixa."
-lacuna = "Conferir a regressão de recuo e escala da candidata b500037 antes de dar crédito à árvore alvo."
-destino = "EXP-065D1"
-fonte = "EXP-065C · 4cc1b3f → 6152e51"
+lacuna = "Sem E5 ou prova de que outra grade admite as mesmas âncoras."
+destino = "revisão de caixa"
+fonte = "EXP-065C e EXP-065D1 · 6152e51 → b5aa06a → 427c956"
 pf = ["PF04", "PF15", "PF16", "PF27"]
 cf = ["CF-01", "CF-03", "CF-05"]
 codigo = [
   "backend/app/application/parsers/pdf/consolidated_cash_columns.py::parse_consolidated_cash",
+  "backend/app/application/parsers/pdf/consolidated_cash_columns.py::_position_role",
+  "backend/app/application/parsers/pdf/consolidated_cash_columns.py::_dated_rows",
   "backend/app/application/parsers/pdf/native_table_source.py::split_native_columns",
 ]
 testes = [
   "backend/tests/test_pdf_parser_cresol_examples.py::test_parse_pdf_transactions_supports_cresol_visual_examples",
+  "backend/tests/test_consolidated_position_labels.py::test_width_and_indent_do_not_move_the_description_into_the_date",
+  "backend/tests/test_consolidated_position_labels.py::test_position_fragments_stay_in_their_own_row_in_physical_order",
   "backend/tests/test_h3_finance.py::test_occurrence_oracle_rejects_compensated_errors_and_unproved_ownership",
 ]
 
@@ -875,16 +886,18 @@ evidencia = "Métrica, mensagem principal, aviso da linha e apresentação têm 
 decisao = "Conferir localização, efeito e destino da ação em cada etapa."
 evitar = "Busca textual negativa não prova ausência na tela. Aviso genérico não corrige valor."
 contraprova = "Combinar divergência, agência ausente, ajuste manual e aviso de agenda."
-lacuna = "Falta prova da apresentação e da decisão humana. As PF são correlatas."
+lacuna = "PF34 verifica a localização no oráculo. Faltam prova de exibição na tela e observação da decisão humana."
 destino = "revisão de mensagens"
-fonte = "EXP-065C · f5990ec → 7c95f38 → b1b1e84"
-pf = ["PF11", "PF12", "PF23"]
+fonte = "EXP-065C e EXP-065D1 · f5990ec → b1b1e84 → 427c956"
+pf = ["PF11", "PF12", "PF23", "PF34"]
 cf = ["CF-06", "CF-11"]
 codigo = [
   "backend/app/application/pdf_review_guidance.py::build_pdf_review_guidance",
 ]
 testes = [
   "backend/tests/test_printed_cell_guidance.py::test_specific_review_preserves_the_priority_of_an_actual_financial_mismatch",
+  "backend/tests/test_h3_finance.py::test_position_alerts_are_occurrence_specific_even_if_the_net_is_unchanged",
+  "backend/tests/test_pdf_review_guidance.py::test_schedule_exclusion_never_hides_a_difference_or_incomplete_coverage",
 ]
 
 [[mecanismo]]
