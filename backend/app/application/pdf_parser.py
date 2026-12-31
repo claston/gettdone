@@ -1282,11 +1282,22 @@ def _parse_textract_tables(extraction, gateway_metrics) -> PdfParseResult:
     shared = maybe_parse_shared_cash(extraction)
     if shared is not None:
         return shared
-    from app.application.parsers.pdf.statement_blocks import combine_statement_results, slice_extraction, statement_blocks
+    from app.application.parsers.pdf.reviewed_cash_columns import cash_block_periods
+    from app.application.parsers.pdf.statement_blocks import (
+        combine_statement_results,
+        parse_cash_continuation,
+        slice_extraction,
+        statement_blocks,
+    )
 
-    blocks = statement_blocks(pages)
+    periods = cash_block_periods(pages, source=extraction)
+    blocks = statement_blocks(pages, cash_periods=periods)
     if blocks:
-        results = [_parse_textract_tables(slice_extraction(extraction, block), gateway_metrics) for block in blocks]
+        results = []
+        for block in blocks:
+            local = slice_extraction(extraction, block)
+            continued = parse_cash_continuation(pages, block, periods, source=local)
+            results.append(continued or _parse_textract_tables(local, gateway_metrics))
         return combine_statement_results(results, blocks, pages, original_extraction=extraction)
     scoped = cash_pages_outside_funds(pages)
     if scoped is not pages or (not any(page.tables for page in extraction.pages)
@@ -1447,13 +1458,24 @@ def _parse_textract_text_pages(extraction) -> PdfParseResult:
 
 
 def _parse_textract_text_pages_attempt(extraction) -> PdfParseResult:
-    from app.application.parsers.pdf.statement_blocks import combine_statement_results, slice_extraction, statement_blocks
+    from app.application.parsers.pdf.reviewed_cash_columns import cash_block_periods
+    from app.application.parsers.pdf.statement_blocks import (
+        combine_statement_results,
+        parse_cash_continuation,
+        slice_extraction,
+        statement_blocks,
+    )
     from app.application.parsers.pdf.statement_review import apply_statement_review
 
     pages = _textract_page_texts(extraction)
-    blocks = statement_blocks(pages)
+    periods = cash_block_periods(pages, source=extraction)
+    blocks = statement_blocks(pages, cash_periods=periods)
     if blocks:
-        results = [_parse_textract_text_pages(slice_extraction(extraction, block)) for block in blocks]
+        results = []
+        for block in blocks:
+            local = slice_extraction(extraction, block)
+            continued = parse_cash_continuation(pages, block, periods, source=local)
+            results.append(continued or _parse_textract_text_pages(local))
         return apply_statement_review(combine_statement_results(results, blocks, pages, original_extraction=extraction))
 
     try:
@@ -1588,13 +1610,15 @@ def _parse_textract_text_pages_impl(extraction) -> PdfParseResult:
     from app.application.parsers.pdf.reviewed_cash_columns import parse_reviewed_cash, reviewed_cash_kind, supports_reviewed_cash_columns
 
     cash_kind = reviewed_cash_kind(joined_text)
-    controlled = (parse_descending_web_cards(extraction) if is_period_web_cards(joined_text)
-                  else parse_reviewed_cash(extraction, cash_kind) if cash_kind and supports_reviewed_cash_columns(extraction,cash_kind)
-                  else parse_controlled_ocr(extraction))
+    cards = is_period_web_cards(joined_text)
+    cash_columns = not cards and cash_kind and supports_reviewed_cash_columns(extraction, cash_kind)
+    controlled = (parse_descending_web_cards(extraction) if cards
+                  else parse_reviewed_cash(extraction, cash_kind) if cash_columns else parse_controlled_ocr(extraction))
     if controlled is not None:
         result = _build_verified_statement_result(controlled, page_texts)
-        if controlled.visual_pages:
+        if cash_columns or controlled.visual_pages:
             result = _with_parse_observability(result, physical_row_order=1)
+        if controlled.visual_pages:
             result = replace(result, cash_page_texts=controlled.visual_pages,
                              excluded_grid_pages=controlled.excluded_grid_pages)
         return replace(result, source_extraction=extraction,
