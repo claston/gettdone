@@ -692,6 +692,14 @@ def _parse_pdf_transactions_strict(
                 extraction_provider="native_pdf_text" if sequential else "native_pdfium_text",
                 native_text_detected=1, textract_attempted=0,
             )
+        from app.application.parsers.pdf.positioned_statement import parse_positioned_statement
+
+        positioned_statement = parse_positioned_statement(raw_bytes, native_pages)
+        if positioned_statement is not None:
+            statement, pages = positioned_statement
+            return _with_parse_observability(_build_verified_statement_result(statement, pages),
+                extraction_provider="native_pdfium_text", native_text_detected=1, textract_attempted=0,
+                native_coordinates_used=1, printed_history_cells=1)
         report_identity = detect_financial_report("\n".join(native_pages))
         if report_identity and report_identity[1] in {"pagbank_sales_gross_fee_net_status", "sicoob_sisbr_fixed_income_positions",
                                                       "agora_custody_monthly_positions", "brb_fcbr76_positions"}:

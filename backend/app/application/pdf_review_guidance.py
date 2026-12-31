@@ -25,6 +25,7 @@ def build_pdf_review_guidance(analysis):
         return None
     missing_agency = (_get(analysis, "layout_inference_name") in {
                           "sicoob_modern_printed_cash_columns_v1", "sicoob_extrato_conta_corrente_moderno_v1",
+                          "sicredi_native_signed_value_balance_v1",
                       }
                       and not _get(analysis, "bank_branch") and not _get(analysis, "convert_bank_branch"))
     guidance = _extraction_guidance(analysis, missing_agency)
@@ -53,6 +54,20 @@ def build_pdf_review_guidance(analysis):
 
 
 def _extraction_guidance(analysis, missing_agency):
+    guidance = _statement_guidance(analysis, missing_agency)
+    scheduled = _get(review_metrics(analysis), "scheduled_entries_excluded")
+    if (_get(analysis, "layout_inference_name") != "sicredi_native_signed_value_balance_v1"
+            or not _positive_int(scheduled)):
+        return guidance
+    omitted = ("Ficou de fora 1 lançamento futuro." if scheduled == 1 else
+               f"Ficaram de fora {scheduled} lançamentos futuros.")
+    if guidance:
+        return {**guidance, "message": omitted + " " + guidance["message"]}
+    return {"category": "validation_incomplete", "title": "Confira os lançamentos efetivados",
+            "message": omitted + " Confira os lançamentos no extrato antes de importar o OFX."}
+
+
+def _statement_guidance(analysis, missing_agency):
     metrics = review_metrics(analysis) or {}
 
     def metric(key, default=0):

@@ -9,6 +9,7 @@ from decimal import Decimal
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.document_period import optional_document_period, period_contains
 from app.application.parsers.pdf.statement_review import financial_mismatch
+from app.application.parsers.pdf.statement_year import posting_date
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _lines, _row, day, fail, money
 from app.application.sweep_statement_detection import BB_SISBB, CAIXA, CREDISIS, MERCADO_PAGO, SICREDI, TRIBANCO
 
@@ -108,11 +109,32 @@ def _sisbb(pages, kind):
     return VerifiedStatement(rows, kind, opening, closing, printed_balance_checks=checks, non_cash_entries=blocked)
 
 
+_VALUE_CELL = rf"(?:[+\-−]\s*)?(?:R\$\s*)?{NUMBER}"
+_SIGNED_PAIR = re.compile(rf"^(\d{{2}}/\d{{2}}(?:/\d{{4}})?)\s+(.+?)\s+({_VALUE_CELL})\s+({_VALUE_CELL})$")
+
+
+def signed_cell(raw):
+    if not re.fullmatch(_VALUE_CELL, raw):
+        fail()
+    return re.sub(r"R\$|\s", "", raw).replace("−", "-")
+
+
+def signed_ledger_fields(raw):
+    match = _SIGNED_PAIR.fullmatch(raw)
+    if not match:
+        return None
+    token, memo, amount, balance = match.groups()
+    # A spare amount or a detached second sign cannot be hidden in the memo.
+    if re.search(r"(?:[+\-−]|R\$)\s*$|\d,\d", memo):
+        fail()
+    return token, memo, signed_cell(amount), signed_cell(balance)
+
+
 def _sicredi(pages, kind):
     text = "\n".join(pages)
     period_pattern = rf"PERIODO DE\s+({DATE})\s+A\s+({DATE})"
     bounds = re.search(period_pattern, upper(text))
-    for field in (r"COOPERATIVA:\s*([\d.-]+)", r"CONTA:\s*([\d.-]+)"):
+    for field in (r"COOPERATIVA:\s*([\d.-]+)", r"CONTA(?: CORRENTE)?:\s*([\d.-]+)"):
         if len(set(re.findall(field, upper(text)))) > 1:
             fail("Há contas diferentes no mesmo arquivo Sicredi. Envie um extrato por conta.")
     start, end = optional_document_period(bounds)
@@ -137,22 +159,25 @@ def _sicredi(pages, kind):
         if future:
             continue
         if label.startswith("SALDO ANTERIOR"):
-            values = re.findall(rf"[+-]?{NUMBER}", raw)
-            if len(values) != 1 or period_opened:
+            initial = re.fullmatch(r"SALDO ANTERIOR\s*:?\s*(.+)", label)
+            if not initial or period_opened:
                 fail()
-            balance = money(values[0])
+            balance = money(signed_cell(initial[1]))
             if opening is None:
                 opening = running = balance
             elif running != balance:
                 financial_mismatch()
             period_opened = True
-        dated = re.match(rf"^({DATE})\s+(.+?)\s+([+-]?{NUMBER})\s+([+-]?{NUMBER})$", raw)
+        dated = signed_ledger_fields(raw)
         if not dated:
-            if re.match(rf"^{DATE}\b", raw):
+            if re.match(r"^\d{1,2}/\d{1,2}\b", raw) or (period_opened and re.search(NUMBER, raw)
+                                                        and not label.startswith("SALDO ANTERIOR")):
                 fail()
             continue
-        date, description, amount, balance = day(dated[1]), dated[2], money(dated[3]), money(dated[4])
-        if not period_opened or running is None or not period_contains(date, start, end):
+        period = (calendar_date.fromisoformat(start), calendar_date.fromisoformat(end)) if start and end else None
+        date = posting_date(dated[0], period)
+        description, amount, balance = dated[1], money(dated[2]), money(dated[3])
+        if not period_opened or running is None:
             fail()
         if running + amount != balance:
             financial_mismatch()

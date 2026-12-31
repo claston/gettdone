@@ -91,6 +91,11 @@ def _posting_year(token: str, period: Period | None) -> int:
     return candidate
 
 
+def posting_date(token: str, period: Period | None) -> str:
+    """Resolve a proven movement cell, never a date inside its narrative."""
+    return parse_statement_date(token, fallback_year=_posting_year(token, period))
+
+
 def _page_counter(lines: list[_PdfLine], index: int, text: str) -> bool:
     page = lines[index].page_number
     page_end = index + 1 == len(lines) or lines[index + 1].page_number != page
