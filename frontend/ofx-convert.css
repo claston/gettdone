@@ -1197,3 +1197,12 @@ body.quota-locked {
   html { scroll-behavior: auto; }
   .processing-progress-fill, .processing-progress-fill::after { animation: none; transition: none; }
 }
+
+@media (max-width: 700px) {
+  /* Keep the existing privacy action reachable without covering review or support. */
+  body:has(#review-section:not(.hidden), #status-msg.error) #privacy-preferences-link {
+    position: static !important;
+    display: block;
+    margin: 12px auto 18px;
+  }
+}

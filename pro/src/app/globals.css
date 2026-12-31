@@ -1798,8 +1798,9 @@ button.save-indicator {
 .workspace .table-scroll:has(.transaction-table) { container-type: inline-size; }
 .workspace .table-scroll .transaction-table { min-width: 0; }
 .workspace .table-scroll .transaction-table th:nth-child(2) { width: auto; }
-.workspace .table-scroll .transaction-table th.document-column { width: 68px; }
-.workspace .table-scroll .transaction-table th.amount-column { width: 87px; }
+.workspace .table-scroll .transaction-table th:first-child { width: 63px; }
+.workspace .table-scroll .transaction-table th.document-column { width: 64px; padding-inline: 2px; }
+.workspace .table-scroll .transaction-table th.amount-column { width: 82px; }
 .workspace .transaction-table td[data-label] input { padding-inline: 2px; }
 @container (min-width: 510px) {
   .workspace .transaction-table tr:has(.transaction-review-note) td {
