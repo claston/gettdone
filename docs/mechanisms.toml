@@ -1,0 +1,1049 @@
+# Uma decisão por mecanismo. Procedimento e limites em docs/knowledge.md.
+
+[[mecanismo]]
+id = "M01"
+titulo = "Posição lançada como caixa"
+etapa = "classificação"
+documentos = ["extrato", "PDF"]
+estado = "observação"
+nivel = "E3"
+protecao = "direta"
+adr = "062-02"
+alcance = "Itaú, grade com dois campos monetários"
+sintoma = "A posição aparece como crédito quando Valor está vazio."
+evidencia = "O controle muda de papel ao ocupar a coluna de movimento com o mesmo histórico."
+decisao = "Verificar a coluna antes da leitura linear. Comparar com M26 e M27. Para falsa abertura antes da divisão em blocos, ver M34."
+evitar = "Excluir toda menção a saldo remove caixa legítimo."
+contraprova = "Alternar posição isolada e lançamento homônimo com recuo."
+lacuna = "Provar a separação em outra grade e com precisão variável."
+destino = "EXP-066"
+fonte = "EXP-065A · b1f7216"
+pf = ["PF15", "PF16", "PF18"]
+cf = ["CF-01", "CF-03"]
+codigo = [
+  "backend/app/application/parsers/pdf/itau_complete_rows.py::read_itau_complete_rows",
+]
+testes = [
+  "backend/tests/test_document_balance_roles.py::test_identical_memo_in_the_value_column_is_still_a_posting",
+  "backend/tests/test_document_balance_roles.py::test_positions_without_printed_amounts_cannot_be_exported_as_postings",
+]
+
+[[mecanismo]]
+id = "M02"
+titulo = "Inatividade com abertura solta"
+etapa = "cobertura"
+documentos = ["extrato", "PDF"]
+estado = "observação"
+nivel = "E2"
+protecao = "direta"
+adr = "062-03"
+alcance = "Caixa, declaração de inatividade"
+sintoma = "Abertura destacada parece atividade ou impede a leitura."
+evidencia = "A declaração cobre um período limitado. Uma segunda folha pode contradizê-la."
+decisao = "Explicar a folha inteira antes de reconhecer ausência de movimentos."
+evitar = "Três zeros ou uma abertura não provam inatividade nem fechamento."
+contraprova = "Preservar declaração válida. Acrescentar transferência antes dela ou na folha seguinte."
+lacuna = "Verificar conflito de ano e aviso de atividade posterior em outra família."
+destino = "triagem documental"
+fonte = "EXP-065A · b1f7216 → a5e4f89"
+pf = ["PF12", "PF15", "PF20"]
+cf = ["CF-01", "CF-03", "CF-10"]
+codigo = [
+  "backend/app/application/parsers/pdf/explicit_inactive.py::_caixa_period",
+]
+testes = [
+  "backend/tests/test_document_balance_roles.py::test_inactive_declaration_does_not_cover_a_second_page",
+  "backend/tests/test_document_balance_roles.py::test_inactive_header_cannot_swallow_independent_rows",
+]
+
+[[mecanismo]]
+id = "M03"
+titulo = "Direção sem sinal explícito"
+etapa = "direção"
+documentos = ["extrato", "PDF"]
+estado = "observação"
+nivel = "não medido"
+protecao = "direta"
+adr = "062-02"
+alcance = "Posições adjacentes e ordem crescente"
+sintoma = "Um débito vira crédito dentro da tolerância do saldo."
+evidencia = "A tolerância de conciliação pode esconder uma diferença decisiva para o sinal."
+decisao = "Confrontar módulo conhecido e variação exata apenas para direção ausente."
+evitar = "Inverter um sinal explícito para fechar muda o fato."
+contraprova = "Testar centavo de diferença, lacuna, ordem inversa e crédito explícito. Se o sinal sumiu na leitura da célula, verificar M33 primeiro."
+lacuna = "Provar o destino separadamente. Um sinal correto não confirma a conta."
+destino = "EXP-066"
+fonte = "EXP-065 · b1f7216 → 9286aaa · EXP-065D2 fce8c3d"
+pf = ["PF17", "PF23", "PF27", "PF28"]
+cf = ["CF-01", "CF-05"]
+codigo = [
+  "backend/app/application/pdf_parser.py::_resolve_adjacent_directions",
+]
+testes = [
+  "backend/tests/test_statement_issuer.py::test_one_cent_discrepancy_cannot_be_fixed_by_changing_a_movement",
+  "backend/tests/test_document_balance_roles.py::test_never_flip_credits_with_descending_or_nonadjacent_positions",
+  "backend/tests/test_document_balance_roles.py::test_exact_movement_direction_is_not_lost_within_balance_tolerance",
+]
+
+[[mecanismo]]
+id = "M04"
+titulo = "Referência em dois fragmentos"
+etapa = "associação"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "Sicoob, interpretação da referência na mesma linha e coluna"
+sintoma = "Duas referências candidatas impedem a leitura após uma quebra."
+evidencia = "Em b1f7216 os fragmentos falham. A união com espaço passa. Em 2004692 o par e o controle preservam a projeção ordenada em quatro sementes."
+decisao = "Conferir geometria e exigir referência íntegra do mesmo padrão em outra operação."
+evitar = "Concatenar só pela distância funde identificadores independentes."
+contraprova = "Retirar a testemunha ou movê-la para controle deve bloquear. Manter uma testemunha válida e o espaço."
+lacuna = "Preservar o par causal em gerador independente. A prova focal não alcança os arquivos."
+destino = "EXP-065A1"
+fonte = "EXP-065A · b1f7216 → 2004692"
+pf = ["PF09", "PF19", "PF20"]
+cf = ["CF-02", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/sicoob_sections.py::reference",
+  "backend/app/application/parsers/pdf/sicoob_sections.py::check_reference_witnesses",
+]
+testes = [
+  "backend/tests/test_sicoob_terminal_sections.py::test_reference_fragments_require_one_column_one_row_and_a_matching_printed_pattern",
+  "backend/tests/test_sicoob_terminal_sections.py::test_control_or_unassigned_reference_is_not_a_witness",
+  "backend/tests/test_sicoob_terminal_sections.py::test_ambiguous_or_unwitnessed_references_remain_blocked",
+]
+
+[[mecanismo]]
+id = "M05"
+titulo = "Agenda terminal invade o período de caixa"
+etapa = "seção"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-03"
+alcance = "Sicoob, página terminal inteira no intermediário"
+sintoma = "Uma data da agenda bloqueia o ano dos efetivos."
+evidencia = "Em b1f7216 a data futura entra no período de caixa. Sem a última página o controle passa. Em 2004692 quatro sementes preservam débitos repetidos."
+decisao = "Delimitar e contar a agenda antes de contextualizar o ano dos lançamentos. Comparar M18."
+evitar = "Remover a página inteira não isola o título. Cortar no primeiro termo pode ocultar caixa posterior."
+contraprova = "Manter gêmeos e título no histórico. Bloquear órfão após resumo e centavo ilegível."
+lacuna = "Preservar o contraste original em gerador e testar o título isolado. Sem prova de entrega pareada."
+destino = "EXP-065A1"
+fonte = "EXP-065A · b1f7216 → 2004692"
+pf = ["PF01", "PF06", "PF10", "PF20"]
+cf = ["CF-01", "CF-02", "CF-06"]
+codigo = [
+  "backend/app/application/parsers/pdf/reviewed_cash_columns.py::parse_reviewed_cash",
+  "backend/app/application/parsers/pdf/sicoob_sections.py::future_count",
+]
+testes = [
+  "backend/tests/test_sicoob_terminal_sections.py::test_future_period_cannot_supply_missing_year_of_postings",
+  "backend/tests/test_sicoob_terminal_sections.py::test_future_memo_in_posted_row_is_not_a_section_heading",
+  "backend/tests/test_sicoob_terminal_sections.py::test_future_title_cannot_authorize_orphan_or_resumed_cash",
+  "backend/tests/test_sicoob_terminal_sections.py::test_dated_non_posting_rows_are_accounted_for_individually",
+]
+
+[[mecanismo]]
+id = "M06"
+titulo = "Folha terminal só com controles"
+etapa = "cobertura"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "observação"
+nivel = "E3"
+protecao = "parcial"
+adr = "062-02"
+alcance = "Sicoob, controles datados na última folha"
+sintoma = "Uma folha sem lançamentos bloqueia o livro."
+evidencia = "A verificação visual exige atribuição individual das datas residuais. O ensaio parcial não reproduz toda a guarda."
+decisao = "Explicar cada controle e conferir as cifras sob o resumo."
+evitar = "Ignorar a folha ou testar só texto desvia da guarda."
+contraprova = "Manter folha de controles válida e introduzir órfão, sinal colado ou nova tabela."
+lacuna = "Construir páginas físicas com e sem gatilho no percurso real."
+destino = "EXP-066"
+fonte = "EXP-065A · 2004692"
+pf = ["PF13", "PF20", "PF23"]
+cf = ["CF-03", "CF-05", "CF-06"]
+codigo = [
+  "backend/app/application/parsers/pdf/sicoob_sections.py::terminal_dates",
+]
+testes = [
+  "backend/tests/test_sicoob_terminal_sections.py::test_dated_non_posting_rows_are_accounted_for_individually",
+  "backend/tests/test_sicoob_terminal_sections.py::test_unreadable_amount_below_summary_is_not_a_control",
+]
+
+[[mecanismo]]
+id = "M07"
+titulo = "Titular, agência, operação e cooperativa"
+etapa = "identidade"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "observação"
+nivel = "não medido"
+protecao = "direta"
+adr = "062-02"
+alcance = "Cabeçalhos de titular em Sicoob, Caixa e grade nativa Sicredi"
+sintoma = "Agência ou conta plausível pertence a outro papel."
+evidencia = "Rótulo incompleto pode ocultar dois titulares. Cooperativa e operação têm papéis próprios."
+decisao = "Confrontar pares rotulados em todas as folhas e separar dígito verificador, agência e operação."
+evitar = "O padrão do emissor e os dados da contraparte não confirmam titularidade."
+contraprova = "Preservar agência curta válida e confrontar duas contas com agência incompleta e anexo alheio."
+lacuna = "No Sicredi sintético, a agência ausente requer conferência. A cooperativa e o padrão do exportador não a confirmam. Ver M23."
+destino = "revisão de identidade"
+fonte = "EXP-065 · a5e4f89 → f3e2c5f → b1b1e84 · EXP-065D2 fce8c3d"
+pf = ["PF07", "PF08", "PF26"]
+cf = ["CF-09", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/positioned_statement.py::parse_positioned_statement",
+  "backend/app/application/parsers/pdf/sicoob_sections.py::split_account",
+  "backend/app/application/parsers/pdf/caixa_timestamped_positions.py::account_pair",
+]
+testes = [
+  "backend/tests/test_statement_issuer.py::test_document_and_narrative_are_distinct_on_every_page",
+  "backend/tests/test_statement_issuer.py::test_missing_header_does_not_erase_the_new_account_or_discard_the_second_page",
+  "backend/tests/test_sicoob_terminal_sections.py::test_cooperative_is_not_an_agency_even_if_the_header_has_a_single_location",
+  "backend/tests/test_bb_native_cells.py::test_check_digit_letter_is_limited_to_the_terminal_digit",
+  "backend/tests/test_sicoob_terminal_sections.py::test_excluded_annex_cannot_supply_statement_identity",
+  "backend/tests/test_bb_adjacent_dates.py::test_wrapped_period_and_separate_account_holder_do_not_supply_a_second_identity",
+  "backend/tests/test_sicoob_terminal_sections.py::test_incomplete_agency_does_not_hide_conflicting_accounts",
+  "backend/tests/test_sicoob_terminal_sections.py::test_agency_guidance_keeps_the_balance_warning_and_respects_manual_destination",
+]
+
+[[mecanismo]]
+id = "M08"
+titulo = "Par crédito e débito no retorno XLSX"
+etapa = "reimportação"
+documentos = ["extrato", "XLSX"]
+estado = "observação"
+nivel = "não medido"
+protecao = "direta"
+adr = "062-02"
+alcance = "Planilha de movimentos com colunas operacionais separadas"
+sintoma = "Crédito e débito separados impedem o retorno da planilha."
+evidencia = "A exigência de valor único excluía o par completo de colunas. O teste distingue papéis ausentes e linha ambígua."
+decisao = "Exigir par completo e uma direção ativa por linha. Conferir o arquivo independentemente da volta."
+evitar = "Escolher a primeira coluna perde débitos. Somar as duas esconde conflito."
+contraprova = "Inverter ordem, testar lado vazio ou zero, dois valores ativos e coluna isolada."
+lacuna = "Sem prova de retorno para títulos ou eventos de pagamento de M17."
+destino = "revisão de tabelas"
+fonte = "EXP-065 · f6898a9"
+pf = ["PF05", "PF16", "PF28"]
+cf = ["CF-01", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/xlsx.py::_extract_value",
+]
+testes = [
+  "backend/tests/test_structured_amounts.py::test_xlsx_split_columns_need_both_roles_and_an_unambiguous_row",
+  "backend/tests/test_structured_amounts.py::test_corresponding_split_columns_include_zero_placeholders",
+]
+
+[[mecanismo]]
+id = "M09"
+titulo = "Folhas internas e início sem dia"
+etapa = "cobertura"
+documentos = ["extrato", "PDF"]
+estado = "observação"
+nivel = "E3"
+protecao = "direta"
+adr = "062-02"
+alcance = "Mensal, folhas internas com prefixo sem data"
+sintoma = "O primeiro trecho recebe um dia inventado ou bloqueia tudo."
+evidencia = "A disposição das folhas internas foi reproduzida. Outro recorte de início sem dia atingiu apenas E1."
+decisao = "Exigir ponte de posições e continuidade para separar prefixo, com aviso e sem saldo global."
+evitar = "Emissão, narrativa e a próxima data não demonstram o dia anterior."
+contraprova = "Romper a ponte por um centavo. Preservar trecho independente e observar exclusões."
+lacuna = "Folha inteira sem data requer prova própria. Lacuna no contador ou reinício com nova abertura seguem o contraste de M34."
+destino = "EXP-066"
+fonte = "EXP-065A · 911ce83 → 42c98dc"
+pf = ["PF14", "PF20", "PF23", "PF24", "PF29"]
+cf = ["CF-02", "CF-06", "CF-10"]
+codigo = [
+  "backend/app/application/parsers/pdf/monthly_cash_fragment.py::parse_middle_leaves",
+]
+testes = [
+  "backend/tests/test_monthly_undated_start.py::test_visible_prefix_is_checked_and_explicitly_excluded_without_inventing_dates",
+  "backend/tests/test_monthly_cash_fragment.py::test_partial_middle_pages_require_an_exact_continuous_ledger",
+  "backend/tests/test_monthly_cash_fragment.py::test_a_partial_statement_cannot_discard_unresolved_money_or_scope",
+  "backend/tests/test_monthly_cash_fragment.py::test_fragment_cannot_derive_an_account_or_global_bounds_from_a_memo",
+]
+
+[[mecanismo]]
+id = "M10"
+titulo = "Data do movimento e data contábil"
+etapa = "data"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "observação"
+nivel = "E0"
+protecao = "direta"
+adr = "062-02"
+alcance = "BB e C6, duas colunas de datas"
+sintoma = "A data contábil substitui a do movimento."
+evidencia = "Deriva lateral e cabeçalho repartido confundem célula vazia com data danificada."
+decisao = "Confrontar títulos e posição antes de interpretar o dia. Manter conflito suspenso. O contraste de M28 tem uma única coluna de data."
+evitar = "Usar a primeira data textual ou o ano de anexo muda a competência."
+contraprova = "Duas datas diferentes, célula realmente vazia, deriva e data colada ao código."
+lacuna = "Reproduzir fechamento e apêndice juntos antes de mudar a resolução do ano."
+destino = "revisão temporal"
+fonte = "EXP-065A · cdf5ef4 → 221d121 → a4b8b82"
+pf = ["PF04", "PF19", "PF29"]
+cf = ["CF-01", "CF-02"]
+codigo = [
+  "backend/app/application/parsers/pdf/bb_cash_ocr.py::_adjacent_movement_dates",
+  "backend/app/application/parsers/pdf/period_signed_tables.py::parse_two_date_statement",
+]
+testes = [
+  "backend/tests/test_bb_adjacent_dates.py::test_an_unresolved_movement_cell_never_falls_back_to_a_book_date",
+  "backend/tests/test_two_date_headings.py::test_posting_date_survives_a_wrapped_heading",
+  "backend/tests/test_bb_adjacent_dates.py::test_repeated_browser_stamp_does_not_extend_the_last_description",
+  "backend/tests/test_bb_adjacent_dates.py::test_small_drift_in_a_single_book_column_does_not_create_movement_dates",
+]
+
+[[mecanismo]]
+id = "M11"
+titulo = "Direção visível em contorno, ausente no OCR"
+etapa = "percepção"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "observação"
+nivel = "E3"
+protecao = "direta"
+adr = "062-05"
+alcance = "BB, contorno impresso de direção ausente no texto"
+sintoma = "O OCR perde o sinal ou o funde à posição."
+evidencia = "Sem PDF ou com contornos desativados a recuperação desapareceu. Um segundo recorte alcançou E2."
+decisao = "Verificar tinta, grade, âncoras e outras linhas concordantes somente para direção ilegível."
+evitar = "Saldo ou blocos sem imagem não comprovam o glifo."
+contraprova = "Mascarar o traço, remover testemunha, confrontar sinais opostos e preservar caso legível."
+lacuna = "Falta reproduzir a fusão e a percepção óptica de ponta a ponta."
+destino = "revisão óptica"
+fonte = "EXP-065A · 69da8c8 → e43be0a → a4b8b82"
+pf = ["PF04", "PF10", "PF20", "PF27"]
+cf = ["CF-01", "CF-05"]
+codigo = [
+  "backend/app/application/parsers/pdf/bb_printed_marks.py::recover_printed_marks",
+  "backend/app/application/parsers/pdf/printed_outlines.py::printed_cells",
+]
+testes = [
+  "backend/tests/test_bb_printed_marks.py::test_compensating_errors_or_unassigned_cells_prevent_recovery",
+  "backend/tests/test_bb_printed_marks.py::test_only_the_unreadable_direction_can_trigger_recovery",
+  "backend/tests/test_bb_printed_marks.py::test_balance_equation_does_not_license_a_missing_or_ambiguous_mark",
+  "backend/tests/test_bb_printed_marks.py::test_words_cannot_contradict_their_line_during_outline_recovery",
+  "backend/tests/test_bb_printed_marks.py::test_unassigned_pairs_cannot_disappear_when_their_separators_are_degraded",
+]
+
+[[mecanismo]]
+id = "M12"
+titulo = "Contato sobreimpresso na última folha"
+etapa = "cobertura"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "observação"
+nivel = "E0"
+protecao = "direta"
+adr = "062-02"
+alcance = "Nubank, sobreimpressão em folha de contato"
+sintoma = "Rodapé entra na grade ou impede a cobertura."
+evidencia = "A repetição de objetos na mesma posição é evidência tipográfica específica."
+decisao = "Conferir prefixo inteiro, período e sobreposição na última página."
+evitar = "Descartar por palavra pode apagar outro bloco."
+contraprova = "Variar paginação na coluna, operação após contato e prefixo adulterado."
+lacuna = "Sem equivalência para OCR sem objetos."
+destino = "EXP-066"
+fonte = "EXP-065A · 9b50f43 → 3cbc08d"
+pf = ["PF20", "PF24", "PF31"]
+cf = ["CF-02", "CF-03", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/layout_specific/nubank_daily.py::_overprinted_contact_page",
+]
+testes = [
+  "backend/tests/test_nubank_overprinted_footer.py::test_the_prefix_before_the_currency_cannot_hide_a_posting_or_another_owner",
+]
+
+[[mecanismo]]
+id = "M13"
+titulo = "Valor sobreposto ou cortado"
+etapa = "seleção"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "observação"
+nivel = "E0"
+protecao = "direta"
+adr = "062-05"
+alcance = "Bradesco, recorte ou sobreposição de cifras"
+sintoma = "Um valor cortado passa como divergência de saldo."
+evidencia = "Uma validação em leitor elegível pode não alcançar o vencedor. Há teste de contenção."
+decisao = "Conferir visibilidade e interseção no percurso selecionado."
+evitar = "Avisar sobre o saldo não torna a quantia legível."
+contraprova = "Separar as cifras, mudar escala e deslocar só uma célula."
+lacuna = "Aplicar o negativo a outros leitores que aceitem a grade."
+destino = "EXP-066"
+fonte = "EXP-065A · bb4aa6a"
+pf = ["PF04", "PF12", "PF16", "PF26"]
+cf = ["CF-01", "CF-06"]
+codigo = [
+  "backend/app/application/parsers/pdf/layout_specific/bradesco_net_empresa.py::validate_cash_visibility",
+  "backend/app/application/pdf_parser.py::_parse_pdf_transactions_strict",
+]
+testes = [
+  "backend/tests/test_bradesco_cash_visibility.py::test_clipped_or_overlapping_cash_is_not_a_ledger_with_a_balance_warning",
+]
+
+[[mecanismo]]
+id = "M14"
+titulo = "Histórico entre páginas em ordem decrescente"
+etapa = "associação"
+documentos = ["extrato", "PDF"]
+estado = "observação"
+nivel = "E0"
+protecao = "direta"
+adr = "062-02"
+alcance = "Santander compacto, ordem decrescente"
+sintoma = "O histórico na página seguinte migra para o vizinho ou oculta estorno."
+evidencia = "Ordem física, ordem contábil e multiconjunto respondem a perguntas distintas."
+decisao = "Fixar direção e ordem intradia antes de ligar texto, referência e página."
+evitar = "Escolher depois a inversão com mais acertos ajusta a referência à saída."
+contraprova = "Estorno após quebra, milhar junto ao código e anexo com movimento."
+lacuna = "Verificar complementos após código terminal em outra família."
+destino = "revisão de associação"
+fonte = "EXP-065A · f5990ec"
+pf = ["PF09", "PF19", "PF24", "PF32", "PF33"]
+cf = ["CF-02", "CF-05", "CF-06"]
+codigo = [
+  "backend/app/application/parsers/pdf/santander_compact.py::parse_compact_rows",
+]
+testes = [
+  "backend/tests/test_santander_compact_rows.py::test_descending_chain_is_still_valid_after_normalization_and_no_appendix_can_hide_postings",
+  "backend/tests/test_santander_compact_rows.py::test_first_posting_cannot_be_validated_by_later_balances",
+  "backend/tests/test_santander_compact_rows.py::test_no_unowned_prefix_or_alternative_history_location",
+  "backend/tests/test_santander_compact_rows.py::test_ambiguous_history_money_or_section_cannot_be_silently_accepted",
+  "backend/tests/test_santander_compact_rows.py::test_compact_rows_keep_printed_direction_scope_source_and_reference",
+]
+
+[[mecanismo]]
+id = "M15"
+titulo = "Origem, documento e total datado"
+etapa = "associação"
+documentos = ["extrato", "PDF"]
+estado = "observação"
+nivel = "não medido"
+protecao = "direta"
+adr = "062-02"
+alcance = "Coluna de origem e controle final datado"
+sintoma = "Origem vira documento ou total repete caixa."
+evidencia = "Código rotulado e posição repetida no fim exigem classificação por coluna e direção."
+decisao = "Conservar origem separada da agência titular e provar o encerramento da grade."
+evitar = "Todo número como documento e toda palavra Total como resumo perdem informação."
+contraprova = "Empresa chamada Total, origem vazia, decimal solto e posição final divergente."
+lacuna = "Conferir vínculos de referência e narrativa em outros perfis."
+destino = "revisão de associação"
+fonte = "EXP-065 · 9286aaa → 0ba457c"
+pf = ["PF09", "PF19", "PF23"]
+cf = ["CF-02", "CF-06", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/origin_column_statement.py::parse_origin_column_statement",
+]
+testes = [
+  "backend/tests/test_origin_column_statement.py::test_printed_origin_is_not_a_document_number_and_discrepancy_does_not_flip_a_sign",
+  "backend/tests/test_origin_column_statement.py::test_repeated_final_position_with_a_confirmed_total_is_not_an_extra_posting",
+  "backend/tests/test_origin_column_statement.py::test_hidden_fields_do_not_become_part_of_a_wrapped_description",
+  "backend/tests/test_origin_column_statement.py::test_unresolved_control_cannot_become_a_confirmed_movement",
+]
+
+[[mecanismo]]
+id = "M16"
+titulo = "Inclinação e confiança por folha"
+etapa = "geometria"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "observação"
+nivel = "E0"
+protecao = "direta"
+adr = "062-02"
+alcance = "Sicredi, página inclinada"
+sintoma = "Uma palavra de outra linha é ligada à operação."
+evidencia = "Inclinação varia por folha. Carimbo pode cobrir o cabeçalho."
+decisao = "Checar a rota de M25 antes da inclinação por página e da confiança de cada campo."
+evitar = "Aplicar ângulo global ou inferir geometria pelo banco mistura folhas."
+contraprova = "Ângulos opostos, conta abreviada na retomada e sinal na referência."
+lacuna = "Falta controle cruzado de rota e percepção independente."
+destino = "EXP-066"
+fonte = "EXP-065A · 7c95f38 → 0ba457c"
+pf = ["PF04", "PF19", "PF24", "PF27"]
+cf = ["CF-02", "CF-06"]
+codigo = [
+  "backend/app/application/parsers/pdf/sicredi_sloped_grid.py::parse_sloped_grid",
+]
+testes = [
+  "backend/tests/test_sicredi_skewed_grid.py::test_rotated_pages_keep_document_cells_and_each_duplicate",
+  "backend/tests/test_sicredi_skewed_grid.py::test_weak_words_mark_only_their_own_text_fields",
+  "backend/tests/test_sicredi_skewed_grid.py::test_cooperative_is_not_an_agency_and_number_is_bound_only_to_the_header",
+  "backend/tests/test_sicredi_skewed_grid.py::test_body_or_appendix_conflicts_cannot_hide_in_review",
+  "backend/tests/test_sicredi_skewed_grid.py::test_unsettled_section_or_other_identity_is_not_a_continuation",
+  "backend/tests/test_sicredi_skewed_grid.py::test_floating_signs_are_not_document_references",
+]
+
+[[mecanismo]]
+id = "M17"
+titulo = "Eventos de pagamento fora do caixa"
+etapa = "elegibilidade"
+documentos = ["relatório de pagamentos", "PDF", "CSV", "XLSX"]
+estado = "observação"
+nivel = "E0"
+protecao = "direta"
+adr = "062-03"
+alcance = "Itaú, relatório de pagamentos liquidados"
+sintoma = "Pagamento liquidado parece comprovante ou lançamento bancário."
+evidencia = "O teste de entrega preserva campos de evento em CSV e XLSX e impede OFX."
+decisao = "Provar natureza e estado antes de escolher destino. Conferir quantidade, soma e abrangência."
+evitar = "Favorecido, vencimento e valor não demonstram débito do titular."
+contraprova = "Variar ajuda, anexo estranho, liquidação parcial, duplicata e célula cortada."
+lacuna = "Classificação óptica e orientação de outros tipos exigem prova própria."
+destino = "triagem documental"
+fonte = "EXP-065A · 236c2fb → 3cbc08d"
+pf = ["PF01", "PF02", "PF18"]
+cf = ["CF-01", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/settled_payments_report.py::parse_native_payment_report",
+  "backend/app/application/title_report_detection.py::has_payment_register",
+]
+testes = [
+  "backend/tests/test_settled_payments_report.py::test_payment_deliveries_preserve_source_cells_and_never_create_ofx",
+  "backend/tests/test_settled_payments_report.py::test_payment_report_has_settled_events_without_inventing_bank_postings",
+  "backend/tests/test_settled_payments_report.py::test_cells_outside_the_physical_page_do_not_produce_a_report",
+]
+
+[[mecanismo]]
+id = "M18"
+titulo = "Seção futura em posição variável"
+etapa = "seção"
+documentos = ["extrato", "PDF"]
+estado = "observação"
+nivel = "E2"
+protecao = "direta"
+adr = "062-03"
+alcance = "Quadro inicial na transferência histórica. Posição variável nos testes sintéticos."
+sintoma = "Agenda entra no caixa apesar de soma e data plausíveis."
+evidencia = "Há guarda mensal. Na réplica da EXP-065D1, a leitura linear aceitou linhas datadas sem considerar a seção. Tirar só o título não separou a agenda."
+decisao = "Inventariar abertura, fim e retomada de cada seção. Uma grade de crédito e débito só no anexo de futuros não redefine a coluna de caixa. Ver M05, M20 e M25."
+evitar = "Proibir Futura apaga contrapartes. Deduplicar por valor apaga gêmeos."
+contraprova = "Mover só a agenda antes, entre e depois dos efetivos com gêmeos e empresa Futura."
+lacuna = "A geometria e os títulos exatos da origem não foram reproduzidos. A réplica D2 inclui agenda, mas não exercita o cabeçalho Crédito e Débito exclusivo dessa seção."
+destino = "revisão de caixa"
+fonte = "EXP-065 e EXP-065D1 · 63798a2 → 81f9afb → 427c956 · EXP-065D2 fce8c3d"
+pf = ["PF01", "PF06", "PF10", "PF20"]
+cf = ["CF-01", "CF-02", "CF-06"]
+codigo = [
+  "backend/app/application/parsers/pdf/monthly_text_scope.py::scoped_text_ledger",
+  "backend/app/application/parsers/pdf/cash_section.py::unsettled_heading",
+  "backend/app/application/parsers/pdf/scheduled_cash_statement.py::scheduled_cash_statement",
+  "backend/app/application/parsers/pdf/monthly_cash_fragment.py::_rows",
+]
+testes = [
+  "backend/tests/test_statement_issuer.py::test_unsettled_or_control_cannot_be_confirmed_by_arithmetic",
+  "backend/tests/test_statement_issuer.py::test_document_and_narrative_are_distinct_on_every_page",
+  "backend/tests/test_monthly_cash_fragment.py::test_future_word_in_a_named_counterparty_does_not_change_the_statement_scope",
+  "backend/tests/test_scheduled_cash_sections.py::test_schedule_before_between_and_after_identical_cash",
+  "backend/tests/test_scheduled_cash_sections.py::test_descending_intervals_and_each_occurrence_survive_conversion",
+  "backend/tests/test_origin_column_statement.py::test_an_unsettled_section_heading_cannot_validate_a_cash_flow",
+  "backend/tests/test_monthly_cash_fragment.py::test_a_partial_statement_cannot_discard_unresolved_money_or_scope",
+]
+
+[[mecanismo]]
+id = "M19"
+titulo = "Grade vetorial sem texto"
+etapa = "percepção"
+documentos = ["extrato", "PDF", "vetorial"]
+estado = "observação"
+nivel = "E3"
+protecao = "direta"
+adr = "062-05"
+alcance = "Grade de caracteres desenhados"
+sintoma = "Sem camada textual, os sinais continuam visíveis."
+evidencia = "O sintético conserva traçados e divisórias. Falta resposta óptica comparável na base."
+decisao = "Distinguir tinta e grade com alfabeto limitado e controles locais."
+evitar = "Aritmética não autoriza inventar letras, titular ou extremos."
+contraprova = "Variar serifa, apóstrofo, letra por dígito e sobreposição em grade curta válida."
+lacuna = "Amostra curta não comprova paridade de entrega em documento longo."
+destino = "revisão óptica"
+fonte = "EXP-065A · 4ca96fd"
+pf = ["PF04", "PF20", "PF23"]
+cf = ["CF-01", "CF-03", "CF-10"]
+codigo = [
+  "backend/app/application/parsers/pdf/outlined_cash_grid.py::read_outlined_cash_grid",
+  "backend/app/application/parsers/pdf/outline_alphabet.py::Alphabet",
+]
+testes = [
+  "backend/tests/test_outlined_cash_grid.py::test_ambiguous_ink_incomplete_coverage_and_control_mismatches_do_not_publish",
+]
+
+[[mecanismo]]
+id = "M20"
+titulo = "Pix efetivado versus instrução posterior"
+etapa = "efetivação"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "observação"
+nivel = "E1"
+protecao = "direta"
+adr = "062-03"
+alcance = "BB, instruções e apêndice"
+sintoma = "Agendamento bloqueia débito real ou permite intenção futura."
+evidencia = "O sintético usa outra rota. A decisão local combina estado, lote, sinal, hora e seção."
+decisao = "Confrontar efetivação, abertura e anexo separadamente."
+evitar = "Resgate disponível não é saldo de investimento. A palavra agendamento não define estado."
+contraprova = "Falha, execução posterior, tarja no título e abertura não contígua."
+lacuna = "Sem transferência automática para outra rota de fechamento."
+destino = "revisão de caixa"
+fonte = "EXP-065A · 81f9afb"
+pf = ["PF01", "PF06", "PF18", "PF23"]
+cf = ["CF-01", "CF-03", "CF-05"]
+codigo = [
+  "backend/app/application/parsers/pdf/bb_native_cells.py::_posted_instruction",
+  "backend/app/application/parsers/pdf/bb_native_appendix.py::appendix_entries",
+]
+testes = [
+  "backend/tests/test_bb_posted_and_scheduled.py::test_only_posted_debits_are_included",
+  "backend/tests/test_bb_posted_and_scheduled.py::test_an_instruction_with_a_conflicting_status_cannot_be_cash",
+  "backend/tests/test_bb_posted_and_scheduled.py::test_a_background_must_be_below_the_section_text",
+  "backend/tests/test_bb_posted_and_scheduled.py::test_do_not_guess_effectiveness_or_discard_unknown_tail",
+]
+
+[[mecanismo]]
+id = "M21"
+titulo = "Posições com horário e conta compacta"
+etapa = "ordem"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "observação"
+nivel = "E0"
+protecao = "direta"
+adr = "062-02"
+alcance = "Caixa, posições com horário e conta compacta"
+sintoma = "Pares certos coexistem com conta errada e avisos em excesso."
+evidencia = "A leitura linear mistura identidade, referência e orientação dos intervalos."
+decisao = "Distinguir captura e impressão. Verificar direção com abertura independente e localizar ruptura."
+evitar = "Ordenar pela data ou pelo melhor fechamento esconde o intervalo errado."
+contraprova = "Repetir hora, contradizer conta, trocar dia do controle e preservar posição sem movimento."
+lacuna = "Conferir titular e data do fechamento em outros perfis."
+destino = "revisão de identidade"
+fonte = "EXP-065A · b1b1e84"
+pf = ["PF07", "PF19", "PF23", "PF33"]
+cf = ["CF-03", "CF-06", "CF-10"]
+codigo = [
+  "backend/app/application/parsers/pdf/caixa_timestamped_positions.py::parse_timestamped_positions",
+  "backend/app/application/parsers/pdf/caixa_timestamped_positions.py::_positions",
+]
+testes = [
+  "backend/tests/test_caixa_timestamped_positions.py::test_do_not_sort_dates_or_mistake_a_daily_control_for_a_movement",
+  "backend/tests/test_caixa_timestamped_positions.py::test_a_consistent_position_is_not_a_dated_closing",
+  "backend/tests/test_caixa_timestamped_positions.py::test_identity_requires_readable_account_even_when_compact",
+  "backend/tests/test_caixa_timestamped_positions.py::test_inconsistent_word_evidence_is_rejected",
+  "backend/tests/test_caixa_timestamped_positions.py::test_day_control_does_not_prove_a_different_posting_date",
+  "backend/tests/test_caixa_timestamped_positions.py::test_payment_intent_or_total_must_not_enter_cash",
+]
+
+[[mecanismo]]
+id = "M22"
+titulo = "Ordem de LINE desfaz o período"
+etapa = "data"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "não medido"
+protecao = "correlata"
+adr = "062-02"
+alcance = "Sicoob, sonda de LINE no período rotulado"
+sintoma = "Permutar objetos do mesmo cabeçalho deixa data abreviada sem ano."
+evidencia = "A concatenação serial exige rótulo antes do intervalo. A inversão perde o período na sonda e a rota anula o ano avulso."
+decisao = "Comparar a associação espacial local com a ordem serial antes de resolver o ano."
+evitar = "Ordenar o documento inteiro mistura blocos. Emissão não prova competência."
+contraprova = "Permutar só LINE com geometria fixa. Testar virada de ano, intervalos conflitantes e data completa."
+lacuna = "Falta invariância permanente no adaptador e no percurso completo."
+destino = "EXP-066"
+fonte = "EXP-065A · 2004692 → b5aa06a"
+pf = ["PF04", "PF26", "PF29", "PF30"]
+cf = ["CF-01", "CF-02"]
+codigo = [
+  "backend/app/application/parsers/pdf/reviewed_cash_columns.py::parse_reviewed_cash",
+  "backend/app/application/parsers/pdf/statement_row_context.py::labelled_row_period",
+  "backend/app/application/parsers/pdf/statement_row_context.py::contextual_row_date",
+]
+testes = [
+  "backend/tests/test_statement_year.py::test_short_dates_in_local_range",
+]
+
+[[mecanismo]]
+id = "M23"
+titulo = "Moeda, destino e renumeração FITID V2"
+etapa = "identidade"
+documentos = ["extrato", "OFX"]
+estado = "observação"
+nivel = "não medido"
+protecao = "direta"
+adr = "062-04"
+alcance = "FITID V2 na publicação e restauração"
+sintoma = "O mesmo livro recebe novos identificadores ou renumera repetidos."
+evidencia = "Na regeneração sintética da D2, confirmar uma agência diferente mudou todos os FITIDs do mesmo livro. Editar ou excluir uma repetição renumerou outras. A restauração recuperou os IDs iniciais."
+decisao = "Comparar classes antes e depois de edição, restauração e recorte segundo o contrato V2."
+evitar = "Paridade entre produtos pode repetir destino errado. Aceite H6 anterior não se transfere."
+contraprova = "Mudar só agência, moeda ou uma repetição. Em M32, separar a referência pode alterar o histórico normalizado da chave. Documento e posição não entram diretamente nela."
+lacuna = "Colisão com importação anterior do usuário permanece desconhecida."
+destino = "revisão de identidade"
+fonte = "EXP-065 e EXP-065D2 · 92d7068 → dd75620 → fce8c3d"
+pf = ["PF07", "PF10", "PF22"]
+cf = ["CF-08", "CF-09", "CF-11"]
+codigo = [
+  "backend/app/application/ofx_identity.py::transaction_key",
+  "backend/app/application/ofx_identity.py::build_fit_id_sequence",
+]
+testes = [
+  "backend/tests/test_ofx_identity.py::test_newly_extracted_scope_changes_every_id_even_for_the_same_postings",
+  "backend/tests/test_sicoob_scope_approval.py::test_sicoob_approval_is_limited_to_the_four_ofx_artifacts",
+]
+
+[[mecanismo]]
+id = "M24"
+titulo = "Oráculo, projeção e conservação"
+etapa = "conservação"
+documentos = ["extrato", "PDF", "CSV", "XLSX", "OFX"]
+estado = "observação"
+nivel = "não medido"
+protecao = "parcial"
+adr = "062-06"
+alcance = "Oráculo de seleção S2, prévia e publicação"
+sintoma = "Somas iguais escondem perda ou ordem legítima parece erro."
+evidencia = "PF13 começa após a leitura. Na D2, retirar o gatilho de recusa devolveu os pares na base, mas não todos os históricos e documentos. A paridade pode preservar o erro."
+decisao = "Fixar fatos, ordem e normalização antes da leitura. Confrontar fonte com PF20 e auditar também os arquivos."
+evitar = "Usar saída como gabarito cria circularidade. Não somar falhas coincidentes de duas PF."
+contraprova = "Perder o mesmo par em duas etapas, permutar históricos com total fixo e aceitar par neutro. A D2 detectou mutações de referência, complemento, repetição e página. Comparar saída literal e reentrada normalizada separadamente."
+lacuna = "Desafiar percepção compartilhada e projeções fora do oráculo atual."
+destino = "EXP-066"
+fonte = "EXP-065 · 9286aaa → b5aa06a · EXP-065D2 fce8c3d"
+pf = ["PF10", "PF13", "PF20", "PF27"]
+cf = ["CF-02", "CF-05", "CF-11"]
+codigo = [
+  "backend/app/application/movement_conservation.py::authorize_selection",
+  "backend/app/application/movement_conservation.py::verify_publication",
+  "backend/tests/h3_finance/oracle.py::judge",
+]
+testes = [
+  "backend/tests/test_statement_issuer.py::test_document_and_narrative_are_distinct_on_every_page",
+  "backend/tests/test_h3_finance.py::test_oracle_catches_association_and_compensating_losses",
+  "backend/tests/test_movement_conservation.py::test_independent_reference_detects_agreeing_but_incomplete_exports",
+]
+
+[[mecanismo]]
+id = "M25"
+titulo = "Contraparte altera a candidatura do leitor mensal"
+etapa = "roteamento"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-05"
+alcance = "Sicredi nativo. E4 da primeira recusa por triagem mensal indevida, sem reprocessamento do original."
+sintoma = "Uma contraparte torna elegível o leitor de outro banco."
+evidencia = "A busca global combinava marca e pistas de linhas distintas. Na base, substituir só as menções narrativas a Bradesco evitou a recusa mensal, mas as referências continuaram fundidas. A réplica corrigida preserva os campos nas duas variantes."
+decisao = "Conferir na primeira página a grade anterior à abertura. Distinguir valor assinado de colunas separadas. Verificar emissor no cabeçalho e depois referência e agenda em M32 e M18."
+evitar = "Desligar o mensal ou exigir logotipo exclui grades válidas. A grade sozinha não prova o banco."
+contraprova = "Variar só a contraparte, inclusive na segunda folha. Manter mensal legítimo e grade sem marca. Um anexo não pode mudar o papel da coluna de caixa."
+lacuna = "Cabeçalhos desconhecidos e sobreposição de objetos exigem prova própria. A entrega sintética não demonstra recuperação do original."
+destino = "revisão de roteamento"
+fonte = "EXP-065C e EXP-065D2 · ffefd92 → 9dace32 · 427c956 → fce8c3d"
+pf = ["PF07", "PF08", "PF26"]
+cf = ["CF-01", "CF-02", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/bradesco_monthly.py::_bradesco_header",
+  "backend/app/application/parsers/pdf/native_cash_columns.py::_kind",
+  "backend/app/application/parsers/pdf/bradesco_monthly.py::monthly_candidate",
+  "backend/app/application/parsers/pdf/bradesco_monthly.py::monthly_layout",
+]
+testes = [
+  "backend/tests/test_statement_issuer.py::test_document_and_narrative_are_distinct_on_every_page",
+  "backend/tests/test_statement_issuer.py::test_monthly_candidate_does_not_borrow_issuer_from_posting",
+  "backend/tests/test_statement_issuer.py::test_no_split_header_or_issuer_in_a_flat_ledger_with_a_bank_counterparty",
+  "backend/tests/test_statement_route_scope.py::test_grid_does_not_prove_issuer",
+  "backend/tests/test_bradesco_monthly_cells.py::test_physical_owner_and_date_reach_the_published_scope",
+  "backend/tests/test_h3_finance.py::test_route_scope_checks_the_control_as_well_as_the_variant",
+]
+
+[[mecanismo]]
+id = "M26"
+titulo = "Saldo substitui a quantia na grade"
+etapa = "seleção"
+documentos = ["extrato", "PDF"]
+estado = "hipótese"
+nivel = "E3"
+protecao = "parcial"
+adr = "062-02"
+alcance = "Grade genérica descendente com duas cifras. Hipótese sobre a grafia original, contraste direto na réplica."
+sintoma = "A contagem está certa, mas a quantia coincide em módulo com a posição vizinha."
+evidencia = "A troca chegou à prévia. Na réplica da EXP-065D1, exigir centavos completos deixou apenas a posição. A grafia causal na origem continua incerta."
+decisao = "Traçar tokens e papéis antes de tabular_preferred_on_row_count_gap. Comparar com M01 e M27."
+evitar = "Confiar na contagem ou em S2 propaga a troca aos arquivos."
+contraprova = "Variar precisão com posição fixa, depois só a posição. Preservar valor legitimamente igual ao saldo."
+lacuna = "PF34 cobre as variantes sintéticas. A guarda da grade plana sem totais independentes não prova a grafia original nem a transferência desta hipótese."
+destino = "revisão de caixa"
+fonte = "EXP-065C e EXP-065D1 · b5aa06a → 427c956 · EXP-065D2 fce8c3d"
+pf = ["PF05", "PF16", "PF20", "PF27", "PF34"]
+cf = ["CF-01", "CF-03", "CF-06"]
+codigo = [
+  "backend/app/application/parsers/pdf/monthly_text_scope.py::scoped_text_ledger",
+  "backend/app/application/pdf_parser.py::_parse_tabular_statement_rows",
+  "backend/app/application/pdf_parser.py::_resolve_tabular_column_role",
+  "backend/app/application/normalization/pdf_parser_selection.py::select_parsed_rows",
+  "backend/app/application/parsers/pdf/statement_columns.py::bind_statement_columns",
+]
+testes = [
+  "backend/tests/test_variable_positions.py::test_every_position_and_signed_movement_survives_in_printed_order",
+  "backend/tests/test_variable_positions.py::test_an_unresolved_cell_must_not_fall_back_to_the_position",
+  "backend/tests/test_variable_positions.py::test_documentary_difference_preserves_amounts_and_both_transitions",
+  "backend/tests/test_h3_finance.py::test_occurrence_oracle_rejects_compensated_errors_and_unproved_ownership",
+  "backend/tests/test_document_balance_roles.py::test_positions_without_printed_amounts_cannot_be_exported_as_postings",
+]
+
+[[mecanismo]]
+id = "M27"
+titulo = "Recuo transforma controle em lançamento"
+etapa = "geometria"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "Cresol, perda da primeira palavra da posição no limite da coluna. E4 histórico da EXP-065D1."
+sintoma = "Pequeno recuo acrescenta lançamentos sem perder efetivos."
+evidencia = "Na base, cruzar o corte fixo fragmentava o rótulo e criava lançamentos. Após vincular a célula à data, os dois recuos preservam os controles e o caixa."
+decisao = "Confrontar célula completa e âncoras locais. Separar a cobertura da agenda de M18."
+evitar = "Mover só WORD cria suporte inconsistente. Mudar o limiar desloca o defeito."
+contraprova = "Deslocar LINE e WORD juntos nos dois sentidos e variar escala. Manter histórico Saldo e futuros fora do caixa."
+lacuna = "Sem E5 ou prova de que outra grade admite as mesmas âncoras."
+destino = "revisão de caixa"
+fonte = "EXP-065C e EXP-065D1 · 6152e51 → b5aa06a → 427c956"
+pf = ["PF04", "PF15", "PF16", "PF27"]
+cf = ["CF-01", "CF-03", "CF-05"]
+codigo = [
+  "backend/app/application/parsers/pdf/consolidated_cash_columns.py::parse_consolidated_cash",
+  "backend/app/application/parsers/pdf/consolidated_cash_columns.py::_position_role",
+  "backend/app/application/parsers/pdf/consolidated_cash_columns.py::_dated_rows",
+  "backend/app/application/parsers/pdf/native_table_source.py::split_native_columns",
+]
+testes = [
+  "backend/tests/test_pdf_parser_cresol_examples.py::test_parse_pdf_transactions_supports_cresol_visual_examples",
+  "backend/tests/test_consolidated_position_labels.py::test_width_and_indent_do_not_move_the_description_into_the_date",
+  "backend/tests/test_consolidated_position_labels.py::test_position_fragments_stay_in_their_own_row_in_physical_order",
+  "backend/tests/test_h3_finance.py::test_occurrence_oracle_rejects_compensated_errors_and_unproved_ownership",
+]
+
+[[mecanismo]]
+id = "M28"
+titulo = "Data narrativa recebe ano de lançamento"
+etapa = "data"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "BB nativo sem período. E4 da recusa por interpretar o início do complemento como data de lançamento."
+sintoma = "Data narrativa sem valor bloqueia o extrato."
+evidencia = "Na base, o vínculo de ano falhava antes da classificação. Retirar só o prefixo dia/mês devolveu pares, sem históricos literais completos. A réplica corrigida preserva o complemento nas duas variantes."
+decisao = "Provar continuidade e papel da célula antes de resolver o ano. Uma data curta de movimento exige ano único no período. Sem período, preservar a revisão e não fabricar janela OFX."
+evitar = "Remover a guarda de ano ou usar a emissão inventa competência. Não anexar contexto de outra conta como narrativa."
+contraprova = "Mover o mesmo texto para a coluna de data deve bloquear. Variar fevereiro, virada do ano, quebra de página, valor órfão e mudança de conta."
+lacuna = "Sem fronteira demonstrável não há vínculo seguro. A prova não alcança o original, duas colunas de data de M10 ou perda de período por ordem de LINE em M22."
+destino = "revisão temporal"
+fonte = "EXP-065C e EXP-065D2 · 0c2c6ef → 62cbce4 · 427c956 → fce8c3d"
+pf = ["PF09", "PF19", "PF24", "PF29", "PF30"]
+cf = ["CF-01", "CF-02", "CF-06", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/positioned_statement.py::_continuation",
+  "backend/app/application/parsers/pdf/positioned_statement.py::parse_positioned_statement",
+  "backend/app/application/parsers/pdf/statement_year.py::posting_date",
+  "backend/app/application/parsers/pdf/statement_year.py::bind_statement_years",
+  "backend/app/application/parsers/pdf/statement_year.py::_posting_year",
+]
+testes = [
+  "backend/tests/test_statement_issuer.py::test_same_token_in_date_column_is_not_a_continuation",
+  "backend/tests/test_statement_issuer.py::test_posting_requires_unambiguous_day_and_signed_value",
+  "backend/tests/test_statement_issuer.py::test_context_on_next_page_is_not_a_history_continuation",
+  "backend/tests/test_statement_issuer.py::test_unpositioned_cd_pair_owns_the_following_narrative",
+  "backend/tests/test_statement_issuer.py::test_document_and_narrative_are_distinct_on_every_page",
+  "backend/tests/test_statement_year.py::test_unscoped_fragments_cannot_be_published",
+  "backend/tests/test_statement_year.py::test_short_dates_in_local_range",
+]
+
+[[mecanismo]]
+id = "M29"
+titulo = "Travessão não é fechamento zero"
+etapa = "saldo"
+documentos = ["extrato", "PDF"]
+estado = "observação"
+nivel = "não medido"
+protecao = "correlata"
+adr = "062-03"
+alcance = "BTG, resumo com saldo ausente"
+sintoma = "Travessão no fechamento impede ler movimentos."
+evidencia = "O resumo representa o traço como ausência e rejeita fechamento ausente. Sem prova de regressão no pai."
+decisao = "Avaliar disponibilidade dos movimentos e totais por direção separadamente da elegibilidade do saldo."
+evitar = "Tratar ausência como zero pode fabricar LEDGERBAL."
+contraprova = "Comparar zero impresso, travessão, saldo contraditório e total incompatível."
+lacuna = "Falta contraprova de entrega sob revisão sem certificar o saldo."
+destino = "revisão de saldos"
+fonte = "EXP-065C · 9f0a8e2 → b5aa06a"
+pf = ["PF14", "PF21", "PF22", "PF23"]
+cf = ["CF-03", "CF-06", "CF-10"]
+codigo = [
+  "backend/app/application/parsers/pdf/layout_specific/btg_summary.py::_summary",
+]
+testes = [
+  "backend/tests/test_btg_summary_statement.py::test_btg_summary_parses_all_wrapped_rows_and_separates_amounts_from_balances",
+]
+
+[[mecanismo]]
+id = "M30"
+titulo = "Aviso interno e comunicação ao usuário"
+etapa = "revisão"
+documentos = ["extrato", "PDF"]
+estado = "observação"
+nivel = "não medido"
+protecao = "parcial"
+adr = "062-06"
+alcance = "Orientação geral e alerta de campo"
+sintoma = "A indicação de revisão aparece fora da linha afetada."
+evidencia = "Na réplica Sicredi o backend indica juntos futuros excluídos e agência ausente. Na réplica BB alerta para o período desconhecido. O teste não observa a tela."
+decisao = "Conferir localização, efeito e destino da ação em cada etapa."
+evitar = "Busca textual negativa não prova ausência na tela. Aviso genérico não corrige valor."
+contraprova = "Combinar divergência, agência ausente, ajuste manual e aviso de agenda."
+lacuna = "PF34 verifica a localização no oráculo. Faltam prova de exibição na tela e observação da decisão humana."
+destino = "revisão de mensagens"
+fonte = "EXP-065C e EXP-065D1 · f5990ec → b1b1e84 → 427c956 · EXP-065D2 fce8c3d"
+pf = ["PF11", "PF12", "PF23", "PF34"]
+cf = ["CF-06", "CF-11"]
+codigo = [
+  "backend/app/application/pdf_review_guidance.py::_extraction_guidance",
+  "backend/app/application/pdf_review_guidance.py::build_pdf_review_guidance",
+]
+testes = [
+  "backend/tests/test_statement_issuer.py::test_document_and_narrative_are_distinct_on_every_page",
+  "backend/tests/test_printed_cell_guidance.py::test_specific_review_preserves_the_priority_of_an_actual_financial_mismatch",
+  "backend/tests/test_h3_finance.py::test_position_alerts_are_occurrence_specific_even_if_the_net_is_unchanged",
+  "backend/tests/test_pdf_review_guidance.py::test_schedule_exclusion_never_hides_a_difference_or_incomplete_coverage",
+]
+
+[[mecanismo]]
+id = "M31"
+titulo = "Vírgula decimal sem aspas entre valor e tipo no CSV"
+etapa = "leitura"
+documentos = ["extrato", "CSV"]
+estado = "observação"
+nivel = "não medido"
+protecao = "parcial"
+adr = "062-02"
+alcance = "CSV separado por vírgulas com coluna de direção ou documento após a quantia"
+sintoma = "Centavos podem ocupar a coluna seguinte e deixar só a parte inteira no valor."
+evidencia = "Na mesma linha sintética terminada em 13,57 o teste exige recusa com amount,type e documento 57 com amount,document."
+decisao = "Conferir excedentes preenchidos e o papel da próxima coluna. A quantidade de campos pode estar correta mesmo com o decimal dividido."
+evitar = "Juntar campos ou recusar qualquer vizinho numérico destrói referências legítimas."
+contraprova = "Trocar apenas type por document. Conferir juntos 1.300 centavos e referência 57. Comparar com o decimal entre aspas em uma célula."
+lacuna = "O teste verifica a referência sem conferir a quantia do controle documental. A leitura isolada não demonstra a entrega."
+destino = "revisão de tabelas"
+fonte = "EXP-065B1 · b5aa06a"
+pf = ["PF28"]
+cf = ["CF-01"]
+codigo = [
+  "backend/app/application/parsers/csv.py::parse_csv_transactions_with_mapping",
+]
+testes = [
+  "backend/tests/test_structured_amounts.py::test_unquoted_csv_decimal_must_not_truncate_the_amount",
+]
+
+[[mecanismo]]
+id = "M32"
+titulo = "Referência absorvida pelo histórico na leitura linear"
+etapa = "associação"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "E3"
+protecao = "direta"
+adr = "062-02"
+alcance = "Colunas de documento e histórico nas réplicas Sicredi e BB. E3 da disposição sintética, independente dos gatilhos E4 de M25 e M28."
+sintoma = "Datas e valores conferem, mas o documento desaparece no histórico ou a pontuação se perde na prévia."
+evidencia = "Corrigir só a rota deixou campos fundidos. Mesmo após separar as células, a normalização ainda alterava o texto. A D2 confrontou histórico literal e referência por ocorrência na prévia e no relatório."
+decisao = "Exigir uma coluna inequívoca por fragmento e preservar o texto comprovado em S2. No Sicredi plano, manter o sufixo sem fronteira no histórico. No BB sequencial, exigir documento agrupado e o par valor e posição com marcas C/D."
+evitar = "Retirar o último número de todo histórico destrói narrativa. Igualdade de totais ou do conjunto de FITIDs não verifica o vínculo."
+contraprova = "Alternar documento vazio, pontuado e sufixo narrativo. Perder só a referência ou o complemento deve falhar, mesmo sem mudar a quantia. Conferir página e multiplicidade."
+lacuna = "Outras geometrias e sobreposições exigem nova prova. Ver M04 para fragmentos e M23 para o efeito no histórico da chave."
+destino = "revisão de associação"
+fonte = "EXP-065D2 · D2-01 · 427c956 → fce8c3d"
+pf = ["PF09", "PF13", "PF19", "PF20", "PF24"]
+cf = ["CF-01", "CF-02", "CF-07", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/positioned_statement.py::_fields",
+  "backend/app/application/parsers/pdf/positioned_statement.py::_sequential_fields",
+  "backend/app/application/pdf_parser.py::_parse_pdf_transactions_strict",
+  "backend/app/application/conversion_pipeline.py::ConversionPipeline",
+  "backend/app/application/movement_conservation.py::authorize_selection",
+]
+testes = [
+  "backend/tests/test_statement_issuer.py::test_document_and_narrative_are_distinct_on_every_page",
+  "backend/tests/test_statement_issuer.py::test_unpositioned_cd_pair_owns_the_following_narrative",
+  "backend/tests/test_statement_issuer.py::test_sequential_ledger_never_loses_a_short_or_damaged_posting",
+]
+
+[[mecanismo]]
+id = "M33"
+titulo = "Sinal separado e abertura truncada na célula monetária"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "E3"
+protecao = "direta"
+adr = "062-02"
+alcance = "Células assinadas da grade nativa e da leitura sequencial Sicredi em exemplos sintéticos."
+sintoma = "O sinal fica no histórico ou uma abertura com precisão inválida passa como cifra válida."
+evidencia = "Uma candidata aceitava o trecho válido de uma abertura com três casas. A captura integral suspende essa variante e sinais concorrentes, preservando o débito com sinal separado."
+decisao = "Validar a célula inteira, inclusive ordem de sinal, moeda e magnitude. Na linha plana conferir os dois campos e o fim do histórico antes de converter."
+evitar = "Extrair a primeira parte monetária válida ou corrigir o sinal pela diferença de saldo oculta o erro. Distinguir de direção realmente ausente em M03."
+contraprova = "Separar o sinal por espaço, inserir moeda depois dele e manter a quantia. Duplicar sinal, acrescentar casa decimal, sufixo inválido ou segunda cifra na abertura deve suspender."
+lacuna = "Moeda antes de sinal separado ainda suspende na prova da D2. PF28 em CSV e XLSX é referência correlata, sem demonstrar o PDF."
+destino = "revisão de células monetárias"
+fonte = "EXP-065D2 · D2-02 · 427c956 → fce8c3d"
+pf = ["PF13", "PF17", "PF20", "PF28"]
+cf = ["CF-01", "CF-03", "CF-05"]
+codigo = [
+  "backend/app/application/parsers/pdf/sweep_native_statements.py::signed_cell",
+  "backend/app/application/parsers/pdf/sweep_native_statements.py::signed_ledger_fields",
+  "backend/app/application/parsers/pdf/sweep_native_statements.py::_sicredi",
+  "backend/app/application/parsers/pdf/positioned_statement.py::_value",
+]
+testes = [
+  "backend/tests/test_statement_issuer.py::test_sequential_ledger_never_loses_a_short_or_damaged_posting",
+  "backend/tests/test_statement_issuer.py::test_positioned_and_flat_amounts_obey_the_same_sign",
+  "backend/tests/test_statement_issuer.py::test_one_cent_discrepancy_cannot_be_fixed_by_changing_a_movement",
+]
+
+[[mecanismo]]
+id = "M34"
+titulo = "Falsa abertura na virada de página apaga um débito"
+etapa = "segmentação"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "E3"
+protecao = "direta"
+adr = "062-02"
+alcance = "Reinício aparente em grade assinada com valor e posição C/D. Controles de paginação e períodos em réplicas nativas."
+sintoma = "Uma linha com saldo anterior no histórico faz o leitor abrir outro bloco e perder a operação."
+evidencia = "Na revisão sintética da D2, a divisão prematura perdeu um débito. A guarda impede abrir outro livro quando a linha candidata traz duas cifras C/D na grade afetada."
+decisao = "Distinguir posição isolada de valor acompanhado de posição antes de segmentar. Conferir nova abertura, período, conta e contador por bloco."
+evitar = "Descartar todo histórico com saldo ou rejeitar qualquer reinício de contador perde operações independentes."
+contraprova = "Suspender a falsa abertura. Com duas aberturas legítimas, preservar páginas e movimentos. Introduzir lacuna ou sobreposição exige revisão sem fechamento global validado."
+lacuna = "Outros controles compostos exigem prova própria. Não estender a suspensão ao prefixo sem dia de M09 ou à folha de controles de M06."
+destino = "revisão de blocos"
+fonte = "EXP-065D2 · D2-03 · 427c956 → fce8c3d"
+pf = ["PF13", "PF15", "PF20", "PF24", "PF25"]
+cf = ["CF-02", "CF-03", "CF-05", "CF-06", "CF-10"]
+codigo = [
+  "backend/app/application/parsers/pdf/statement_blocks.py::statement_blocks",
+  "backend/app/application/parsers/pdf/statement_completeness.py::validate_statement_completeness",
+  "backend/app/application/parsers/pdf/positioned_statement.py::parse_positioned_statement",
+]
+testes = [
+  "backend/tests/test_statement_issuer.py::test_position_and_amount_do_not_open_another_ledger",
+  "backend/tests/test_statement_issuer.py::test_period_breaks_and_counter_restarts_preserve_positions_and_pages",
+  "backend/tests/test_statement_issuer.py::test_counter_gap_preserves_cash_for_review_without_global_validation",
+  "backend/tests/test_statement_issuer.py::test_closing_must_not_exceed_printed_period",
+]

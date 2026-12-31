@@ -34,6 +34,8 @@ Na raiz, fora do sandbox no Windows, siga as regras de validação do repositór
 
 ## Localizar um mecanismo
 
+Para saber o que uma PF deixou em aberto em campanhas anteriores, busque [contraprovas e lacunas](knowledge.md) por código de propriedade.
+
 Em `backend`, `list` mostra o [índice de riscos](../backend/tests/h3_finance/mechanisms.py) que intersecta os casos selecionados. O filtro `--mechanism` restringe por exemplos conhecidos e combina por interseção com caminho, caso e propriedade. Consulte o nível efetivo de cada exemplo antes de executar.
 
 ```powershell
