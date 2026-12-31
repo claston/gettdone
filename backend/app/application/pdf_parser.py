@@ -1917,12 +1917,23 @@ def _build_verified_statement_result(statement, pages):
 
 
 def _explicit_inactive_result(page_texts, *, extraction=None):
-    from app.application.parsers.pdf.explicit_inactive import inactive_text_pages, recognize_explicit_inactive
+    from app.application.parsers.pdf.explicit_inactive import (
+        has_c6_monthly_declaration,
+        inactive_text_pages,
+        recognize_explicit_inactive,
+    )
 
     if extraction is not None:
         page_texts = inactive_text_pages(extraction, page_texts)
     recognized = recognize_explicit_inactive(page_texts)
     if recognized is None:
+        # A query snapshot and summary totals are never posting rows. A
+        # contradictory declaration cannot be retried in raw LINE order.
+        if extraction is not None and has_c6_monthly_declaration(page_texts):
+            raise PdfFinancialValidationError(
+                "Não foi possível confirmar a declaração de mês sem movimentação. "
+                "Confira o período, os totais e os lançamentos no extrato."
+            )
         return None
     layout, controls = recognized
     result = _empty_statement_result(page_texts, structural=True)

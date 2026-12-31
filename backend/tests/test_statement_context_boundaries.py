@@ -60,6 +60,33 @@ def test_contact_in_a_transaction_is_its_history():
     assert result.canonical_transactions[3].description == "SAC 0800 000 1235"
 
 
+@pytest.mark.parametrize("phone", [False, True])
+@pytest.mark.parametrize("status", ["STATUS: AGENDADO", "STATUS: PENDENTE", "NÃO LIQUIDADO", "PROGRAMADO"])
+def test_phone_does_not_override_explicit_status_in_an_attached_line(phone, status):
+    sheets = cells(True, *book(True))
+    if not phone:
+        sheets[1].pop()
+    sheets[1].append((98, 746, status))
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(positioned_pdf(sheets))
+
+
+@pytest.mark.parametrize("phone", [False, True])
+@pytest.mark.parametrize("state", ["EFETIVADO", "LIQUIDADO", "CONCLUÍDO", "REALIZADO"])
+def test_completed_payment_in_future_section_requires_resolution(phone, state):
+    sheets = cells(True, *book(True))
+    if not phone:
+        sheets[1].pop()
+    sheets[1] = [(x, y, {"BOLETO": "PIX " + state, "04/02/2032": "25/01/2032"}.get(t, t))
+                 for x, y, t in sheets[1]]
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(positioned_pdf(sheets))
+    sheets[1] = [(x, y, "PIX NÃO " + state if t == "PIX " + state else t) for x, y, t in sheets[1]]
+    parsed = parse_pdf_transactions(positioned_pdf(sheets))
+    assert len(parsed.canonical_transactions) == 5
+    assert parsed.parse_metrics["scheduled_entries_excluded"] == 3
+
+
 @pytest.mark.parametrize("party", ["MONTANHA", "BANCO BRADESCO"])
 def test_issuer_header_owns_the_cash_grid_even_without_a_phone(party):
     expected = book(True, party=party)
@@ -220,6 +247,8 @@ def test_scope_does_not_prove_two_compensating_movements(representation):
 @pytest.mark.parametrize("start,end", [
     ("PIX NÃO", "EFETIVADO"), ("PIX EM", "ANÁLISE"), ("PIX A", "LIQUIDAR"),
     ("PIX NÃO", "PROCESSADO"), ("PIX", "BLOQUEADO"), ("PIX", "EFETIVADO"),
+    ("PIX NÃO", "LIQUIDADO"), ("PIX NÃO", "EFETUADO"), ("PIX", "STATUS: AGENDADO"),
+    ("PIX", "STATUS: PENDENTE"), ("PIX", "RECUSADO"), ("PIX", "PROGRAMADO"),
 ])
 def test_status_belongs_to_the_complete_history(layout, start, end):
     if layout == "detail":

@@ -959,6 +959,8 @@ testes = [
   "backend/tests/test_printed_cell_guidance.py::test_specific_review_preserves_the_priority_of_an_actual_financial_mismatch",
   "backend/tests/test_h3_finance.py::test_position_alerts_are_occurrence_specific_even_if_the_net_is_unchanged",
   "backend/tests/test_pdf_review_guidance.py::test_schedule_exclusion_never_hides_a_difference_or_incomplete_coverage",
+  "backend/tests/test_pdf_review_guidance.py::test_simultaneous_ocr_and_interval_warnings_survive_schedule_exclusion",
+  "backend/tests/test_pdf_review_guidance.py::test_overlapping_amount_and_unconfirmed_period_precede_generic_missing_balance_notice",
 ]
 
 [[mecanismo]]
@@ -1116,6 +1118,8 @@ testes = [
   "backend/tests/test_control_authority.py::test_future_table_on_next_page_does_not_reopen_the_book",
   "backend/tests/test_control_authority.py::test_future_heading_cannot_hide_a_second_book_or_unowned_amount",
   "backend/tests/test_control_authority.py::test_cash_schedule_requires_one_confirmed_owner_and_all_dates",
+  "backend/tests/test_control_authority.py::test_payment_status_cannot_depend_on_a_later_schedule",
+  "backend/tests/test_statement_context_boundaries.py::test_completed_payment_in_future_section_requires_resolution",
   "backend/tests/test_control_authority.py::test_bb_currency_requires_a_posting_column_not_a_limit",
 ]
 
@@ -1243,6 +1247,7 @@ cf = ["CF-01", "CF-02", "CF-03", "CF-05", "CF-06", "CF-10", "CF-11"]
 codigo = [
   "backend/app/application/parsers/pdf/native_posting_columns.py::parse_native_posting_columns",
   "backend/app/application/parsers/pdf/native_posting_columns.py::_posting",
+  "backend/app/application/parsers/pdf/native_posting_columns.py::_monetary_fields",
   "backend/app/application/parsers/pdf/native_table_source.py::read_native_table_source",
   "backend/app/application/pdf_parser.py::_parse_pdf_transactions_strict",
 ]
@@ -1251,6 +1256,8 @@ testes = [
   "backend/tests/test_native_posting_columns.py::test_column_ambiguity_does_not_fall_back_to_the_running_balance",
   "backend/tests/test_native_posting_columns.py::test_compensating_changes_cannot_rewrite_printed_amounts_or_hide_bad_intervals",
   "backend/tests/test_native_posting_columns.py::test_same_day_reverse_chain_does_not_supply_global_balances",
+  "backend/tests/test_native_posting_columns.py::test_split_position_cannot_create_a_posting_when_value_column_is_empty",
+  "backend/tests/test_native_posting_columns.py::test_payee_branch_in_detail_column_is_never_the_ofx_owner",
 ]
 
 [[mecanismo]]
@@ -1283,6 +1290,8 @@ testes = [
   "backend/tests/test_bb_positioned_cash.py::test_origins_cannot_replace_branch_or_reference",
   "backend/tests/test_bb_positioned_cash.py::test_signed_balance_never_fills_an_unresolved_movement",
   "backend/tests/test_bb_positioned_cash.py::test_changed_account_or_unowned_cash_stops_the_statement",
+  "backend/tests/test_bb_positioned_cash.py::test_counterparty_heading_cannot_establish_the_owner_of_an_aligned_pair",
+  "backend/tests/test_bb_positioned_cash.py::test_repeated_holder_and_payee_in_posted_cash_do_not_change_the_ofx_account",
   "backend/tests/test_bb_positioned_cash.py::test_compensating_variation_only_changes_the_printed_position",
 ]
 
@@ -1295,23 +1304,58 @@ estado = "demonstrada"
 nivel = "E3"
 protecao = "direta"
 adr = "062-02"
-alcance = "Prova fictícia nas grades de descrição e de origem. O nome da operação e o estado podem ocupar fragmentos diferentes."
+alcance = "Prova fictícia nas grades de descrição e de origem, no extrato cooperativo, no resumo BTG e no BB com ou sem anexo. O nome da operação e o estado podem ocupar fragmentos diferentes."
 sintoma = "Um PIX não efetuado chega à prévia e ao relatório como caixa. As colunas assinadas e o saldo ainda podem conferir."
 evidencia = "Na reprodução independente, a frase inteira impediu a publicação. Deslocar a última palavra para a linha seguinte permitiu a passagem de estados negativos em duas gramáticas."
 decisao = "Rever o estado no histórico reunido a cada complemento, inclusive quando a primeira palavra está na linha que contém o valor."
 evitar = "Examinar só o fragmento destacado não encontra a negativa. Uma nota histórica sobre agendamento também não delimita uma seção inteira."
 contraprova = "Quebrar PIX NÃO EFETIVADO, PIX EM ANÁLISE e PIX A LIQUIDAR. Preservar PIX EFETIVADO na mesma posição e a nota explicativa em uma compra."
-lacuna = "O conjunto observa estados explícitos nas grades exercitadas. Estorno efetivado e estados livres exigem evidência própria."
+lacuna = "A regra distingue o estorno explicitamente efetivado do estado da operação original quando a frase identifica os dois papéis. Estados livres e frases incompletas continuam sem prova geral."
 destino = "revisão de lançamentos pendentes na grade nativa"
 fonte = "EXP-065E1 · reprodução independente de M39 e M40"
 pf = ["PF13", "PF20", "PF27"]
 cf = ["CF-01", "CF-02", "CF-06", "CF-11"]
 codigo = [
   "backend/app/application/parsers/pdf/cash_section.py::unsettled_posting",
+  "backend/app/application/parsers/pdf/cash_section.py::unposted_status",
+  "backend/app/application/parsers/pdf/cash_section.py::explicit_completion",
   "backend/app/application/parsers/pdf/native_posting_columns.py::_continuation",
   "backend/app/application/parsers/pdf/bb_positioned_cash.py::parse_bb_positioned_cash",
 ]
 testes = [
   "backend/tests/test_statement_context_boundaries.py::test_status_belongs_to_the_complete_history",
+  "backend/tests/test_statement_context_boundaries.py::test_phone_does_not_override_explicit_status_in_an_attached_line",
+  "backend/tests/test_bb_positioned_cash.py::test_contact_prefix_cannot_consume_a_status_on_a_page_boundary",
+  "backend/tests/test_btg_summary_statement.py::test_completed_reversal_is_not_the_unposted_original",
   "backend/tests/test_native_posting_columns.py::test_missing_coverage_and_embedded_payment_note_keep_readable_movements_under_review",
+]
+
+[[mecanismo]]
+id = "M42"
+titulo = "Declaração mensal contraditória volta ao leitor genérico como caixa"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "E3"
+protecao = "direta"
+adr = "062-02"
+alcance = "Resumo mensal C6 de uma página com declaração explícita. OCR fictício até a prévia. A ordem serial varia sem mudar as posições na página."
+sintoma = "A data de emissão recebe a posição de consulta e os totais como se fossem lançamentos."
+evidencia = "Na base b08ceee, inverter as linhas mantendo as caixas fez o leitor genérico publicar três operações quando a competência impedia confirmar a inatividade. Com a declaração completa, as duas ordens retornaram zero movimentos."
+decisao = "Depois de reconhecer o resumo e a declaração, interromper a leitura se falhar a prova do mês inativo. Não reenviar as linhas brutas à gramática de lançamentos."
+evitar = "Uma prova de inatividade que falhou não comprova atividade. Recusar só pela menção de um banco ou por um histórico com a palavra saldo também perde caixa válido."
+contraprova = "Alternar posição nula e positiva, ordem física e inversa, competência, emissão, data da consulta, entrada e movimento contraditório. Preservar a declaração coerente sem fabricar saldo final."
+lacuna = "Escopo de uma página com sinais explícitos. Não demonstra equivalência óptica, reconstrução de documentos incompletos ou prevalência em produção."
+destino = "arbitragem no reconhecimento de inatividade"
+fonte = "EXP-065E1 · composição da D3 com a E1 · contraprova sintética"
+pf = ["PF13", "PF20", "PF27"]
+cf = ["CF-01", "CF-02", "CF-03", "CF-06", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/explicit_inactive.py::has_c6_monthly_declaration",
+  "backend/app/application/parsers/pdf/explicit_inactive.py::_c6_month",
+  "backend/app/application/pdf_parser.py::_explicit_inactive_result",
+]
+testes = [
+  "backend/tests/test_control_authority.py::test_inactive_summary_must_never_fall_back_to_postings",
+  "backend/tests/test_control_authority.py::test_inactive_month_is_independent_of_line_serialization",
 ]

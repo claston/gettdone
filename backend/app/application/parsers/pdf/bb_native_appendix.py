@@ -103,9 +103,8 @@ def check_cash_close(lines, anchor, columns):
     _require(re.fullmatch(rf"{NUMBER}\s*[CD]", " ".join(positions)))
 
 
-def check_cash_scope(frames, rows):
+def check_cash_scope(frames):
     """An appendix cannot strengthen a ledger containing unowned evidence."""
-    from app.application.parsers.pdf.cash_section import unposted_status
     from app.application.parsers.pdf.row_geometry import nearest_row
 
     accounts, branches = set(), set()
@@ -119,7 +118,6 @@ def check_cash_scope(frames, rows):
         for cell in financial:
             _require(nearest_row(cell, dates, slope=slope, max_distance=cell.bbox["height"] * .6))
     _require(len(accounts) <= 1 and len(branches) <= 1)
-    _require(not any(unposted_status(row.transaction.description) for row in rows))
     _, columns, dates, lines, _, _ = frames[-1]
     check_cash_close(lines, dates[-1], columns)
 

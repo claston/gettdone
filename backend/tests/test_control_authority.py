@@ -300,6 +300,58 @@ def test_future_table_on_next_page_does_not_reopen_the_book():
     assert len(result.transactions) == len(book)
 
 
+@pytest.mark.parametrize("appendix", [False, True])
+@pytest.mark.parametrize("status", ["NÃO EFETIVADO", "EM ANÁLISE", "NÃO PROCESSADO", "RECUSADO", "EFETIVADO"])
+def test_payment_status_cannot_depend_on_a_later_schedule(appendix, status):
+    opening, book, closing = bb_book(8)
+    page, = bb_pages(book, opening, closing, appendix=appendix)
+    page.append((260, 630, status))
+    raw = positioned_pdf([page])
+    if status == "EFETIVADO":
+        a = analysis(raw)
+        assert [t.amount for t in a.report_transactions] == [r.cents / 100 for r in book]
+        assert a.report_transactions[0].description.endswith(status)
+        assert a.pdf_processing_metrics.get("scheduled_entries_excluded", 0) == int(appendix)
+    else:
+        with pytest.raises(PdfFinancialValidationError):
+            analysis(raw)
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+@pytest.mark.parametrize("snapshot", ["0,00", "762,19"])
+@pytest.mark.parametrize("conflict", ["month", "cash", "issue", "turnover", "query", None])
+def test_inactive_summary_must_never_fall_back_to_postings(monkeypatch, reverse, snapshot, conflict):
+    from tests.ocr_conversion_http_helpers import configure_ocr
+
+    lines = detached_snapshot()
+    lines[7] = "R$ " + snapshot
+    if conflict == "month":
+        lines[8] = lines[8].replace("Dezembro", "Novembro")
+    elif conflict == "cash":
+        lines.insert(13, "16/12/2034 PIX ENVIADO R$ 4,56")
+    elif conflict == "issue":
+        lines[-1] = "01/01/2036"
+    elif conflict == "turnover":
+        lines[10] = "R$ 0,01"
+    elif conflict == "query":
+        lines[5] = "Saldo do dia 4 de"
+    source = textract(lines)
+    if reverse:
+        page, = source.pages
+        source = replace(source, pages=[replace(page, lines=[
+            replace(line, line_index=i) for i, line in enumerate(reversed(page.lines), 1)])])
+    raw = configure_ocr(monkeypatch, source)
+    if conflict:
+        with pytest.raises(InvalidFileContentError):
+            analysis(raw)
+    else:
+        a = analysis(raw)
+        assert a.transactions_total == 0
+        assert not a.preview_transactions and not a.report_transactions
+        assert a.opening_balance is None and a.closing_balance is None
+        assert build_pdf_review_guidance(a)["category"] == "information"
+
+
 def test_inactive_month_is_independent_of_line_serialization():
     source = textract(detached_snapshot())
     page, = source.pages

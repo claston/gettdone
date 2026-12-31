@@ -87,6 +87,53 @@ def test_changed_account_or_unowned_cash_stops_the_statement(extra):
         parse_pdf_transactions(positioned_pdf(pages))
 
 
+@pytest.mark.parametrize("role", [
+    "Destinatário", "Favorecido", "Beneficiária", "Pagador", "Recebedora", "Remetente", "Contraparte",
+])
+@pytest.mark.parametrize("page", [0, 1])
+def test_counterparty_heading_cannot_establish_the_owner_of_an_aligned_pair(role, page):
+    pages = specimen()
+    if page:
+        pages[1].extend(c for c in pages[0] if c[1] in (757, 746))
+    pages[page].append((32, 769, "Dados do " + role))
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(positioned_pdf(pages, shuffled=True))
+
+
+def test_repeated_holder_and_payee_in_posted_cash_do_not_change_the_ofx_account():
+    pages = specimen()
+    pages[1].extend(c for c in pages[0] if c[1] in (757, 746))
+    for page in pages:
+        page.append((32, 769, "Dados do titular"))
+    pages[1] = [(x, y, "FAVORECIDO OFICINA" if t == "CLIENTE EXPERIMENTAL" else t) for x, y, t in pages[1]]
+    result = build_default_conversion_pipeline().run(
+        filename="conta.pdf", raw_bytes=positioned_pdf(pages), analysis_id="holder")
+    a = result.analysis_data
+    result.publication.check(a)
+    assert (a.bank_code, a.bank_branch, a.account_number) == ("001", "0701-4", "09218-3")
+    assert a.report_transactions[-1].description.endswith("FAVORECIDO OFICINA")
+    assert [t.document_number for t in a.report_transactions] == ["42.701", "42.701", "001.301.987"]
+
+
+@pytest.mark.parametrize("status", ["RECUSADO", "PROGRAMADO", "CANCELADO", "NÃO PROCESSADO", "EM ANÁLISE"])
+def test_continuation_status_overrides_reconciled_position_and_institutional_footer(status):
+    pages = specimen()
+    pages[1] = [(x, y, status if t == "CLIENTE EXPERIMENTAL" else t) for x, y, t in pages[1]]
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(positioned_pdf(pages))
+
+
+@pytest.mark.parametrize("contact", [
+    "Ouvidoria - PAGAMENTO CANCELADO", "Central de Atendimento BB - NÃO LIQUIDADO",
+    "Ouvidoria - PAGAMENTO PROGRAMADO", "Ouvidoria - Lançamentos futuros",
+])
+def test_contact_prefix_cannot_consume_a_status_on_a_page_boundary(contact):
+    pages = specimen()
+    pages[0].append((155, 580, contact))
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(positioned_pdf(pages))
+
+
 def test_later_scope_applies_to_the_complete_grid_without_reassigning_the_first_page():
     pages = specimen()
     pages[1].append((32, 755, "Período de 01/07/2035 a 31/07/2035"))

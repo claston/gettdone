@@ -71,6 +71,13 @@ def _header_facts(texts, layout, *, scoped):
                    if normalize_upper_text(m[0]) in header and not re.fullmatch(r"\d+/\d+/\d+", m[1])}
         if literal:
             candidates["account_number"].update(literal)
+        if layout == "native_posting_columns_v1":
+            # This grid emits validated labels on separate lines, including
+            # agencies whose check digit is a letter. Do not lose it to the
+            # numeric fallback or search a posting for an alternative value.
+            for line in text.splitlines():
+                if match := re.fullmatch(r"AGENCIA:?\s+(\d+(?:-[\dX])?)", normalize_upper_text(line)):
+                    candidates["bank_branch"].add(match[1])
         pairs = {m.groups() for m in _INLINE_PAIR.finditer(text) if normalize_upper_text(m[0]) in header}
         if pairs:
             for branch, account in pairs:

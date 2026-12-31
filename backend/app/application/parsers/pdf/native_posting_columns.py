@@ -42,6 +42,8 @@ def _right(c):
 def _monetary_fields(cells, mid):
     # Join contiguous glyphs *before* assigning roles. A single amount
     # drawn across the divider is not evidence for a second figure.
+    if _left(cells[0]) >= mid:
+        fail("Não foi possível identificar o valor do lançamento separado do saldo. Confira as colunas do extrato.")
     groups = [[cells[0]]]
     for a, b in zip(cells, cells[1:]):
         gap = _left(b) - _right(a)
@@ -226,9 +228,12 @@ def parse_native_posting_columns(raw, pages):
     if differences:
         financial_mismatch()
     checks = max(0, sum(r.running_balance is not None for r in rows) - 1)
+    # Later pages can start with another party's agency in a detail cell.
+    # Only the fields parsed before the first grid establish account scope.
+    visual = ("\n".join(headers), *("" for _ in source.pages[1:]))
     statement = VerifiedStatement(rows, "native_posting_columns_v1", None, None,
         printed_balance_checks=checks, balance_bounds_unavailable=True,
         document_period=(start, end) if start else None,
         reverse_position_checks=reverse, printed_interval_discrepancies=differences,
-        validation_failed=bool(differences), visual_text="\n".join(headers), posting_currency=currency)
+        validation_failed=bool(differences), visual_text=visual[0], visual_pages=visual, posting_currency=currency)
     return statement, source

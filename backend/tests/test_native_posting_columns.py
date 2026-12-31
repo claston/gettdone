@@ -125,6 +125,32 @@ def test_missing_coverage_and_embedded_payment_note_keep_readable_movements_unde
     assert "período completo" in build_pdf_review_guidance(a)["message"]
 
 
+@pytest.mark.parametrize("branch", ["0112-X", "0112-0", "0112"])
+def test_full_agency_survives_the_single_native_header_and_overlapping_detail(branch):
+    pages, _ = grid()
+    pages[0].append((255, 759, "Agência " + branch))
+    flow = build_default_conversion_pipeline().run(
+        filename="grade.pdf", raw_bytes=positioned_pdf(pages), analysis_id="agency")
+    a = flow.analysis_data
+    flow.publication.check(a)
+    assert (a.bank_branch, a.account_number) == (branch, "8172753")
+    assert "sobre o valor" in build_pdf_review_guidance(a)["message"]
+
+
+@pytest.mark.parametrize("header", [None, "0112-X", "0112-4"])
+@pytest.mark.parametrize("third_party", ["AGÊNCIA 0765-X", "AGÊNCIA 0765"])
+def test_payee_branch_in_detail_column_is_never_the_ofx_owner(header, third_party):
+    pages, _ = grid(overlap=False)
+    if header:
+        pages[0].append((255, 759, "Agência " + header))
+    pages[1] = [(x, y, third_party if text == "ARGILA" else text) for x, y, text in pages[1]]
+    a = build_default_conversion_pipeline().run(
+        filename="conta.pdf", raw_bytes=positioned_pdf(pages), analysis_id="detail").analysis_data
+    assert (a.bank_branch, a.account_number) == (header, "8172753")
+    expected = "COMPRA AGENCIA 0765 X" if third_party.endswith("-X") else "COMPRA AGENCIA 0765"
+    assert a.report_transactions[2].description == expected
+
+
 def test_same_day_reverse_chain_does_not_supply_global_balances():
     pages, _ = grid()
     pages = [[(x, y, "03/05/2033" if t.endswith("/05/2033") and len(t) == 10 else t)
@@ -138,7 +164,8 @@ def test_same_day_reverse_chain_does_not_supply_global_balances():
 
 
 @pytest.mark.parametrize("status", ["CANCELADO", "REJEITADO", "NÃO REALIZADO", "NÃO EFETIVADO",
-                                    "EM ANÁLISE", "PENDENTE", "ESTORNO CANCELADO"])
+                                    "EM ANÁLISE", "PENDENTE", "ESTORNO CANCELADO", "RECUSADO", "PROGRAMADO",
+                                    "NÃO PROCESSADO", "A LIQUIDAR"])
 def test_description_can_invalidate_the_operation_status(status):
     pages, _ = grid()
     pages = [[(x, y, {"COMPRA": "PIX", "ARGILA": status}.get(t, t)) for x, y, t in p] for p in pages]
@@ -250,6 +277,21 @@ def test_status_across_a_column_boundary_is_not_a_completed_payment(primary, det
               for x, y, t in page] for page in pages]
     with pytest.raises(PdfFinancialValidationError):
         parse_pdf_transactions(positioned_pdf(pages))
+
+
+@pytest.mark.parametrize("x", [468, 482, 490])
+@pytest.mark.parametrize("shuffled", [False, True])
+def test_split_position_cannot_create_a_posting_when_value_column_is_empty(x, shuffled):
+    pages, _ = grid(overlap=False)
+    pages[1] = [(left, y, t) for left, y, t in pages[1] if y != 672 or left < 393]
+    pages[1].extend([(x, 672, "1"), (x + 10, 672, "234,56")])
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(positioned_pdf(pages, shuffled=shuffled))
+    # Identical objects with the first figure inside Valor have distinct roles.
+    pages[1][-2] = (393, 672, "1")
+    parsed = parse_pdf_transactions(positioned_pdf(pages, shuffled=shuffled))
+    assert parsed.transactions[-1].amount == 1
+    assert parsed.canonical_transactions[-1].running_balance == 234.56
 
 
 @pytest.mark.parametrize("x", [455, 459, 465])

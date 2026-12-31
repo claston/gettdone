@@ -6,7 +6,7 @@ from app.application.bank_identity import resolve_statement_issuer
 from app.application.normalization.money import money_float
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.bb_cash_controls import signed_balance_role
-from app.application.parsers.pdf.cash_section import unsettled_heading, unsettled_posting
+from app.application.parsers.pdf.cash_section import counterparty_context, unposted_status, unsettled_heading, unsettled_posting
 from app.application.parsers.pdf.document_period import unique_document_period
 from app.application.parsers.pdf.followup_ocr import _source
 from app.application.parsers.pdf.native_table_source import read_native_table_source
@@ -56,6 +56,8 @@ def _identity(headers, previous, periods):
         if match := _PERIOD.fullmatch(label):
             periods.add(match.groups())
         elif label == "AGENCIA CONTA":
+            if counterparty_context(" ".join(_text(band) for band in headers[:i])):
+                fail("Não foi possível confirmar a conta do extrato. Confira se a agência e a conta são do titular.")
             if len(cells) != 2 or i+1 == len(headers) or len(headers[i+1]) != 2:
                 fail()
             values = headers[i+1]
@@ -152,13 +154,17 @@ def parse_bb_positioned_cash(raw, pages):
         footer = False
         for cells in bands[first:]:
             label = upper(_text(cells))
+            # A contact label is not authority to discard a financial status.
+            if unposted_status(label):
+                fail()
             if _footer(label):
+                if re.search(r"\b(?:LANCAMENTOS FUTUROS|AGENDAMENTOS)\b", label):
+                    fail()
                 if re.search(r"\b(?:WWW\.)?BB\.COM\.BR\s*[-–—]?\s*CENTRAL DE ATENDIMENTO BB\b", label):
                     issuer = "bb.com.br - Central de Atendimento BB"
                 footer = True
                 continue
-            if (footer or closing is not None or unsettled_posting(label)
-                    or re.search(r"\b(?:AGENDAD[OA]|PENDENTE)S?\b", label)):
+            if footer or closing is not None:
                 fail()
             anchor = cells[0]
             if not re.fullmatch(DATE, anchor.text):

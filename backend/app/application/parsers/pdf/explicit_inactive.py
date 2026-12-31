@@ -78,6 +78,16 @@ def inactive_text_pages(extraction, pages):
     return ("\n".join(line.text for line in ordered),)
 
 
+def has_c6_monthly_declaration(pages):
+    """Identify the scope of a failed monthly proof before generic OCR fallback."""
+    if len(pages) != 1:
+        return False
+    text = upper(pages[0])
+    return (is_c6_inactive_candidate(text)
+            and all(label in text for label in ("PERIODO", "SALDO DO DIA", "ENTRADAS", "SAIDAS"))
+            and bool(re.search(r"\bSEM (?:LANCAMENTOS|MOVIMENTACAO) NO (?:MES|PERIODO)\b", text)))
+
+
 def _c6_month(text):
     """A query snapshot has its own date, even across New Year.
 

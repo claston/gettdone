@@ -7,7 +7,7 @@ from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.bradesco_monthly import _HEADER as _SPLIT_HEADER
 from app.application.parsers.pdf.bradesco_monthly import _UNSETTLED
 from app.application.parsers.pdf.bradesco_monthly import SIGNED_GRID as _HEADER
-from app.application.parsers.pdf.cash_section import unsettled_heading, unsettled_posting
+from app.application.parsers.pdf.cash_section import explicit_completion, unsettled_heading, unsettled_posting
 from app.application.parsers.pdf.native_table_source import read_native_table_source
 from app.application.parsers.pdf.statement_review import document_period_unavailable, financial_mismatch
 from app.application.parsers.pdf.statement_year import _period, posting_date
@@ -221,7 +221,7 @@ def parse_positioned_statement(raw, pages):
             token, memo, reference, value, position = fields
             if future:
                 # A second position or an unknown section might restart cash.
-                if not re.fullmatch(DATE, token) or not memo or not value or position:
+                if not re.fullmatch(DATE, token) or not memo or not value or position or explicit_completion(memo):
                     fail()
                 day(token)
                 _value(value, not cooperative)
