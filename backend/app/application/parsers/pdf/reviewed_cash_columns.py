@@ -88,8 +88,10 @@ def cash_block_periods(pages, *, source=None, raw=None):
     _, value_left, _, date_right = _cash_columns(kind)
     periods = {}
     branches, accounts = set(), set()
-    for page in source.pages:
+    closed_account = None
+    for page in sorted(source.pages, key=lambda page: page.page_number):
         if has_future_heading(page):
+            closed_account = None
             continue
         # The serialized page may put "Data" before the owner. Reconstruct
         # only the region above the first posting, excluding its counterparty.
@@ -97,6 +99,7 @@ def cash_block_periods(pages, *, source=None, raw=None):
         start = first_cash_row(lines, date_right=date_right, value_left=value_left)
         header = sorted((line for line, _ in lines if line.bbox["top"] < start and baseline(line) < start),
                         key=lambda line: (line.bbox["top"], line.bbox["left"]))
+        account = None
         if identity := _statement_identity("\n".join(line.text for line in header)):
             branch, account, _ = identity.split("|")
             if branch:
@@ -107,6 +110,15 @@ def cash_block_periods(pages, *, source=None, raw=None):
         period = cash_page_period(page, date_right=date_right, value_left=value_left)
         if period and period[0]:
             periods[page.page_number] = period
+        elif closed_account and account == closed_account and start < float("inf"):
+            # A fresh grid with its own opening can be read independently
+            # after a summary. Its full days survive, but coverage is unknown.
+            labels = {upper(line.text) for line in header}
+            if {"SALDO ANTERIOR", "DATA", "HISTORICO"} <= labels and labels & {"VALOR", "VALOR (R$)", "LANCAMENTO (R$)"}:
+                periods[page.page_number] = None
+        closed_account = account if any(text == "RESUMO" and baseline(line) > start for line, text in lines) else None
+        if closed_account and page.page_number == 1:
+            periods.setdefault(page.page_number, None)
     return periods
 
 

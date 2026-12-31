@@ -225,3 +225,43 @@ def test_status_split_over_a_carried_row_prevents_a_false_posting(representation
     pages[1].append(("EFETIVADO", .24, .313))
     with pytest.raises(InvalidFileContentError):
         parse_pages(pages, representation)
+
+
+@pytest.mark.parametrize("representation", ["native", "ocr"])
+@pytest.mark.parametrize("profile", PROFILES)
+@pytest.mark.parametrize("damaged", [False, True])
+@pytest.mark.parametrize("full", [False, True])
+def test_new_grid_after_summary_keeps_full_days_without_borrowing_coverage(representation, profile, damaged, full):
+    first = columns(profile, "Período: 01/07/2038 a 31/07/2038", "PIX A", "03/07/2038") + [("RESUMO", .26, .69)]
+    second = columns(profile, "Período: 01/08/20?? a 31/08/20??", "PIX B", "03/08/2038" if full else "03/07")
+    second = [({"100,00": "150,00", "50,00": "70,00", "150,00": "220,00"}.get(t, t), x, y)
+              for t, x, y in second if y != .12 or damaged]
+    Random(19).shuffle(second)
+    if not full:
+        with pytest.raises(InvalidFileContentError):
+            parse_pages([first, second], representation)
+        return
+    parsed = parse_pages([first, second], representation)
+    assert [(r.date, r.amount, r.running_balance, r.source_page) for r in parsed.canonical_transactions] == [
+        ("2038-07-03", 50, 150, 1), ("2038-08-03", 70, 220, 2)]
+    assert parsed.parse_metrics["export_recommendation"] == "review_recommended"
+    assert parsed.parse_metrics["statement_blocks_count"] == 2
+    assert not parsed.parse_metrics["financial_controls_validated"]
+    assert not {"verified_opening_balance", "verified_closing_balance"}.intersection(parsed.parse_metrics)
+
+
+@pytest.mark.parametrize("representation", ["native", "ocr"])
+@pytest.mark.parametrize("include_first", [True, False])
+def test_undated_coverage_never_inherits_a_neighbouring_range(representation, include_first):
+    sheets = []
+    for month, title in (("07", "Período: 01/07/2038 a 31/07/2038"), ("08", "Extrato"),
+                         ("09", "Período: 01/09/2038 a 30/09/2038")):
+        sheet = columns("pagme", title, "PIX " + month, f"03/{month}/2038")
+        sheets.append(sheet + [("RESUMO", .26, .65)])
+    parsed = parse_pages(sheets if include_first else sheets[1:], representation)
+    months = ["07", "08", "09"] if include_first else ["08", "09"]
+    assert [(r.date, r.source_page) for r in parsed.canonical_transactions] == [
+        (f"2038-{month}-03", i) for i, month in enumerate(months, 1)]
+    assert [part["period"] is None for part in parsed.document_parts] == [month == "08" for month in months]
+    assert not parsed.parse_metrics["financial_controls_validated"]
+    assert parsed.parse_metrics["export_recommendation"] == "review_recommended"

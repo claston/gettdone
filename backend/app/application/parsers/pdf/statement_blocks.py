@@ -112,6 +112,10 @@ def statement_blocks(pages, *, validate_identity=True, cash_periods=None):
                              "\n".join(upper(line) for line in text.splitlines()))
         month_key = lot_date[1][3:] if positional == "lot_origin" and lot_date else None
         positional_reset = month_key and positional_month and month_key != positional_month
+        # An explicit entry without a range is an independent ledger after
+        # a summary. Absence from the map still means ordinary continuation.
+        new_ledger = (cash_periods is not None and index + 1 in cash_periods
+                      and (period is None or (current is None and start + 1 in cash_periods)))
         changed = period is not None and current is not None and period != current
         # A recent section belongs to its own query. Its title *after*
         # a fresh monthly opening cannot invalidate that opening.
@@ -130,10 +134,10 @@ def statement_blocks(pages, *, validate_identity=True, cash_periods=None):
                     and any(SIGNED_GRID.fullmatch(upper(s)) for s in pages[start].splitlines())):
                 raise PdfFinancialValidationError(
                     "Não foi possível distinguir o saldo inicial de um lançamento. Confira os valores no extrato.")
-        if index and (changed or dated_reset or positional_reset):
+        if index and (changed or dated_reset or positional_reset or new_ledger):
             blocks.append(StatementBlock(start, index, current))
             start, opening = index, None
-        if period:
+        if period or new_ledger:
             current = period
         if opening_date:
             opening = opening_date

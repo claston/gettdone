@@ -1407,6 +1407,8 @@ testes = [
   "backend/tests/test_period_authority.py::test_unrelated_year_cannot_supply_a_short_day",
   "backend/tests/test_period_authority.py::test_date_column_and_declared_period_outrank_memo",
   "backend/tests/test_statement_period_composition.py::test_second_ledger_cannot_disappear_behind_first_summary",
+  "backend/tests/test_statement_period_composition.py::test_new_grid_after_summary_keeps_full_days_without_borrowing_coverage",
+  "backend/tests/test_statement_period_composition.py::test_undated_coverage_never_inherits_a_neighbouring_range",
   "backend/tests/test_statement_period_composition.py::test_repeated_columns_are_not_the_period_or_owner_boundary",
   "backend/tests/test_statement_period_composition.py::test_account_label_cannot_move_behind_a_column_in_storage",
 ]
