@@ -188,6 +188,8 @@ def observe(fmt, rows, *, publish=False):
         checks=metrics.get("printed_balance_checks", 0),
         balance_alerts=tuple(i for i, row in enumerate(out.preview_transactions)
                              if "balance_consistency_failed" in row.warning_types),
+        scheduled=metrics.get("scheduled_entries_excluded", 0),
+        warnings=tuple(tuple(row.warning_types) for row in out.preview_transactions),
         differences=metrics.get("printed_interval_discrepancies"),
         validated=bool(metrics.get("financial_controls_validated")),
         published=publication_cycle(out) if publish else (),

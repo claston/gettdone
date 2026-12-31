@@ -75,6 +75,14 @@ class ScopedDocument(Document):
 
 
 @dataclass(frozen=True)
+class TerminalDocument(ScopedDocument):
+    scheduled: int = 0
+    warning: str = ""
+    cells: tuple[tuple[int, int], ...] = ()
+    control_cells: tuple[tuple[int, int], ...] = ()
+
+
+@dataclass(frozen=True)
 class PaginatedDocument(ScopedDocument):
     pages: tuple[int, ...] = ()
     mismatch: bool = False
@@ -139,6 +147,8 @@ class Observation:
     opening_source: str | None = None
     inactive: tuple[Published, ...] = ()
     balance_alerts: tuple[int, ...] = ()
+    scheduled: int = 0
+    warnings: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -186,6 +196,11 @@ def _dated_book(doc, observed, cells, days):
             and observed.advice == ("review_recommended" if doc.mismatch else "safe_to_export"))
 
 
+def _cash_controls(doc, stage):
+    return (stage.bank == ("756", None, "BRL") and stage.checks == 2 and stage.validated and not stage.mismatch
+            and stage.positions == (doc.bounds.opening + doc.expected[0].cents, None, doc.bounds.closing))
+
+
 def judge(doc: Document, out: Observation, peer: Observation | None = None) -> Verdict:
     want = doc.expected
     actual = signature(out.entries)
@@ -222,6 +237,17 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                 unknown.add(code)
                 continue
             good = good and (peer.blocked, peer.account, signature(peer.entries)) == (out.blocked, out.account, actual)
+            if isinstance(doc, TerminalDocument):
+                good = (good and signature(peer.parsed) == signature(want) and peer.pages == (1,) * len(want)
+                        and peer.cells == doc.control_cells and not peer.mismatch
+                        and (peer.opening, peer.closing) == (doc.bounds.opening, doc.bounds.closing)
+                        and not peer.scheduled and _cash_controls(doc, peer)
+                        and not any(doc.warning and doc.warning in warnings for warnings in peer.warnings))
+        elif code == "PF06" and isinstance(doc, TerminalDocument):
+            good = good and out.scheduled == doc.scheduled
+        elif code == "PF11" and isinstance(doc, TerminalDocument):
+            good = (good and out.advice == "review_recommended" and bool(out.warnings)
+                    and doc.warning in out.warnings[0])
         elif code == "PF26":
             if peer is None:
                 unknown.add(code)
@@ -314,8 +340,13 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
             good = not out.blocked and actual == signature(want)
         elif code == "PF20":
             good = signature(out.parsed) == actual == signature(want)
+            if isinstance(doc, TerminalDocument):
+                good = (good and out.pages == (1,) * len(want) and out.cells == doc.cells
+                        and out.validated and not out.mismatch)
         elif code == "PF21":
             good = not out.blocked and (out.opening, out.closing) == (doc.bounds.opening, doc.bounds.closing)
+        elif code == "PF23" and isinstance(doc, TerminalDocument):
+            good = good and _cash_controls(doc, out)
         elif code == "PF23":
             good = (good and not out.blocked and signature(out.parsed) == actual == signature(want)
                     and (out.checks, out.differences, out.validated) == (doc.checks, doc.differences, doc.validated)

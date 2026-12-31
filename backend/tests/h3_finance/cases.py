@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import date
 
-from . import monetary, postings
+from . import monetary, postings, sicoob
 from .oracle import Bounds, Document, Fact, ScopedDocument
 from .ownership import CASES as OWNERSHIP
 from .statements import PROPERTIES, statement
@@ -201,6 +201,14 @@ def build(s: Scenario) -> Document:
         raise ValueError("missing synthetic field")
     if any(type(n) is not int or not 0 < n <= 999999 for n in (s.cents, *s.more)):
         raise ValueError("invalid synthetic movement")
+    if s.fmt == "ocr" and s.kind in sicoob.QUOTED:
+        return sicoob.ledger(s.kind, s.variant, s.cents, year=2038)
+    if s.fmt == "ocr" and s.kind in sicoob.PAIRS + sicoob.HOLDS:
+        return sicoob.ledger(s.kind, s.variant, s.cents)
+    if s.fmt == "ocr" and s.kind == "linked_day" and s.variant in (0, 1):
+        from .temporal import linked_day
+
+        return linked_day(s.variant)
     if s.fmt == "pdf" and s.kind in ("narrative", "footer", "memo") and s.variant in (0, 1):
         from .narratives import ledger
 
@@ -270,6 +278,12 @@ def build(s: Scenario) -> Document:
 
 # Promote a diagnostic by moving it into the mandatory group, keeping the same contract.
 CASES = (
+    *(Scenario(kind, "ocr", variant=1) for kind in ("fragment", "agenda", "linked_day")),
+    *(Scenario(kind, "ocr") for kind in sicoob.HOLDS),
+    Scenario("period_order", "ocr"),
+    Scenario("period_order", "ocr", variant=1, diagnostic=True),
+    Scenario("quoted_full", "ocr", cents=4321),
+    *(Scenario("quoted_period", "ocr", cents=4321, variant=i, diagnostic=True) for i in (0, 1)),
     *(Scenario(kind, "pdf", variant=i) for kind in ("narrative", "footer", "memo") for i in range(2)),
     Scenario("posted"),
     *(Scenario(kind, "pdf") for kind in postings.KINDS),

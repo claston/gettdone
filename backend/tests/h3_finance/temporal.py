@@ -1,6 +1,7 @@
 """Printed days and day-end controls. No date is inferred from a balance."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+from .ocr_graph import text_graph
 from .oracle import Document, Fact
 
 BOOK = (Fact("2026-09-02", 4695, "PIX NINHO", "4000000"),
@@ -72,3 +73,9 @@ def ledger(kind, variant):
             None if params.get("grouped") else box(.08, params.get("last", .4)))
     props = codes(9, 13, 20, 29) | (codes(4) if variant else codes())
     return DatedDocument(BOOK, props, rows, opening=100000, cells=cells, mismatch=mismatch, day_boxes=days)
+
+
+def linked_day(variant):
+    """Reuse the printed day offset of PF29 with PAGE, LINE and WORD evidence."""
+    doc = ledger("day", 6 if variant else 0)
+    return replace(doc, rows=("text", text_graph(doc.rows[1])))
