@@ -56,7 +56,8 @@ def build_pdf_review_guidance(analysis):
 def _extraction_guidance(analysis, missing_agency):
     guidance = _statement_guidance(analysis, missing_agency)
     scheduled = _get(review_metrics(analysis), "scheduled_entries_excluded")
-    if (_get(analysis, "layout_inference_name") != "sicredi_native_signed_value_balance_v1"
+    if (_get(analysis, "layout_inference_name") not in {
+            "sicredi_native_signed_value_balance_v1", "banco_do_brasil_autoatendimento_cd_ocr_v1"}
             or not _positive_int(scheduled)):
         return guidance
     omitted = ("Ficou de fora 1 lançamento futuro." if scheduled == 1 else
@@ -100,6 +101,16 @@ def _statement_guidance(analysis, missing_agency):
             "printed_totals_differ_from_extracted_movements",
         }
     )
+    if (not mismatch and not metric("partial_statement") and metric("statement_no_activity")
+            and _get(analysis, "layout_inference_name") == "c6_explicit_no_activity_v1"):
+        return {"category": "information", "title": "Extrato sem movimentação",
+                "message": "O extrato informa que não houve lançamentos no mês. O saldo da consulta não confirma "
+                           "o saldo final do período. Confira a conta e o mês no PDF."}
+    if (not mismatch and not metric("partial_statement") and reason == "incomplete_printed_positions"):
+        message = ("O extrato não informa o saldo final." if _get(analysis, "closing_balance") is None else
+                   "O extrato não informa todos os saldos.")
+        return {"category": "validation_incomplete", "title": "Confira os lançamentos",
+                "message": message + " Compare as entradas e saídas com o resumo do PDF antes de importar o OFX."}
     if _get(analysis, "layout_inference_name") == "caixa_timestamped_positions_ocr_v1":
         difference = metric("printed_interval_discrepancies")
         original = _get(analysis, "preview_transactions") or []

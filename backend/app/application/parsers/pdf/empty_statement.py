@@ -60,6 +60,10 @@ def caixa_personal_inactive_balance(page_texts) -> float | None:
 
 
 def has_explicit_no_activity(page_texts: list[str] | tuple[str, ...]) -> bool:
+    from app.application.parsers.pdf.explicit_inactive import is_c6_inactive_candidate, recognize_explicit_inactive
+
+    if is_c6_inactive_candidate(normalize_upper_text("\n".join(page_texts))):
+        return recognize_explicit_inactive(page_texts) is not None
     # Require the declaration on every nonblank statement page. A declaration
     # about one section/page must not suppress another page's transactions.
     pages = [text for text in page_texts if text.strip()]

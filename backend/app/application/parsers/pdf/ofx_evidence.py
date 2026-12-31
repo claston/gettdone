@@ -161,7 +161,17 @@ def statement_headers(parsed):
         facts = _header_facts(texts, parsed.layout_inference_name, scoped=bool(part.get("statement_account")))
         if monthly:
             bind_monthly_owner("\n".join(texts), facts)
-        if (parsed.layout_inference_name == "c6_bank_extrato_mensal_tabela_tipo_descricao_valor_v1"
+        if (parsed.layout_inference_name == "btg_pactual_extrato_conta_corrente_resumo_v1"
+                and len(parts) == 1 and not part.get("statement_account")
+                and (parsed.parse_metrics or {}).get("selected_parser") == "layout_specific_btg_summary"):
+            from app.application.parsers.pdf.layout_specific.btg_summary import footer_account
+
+            if pair := footer_account(texts):
+                for key, value in zip(("bank_branch", "account_number"), pair, strict=True):
+                    if facts.setdefault(key, value) != value:
+                        facts.setdefault("conflicts", []).append(key)
+        if (parsed.layout_inference_name in {"c6_bank_extrato_mensal_tabela_tipo_descricao_valor_v1",
+                                              "c6_explicit_no_activity_v1"}
                 and len(parts) == 1 and not part.get("statement_account")):
             from app.application.parsers.pdf.period_signed_tables import labelled_account
 

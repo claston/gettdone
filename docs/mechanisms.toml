@@ -30,30 +30,35 @@ testes = [
 
 [[mecanismo]]
 id = "M02"
-titulo = "Inatividade com abertura solta"
+titulo = "Inatividade, abertura e posição de consulta"
 etapa = "cobertura"
-documentos = ["extrato", "PDF"]
+documentos = ["extrato", "PDF", "OCR"]
 estado = "observação"
 nivel = "E2"
 protecao = "direta"
 adr = "062-03"
-alcance = "Caixa, declaração de inatividade"
+alcance = "Caixa com abertura destacada e C6 mensal. A transferência da D3 se limita à estrutura conhecida."
 sintoma = "Abertura destacada parece atividade ou impede a leitura."
-evidencia = "A declaração cobre um período limitado. Uma segunda folha pode contradizê-la."
+evidencia = "A declaração cobre um período limitado. Na réplica C6, o mês da consulta destacado por LINE conflita com o período antes de uma data de emissão. O reconhecimento da folha inteira separa esses papéis."
 decisao = "Explicar a folha inteira antes de reconhecer ausência de movimentos."
 evitar = "Três zeros ou uma abertura não provam inatividade nem fechamento."
-contraprova = "Preservar declaração válida. Acrescentar transferência antes dela ou na folha seguinte."
-lacuna = "Verificar conflito de ano e aviso de atividade posterior em outra família."
+contraprova = "Preservar uma consulta no ano seguinte, inclusive com posição não nula. Variar mês, ano bissexto, ordem dos objetos e total de entradas. Acrescentar transferência na folha seguinte."
+lacuna = "Uma declaração em um bloco não qualifica os demais. O retorno do OFX sem lançamentos é recusado pelo importador atual."
 destino = "triagem documental"
-fonte = "EXP-065A · b1f7216 → a5e4f89"
+fonte = "EXP-065A · b1f7216 → a5e4f89 · EXP-065D3 sobre a1d19af"
 pf = ["PF12", "PF15", "PF20"]
 cf = ["CF-01", "CF-03", "CF-10"]
 codigo = [
   "backend/app/application/parsers/pdf/explicit_inactive.py::_caixa_period",
+  "backend/app/application/parsers/pdf/explicit_inactive.py::_c6_month",
+  "backend/app/application/parsers/pdf/explicit_inactive.py::inactive_text_pages",
 ]
 testes = [
   "backend/tests/test_document_balance_roles.py::test_inactive_declaration_does_not_cover_a_second_page",
   "backend/tests/test_document_balance_roles.py::test_inactive_header_cannot_swallow_independent_rows",
+  "backend/tests/test_control_authority.py::test_inactive_month_excludes_query_date_and_snapshot",
+  "backend/tests/test_control_authority.py::test_all_lines_and_pages_must_support_inactivity",
+  "backend/tests/test_control_authority.py::test_inactive_month_is_independent_of_line_serialization",
 ]
 
 [[mecanismo]]
@@ -295,9 +300,9 @@ evidencia = "Deriva lateral e cabeçalho repartido confundem célula vazia com d
 decisao = "Confrontar títulos e posição antes de interpretar o dia. Manter conflito suspenso. O contraste de M28 tem uma única coluna de data."
 evitar = "Usar a primeira data textual ou o ano de anexo muda a competência."
 contraprova = "Duas datas diferentes, célula realmente vazia, deriva e data colada ao código."
-lacuna = "Reproduzir fechamento e apêndice juntos antes de mudar a resolução do ano."
+lacuna = "A D3 protege fechamento e anexo em grade nativa com duas datas. Continuam sem comprovação as combinações de degradação óptica fora da gramática legível."
 destino = "revisão temporal"
-fonte = "EXP-065A · cdf5ef4 → 221d121 → a4b8b82"
+fonte = "EXP-065A · cdf5ef4 → 221d121 → a4b8b82 · EXP-065D3 sobre a1d19af"
 pf = ["PF04", "PF19", "PF29"]
 cf = ["CF-01", "CF-02"]
 codigo = [
@@ -306,6 +311,7 @@ codigo = [
 ]
 testes = [
   "backend/tests/test_bb_adjacent_dates.py::test_an_unresolved_movement_cell_never_falls_back_to_a_book_date",
+  "backend/tests/test_control_authority.py::test_cash_schedule_requires_one_confirmed_owner_and_all_dates",
   "backend/tests/test_two_date_headings.py::test_posting_date_survives_a_wrapped_heading",
   "backend/tests/test_bb_adjacent_dates.py::test_repeated_browser_stamp_does_not_extend_the_last_description",
   "backend/tests/test_bb_adjacent_dates.py::test_small_drift_in_a_single_book_column_does_not_create_movement_dates",
@@ -727,12 +733,12 @@ adr = "062-06"
 alcance = "Oráculo de seleção S2, prévia e publicação"
 sintoma = "Somas iguais escondem perda ou ordem legítima parece erro."
 evidencia = "PF13 começa após a leitura. Na D2, retirar o gatilho de recusa devolveu os pares na base, mas não todos os históricos e documentos. A paridade pode preservar o erro."
-decisao = "Fixar fatos, ordem e normalização antes da leitura. Confrontar fonte com PF20 e auditar também os arquivos."
+decisao = "Fixar fatos, ordem e normalização antes da leitura. Confrontar fonte com PF20 e auditar também os arquivos. Na leitura, conferir external_reference_id da ocorrência. Na prévia, conferir document_number. O OFX pode conservar a grafia original."
 evitar = "Usar saída como gabarito cria circularidade. Não somar falhas coincidentes de duas PF."
 contraprova = "Perder o mesmo par em duas etapas, permutar históricos com total fixo e aceitar par neutro. A D2 detectou mutações de referência, complemento, repetição e página. Comparar saída literal e reentrada normalizada separadamente."
 lacuna = "Desafiar percepção compartilhada e projeções fora do oráculo atual."
 destino = "EXP-066"
-fonte = "EXP-065 · 9286aaa → b5aa06a · EXP-065D2 fce8c3d"
+fonte = "EXP-065 · 9286aaa → b5aa06a · EXP-065D2 fce8c3d · EXP-065D3 sobre a1d19af"
 pf = ["PF10", "PF13", "PF20", "PF27"]
 cf = ["CF-02", "CF-05", "CF-11"]
 codigo = [
@@ -744,6 +750,7 @@ testes = [
   "backend/tests/test_statement_issuer.py::test_document_and_narrative_are_distinct_on_every_page",
   "backend/tests/test_h3_finance.py::test_oracle_catches_association_and_compensating_losses",
   "backend/tests/test_movement_conservation.py::test_independent_reference_detects_agreeing_but_incomplete_exports",
+  "backend/tests/test_control_authority.py::test_only_the_dated_position_closes_the_posted_ledger",
 ]
 
 [[mecanismo]]
@@ -891,26 +898,31 @@ id = "M29"
 titulo = "Travessão não é fechamento zero"
 etapa = "saldo"
 documentos = ["extrato", "PDF"]
-estado = "observação"
-nivel = "não medido"
-protecao = "correlata"
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
 adr = "062-03"
-alcance = "BTG, resumo com saldo ausente"
+alcance = "BTG, primeira recusa na guarda de fechamento do resumo. A entrega com posições ausentes foi demonstrada apenas em sintéticos."
 sintoma = "Travessão no fechamento impede ler movimentos."
-evidencia = "O resumo representa o traço como ausência e rejeita fechamento ausente. Sem prova de regressão no pai."
+evidencia = "A base rejeita o traço antes da tabela. Substituir apenas o fechamento por cifra permite chegar à leitura das posições, que também exigia números. O livro numérico de controle continua disponível."
 decisao = "Avaliar disponibilidade dos movimentos e totais por direção separadamente da elegibilidade do saldo."
 evitar = "Tratar ausência como zero pode fabricar LEDGERBAL."
 contraprova = "Comparar zero impresso, travessão, saldo contraditório e total incompatível."
-lacuna = "Falta contraprova de entrega sob revisão sem certificar o saldo."
+lacuna = "Totais iguais não detectam troca de históricos ou de quantias da mesma direção. A conta do rodapé e a moeda declarada podem renumerar FITIDs de livros antes aceitos."
 destino = "revisão de saldos"
-fonte = "EXP-065C · 9f0a8e2 → b5aa06a"
+fonte = "EXP-065C · 9f0a8e2 → b5aa06a · EXP-065D3 sobre a1d19af"
 pf = ["PF14", "PF21", "PF22", "PF23"]
 cf = ["CF-03", "CF-06", "CF-10"]
 codigo = [
   "backend/app/application/parsers/pdf/layout_specific/btg_summary.py::_summary",
+  "backend/app/application/parsers/pdf/layout_specific/btg_summary.py::_ledger_row",
+  "backend/app/application/parsers/pdf/layout_specific/btg_summary.py::footer_account",
 ]
 testes = [
   "backend/tests/test_btg_summary_statement.py::test_btg_summary_parses_all_wrapped_rows_and_separates_amounts_from_balances",
+  "backend/tests/test_control_authority.py::test_checked_turnover_does_not_supply_missing_balances",
+  "backend/tests/test_control_authority.py::test_turnover_cannot_legitimize_unassigned_evidence",
+  "backend/tests/test_control_authority.py::test_document_scope_and_only_printed_closing_reach_downloads",
 ]
 
 [[mecanismo]]
@@ -924,13 +936,13 @@ protecao = "parcial"
 adr = "062-06"
 alcance = "Orientação geral e alerta de campo"
 sintoma = "A indicação de revisão aparece fora da linha afetada."
-evidencia = "Na réplica Sicredi o backend indica juntos futuros excluídos e agência ausente. Na réplica BB alerta para o período desconhecido. O teste não observa a tela."
+evidencia = "Na réplica Sicredi o backend indica juntos futuros excluídos e agência ausente. Na D3 a resposta HTTP distingue o saldo ausente, os futuros excluídos e o mês sem lançamentos. O teste não observa a tela."
 decisao = "Conferir localização, efeito e destino da ação em cada etapa."
 evitar = "Busca textual negativa não prova ausência na tela. Aviso genérico não corrige valor."
 contraprova = "Combinar divergência, agência ausente, ajuste manual e aviso de agenda."
 lacuna = "PF34 verifica a localização no oráculo. Faltam prova de exibição na tela e observação da decisão humana."
 destino = "revisão de mensagens"
-fonte = "EXP-065C e EXP-065D1 · f5990ec → b1b1e84 → 427c956 · EXP-065D2 fce8c3d"
+fonte = "EXP-065C e EXP-065D1 · f5990ec → b1b1e84 → 427c956 · EXP-065D2 fce8c3d · EXP-065D3 sobre a1d19af"
 pf = ["PF11", "PF12", "PF23", "PF34"]
 cf = ["CF-06", "CF-11"]
 codigo = [
@@ -938,6 +950,7 @@ codigo = [
   "backend/app/application/pdf_review_guidance.py::build_pdf_review_guidance",
 ]
 testes = [
+  "backend/tests/test_control_authority.py::test_document_scope_and_only_printed_closing_reach_downloads",
   "backend/tests/test_statement_issuer.py::test_document_and_narrative_are_distinct_on_every_page",
   "backend/tests/test_printed_cell_guidance.py::test_specific_review_preserves_the_priority_of_an_actual_financial_mismatch",
   "backend/tests/test_h3_finance.py::test_position_alerts_are_occurrence_specific_even_if_the_net_is_unchanged",
@@ -1066,6 +1079,38 @@ testes = [
   "backend/tests/test_statement_issuer.py::test_period_breaks_and_counter_restarts_preserve_positions_and_pages",
   "backend/tests/test_statement_issuer.py::test_counter_gap_preserves_cash_for_review_without_global_validation",
   "backend/tests/test_statement_issuer.py::test_closing_must_not_exceed_printed_period",
+]
+
+[[mecanismo]]
+id = "M35"
+titulo = "Posição terminal e tabela de lançamentos futuros"
+etapa = "cobertura"
+documentos = ["extrato", "PDF"]
+estado = "demonstrada"
+nivel = "E3"
+protecao = "direta"
+adr = "062-02"
+alcance = "BB nativo com balancete, movimento, histórico, documento, valor e saldo. A composição física do anexo original é desconhecida."
+sintoma = "O fechamento absorve outro título ou a agenda reaparece como caixa."
+evidencia = "Na réplica, o cabeçalho do anexo entra no histórico do último grupo. Com rótulo alinhado, a base lê a posição e inclui um débito futuro. Sem anexo, o livro fecha nas duas versões."
+decisao = "Separar a grade por título e colunas. Exigir que todas as linhas pertençam à conta e que as datas agendadas sejam posteriores ao saldo datado. Conferir data de movimento antes da contábil."
+evitar = "Cortar na palavra saldo pode ocultar operações. Um controle sem quantia precisa de papel próprio e direção inequívoca."
+contraprova = "Mover a agenda para a folha seguinte. Introduzir débito órfão antes do saldo, segunda conta, data parcial, título ausente e efetivação contraditória."
+lacuna = "Faltam outras geometrias de anexo e cabeçalhos de agenda no OCR. Não transferir automaticamente o recorte para as posições combinadas com investimentos."
+destino = "revisão de cobertura"
+fonte = "EXP-065C e EXP-065D3 sobre a1d19af"
+pf = ["PF13", "PF20", "PF23", "PF29"]
+cf = ["CF-01", "CF-02", "CF-03", "CF-06", "CF-10", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/bb_native_appendix.py::cash_schedule",
+  "backend/app/application/parsers/pdf/bb_native_appendix.py::check_cash_scope",
+  "backend/app/application/parsers/pdf/bb_cash_ocr.py::parse_bb_cash_ocr",
+]
+testes = [
+  "backend/tests/test_control_authority.py::test_only_the_dated_position_closes_the_posted_ledger",
+  "backend/tests/test_control_authority.py::test_future_table_on_next_page_does_not_reopen_the_book",
+  "backend/tests/test_control_authority.py::test_future_heading_cannot_hide_a_second_book_or_unowned_amount",
+  "backend/tests/test_control_authority.py::test_cash_schedule_requires_one_confirmed_owner_and_all_dates",
 ]
 
 [[mecanismo]]

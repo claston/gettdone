@@ -38,6 +38,92 @@ def _aligned(row):
                and u.bbox["left"] + u.bbox["width"] < v.bbox["left"] for u, v in pairwise(row))
 
 
+def cash_schedule(lines):
+    """Separate a self-contained future grid before forming dated cash groups.
+
+    Every cell must belong to a typed column. The caller must still establish
+    a dated closing position immediately before this section.
+    """
+    headings = [line for line in lines if upper(line.text) == FUTURE]
+    if not headings:
+        return lines, ()
+    _require(len(headings) == 1)
+    title = headings[0]
+    ledger = [line for line in lines if _center(line) < _center(title)]
+    tail = [line for line in lines if line is not title and _center(line) >= _center(title)]
+    _require(tail and all(abs(_center(line) - _center(title)) > title.bbox["height"] * .6
+                          for line in ledger + tail))
+    groups = []
+    for line in sorted(tail, key=_center):
+        if not groups or _center(line) - _center(groups[-1][0]) > line.bbox["height"] * .35:
+            groups.append([])
+        groups[-1].append(line)
+    for group in groups:
+        group.sort(key=lambda v: v.bbox["left"])
+        _require(_aligned(group))
+    header = groups[0]
+    names = [upper(v.text) for v in header]
+    _require(len(groups) > 1 and len(names) == 3 and names[0] in {"DIA", "DATA"}
+             and names[1] == "HISTORICO" and names[2] in {"VALOR", "VALOR R$"})
+    dates = []
+    for cells in groups[1:]:
+        _require(len(cells) == 3)
+        anchor, history, value = cells
+        _require(all(abs(cell.bbox["left"] - label.bbox["left"]) < label.bbox["height"] * 2
+                     for cell, label in zip(cells[:2], header[:2])))
+        _require(value.bbox["left"] + value.bbox["width"] >= header[2].bbox["left"]
+                 and re.fullmatch(rf"{NUMBER}\s*[CD]", upper(value.text)))
+        label = upper(history.text)
+        _require(re.fullmatch(DATE, anchor.text) and re.search("[A-Z]", label)
+                 and not re.search(r"\b(?:EFETIVAD[OA]|REALIZAD[OA]|LIQUIDAD[OA])\b", label)
+                 and not re.search(rf"{NUMBER}|{DATE}", label)
+                 and not re.match(r"^(?:\d+\s+)?(?:SALDO|TOTAL|LANCAMENTOS|EXTRATO|AGENCIA|CONTA|RESUMO)\b",
+                                  label))
+        dates.append(day(anchor.text))
+    return ledger, tuple(dates)
+
+
+def check_cash_close(lines, anchor, columns):
+    """The space before a future grid must contain only the dated close."""
+    band = [item for item in lines if _center(item) >= _center(anchor) - anchor.bbox["height"] * .4]
+    positions = []
+    for item in band:
+        text = upper(item.text)
+        x = item.bbox["left"]
+        if item.id == anchor.id:
+            continue
+        _require(abs(_center(item) - _center(anchor)) <= anchor.bbox["height"] * 1.25)
+        if x < columns["HISTORICO"] - .02:
+            _require(re.fullmatch(r"0{4,5}(?: 0{5})?", text))
+        elif x < columns["DOCUMENTO"] - .07:
+            _require(re.fullmatch(r"(?:999|(?:999)?SALDO)", text.replace(" ", "")))
+        else:
+            _require(x + item.bbox["width"] >= columns["SALDO"] - .005)
+            positions.append(text)
+    _require(re.fullmatch(rf"{NUMBER}\s*[CD]", " ".join(positions)))
+
+
+def check_cash_scope(frames, rows):
+    """An appendix cannot strengthen a ledger containing unowned evidence."""
+    from app.application.parsers.pdf.cash_section import unposted_status
+    from app.application.parsers.pdf.row_geometry import nearest_row
+
+    accounts, branches = set(), set()
+    for _, columns, dates, lines, slope, financial in frames:
+        for line in lines:
+            label = upper(line.text)
+            for field, owners in (("CONTA CORRENTE", accounts), ("AGENCIA", branches)):
+                if match := re.match(rf"^{field}:?\s+([\d.X*-]+)(?=\s|$)", label):
+                    _require(line.bbox["top"] < dates[0].bbox["top"] and "*" not in label)
+                    owners.add(match[1])
+        for cell in financial:
+            _require(nearest_row(cell, dates, slope=slope, max_distance=cell.bbox["height"] * .6))
+    _require(len(accounts) <= 1 and len(branches) <= 1)
+    _require(not any(unposted_status(row.transaction.description) for row in rows))
+    _, columns, dates, lines, _, _ = frames[-1]
+    check_cash_close(lines, dates[-1], columns)
+
+
 def appendix_entries(parts, end, closing):
     """Consume every cell after the dated close. A new page must repeat its section."""
     rows = []
