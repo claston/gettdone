@@ -43,3 +43,36 @@ As 209 diferenças herdadas conservam os respectivos aceites. Os seis
 FITIDs da sonda BTG T19 ficam fora do manifesto. A autorização preserva
 referências, comparadores, tolerâncias e algoritmo FITID V2. Qualquer
 diferença adicional exige uma nova decisão humana.
+
+## Aceite H6 da D3 sobre a PR 790
+
+Em 31/12/2026 o responsável pelo produto autorizou expressamente um novo
+vínculo para a composição com a #790. O aceite anterior continua restrito
+à árvore `0067898`. Os dois grupos adicionais do manifesto cobrem apenas
+os mesmos quatro pares de FITIDs do BB nos dois OFX descritos acima.
+O responsável reconheceu o risco de duplicação em reimportações.
+
+| Objeto | Revisão |
+|---|---|
+| Base direta | `ea0fbb21bc22ec4d0e39d119da9a6cedfedc2729` |
+| Aplicação da base | `890c51ce6e5c3a9ed06e13789c3ca3d2f5de5925` |
+| Referência congelada | `26d1b7b231daa09d69d68ee0fcfed515cef8ec4b` |
+| Commit qualificado | `0968fd6e1f1e0ff92944c0f35b0dd30fea10224d` |
+| Árvore Git do commit qualificado | `9a84a0f9f70decd27021555971b1a86ca526a971` |
+| Árvore autorizada de `backend/app` | `7bc0499689c50e411bd9bd2b08c64b0d64745f54` |
+
+Os conteúdos anteriores e posteriores de cada OFX coincidem com os da
+primeira decisão, inclusive a exclusão da pendência em agosto e a
+continuação entre páginas em julho. A base direta e a árvore de aplicação
+mudaram. A comparação congelada conserva a referência e passa a ter um
+aceite próprio para a nova árvore.
+
+| Conjunto | SHA-256 |
+|---|---|
+| Direto | `634b7fef6a5880d8d7f5cc4badfecda90853ba8cb038ef04db777772e26084fe` |
+| Congelado | `a23303f1696d33e4ffb087594a47fc79ca3d30bf46b4b6e2d568b5895d6c7d9a` |
+| Inventário vinculado às revisões e árvores | `a2c37688a75b9f50bc2aa3bea0266d3f4ccc781a7675ae98f219203ee8462b13` |
+
+As 209 diferenças herdadas conservam os fatos e aceites de origem. Os
+seis FITIDs do BTG T19 continuam fora do manifesto. Qualquer diferença
+financeira adicional exige nova decisão humana.
