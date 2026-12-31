@@ -150,6 +150,14 @@ def test_execution_status_belongs_to_the_reversal_or_its_original_not_both(split
         parse_pdf_transactions(positioned_pdf(pages))
 
 
+@pytest.mark.parametrize("heading", ["Agendamentos", "Pagamentos futuros", "Próximos lançamentos"])
+def test_independent_heading_aligned_with_a_posting_cannot_be_its_detail(heading):
+    pages = specimen()
+    pages[0].append((155, 622, heading))
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(positioned_pdf(pages))
+
+
 def test_later_scope_applies_to_the_complete_grid_without_reassigning_the_first_page():
     pages = specimen()
     pages[1].append((32, 755, "Período de 01/07/2035 a 31/07/2035"))

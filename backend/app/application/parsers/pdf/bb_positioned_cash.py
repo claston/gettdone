@@ -168,7 +168,7 @@ def parse_bb_positioned_cash(raw, pages):
             anchor = cells[0]
             if not re.fullmatch(DATE, anchor.text):
                 if (not rows or len(cells) != 1 or not _aligned(anchor, heading[2])
-                        or rows[-1].source_page != page.page_number or _SCOPE.match(label)
+                        or rows[-1].source_page != page.page_number or _SCOPE.match(label) or unsettled_heading(label)
                         or not any(c.isalpha() for c in label) or re.search(r"\d,\d", label)):
                     fail()
                 previous = rows[-1]
