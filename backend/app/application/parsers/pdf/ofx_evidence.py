@@ -71,6 +71,13 @@ def _header_facts(texts, layout, *, scoped):
                    if normalize_upper_text(m[0]) in header and not re.fullmatch(r"\d+/\d+/\d+", m[1])}
         if literal:
             candidates["account_number"].update(literal)
+        if layout == "native_posting_columns_v1":
+            # This grid emits validated labels on separate lines, including
+            # agencies whose check digit is a letter. Do not lose it to the
+            # numeric fallback or search a posting for an alternative value.
+            for line in text.splitlines():
+                if match := re.fullmatch(r"AGENCIA:?\s+(\d+(?:-[\dX])?)", normalize_upper_text(line)):
+                    candidates["bank_branch"].add(match[1])
         pairs = {m.groups() for m in _INLINE_PAIR.finditer(text) if normalize_upper_text(m[0]) in header}
         if pairs:
             for branch, account in pairs:
@@ -159,6 +166,17 @@ def statement_headers(parsed):
                     and "DADOS REFERENTES AO PERIODO" in normalize_upper_text(rest)):
                 texts = [rest, *texts[1:]]
         facts = _header_facts(texts, parsed.layout_inference_name, scoped=bool(part.get("statement_account")))
+        if (parsed.layout_inference_name == "cresol_signed_cash_columns_v1" and len(parts) == 1
+                and not part.get("statement_account") and facts.get("bank_branch")):
+            # The general header reader can stop at the space before a check
+            # digit. Require the complete field before the agency name and
+            # agreement with the prefix already bound to this statement.
+            branches = {f"{m[1]}-{m[2]}" for text in texts for m in re.finditer(
+                r"\bAGENCIA\s*:\s*(\d{3,8})\s+-\s+([\dX])\s+-\s+[A-Z]", _statement_header(text))}
+            if len(branches) == 1:
+                branch = next(iter(branches))
+                if facts["bank_branch"] == branch.partition("-")[0]:
+                    facts["bank_branch"] = branch
         if monthly:
             bind_monthly_owner("\n".join(texts), facts)
         if (parsed.layout_inference_name == "btg_pactual_extrato_conta_corrente_resumo_v1"

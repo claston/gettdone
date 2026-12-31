@@ -35,7 +35,7 @@ def _right(line):
     return _x(line) + line.bbox["width"]
 
 
-def split_account(source, numbers=None):
+def split_account(source, numbers=None, *, continued_grid=False):
     """Keep a cooperative and a bank branch distinct, including in split headers."""
     if not source or not source.pages:
         return None
@@ -46,9 +46,18 @@ def split_account(source, numbers=None):
             continue
         lines = [line for line in page.lines if line.bbox]
         start = min((_y(line) for line in lines if _x(line) < .105 and upper(line.text) == "DATA"), default=None)
+        if continued_grid and start is None:
+            # An untitled continuation still has the same printed day and
+            # value columns. Never search a posting's memo for the owner.
+            from app.application.parsers.pdf.statement_row_context import first_cash_row
+
+            start = first_cash_row([(line, upper(line.text)) for line in lines], date_right=.105, value_left=.80)
+            if start == float("inf"):
+                continue
         if start is None:
             continue
-        header = [line for line in lines if _y(line) < start]
+        header = [line for line in lines if _y(line) < start and
+                  (not continued_grid or _y(line) + line.bbox["height"] / 2 < start)]
         pair = {}
         for key, role in (("bank_branch", _AGENCY), ("cooperative", _COOPERATIVE), ("account_number", _ACCOUNT)):
             labels = [line for line in header if re.match(rf"^{role}\s*:", upper(line.text))]

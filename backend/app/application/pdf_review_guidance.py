@@ -106,6 +106,17 @@ def _statement_guidance(analysis, missing_agency):
         return {"category": "information", "title": "Extrato sem movimentação",
                 "message": "O extrato informa que não houve lançamentos no mês. O saldo da consulta não confirma "
                            "o saldo final do período. Confira a conta e o mês no PDF."}
+    if _get(analysis, "layout_inference_name") == "native_posting_columns_v1":
+        conflict = "A variação entre os saldos não confere com os lançamentos. " if mismatch else ""
+        coverage = ("Não foi possível confirmar o período completo. " if metric("document_period_unavailable")
+                    or metric("partial_statement") else "")
+        detail = ("Há texto sobre o valor no PDF. Confira os valores e os históricos marcados antes de importar o OFX. "
+                  if "native_amount_overlap" in warnings else "Confira os valores no extrato antes de importar o OFX. ")
+        return {
+            "category": "financial_discrepancy" if mismatch else "validation_incomplete",
+            "title": "Confira os lançamentos no extrato",
+            "message": conflict + coverage + detail + "Os saldos inicial e final do período não foram confirmados.",
+        }
     if (not mismatch and not metric("partial_statement") and reason == "incomplete_printed_positions"):
         message = ("O extrato não informa o saldo final." if _get(analysis, "closing_balance") is None else
                    "O extrato não informa todos os saldos.")
@@ -231,11 +242,14 @@ def _statement_guidance(analysis, missing_agency):
     if mismatch:
         partial = metric("partial_statement") or "partial_statement" in warnings
         uncertain = [field for field, code in (
+            ("o valor", "ocr_amount_confidence_unconfirmed"),
+            ("o saldo", "ocr_control_confidence_unconfirmed"),
             ("o histórico", "ocr_description_confidence_unconfirmed"),
             ("o número do documento", "ocr_reference_confidence_unconfirmed"),
         ) if code in warnings]
         if uncertain:
-            origin_notice += " Nos lançamentos marcados, compare também " + " e ".join(uncertain) + " com o PDF."
+            fields = " e ".join(filter(None, (", ".join(uncertain[:-1]), uncertain[-1])))
+            origin_notice += f" Nos lançamentos marcados, compare também {fields} com o PDF."
         if (metric("printed_interval_discrepancies") and not dependent and not partial
                 and not metric("ocr_unresolved_rows") and metric("statement_row_coverage_rate") == 1
                 and metric("statement_rows_expected") == metric("statement_rows_parsed") > 0):

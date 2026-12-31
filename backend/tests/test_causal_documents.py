@@ -35,7 +35,8 @@ def test_only_period_line_order_changes(kind):
     assert {line.id: replace(line, line_index=0) for line in first.lines} == {
         line.id: replace(line, line_index=0) for line in other.lines}
     route = "ordem-periodo" if kind == "period_order" else "periodo-citado"
-    assert f"{kind}-ocr-1" in {case.name for case in select("diagnose", mechanism=route)}
+    assert {f"{kind}-ocr-{i}" for i in (0, 1)} <= {case.name for case in select("quick", mechanism=route)}
+    assert not select("diagnose", mechanism=route)
 
 
 def test_fragment_keeps_the_two_printed_words():
@@ -69,6 +70,11 @@ def test_agenda_contrast_removes_only_the_terminal_page():
     control, trigger = pair("agenda")
     assert control.expected == trigger.expected
     assert control.expected[1] == control.expected[2]
+    for doc in (control, trigger):
+        # The generator serializes in accounting order, but draws bottom-up.
+        tops = {b["Id"]: b["Geometry"]["BoundingBox"]["Top"] for b in doc.rows[1] if b["BlockType"] == "LINE"}
+        assert tops["day-4"] < tops["day-3"] < tops["day-1"]
+        assert doc.physical_order(doc.expected) == doc.expected[::-1]
     assert mapped(control) == mapped(trigger)[:1]
     assert len(mapped(trigger)) == 2
     no_heading = build(Scenario("no_heading", "ocr"))
@@ -109,7 +115,7 @@ def test_graph_has_one_parent_per_line_and_word(kind):
 def test_equal_totals_and_agreeing_stages_do_not_prove_the_source(kind):
     control, trigger = pair(kind)
     a, b, c = trigger.expected
-    peer = Observation(trigger.expected, trigger.expected, trigger.account, opening=trigger.bounds.opening,
+    peer = Observation(trigger.expected, trigger.physical_order(trigger.expected), trigger.account, opening=trigger.bounds.opening,
                        closing=trigger.bounds.closing, pages=(1, 1, 1), validated=True, cells=control.cells,
                        bank=("756", None, "BRL"), checks=2,
                        positions=(trigger.bounds.opening + a.cents, None, trigger.bounds.closing))
@@ -130,9 +136,12 @@ def test_equal_totals_and_agreeing_stages_do_not_prove_the_source(kind):
         assert "PF04" in judge(trigger, out, replace(peer, warnings=out.warnings)).failed
     if trigger.scheduled:
         assert "PF06" in judge(trigger, replace(out, scheduled=1), peer).failed
+        assert {"PF13", "PF20"} <= judge(trigger, replace(out, parsed=out.entries), peer).failed
+        assert "PF04" in judge(trigger, out, replace(peer, parsed=peer.entries)).failed
+        assert {"PF13", "PF20"} <= judge(trigger, replace(out, entries=out.parsed), peer).failed
     for wrong in ((replace(a, ref="0"), b, c), (replace(a, day=b.day), b, c),
                   (a, replace(b, cents=b.cents + c.cents)), (replace(a, cents=a.cents - 1), replace(b, cents=b.cents + 1), c)):
         assert sum(f.cents for f in wrong) == sum(f.cents for f in control.expected)
-        changed = replace(out, entries=wrong, parsed=wrong)
+        changed = replace(out, entries=wrong, parsed=trigger.physical_order(wrong))
         verdict = judge(trigger, changed, changed)
         assert "PF20" in verdict.failed and "PF13" not in verdict.failed

@@ -32,6 +32,10 @@ Na grade mensal OCR, separe dia da posição inicial, dia do movimento e mudanç
 
 ## CF-01 Movimentos e sinais
 
+**Valor e posição em colunas nativas** — Na [grade com descrição](../backend/tests/test_native_posting_columns.py), preserve a quantia assinada mesmo quando o texto a cobre. Confira o sinal e todos os objetos da célula antes de interpretar uma posição opcional. A direção da cadeia serve para comparar intervalos. Preserve a ordem impressa e sinalize a sobreposição na revisão. Um saldo de cabeçalho sem data não autoriza os extremos em CF-10.
+
+Na [grade com origem e documento](../backend/tests/test_bb_positioned_cash.py), mantenha referência, complemento e valor com a ocorrência de origem. Compare a conta declarada com a conta no OFX. Uma agência corrigida ou um histórico mais completo pode mudar o FITID V2 em CF-11. Confira lançamentos já importados antes de repetir a importação.
+
 **Produto** — Preserve data, histórico, centavos, sinal e origem. Não invente campos ilegíveis nem importe avisos como movimentos.
 
 **CSV e XLSX** — Na [célula monetária](../backend/app/application/normalization/amount.py), confira a grafia completa antes de remover separadores. Espaços entre moeda e parênteses preservam o débito. Valide o agrupamento, os dígitos e a precisão. Uma magnitude sem sinal pode receber a direção declarada. Sinal explícito, parênteses, sufixo D/C, tipo financeiro e coluna de débito ou crédito preenchida devem concordar. O conflito ou um dígito incerto suspende a leitura antes de S2. Um zero sem sinal na coluna oposta pode acompanhar uma única quantia não nula.
@@ -57,6 +61,12 @@ Compare o inventário de origem com a prévia mesmo quando o líquido fecha. No 
 **Data e narrativa** — Em uma lista agrupada, a data do título governa o grupo. Uma referência dentro do histórico ou a emissão do extrato não altera o dia do movimento. Em uma tabela com horários, o contato encerra o complemento textual e a próxima linha financeira continua sujeita à validação. Uma seção de lançamentos futuros pode atravessar páginas. Nos extratos assinados, distinga a posição impressa da citação de saldo pelo papel da linha e das colunas. Veja [PF30 a PF32](h3-finance.md#narrativa-e-limites-do-grupo). Uma nova leitura pode recuperar operações e alterar o FITID por data ou histórico. Confira a conta e as ocorrências já importadas antes de reimportar.
 
 ## CF-02 Ordem e repetições
+
+**Competência e continuação** — Antes de separar períodos, confronte a conta dos cabeçalhos físicos, inclusive em páginas sem colunas repetidas. A posição do título não autoriza descartar lançamentos acima dele. Verifique até pares que se compensam. Após o resumo, uma nova grade da mesma conta com abertura própria e dias completos pode ser lida sem período. Preserve a cobertura desconhecida em revisão, sem validar saldos globais nem emprestar o ano de outro bloco. A [prova de composição](../backend/tests/test_statement_period_composition.py) também distingue operações não efetivadas (M41), inatividade mensal (M42), origem do ano (M43) e ordem física (M44). Confira CF-01, CF-06 e CF-11.
+
+**Competência das grades posicionadas** — A ordem de armazenamento localiza a evidência. O leitor identifica o campo de período antes da tabela e usa a mesma declaração para separar blocos e completar datas curtas. Um título ilegível interrompe a herança. Um campo de emissão adjacente encerra o intervalo. Histórico, vencimento, agenda e fechamento conciliado não fornecem ano ao lançamento. O dia abreviado exige uma única data civil possível. A data completa permanece legível sem período opcional. Na revisão, confira [os contrastes de M22, M43 e M44](h3-finance.md#contrastes-causais-de-ocr). Corrigir o ano ao converter de novo muda o FITID V2 e pode duplicar movimentos já importados. Confira cada ocorrência antes da reimportação.
+
+**Continuação da grade** — Identifique a faixa inteira de período ou emissão antes de separar a data. Confira as linhas acima das colunas repetidas. Um contato de atendimento no fim da página só pode ser excluído com contexto institucional e sintaxe completa. [Casos de fronteira](../backend/tests/test_statement_context_boundaries.py) cobrem contradição de conta e moeda, operações antes das colunas, datas avulsas e valores compensatórios. Confira CF-06 se o período divergir.
 
 **Produto** — Preserve repetições legítimas e páginas de cada bloco. Lacunas exigem revisão, sem afirmar continuidade.
 
@@ -103,6 +113,10 @@ O [autoatendimento BB com colunas C/D](../backend/app/application/parsers/pdf/bb
 **Controles e inatividade** — No resumo BTG, um traço no lugar do saldo significa ausência. Confira os totais de entradas e saídas separadamente e compare as posições disponíveis entre si. Sinalize a falta de fechamento na revisão e omita o saldo do OFX. No caixa BB, um grupo terminal pode trazer só a posição datada. Separe os agendamentos apenas se o título, a grade e as datas posteriores ao fechamento confirmarem o anexo inteiro. Preserve as duas datas em seus papéis e o documento de cada lançamento.
 
 No C6, a declaração de inatividade, a conta, o mês completo e os dois fluxos zerados precisam concordar. A consulta tem data própria e não atesta o encerramento do mês. A exportação pode conter período e conta sem movimentos nem saldo. Confira [os contrastes de controle, anexo e competência](../backend/tests/test_control_authority.py) também em CF-06, CF-10 e CF-11.
+
+Na [composição das grades](../backend/tests/test_statement_context_boundaries.py), o estado da operação precisa sobreviver à união das linhas, com ou sem anexo. Uma indicação de execução dentro da agenda exige resolver a contradição antes de excluir a linha. Um [estorno efetivado](../backend/tests/test_btg_summary_statement.py) pode citar uma operação rejeitada. O estado de cada uma deve ser atribuído separadamente. A conta de uma contraparte no histórico ou em campo próprio não identifica a conta do extrato. A conferência de intervalo e os [avisos localizados de OCR](../backend/tests/test_pdf_review_guidance.py) continuam relevantes mesmo quando há exclusões futuras.
+
+A [declaração mensal contraditória](../backend/tests/test_control_authority.py) bloqueia a interpretação das posições e dos totais como lançamentos em outra ordem de leitura. Verifique M42 com as mesmas caixas de OCR, tanto na ordem natural como na inversa.
 
 **Caixa e aplicações na tabela completa** — Na [conferência diária](../backend/app/application/parsers/pdf/itau_terminal_controls.py), compare cada posição com o acumulado do seu escopo em ordem contábil. O caixa inclui todas as operações. A aplicação e o resgate têm efeito inverso na carteira e efeito nulo no total. Rendimento pago continua no fluxo externo. Uma posição patrimonial não cria operação. A conta pode ficar negativa. Uma aplicação automática precisa ter recursos suficientes para cada resgate.
 

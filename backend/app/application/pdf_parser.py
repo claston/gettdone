@@ -692,8 +692,28 @@ def _parse_pdf_transactions_strict(
                 extraction_provider="native_pdf_text" if sequential else "native_pdfium_text",
                 native_text_detected=1, textract_attempted=0,
             )
+        from app.application.parsers.pdf.bb_positioned_cash import parse_bb_positioned_cash
+        from app.application.parsers.pdf.native_posting_columns import parse_native_posting_columns
         from app.application.parsers.pdf.positioned_statement import parse_positioned_statement
 
+        # A reader returns None only before claiming its grid. Once claimed,
+        # a broken monetary cell must not be reinterpreted as a flat ledger.
+        for reader, evidence in (
+            (parse_native_posting_columns, "native_text_objects_preserved"),
+            (parse_bb_positioned_cash, "printed_history_cells"),
+        ):
+            grid = reader(raw_bytes, native_pages)
+            if grid is None:
+                continue
+            statement, source = grid
+            lines = tuple(tuple(page.lines) for page in source.pages)
+            pages = tuple("\n".join(cell.text for cell in page) for page in lines)
+            result = _build_verified_statement_result(statement, pages)
+            return _with_parse_observability(
+                replace(result, source_layout_lines=lines, cash_page_texts=statement.visual_pages or result.cash_page_texts),
+                extraction_provider="native_pdfium_text", native_text_detected=1, textract_attempted=0,
+                native_coordinates_used=1, **{evidence: 1},
+            )
         positioned_statement = parse_positioned_statement(raw_bytes, native_pages)
         if positioned_statement is not None:
             statement, pages = positioned_statement
@@ -1262,11 +1282,22 @@ def _parse_textract_tables(extraction, gateway_metrics) -> PdfParseResult:
     shared = maybe_parse_shared_cash(extraction)
     if shared is not None:
         return shared
-    from app.application.parsers.pdf.statement_blocks import combine_statement_results, slice_extraction, statement_blocks
+    from app.application.parsers.pdf.reviewed_cash_columns import cash_block_periods
+    from app.application.parsers.pdf.statement_blocks import (
+        combine_statement_results,
+        parse_cash_continuation,
+        slice_extraction,
+        statement_blocks,
+    )
 
-    blocks = statement_blocks(pages)
+    periods = cash_block_periods(pages, source=extraction)
+    blocks = statement_blocks(pages, cash_periods=periods)
     if blocks:
-        results = [_parse_textract_tables(slice_extraction(extraction, block), gateway_metrics) for block in blocks]
+        results = []
+        for block in blocks:
+            local = slice_extraction(extraction, block)
+            continued = parse_cash_continuation(pages, block, periods, source=local)
+            results.append(continued or _parse_textract_tables(local, gateway_metrics))
         return combine_statement_results(results, blocks, pages, original_extraction=extraction)
     scoped = cash_pages_outside_funds(pages)
     if scoped is not pages or (not any(page.tables for page in extraction.pages)
@@ -1427,13 +1458,24 @@ def _parse_textract_text_pages(extraction) -> PdfParseResult:
 
 
 def _parse_textract_text_pages_attempt(extraction) -> PdfParseResult:
-    from app.application.parsers.pdf.statement_blocks import combine_statement_results, slice_extraction, statement_blocks
+    from app.application.parsers.pdf.reviewed_cash_columns import cash_block_periods
+    from app.application.parsers.pdf.statement_blocks import (
+        combine_statement_results,
+        parse_cash_continuation,
+        slice_extraction,
+        statement_blocks,
+    )
     from app.application.parsers.pdf.statement_review import apply_statement_review
 
     pages = _textract_page_texts(extraction)
-    blocks = statement_blocks(pages)
+    periods = cash_block_periods(pages, source=extraction)
+    blocks = statement_blocks(pages, cash_periods=periods)
     if blocks:
-        results = [_parse_textract_text_pages(slice_extraction(extraction, block)) for block in blocks]
+        results = []
+        for block in blocks:
+            local = slice_extraction(extraction, block)
+            continued = parse_cash_continuation(pages, block, periods, source=local)
+            results.append(continued or _parse_textract_text_pages(local))
         return apply_statement_review(combine_statement_results(results, blocks, pages, original_extraction=extraction))
 
     try:
@@ -1568,13 +1610,15 @@ def _parse_textract_text_pages_impl(extraction) -> PdfParseResult:
     from app.application.parsers.pdf.reviewed_cash_columns import parse_reviewed_cash, reviewed_cash_kind, supports_reviewed_cash_columns
 
     cash_kind = reviewed_cash_kind(joined_text)
-    controlled = (parse_descending_web_cards(extraction) if is_period_web_cards(joined_text)
-                  else parse_reviewed_cash(extraction, cash_kind) if cash_kind and supports_reviewed_cash_columns(extraction,cash_kind)
-                  else parse_controlled_ocr(extraction))
+    cards = is_period_web_cards(joined_text)
+    cash_columns = not cards and cash_kind and supports_reviewed_cash_columns(extraction, cash_kind)
+    controlled = (parse_descending_web_cards(extraction) if cards
+                  else parse_reviewed_cash(extraction, cash_kind) if cash_columns else parse_controlled_ocr(extraction))
     if controlled is not None:
         result = _build_verified_statement_result(controlled, page_texts)
-        if controlled.visual_pages:
+        if cash_columns or controlled.visual_pages:
             result = _with_parse_observability(result, physical_row_order=1)
+        if controlled.visual_pages:
             result = replace(result, cash_page_texts=controlled.visual_pages,
                              excluded_grid_pages=controlled.excluded_grid_pages)
         return replace(result, source_extraction=extraction,
@@ -1897,12 +1941,23 @@ def _build_verified_statement_result(statement, pages):
 
 
 def _explicit_inactive_result(page_texts, *, extraction=None):
-    from app.application.parsers.pdf.explicit_inactive import inactive_text_pages, recognize_explicit_inactive
+    from app.application.parsers.pdf.explicit_inactive import (
+        has_c6_monthly_declaration,
+        inactive_text_pages,
+        recognize_explicit_inactive,
+    )
 
     if extraction is not None:
         page_texts = inactive_text_pages(extraction, page_texts)
     recognized = recognize_explicit_inactive(page_texts)
     if recognized is None:
+        # A query snapshot and summary totals are never posting rows. A
+        # contradictory declaration cannot be retried in raw LINE order.
+        if extraction is not None and has_c6_monthly_declaration(page_texts):
+            raise PdfFinancialValidationError(
+                "Não foi possível confirmar a declaração de mês sem movimentação. "
+                "Confira o período, os totais e os lançamentos no extrato."
+            )
         return None
     layout, controls = recognized
     result = _empty_statement_result(page_texts, structural=True)

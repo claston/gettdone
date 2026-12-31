@@ -78,7 +78,7 @@ def document_period(text):
     return None
 
 
-def statement_blocks(pages, *, validate_identity=True):
+def statement_blocks(pages, *, validate_identity=True, cash_periods=None):
     if len(pages) < 2:
         return []
     from app.application.parsers.pdf.positional_monthly_statements import positional_kind
@@ -94,7 +94,10 @@ def statement_blocks(pages, *, validate_identity=True):
         positional = positional_kind(text)
         is_statement = (classify_document_type("page.pdf", b"", extracted_text=text).document_type == BANK_STATEMENT
                         or bool(positional) or bool(_COVER_MONTH.match(normalized)))
-        period = document_period(text) if is_statement else None
+        if cash_periods is not None:
+            period = cash_periods.get(index + 1)
+        else:
+            period = document_period(text) if is_statement else None
         if "NUBANK" in normalized and "MOVIMENTACOES" in normalized:
             from app.application.parsers.pdf.layout_specific.nubank_daily import daily_statement_header
 
@@ -109,6 +112,10 @@ def statement_blocks(pages, *, validate_identity=True):
                              "\n".join(upper(line) for line in text.splitlines()))
         month_key = lot_date[1][3:] if positional == "lot_origin" and lot_date else None
         positional_reset = month_key and positional_month and month_key != positional_month
+        # An explicit entry without a range is an independent ledger after
+        # a summary. Absence from the map still means ordinary continuation.
+        new_ledger = (cash_periods is not None and index + 1 in cash_periods
+                      and (period is None or (current is None and start + 1 in cash_periods)))
         changed = period is not None and current is not None and period != current
         # A recent section belongs to its own query. Its title *after*
         # a fresh monthly opening cannot invalidate that opening.
@@ -127,10 +134,10 @@ def statement_blocks(pages, *, validate_identity=True):
                     and any(SIGNED_GRID.fullmatch(upper(s)) for s in pages[start].splitlines())):
                 raise PdfFinancialValidationError(
                     "Não foi possível distinguir o saldo inicial de um lançamento. Confira os valores no extrato.")
-        if index and (changed or dated_reset or positional_reset):
+        if index and (changed or dated_reset or positional_reset or new_ledger):
             blocks.append(StatementBlock(start, index, current))
             start, opening = index, None
-        if period:
+        if period or new_ledger:
             current = period
         if opening_date:
             opening = opening_date
@@ -159,11 +166,47 @@ def shift_pages(value, offset):
 
 
 def slice_extraction(extraction, block):
-    return replace(extraction, pages=[shift_pages(page, -block.start) for page in extraction.pages[block.start:block.stop]])
+    return replace(extraction, pages=[shift_pages(page, -block.start) for page in sorted(
+        extraction.pages, key=lambda p: p.page_number) if block.start < page.page_number <= block.stop])
+
+
+def parse_cash_continuation(pages, block, periods, *, source=None, raw=None):
+    """A split must not discard the columns proved on the preceding pages."""
+    if not block.start or not periods or block.start + 1 not in periods:
+        return None
+    from app.application.parsers.pdf.reviewed_cash_columns import (
+        parse_reviewed_cash,
+        reviewed_cash_kind,
+        supports_reviewed_cash_columns,
+    )
+
+    local = pages[block.start:block.stop]
+    kind = reviewed_cash_kind("\n".join(local))
+    if not kind or kind != reviewed_cash_kind("\n".join(pages)):
+        return None
+    if source is None:
+        from app.application.parsers.pdf.native_table_source import read_native_table_source
+
+        source = read_native_table_source(raw)
+    if supports_reviewed_cash_columns(source, kind):
+        return None
+    # A different printed layout cannot inherit the old one.
+    if any(upper(line.text) in {"DATA", "DOCUMENTO", "HISTORICO", "VALOR"} for line in source.pages[0].lines):
+        return None
+    from app.application.parsers.pdf.statement_review import apply_statement_review, statement_review_attempt
+    from app.application.pdf_parser import _build_verified_statement_result
+
+    with statement_review_attempt():
+        result = apply_statement_review(_build_verified_statement_result(parse_reviewed_cash(source, kind), local))
+    return replace(result, source_extraction=source, source_layout_lines=tuple(tuple(page.lines) for page in source.pages),
+                   parse_metrics={**result.parse_metrics, "physical_row_order": 1})
 
 
 def parse_native_blocks(raw, pages, parse):
-    blocks = statement_blocks(pages)
+    from app.application.parsers.pdf.reviewed_cash_columns import cash_block_periods
+
+    periods = cash_block_periods(pages, raw=raw)
+    blocks = statement_blocks(pages, cash_periods=periods)
     if not blocks:
         return None
     from pypdf import PdfWriter
@@ -198,7 +241,10 @@ def parse_native_blocks(raw, pages, parse):
         buffer = BytesIO()
         writer.write(buffer)
         local_pages = pages[block.start:block.stop]
-        if block.start and inherited_kind == BRADESCO_MONTHLY and _kind(local_pages) is None:
+        continued_cash = parse_cash_continuation(pages, block, periods, raw=buffer.getvalue())
+        if continued_cash is not None:
+            results.append(continued_cash)
+        elif block.start and inherited_kind == BRADESCO_MONTHLY and _kind(local_pages) is None:
             # The original document proves the account/layout. A continued
             # ledger need not repeat its bank title, but must retain its columns.
             from app.application.pdf_parser import _build_verified_statement_result
@@ -281,6 +327,13 @@ def combine_statement_results(results, blocks, pages, *, original_extraction=Non
                 parts.append({**annex, "id": f"statement-{index}-{annex['id']}",
                               "pages": [page + block.start for page in annex["pages"]]})
     metrics = dict(results[0].parse_metrics)
+    if original_extraction and all(result.parse_metrics.get("physical_row_order") for result in results):
+        from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
+
+        # Rechecking the concatenated LINE stream can erase a proven month
+        # boundary and mistake two independent 1/1 counters for missing pages.
+        metrics["document_coverage_validated"] = int(not any(
+            validate_statement_completeness(pages[block.start:block.stop]) for block in blocks))
     for key in set().union(*(result.parse_metrics for result in results)):
         if key.endswith(("_count", "_transactions_count", "_candidates_count")) or key in {
                 "balance_consistency_checked", "balance_consistency_failed", "printed_balance_checks",

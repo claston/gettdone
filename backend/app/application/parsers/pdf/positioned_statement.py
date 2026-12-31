@@ -7,15 +7,21 @@ from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.bradesco_monthly import _HEADER as _SPLIT_HEADER
 from app.application.parsers.pdf.bradesco_monthly import _UNSETTLED
 from app.application.parsers.pdf.bradesco_monthly import SIGNED_GRID as _HEADER
-from app.application.parsers.pdf.cash_section import unsettled_heading
+from app.application.parsers.pdf.cash_section import explicit_completion, unsettled_heading, unsettled_posting
 from app.application.parsers.pdf.native_table_source import read_native_table_source
 from app.application.parsers.pdf.statement_review import document_period_unavailable, financial_mismatch
 from app.application.parsers.pdf.statement_year import _period, posting_date
 from app.application.parsers.pdf.sweep_native_statements import signed_cell, signed_ledger_fields
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money
-from app.application.sweep_statement_detection import SICREDI, identify_sweep_statement
+from app.application.sweep_statement_detection import SICREDI, identify_sweep_statement, sicredi_columns
 
 _PAGE = re.compile(r"(?:PAG(?:INA)?\.?|FOLHA)\s*:?\s*\d+\s*(?:/|DE)\s*\d+")
+_PHONE = r"(?:\(\d{2}\) )?\d{4}[ -]?(?:\d{3}[ -]?)?\d{4}"
+_AREA = r"(?:DEMAIS LOCALIDADES|CAPITAIS(?: E REGIOES METROPOLITANAS)?)"
+_CONTACT = re.compile(
+    rf"(SICREDI ?FONE|SAC|OUVIDORIA) *:?(?: *{_PHONE}(?: (?:OU|/) (?:{_AREA} )?{_PHONE})?"
+    rf"(?: RAMAL \d+| \(ATENDIMENTO\)| - {_AREA})?)?"
+)
 _CONTROL = re.compile(r"S\s*A\s*L\s*D\s*O(?: FINAL)?")
 _PERIOD = re.compile(rf"\bPERIODO\s*:?\s*(?:DE\s+)?({DATE})\s+(?:A|ATE)\s+({DATE})\b")
 _CD = re.compile(rf"({NUMBER})\s*([CD])")
@@ -25,7 +31,6 @@ _POSITION = re.compile(rf"^({DATE})\s+(.+?)\s+({NUMBER}\s*[CD])$")
 _SCOPE = re.compile(r"^(?:CONTA|AGENCIA|COOPERATIVA|BANCO|MOEDA|VALORES EM|PERIODO|COMPETENCIA|"
                     r"EXTRATO|LANCAMENTOS|TOTAL|SALDO|FOLHA|SAC|OUVIDORIA|CENTRAL DE ATENDIMENTO)\b")
 _FUTURE = re.compile(r"(?:LANCAMENTOS FUTUROS|AGENDAMENTOS)(?:\s*\(PROXIMOS \d+ DIAS\))?:?")
-_NOT_POSTED = re.compile(r"\b(?:REJEITAD[OA]|CANCELAD[OA]|NAO (?:REALIZAD[OA]|CONCLUID[OA]))\b")
 
 
 def _bands(page):
@@ -44,6 +49,21 @@ def _bands(page):
 
 def _text(cells):
     return " ".join(c.text for c in cells)
+
+
+def _contact_footer(lines):
+    """Only a trailing, issuer-anchored block can own standalone phone numbers."""
+    start = len(lines)
+    for index in reversed(range(len(lines))):
+        label = upper(_text(lines[index]))
+        if _PAGE.fullmatch(label):
+            continue
+        contact = _CONTACT.fullmatch(label)
+        if not contact or (not contact[1].startswith("SICREDI") and not re.search(r"\d", label)):
+            break
+        if contact[1].startswith("SICREDI"):
+            start = index
+    return start
 
 
 def _anchors(band):
@@ -127,7 +147,10 @@ def _continuation(rows, page, line, memo):
             or rows[-1].source_page != page and not re.match(r"^\d{2}/\d{2}\s+", memo)):
         fail()
     last = rows[-1]
-    rows[-1] = replace(last, transaction=replace(last.transaction, description=last.transaction.description + " " + memo),
+    description = f"{last.transaction.description} {memo}"
+    if unsettled_posting(description):
+        fail()
+    rows[-1] = replace(last, transaction=replace(last.transaction, description=description),
                        source_line_refs=(*last.source_line_refs, (page, line)))
 
 
@@ -140,9 +163,11 @@ def parse_positioned_statement(raw, pages):
         return None
     text = "\n".join(pages)
     cooperative = identify_sweep_statement(text) == SICREDI
+    issuer = resolve_statement_issuer(pages[0])
+    if issuer and issuer.source == "header" and issuer.bank_name == "Sicredi":
+        cooperative = cooperative or sicredi_columns(upper(text).replace(" ", ""))
     if not cooperative and not re.search(rf"{NUMBER}\s*[CD]\s+{NUMBER}\s*[CD]\b", text):
         return None
-    issuer = resolve_statement_issuer(pages[0])
     if not cooperative and not (issuer and issuer.bank_name == "Banco do Brasil" and issuer.source == "header"):
         return None
     source = read_native_table_source(raw)
@@ -170,8 +195,9 @@ def parse_positioned_statement(raw, pages):
     future = appendix = False
     checks = excluded = 0
     for page, lines in enumerate(bands, 1):
+        footer = _contact_footer(lines) if cooperative else len(lines)
         for line, band in enumerate(lines, 1):
-            if page == 1 and line <= title_index:
+            if (page == 1 and line <= title_index) or line > footer:
                 continue
             label = upper(_text(band))
             if future and _SPLIT_HEADER.match(label):
@@ -188,8 +214,6 @@ def parse_positioned_statement(raw, pages):
                 continue
             if appendix and not re.search(r"\d,\d", label) and not _SCOPE.match(label):
                 continue
-            if cooperative and label.startswith("SICREDIFONE") and not re.search(NUMBER, label):
-                continue
             if _FUTURE.fullmatch(label):
                 future = True
                 continue
@@ -197,7 +221,7 @@ def parse_positioned_statement(raw, pages):
             token, memo, reference, value, position = fields
             if future:
                 # A second position or an unknown section might restart cash.
-                if not re.fullmatch(DATE, token) or not memo or not value or position:
+                if not re.fullmatch(DATE, token) or not memo or not value or position or explicit_completion(memo):
                     fail()
                 day(token)
                 _value(value, not cooperative)
@@ -227,7 +251,7 @@ def parse_positioned_statement(raw, pages):
                 continue
             if not re.fullmatch(_POSTED, token) or not value or not position:
                 fail()
-            if (reference and not any(c.isalnum() for c in reference) or _NOT_POSTED.search(upper(memo))
+            if (reference and not any(c.isalnum() for c in reference) or unsettled_posting(memo)
                     or re.search(r"\d,\d", memo + " " + reference) or _UNSETTLED.search(upper(memo))
                     or re.match(r"^SALDO (?:ANTERIOR|DO DIA|INICIAL)\b", upper(memo))
                     or _CONTROL.fullmatch(upper(memo))):

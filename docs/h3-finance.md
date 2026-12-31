@@ -219,8 +219,8 @@ Na raiz, consulte `scripts/knowledge.py M04 M05 M22 --json` com o Python do proj
 & $py -m tests.h3_finance quick --mechanism limites-ocr
 & $py -m tests.h3_finance quick --mechanism dia-vinculado
 & $py -m tests.h3_finance list --mechanism ordem-periodo
-& $py -m tests.h3_finance diagnose --mechanism ordem-periodo
-& $py -m tests.h3_finance diagnose --mechanism periodo-citado
+& $py -m tests.h3_finance quick --mechanism ordem-periodo
+& $py -m tests.h3_finance quick --mechanism periodo-citado
 & $py -m tests.h3_finance.causal_replay
 ```
 
@@ -228,11 +228,13 @@ Na raiz, consulte `scripts/knowledge.py M04 M05 M22 --json` com o Python do proj
 | --- | --- | --- |
 | M04 · `fragment` divide uma LINE mantendo as duas palavras e o espaço | Duas referências em `parse_reviewed_cash` na b1f7216. Na 2004692 a adjacência e outra operação com padrão íntegro permitem a união | PF04/09/19/20 e aviso PF11. Distância excessiva, ausência de testemunha ou testemunha em saldo exigem suspensão PF12 |
 | M05 · `agenda` acrescenta uma página após o mesmo caixa decrescente | Na b1f7216 a data futura chega a `contextual_row_date`. Na 2004692 a página é delimitada antes do período e duas exclusões são demonstradas | PF01/06/10/11/20. Débitos gêmeos com linhas de origem distintas, exclusão, aviso e controles. Sem título ou com órfão após o resumo, suspender |
-| M22 · `period_order` permuta só as duas LINE do período | `labelled_row_period` perde o intervalo serializado. O leitor não usa o ano avulso e recusa o dia abreviado | PF04/14/20. Em a1d19af o controle passa e o diagnóstico termina com código 1 por recusa excessiva. Conferir datas completas, virada de ano e períodos incompatíveis antes de promover |
-| M22 · `quoted_period` mantém julho de 2038 no cabeçalho e julho de 2037 no histórico do crédito | Na ordem comum os intervalos conflitam. Inverter só as duas LINE do cabeçalho deixa o histórico governar as três datas abreviadas. A seleção e a prévia concordam no ano errado mesmo com dois controles e recomendação segura | PF13 passa na inversão. PF20 detecta a troca. Diagnósticos 0 e 1 devem voltar a entregar 2038 antes da promoção. `quoted_full` protege as datas completas na ordem invertida |
+| M22 · `period_order` permuta só as duas LINE do período | Em b08ceee, a inversão separava o rótulo do intervalo no texto linear. Confira o campo impresso em `cash_page_period` | PF04/14/20 obrigatórias. Ambas as ordens precisam devolver o mesmo livro |
+| M22 · `quoted_period` mantém julho de 2038 no cabeçalho e julho de 2037 no histórico do crédito | Em b08ceee, a ordem comum gerava conflito. A inversão transferia o ano da narrativa às três operações com dois controles e indicação segura | PF13 aceitava a concordância no ano errado. PF20 detectava a troca. As duas ordens e `quoted_full` exigem 2038 no grupo obrigatório |
 | Bradesco · `linked_day` reaproveita o [livro mensal](../backend/tests/h3_finance/temporal.py) com palavras e desloca o segundo dia | Na 1aa3ef8 a faixa estreita perde o dia 03 e a linha herda 02 mesmo com saldo correto. Na a7780ae o dia pertence à ocorrência | PF29 verifica o dia, a região e a célula de origem |
 
 O [replay histórico](../backend/tests/h3_finance/causal_replay.py) é opcional e requer os seis commits no Git local. Executa cada versão de `backend/app` em processo separado e diretório temporário. Confere 76 leituras pelo intermediário e três até a prévia em a1d19af. Falha se a decisão histórica ou o controle não corresponder. Sucesso significa reproduzir o contraste, inclusive a falha antiga. O `quick` usa o produto atual até a prévia. PF13 compara a seleção com a prévia. PF20 compara ambas com a fonte. PF23 verifica também as posições, a moeda e os controles Sicoob. Os [testes de mutação](../backend/tests/test_causal_documents.py) conservam a soma e atacam as duas etapas juntas. Nenhum desses caminhos mede entrega por download ou E5.
+
+As [contraprovas de competência](../backend/tests/test_period_authority.py) exercitam outros anos, fevereiro, blocos, narrativa, emissão e embaralhamento do grafo. M43 verifica três outras grades. M44 separa posição física, índice recebido e ordem contábil. Na agenda terminal, a grade e seu controle são impressos de baixo para cima. PF04 e PF20 exigem a seleção física com os dois débitos antes do crédito e a prévia contábil com o crédito antes dos débitos. PF13 compara as etapas pela direção fixada no gerador antes da leitura. Trocar uma das sequências precisa falhar mesmo com os mesmos totais. Confira os [downloads e a reimportação](../backend/tests/test_period_authority_http.py) separadamente, incluindo histórico literal, pares repetidos, edição e restauração de FITID V2.
 
 Para acrescentar uma variação, congele primeiro os fatos e a disponibilidade. Altere uma dimensão por vez e confira também controles e avisos. Exemplo de reserva fora da CI, em `backend`:
 

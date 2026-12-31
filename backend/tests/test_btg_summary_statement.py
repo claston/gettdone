@@ -58,6 +58,29 @@ def btg_summary_pages():
     return ["\n".join(first), "\n".join(second)]
 
 
+@pytest.mark.parametrize("status", [
+    "EM\nANÁLISE", "NÃO\nPROCESSADO", "A\nLIQUIDAR", "RECUSADO", "PROGRAMADO", "CANCELADO",
+])
+def test_balanced_summary_does_not_authorize_a_split_unposted_status(status):
+    pages = btg_summary_pages()
+    pages[0] = pages[0].replace("VIA PIX - CLIENTE\nSINTÉTICO", "VIA PIX " + status)
+    with pytest.raises(PdfFinancialValidationError, match="BTG"):
+        _parse_pdf_transactions_from_page_texts(pages)
+
+
+@pytest.mark.parametrize("original", ["PIX REJEITADO", "PIX NÃO PROCESSADO", "TED RECUSADA"])
+def test_completed_reversal_is_not_the_unposted_original(original):
+    pages = btg_summary_pages()
+    memo = "ESTORNO EFETIVADO DO " + original if original.startswith("PIX") else "ESTORNO EFETIVADO DA " + original
+    pages[0] = pages[0].replace("TRANSFERÊNCIA A CRÉDITO VIA PIX - CLIENTE\nSINTÉTICO", memo)
+    result = _parse_pdf_transactions_from_page_texts(pages)
+    assert [t.amount for t in result.transactions] == list(reversed(AMOUNTS_DESCENDING))
+    assert result.transactions[-3].description == memo
+    for status in ["ESTORNO NÃO PROCESSADO", "ESTORNO CANCELADO", memo + " CANCELADO"]:
+        with pytest.raises(PdfFinancialValidationError):
+            _parse_pdf_transactions_from_page_texts([pages[0].replace(memo, status), pages[1]])
+
+
 def test_recognizes_the_btg_summary_format_without_changing_the_legacy_profile():
     result = infer_pdf_layout("\n".join(btg_summary_pages()))
     assert result.layout_name == LAYOUT

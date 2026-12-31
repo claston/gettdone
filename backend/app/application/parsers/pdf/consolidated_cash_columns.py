@@ -11,7 +11,16 @@ from app.application.parsers.pdf.native_table_source import split_leading_date_w
 from app.application.parsers.pdf.row_geometry import nearest_row
 from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
 from app.application.parsers.pdf.statement_review import financial_mismatch
-from app.application.parsers.pdf.verified_statements import DATE, NUMBER, VerifiedStatement, _row, day, fail, money
+from app.application.parsers.pdf.verified_statements import (
+    DATE,
+    NUMBER,
+    VerifiedStatement,
+    _row,
+    day,
+    fail,
+    money,
+    optional_control_day,
+)
 
 
 def consolidated_cash_kind(text):
@@ -25,6 +34,13 @@ def consolidated_cash_kind(text):
 
 
 _VALUE_HEADINGS = {"VALOR", "VALOR DA TRANSACAO"}
+_PERIOD = re.compile(rf"PERIODO(?: DO EXTRATO)? *:? *(?:DE )?({DATE}) (?:A|ATE) ({DATE})")
+_ISSUED = re.compile(rf"(?:DATA/HORA|DATA E HORA|EMISSAO) *:? *{DATE} (?:- )?\d{{2}}:\d{{2}}(?::\d{{2}})?")
+_IDENTIFIER = re.compile(
+    r"\b(AGENCIA|CONTA INTEGRACAO|CONTA|COOPERATIVA|C/C)(?:[ -]CORRENTE)?"
+    r"(?: N(?:UMERO|[.Oo°º]*))? *:? *(\d[\d.]*(?: *- *[\dX]+)?)"
+)
+_UNIT = re.compile(r"\b(?:MOEDA|VALORES EM) *:? *([A-Z]{3})\b")
 
 
 def _boundary(cells):
@@ -43,7 +59,7 @@ def _boundary(cells):
     return None
 
 
-def _segments(source):
+def _segments(source, periods):
     """Keep all successive tables, with their own headings, in physical order."""
     identifiers = {}
     for page in source.pages:
@@ -59,10 +75,21 @@ def _segments(source):
             if upper(cells[0].text).startswith("GCC."):
                 break
             label = upper(" ".join(cell.text for cell in cells))
-            if re.match(r"^(?:AGENCIA|CONTA|COOPERATIVA|C/C)\b", label):
-                pattern = (r"\b(AGENCIA|CONTA|COOPERATIVA|C/C)(?: CORRENTE)?(?: N(?:[Oo°.]|UMERO)?)?"
-                           r":? *(\d[\d.]*(?: *- *[\dX])?)")
-                for key, number in re.findall(pattern, label):
+            # The preceding page's columns remain valid for a continuation,
+            # but a date inside a labelled period or timestamp is not a row.
+            # Inspect the complete band before detaching any leading date WORD.
+            if period := _PERIOD.fullmatch(label):
+                periods.add(tuple(map(optional_control_day, period.groups())))
+                continue
+            if _ISSUED.fullmatch(label):
+                continue
+            # A separate identity field may follow the customer's name.
+            # An account in a dated narrative instead belongs to the posting.
+            if not re.match(r"^\d{1,2}[/\-]", label):
+                for unit in _UNIT.findall(label):
+                    if unit != "BRL":
+                        fail("Não foi possível confirmar a moeda dos lançamentos. Confira a moeda indicada no extrato.")
+                for key, number in _IDENTIFIER.findall(label):
                     if key == "C/C":
                         key = "CONTA"
                     value = number.replace(".", "").replace(" ", "")
@@ -130,7 +157,8 @@ def parse_consolidated_cash(source, kind):
     scope = "posted"
     date_pattern = re.compile(DATE if kind == "cresol" else r"\d{2}-\d{2}-\d{4}")
     date_right = value_left = None
-    for boundary, original in _segments(source):
+    periods = set()
+    for boundary, original in _segments(source, periods):
         lines = original.lines
         if boundary in {"future", "posted"}:
             scope = boundary
@@ -236,6 +264,10 @@ def parse_consolidated_cash(source, kind):
         fail()
     # A sum of movements is not an independently printed closing balance.
     partial = validate_statement_completeness(["\n".join(line.text for line in p.lines) for p in source.pages])
+    if periods:
+        start, end = next(iter(periods))
+        partial = (partial or len(periods) != 1 or not start or not end
+                   or any(not start <= row.transaction.date <= end for row in rows))
     return VerifiedStatement(rows, f"{kind}_signed_cash_columns_v1", opening, closing, partial=partial,
                              printed_balance_checks=checks, scheduled_entries_excluded=scheduled,
                              balance_bounds_unavailable=partial or bool(differences), non_cash_entries=non_cash,

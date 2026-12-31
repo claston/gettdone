@@ -80,6 +80,11 @@ class TerminalDocument(ScopedDocument):
     warning: str = ""
     cells: tuple[tuple[int, int], ...] = ()
     control_cells: tuple[tuple[int, int], ...] = ()
+    descending: bool = False
+
+    def physical_order(self, postings):
+        """The drawing fixes a single direction before any reader runs."""
+        return postings[::-1] if self.descending else postings
 
 
 @dataclass(frozen=True)
@@ -231,14 +236,15 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
             if not out.parsed:
                 unknown.add(code)
                 continue
-            good = signature(out.parsed) == actual
+            physical = doc.physical_order(actual) if isinstance(doc, TerminalDocument) else actual
+            good = signature(out.parsed) == physical
         elif code == "PF04":
             if peer is None:
                 unknown.add(code)
                 continue
             good = good and (peer.blocked, peer.account, signature(peer.entries)) == (out.blocked, out.account, actual)
             if isinstance(doc, TerminalDocument):
-                good = (good and signature(peer.parsed) == signature(want) and peer.pages == (1,) * len(want)
+                good = (good and signature(peer.parsed) == signature(doc.physical_order(want)) and peer.pages == (1,) * len(want)
                         and peer.cells == doc.control_cells and not peer.mismatch
                         and (peer.opening, peer.closing) == (doc.bounds.opening, doc.bounds.closing)
                         and not peer.scheduled and _cash_controls(doc, peer)
@@ -339,7 +345,8 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
             # A wrong opening can coexist with an exact list of cash flows.
             good = not out.blocked and actual == signature(want)
         elif code == "PF20":
-            good = signature(out.parsed) == actual == signature(want)
+            physical = doc.physical_order(want) if isinstance(doc, TerminalDocument) else want
+            good = signature(out.parsed) == signature(physical) and actual == signature(want)
             if isinstance(doc, TerminalDocument):
                 good = (good and out.pages == (1,) * len(want) and out.cells == doc.cells
                         and out.validated and not out.mismatch)

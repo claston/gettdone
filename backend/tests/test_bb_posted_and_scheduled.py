@@ -6,7 +6,8 @@ from app.application.pdf_parser import parse_pdf_transactions
 from tests.test_bb_native_cells import sample
 
 
-def statement(*, defect="", scale=1, split=True, reverse=False, appendix=True, annotation=''):
+def statement(*, defect="", scale=1, split=True, reverse=False, appendix=True, annotation='',
+              instruction="PIX AGENDADO"):
     def transform(pages):
         early, last = pages
         if defect == "stale":
@@ -48,7 +49,7 @@ def statement(*, defect="", scale=1, split=True, reverse=False, appendix=True, a
                      ("Lançamentos futuros", .05, y+.06),
                      ("Dia", .05, y+.09), ("Histórico", .19, y+.09), ("Valor", .91, y+.09),
                      ("31/03/2031" if defect == "current" else "02/04/2031", .05, y+.12),
-                     ("PIX AGENDADO", .19, y+.12), ("4,13 (-)", .87, y+.12),
+                     (instruction, .19, y+.12), ("4,13 (-)", .87, y+.12),
                      ("03/04/2031", .05, y+.15), ("PAGAMENTO", .19, y+.15),
                      ("3,01" if defect == "unsigned" else "3,01 (-)", .87, y+.15),
                      ("Aplicações Financeiras", .05, y+.18), ("BB Rende Fácil", .05, y+.21),
@@ -63,6 +64,15 @@ def statement(*, defect="", scale=1, split=True, reverse=False, appendix=True, a
 
     return sample(opening=defect != "opening", transform=transform, scale=scale, reverse=reverse,
                   middle="37,02 (+)" if defect == "compensated" else "37,01 (+)")
+
+
+@pytest.mark.parametrize("status", ["EFETIVADO", "EFETUADO", "REALIZADO", "CONCLUÍDO", "PROCESSADO"])
+def test_execution_status_conflicts_with_investment_appendix_instruction(status):
+    with pytest.raises(InvalidFileContentError):
+        parse_pdf_transactions(statement(instruction="PIX " + status))
+    parsed = parse_pdf_transactions(statement(instruction="PIX NÃO " + status))
+    assert [round(t.amount*100) for t in parsed.transactions] == [1701, -413, -413]
+    assert parsed.parse_metrics["scheduled_entries_excluded"] == 2
 
 
 @pytest.mark.parametrize("split,scale,reverse,appendix", [(True, 1, False, True), (False, .92, True, True),
