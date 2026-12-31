@@ -24,6 +24,8 @@ A coluna `decisao` orienta um diagnóstico. Só o [contrato vigente](financial-c
 
 Na revisão `427c956`, a EXP-065D1 acrescentou testes de agenda móvel (M18), precisão e avisos (M26 e M30) e recuo da posição (M27). Os níveis históricos da D1 distinguem a estrutura inicial E2, a grade E3 e a perda da primeira palavra E4. A equivalência E4 de M27 é independente dos dois pares da EXP-065A. Confira se a sua revisão contém a proteção e repita o contraste antes de estender uma conclusão.
 
+Na revisão `fce8c3d`, M25 e M28 registram E4 apenas para as decisões que causavam as recusas. As proteções de referência (M32), sinal (M33) e abertura (M34) são sintéticas, com alcance E3. Os originais não foram reprocessados. A retomada deve confrontar os campos mesmo quando retirar o gatilho já devolve todas as datas e quantias.
+
 ## Da primeira pista ao encerramento
 
 1. **Abrir**. Parta da versão e do sintoma. Registre localmente base, candidata, percurso efetivo, esperado independente, fatos observados, campos desconhecidos e próxima evidência. Escolha uma ficha e uma alternativa que possa refutá-la. Coincidência de banco é insuficiente.
@@ -33,6 +35,8 @@ Na revisão `427c956`, a EXP-065D1 acrescentou testes de agenda móvel (M18), pr
 5. **Verificar**. Rode `python scripts/knowledge.py --verificar`, consulte o ID e o sintoma e execute os testes afetados conforme a [qualificação](../.agents/skills/qualify-financial-change/SKILL.md). Confira o diff integral. Só publique síntese técnica autorizada e exemplos criados do zero. [Privacidade e isolamento](../.agents/skills/investigate-financial-document/references/private.md) também valem para hipóteses, nomes e metadados. Nunca importe cartões, suportes ou resultados privados automaticamente.
 
 A verificação estática confere campos, duplicações literais normalizadas, níveis, símbolos, testes e identificadores. Não avalia semântica, sigilo nem cobertura. Com histórico Git, `--desde REV` seleciona as fichas cujos arquivos mudaram em relação a REV, incluindo edições rastreadas. Mudanças nos mapas CF, ADR ou PF pedem revisão geral. Verifique também efeitos indiretos de seleção, adaptadores e emissores. Em cópia rasa sem a base, confira os arquivos diretamente. Suspenda a confiança na conclusão até repetir o contraste pertinente.
+
+Antes de atualizar a base, anote a revisão anterior. Depois da atualização, use esse SHA em `--desde` com `--limite 100` e compare com `git diff --name-only SHA`. Na EXP-065D2, o mapa CF marcou todas as fichas e os três primeiros resultados omitiram M25 e M28. Confira primeiro as ligações diretas de código e testes, depois os arquivos sem ligação e as consequências em outras etapas. Um símbolo preservado pode ter mudado de função.
 
 ## Transferir sem impor uma arquitetura
 
