@@ -254,9 +254,9 @@ it("mostra no topo o motivo e a conta que não fecha", () => {
   );
   expect(screen.getByText(/1 lançamento com saldo divergente/)).toBeVisible();
   expect(screen.getByText(/Saldo final não confere/)).toBeVisible();
-  expect(screen.getByText(/Saldo registrado/)).toHaveTextContent("880,00");
-  expect(screen.getByText(/Saldo registrado/)).not.toHaveTextContent("R$");
-  expect(screen.getByText(/Saldo esperado/)).toHaveTextContent("900,00");
+  expect(screen.getByText(/Saldo informado/)).toHaveTextContent("880,00");
+  expect(screen.getByText(/Saldo informado/)).not.toHaveTextContent("R$");
+  expect(screen.getByText(/Saldo calculado/)).toHaveTextContent("900,00");
   expect(screen.getByText(/Diferença/)).toHaveTextContent("20,00");
 });
 
@@ -265,8 +265,8 @@ it("explica na linha o saldo usado, os movimentos e a diferença", () => {
   fireEvent.click(screen.getByText(/Saldo não confere/));
   expect(screen.getByText(/Saldo de referência/)).toHaveTextContent("1.000,00");
   expect(screen.getByText(/01\/08\/2026/)).toHaveTextContent("pág. 2");
-  expect(screen.getByText(/Saldo esperado/)).toHaveTextContent("900,00");
-  expect(screen.getByText(/Saldo registrado/)).toHaveTextContent("880,00");
+  expect(screen.getByText(/Saldo calculado/)).toHaveTextContent("900,00");
+  expect(screen.getByText(/Saldo informado/)).toHaveTextContent("880,00");
 });
 
 it("explica avisos antigos sem inventar valores de comparação", () => {
@@ -276,7 +276,7 @@ it("explica avisos antigos sem inventar valores de comparação", () => {
     />,
   );
   expect(screen.getByText(/Saldo não confere/)).toHaveTextContent(/Confira/);
-  expect(screen.queryByText(/Saldo esperado/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Saldo calculado/)).not.toBeInTheDocument();
 });
 
 it("mostra a dúvida do histórico junto da conferência do saldo", () => {
@@ -291,8 +291,11 @@ it("mostra a dúvida do histórico junto da conferência do saldo", () => {
       }}
     />,
   );
+  expect(screen.getByText(/Confira o histórico no PDF/)).toBeVisible();
+  expect(screen.getByText(/leitura automática/)).toBeVisible();
+  expect(screen.getByText(/Saldo calculado/)).not.toBeVisible();
   fireEvent.click(screen.getByText(/Saldo não confere/));
-  expect(screen.getByText(/Saldo esperado/)).toHaveTextContent("900,00");
+  expect(screen.getByText(/Saldo calculado/)).toHaveTextContent("900,00");
   expect(screen.getByText(/Confira o histórico no PDF/)).toBeVisible();
   expect(screen.queryByText(/a descrição e o valor/)).not.toBeInTheDocument();
 });
@@ -308,4 +311,79 @@ it("avisa quando é preciso desfazer movimentos na ordem decrescente", () => {
   );
   fireEvent.click(screen.getByText(/Saldo não confere/));
   expect(screen.getByText(/desfaz os movimentos/i)).toBeVisible();
+});
+
+it("separa a leitura original da comparação registrada após edição", () => {
+  render(
+    <BalanceReviewNotice
+      conversion={
+        {
+          transactions: [
+            {
+              ...transaction,
+              fieldStates: { ...transaction.fieldStates, debit: "EDITED" },
+            },
+          ],
+          statementBalanceCheck: {
+            ...check,
+            expectedBalance: 5999,
+            reportedBalance: 15518.45,
+            difference: 9519.45,
+          },
+          reviewGuidance: {
+            category: "financial_discrepancy",
+            title: "Confira o intervalo",
+            message:
+              "Ficou de fora 1 lançamento futuro. Confira também a agência.",
+          },
+        } as Conversion
+      }
+    />,
+  );
+  const notice = screen.getByRole("status", {
+    name: "Conferência do documento",
+  });
+  expect(notice).toHaveTextContent(
+    /Leitura original.*lançamento futuro.*agência/,
+  );
+  expect(notice).toHaveTextContent(/5.999,00.*15.518,45.*9.519,45/);
+  expect(notice).toHaveTextContent("última conferência registrada");
+});
+
+it("não confirma a soma diante de uma divergência de intervalo", () => {
+  render(
+    <BalanceReviewNotice
+      conversion={
+        {
+          transactions: [],
+          ocrBalanceMatches: true,
+          reviewGuidance: {
+            category: "financial_discrepancy",
+            title: "Confira o intervalo",
+            message: "Há uma divergência entre saldos.",
+          },
+        } as unknown as Conversion
+      }
+    />,
+  );
+  expect(screen.getByText("Confira o intervalo")).toBeVisible();
+  expect(screen.queryByText(/Saldo calculado confere/)).not.toBeInTheDocument();
+});
+
+it("mostra exclusão de agenda no documento, sem atribuir erro à primeira linha", () => {
+  const row = {
+    ...transaction,
+    warningTypes: ["scheduled_transactions_excluded"],
+  };
+  render(
+    <>
+      <BalanceReviewNotice
+        conversion={{ transactions: [row], ocrBalanceMatches: true }}
+      />
+      <TransactionReviewNote transaction={row} />
+    </>,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("agendados");
+  expect(screen.getByRole("status")).not.toHaveTextContent("campos destacados");
+  expect(document.querySelector(".transaction-review-note")).toBeNull();
 });

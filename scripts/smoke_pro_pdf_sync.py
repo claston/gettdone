@@ -228,7 +228,7 @@ def run(base_url: str) -> None:
         expect(page.get_by_text("Página 8: sem lançamentos associados")).to_be_visible()
         expect(page.locator("tr.source-active-row")).to_have_count(0)
 
-        page.get_by_role("button", name=re.compile("Suspeitos")).click()
+        page.get_by_role("button", name=re.compile("A conferir")).click()
         wheel_to(9)
         expect(page.get_by_text("Página 9: nenhum lançamento visível neste filtro")).to_be_visible()
         page.get_by_role("button", name=re.compile("^Todos")).click()

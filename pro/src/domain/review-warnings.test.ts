@@ -76,9 +76,12 @@ it("Free renderiza 42 linhas sem alertas repetidos e conserva uma divergência l
   expect(reviewRows.querySelector(".row-has-warning")).toHaveTextContent(
     "Movimento 8",
   );
-  expect(reviewRows.querySelector(".row-warning-badge")).toHaveTextContent(
-    "Saldo inconsistente",
-  );
+  expect(
+    reviewRows.querySelector('[data-label="Histórico"] .row-warning-badge'),
+  ).toHaveTextContent("Histórico a conferir");
+  expect(
+    reviewRows.querySelector('[data-label="Saldo"] .row-warning-badge'),
+  ).toHaveTextContent("Saldo inconsistente");
   expect(reviewRows.querySelector(".row-warning-detail")).toHaveTextContent(
     "Confira o histórico no PDF",
   );
@@ -191,4 +194,48 @@ it("prioriza divergência real mesmo com referência compartilhada", () => {
       "balance_consistency_failed",
     ]),
   ).toContain("Saldo não confere");
+});
+
+it.each([
+  ["ocr_description_confidence_unconfirmed", "letras ou números"],
+  ["ocr_reference_confidence_unconfirmed", "referência"],
+  ["ocr_date_confidence_unconfirmed", "dia, o mês e o ano"],
+  ["ocr_amount_confidence_unconfirmed", "centavos"],
+  ["position_interval_mismatch", "intervalo"],
+  ["daily_position_date_unconfirmed", "saldo diário"],
+  ["native_amount_overlap", "sobre o valor"],
+])(
+  "mantém instrução e alcance equivalentes no Free e PRO (%s)",
+  (code, detail) => {
+    const source = readFileSync(
+      resolve(process.cwd(), "../frontend/ofx-convert.js"),
+      "utf8",
+    );
+    const explain = runInNewContext(
+      source.slice(
+        source.indexOf("  function mapWarningTypeExplanation("),
+        source.indexOf("  function restoreViewFromState("),
+      ) + "; mapWarningTypeExplanation;",
+    );
+    const message = reviewWarningText([code]);
+    expect(message).toContain(detail);
+    expect(explain(code)).toBe(message);
+    if (code.startsWith("ocr_")) {
+      expect(message).toContain("leitura automática");
+      expect(message).toContain("Se estiver");
+    }
+  },
+);
+
+it("não perde inferências concorrentes nem repete o mesmo aviso", () => {
+  const text = reviewWarningText([
+    "ocr_description_confidence_unconfirmed",
+    "amount_sign_from_printed_balances",
+    "balance_consistency_failed",
+    "ocr_description_confidence_unconfirmed",
+  ]);
+  expect(text).toMatch(
+    /^Saldo não confere.*diferença entre os saldos.*histórico/,
+  );
+  expect(text.match(/Confira o histórico/g)).toHaveLength(1);
 });

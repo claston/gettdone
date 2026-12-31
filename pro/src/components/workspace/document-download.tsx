@@ -13,9 +13,23 @@ export function DocumentDownload({
 }: {
   conversion: Pick<
     Conversion,
-    "fileName" | "downloadUrl" | "financialDocument" | "ofxBalanceUnconfirmed" | "noActivity" | "statementScope"
+    | "fileName"
+    | "downloadUrl"
+    | "financialDocument"
+    | "ofxBalanceUnconfirmed"
+    | "noActivity"
+    | "statementScope"
   > &
-    Partial<Pick<Conversion, "transactions">>;
+    Partial<
+      Pick<
+        Conversion,
+        | "transactions"
+        | "partialStatement"
+        | "reviewGuidance"
+        | "statementBalanceCheck"
+        | "excludedRows"
+      >
+    >;
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -23,6 +37,19 @@ export function DocumentDownload({
   const [error, setError] = useState("");
   const downloading = useRef(false);
   const policy = conversion.financialDocument?.export;
+  const reminders = [
+    conversion.statementScope,
+    conversion.excludedRows ||
+    (conversion.partialStatement && !conversion.statementScope)
+      ? "Resultado parcial. Os totais podem estar incompletos."
+      : "",
+    conversion.statementBalanceCheck?.difference ||
+    conversion.reviewGuidance?.category === "financial_discrepancy"
+      ? "Confira a divergência indicada na revisão antes de usar os valores."
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const needsAccount =
     policy?.requires_destination_account &&
     policy.available_formats.includes("ofx");
@@ -70,7 +97,7 @@ export function DocumentDownload({
       </button>
       {open && (
         <DocumentExportDialog
-          statementScope={conversion.statementScope}
+          statementScope={reminders || undefined}
           ofxBalanceUnconfirmed={conversion.ofxBalanceUnconfirmed}
           noActivity={conversion.noActivity && !conversion.transactions?.length}
           busy={pending}

@@ -358,7 +358,7 @@ describe("grid page anchors", () => {
     );
     fireEvent.scroll(document.querySelector(".table-scroll")!);
     expect(locate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /Suspeitos/ }));
+    fireEvent.click(screen.getByRole("button", { name: /A conferir/ }));
     expect(screen.getAllByRole("row")).toHaveLength(1);
     expect(locate).not.toHaveBeenCalled();
   });
@@ -436,7 +436,7 @@ describe("grid page anchors", () => {
     expect(
       screen.getByDisplayValue("Linha 3").closest("tr"),
     ).not.toHaveAttribute("data-source-page");
-    fireEvent.click(screen.getByRole("button", { name: /Suspeitos/ }));
+    fireEvent.click(screen.getByRole("button", { name: /A conferir/ }));
     rerender(<TransactionGrid {...props} activePage={2} />);
     expect(
       screen.getByText(/Página 2: nenhum lançamento visível neste filtro/),
@@ -480,4 +480,29 @@ describe("grid page anchors", () => {
       screen.queryByText(/sem lançamentos associados/),
     ).not.toBeInTheDocument();
   });
+});
+
+it.each([
+  ["posting_outside_period", ["Data"]],
+  ["daily_position_date_unconfirmed", ["Data","Saldo"]],
+  ["native_amount_overlap", ["Descrição","Crédito"]],
+  ["position_interval_mismatch", ["Saldo"]],
+  ["scheduled_transactions_excluded", []],
+] as const)("localiza %s sem alterar a decisão original", (code, labels) => {
+  const entry = row("1", 1);
+  entry.warningTypes = [code];
+  entry.fieldStates.description = "SUSPECTED";
+  entry.fieldStates.credit = "SUSPECTED";
+  render(<TransactionGrid activePage={null} groupByPage={false} onSourcePage={vi.fn()}
+    onLocateTransaction={vi.fn()} onUpdate={vi.fn()} onGroupChange={vi.fn()}
+    onAdd={vi.fn()} onRemove={vi.fn()} onRestore={vi.fn()}
+    conversion={{...conversion,transactions:[entry]}} />);
+  for (const input of document.querySelectorAll("input[aria-label$=' de Linha 1']")) {
+    const name = input.getAttribute("aria-label")!.split(" de ")[0];
+    const marked = (labels as readonly string[]).includes(name);
+    expect(input.hasAttribute("aria-describedby")).toBe(marked);
+    expect(input.classList.contains("is-suspected")).toBe(marked);
+  }
+  expect(document.querySelectorAll(".is-suspected")).toHaveLength(labels.length);
+  expect(entry.fieldStates.description).toBe("SUSPECTED");
 });

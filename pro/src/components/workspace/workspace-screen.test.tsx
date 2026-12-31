@@ -738,7 +738,7 @@ describe("WorkspaceScreen", () => {
     );
 
     await screen.findAllByText("Santander_092026.pdf");
-    fireEvent.click(screen.getByRole("button", { name: /Suspeitos/ }));
+    fireEvent.click(screen.getByRole("button", { name: /A conferir/ }));
 
     expect(screen.getAllByRole("row")).toHaveLength(4);
   });

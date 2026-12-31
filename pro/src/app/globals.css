@@ -1707,6 +1707,21 @@ button.save-indicator {
   background: #e6a11d;
 }
 
+.transactions-panel .page-sync-notice {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.review-guidance strong, .review-comparison strong { display: block; }
+.review-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  margin-block: 6px;
+}
+.review-comparison strong { font-size: 15px; }
+.original-guidance { color: #514537; background: #fff8e7; padding: 6px; }
 .balance-review-notice {
   display: block;
   flex-shrink: 0;
@@ -1722,7 +1737,7 @@ button.save-indicator {
 }
 .balance-review-notice.has-financial-error {
   background: var(--red-100);
-  color: var(--red-600);
+  color: #852332;
   border-bottom-color: var(--red-600);
 }
 .balance-review-notice p {
@@ -1736,13 +1751,15 @@ button.save-indicator {
 }
 .transaction-review-note {
   margin: 4px 0;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
   color: #855000;
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.transaction-review-note small { font-size: 12px; }
 .transaction-review-note summary {
+  padding-block: 4px;
   cursor: pointer;
   font-weight: 600;
 }
@@ -1757,6 +1774,28 @@ button.save-indicator {
   text-decoration: underline;
   font-size: inherit;
   cursor: pointer;
+}
+@media (max-width: 700px) {
+  .workspace .transactions-panel { overflow-y: auto; }
+  .workspace .transactions-panel > .page-sync-notice { flex-shrink: 0; max-height: none; }
+  .workspace .transactions-panel .table-scroll:has(.transaction-table) { flex: 1 0 250px; }
+  .workspace .table-scroll .transaction-table,
+  .workspace .transaction-table tbody { display: block; min-width: 0; width: 100%; }
+  .workspace .transaction-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .workspace .transaction-table tr[data-transaction-id] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    padding: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .workspace .transaction-table tr[data-transaction-id] td { height: auto; min-width: 0; border: 0; overflow-wrap: anywhere; }
+  .workspace .transaction-table tr[data-transaction-id] td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .workspace .transaction-table td[data-label]::before { content: attr(data-label); color: #43546a; font-size: 12px; font-weight: 600; }
+  .workspace .transaction-table .editable-wrap input { font-size: 13px; height: 36px; padding-inline: 3px; }
+  .workspace .transaction-table .row-action { width: 40px; height: 40px; margin-left: auto; }
+  .workspace .transactions-panel .transaction-filters { flex-wrap: wrap; height: auto; flex-shrink: 0; }
+  .workspace .transactions-panel .transaction-filters button { font-size: 12px; }
 }
 .row-action {
   width: 25px;

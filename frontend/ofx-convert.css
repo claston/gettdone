@@ -395,6 +395,25 @@ body {
   color: #8b2525;
 }
 
+.review-warning-card { min-width: 0; overflow-wrap: anywhere; }
+.review-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.65rem;
+  margin: 0.65rem 0;
+  color: #762323;
+  font-size: 0.9rem;
+}
+.review-comparison dd { margin: 0.18rem 0; font-weight: 800; font-size: 1.08rem; font-variant-numeric: tabular-nums; }
+.review-reading:not(:first-of-type), .review-warning-list + .review-reading {
+  margin-top: 0.75rem;
+  padding: 0.7rem;
+  border-radius: 0.55rem;
+  background: #fff8e8;
+}
+.review-warning-card .review-reading,
+.review-warning-card[data-review-category] .review-reading .review-warning-list { color: #663c00; }
+.review-original { color: #514537; line-height: 1.45; }
 .review-warning-title {
   margin: 0 0 0.4rem;
   font-weight: 800;
@@ -609,6 +628,16 @@ tr.row-deleted td:not(.actions-cell) {
 }
 #add-row-btn { margin-left: auto; }
 #add-row-btn:hover, .review-transactions-table [data-action="edit-row"]:hover { background: #edf4ff; }
+.row-warning-detail > span, .row-warning-detail > strong { display: block; }
+.row-warning-detail summary { cursor: pointer; text-decoration: underline; padding-block: 0.35rem; }
+.row-warning-detail small { font-size: 0.8rem; }
+.review-transactions-table tr[data-discrepancy] .row-warning-detail > strong,
+.review-transactions-table tr[data-discrepancy] [data-label="Saldo"] .row-warning-badge {
+  color: #852222;
+  background: #fff1f1;
+  border-color: #d6aaaa;
+}
+.review-transactions-table .row-warning-badge { max-width: 100%; white-space: normal; line-height: 1.4; }
 .row-warning-detail { display: block; line-height: 1.45; color: #663c00; margin-top: 0.3rem; }
 tr[data-supported="true"]:not(.row-deleted) td, tr[data-supported="true"] .row-warning-badge {
   color: #244c6b;
