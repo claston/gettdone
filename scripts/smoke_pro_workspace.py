@@ -219,7 +219,7 @@ def run(base: str, *, save_receipt_delay_ms: int = 0):
             cell.focus()
             cell.press("Alt+ArrowDown")
             assert page.evaluate("document.activeElement.closest('tr').dataset.transactionId") == "tx-2-2"
-            page.get_by_role("button", name="Suspeitos", exact=False).click()
+            page.get_by_role("button", name="A conferir", exact=False).click()
             page.get_by_role("button", name="Todos", exact=False).last.click()
 
             page.get_by_role("option").filter(has_text="synthetic-02.pdf").click()

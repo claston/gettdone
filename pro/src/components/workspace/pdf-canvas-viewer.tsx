@@ -348,7 +348,7 @@ export default function PdfCanvasViewer({
           </button>
           <button
             className="zoom-label"
-            aria-label="Ajustar à largura"
+            aria-label={`Ajustar à largura · Zoom atual ${Math.round(zoom * 100)}%`}
             onClick={reset}
             title="Ajustar à largura (Ctrl/Cmd + 0)"
           >
@@ -552,6 +552,7 @@ export default function PdfCanvasViewer({
                 <div
                   key={index + 1}
                   className="pdf-page-slot"
+                  role="group"
                   data-pdf-page={index + 1}
                   aria-label={`Página ${index + 1}`}
                   style={{ width: box.width, height: box.height }}

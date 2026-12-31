@@ -161,6 +161,7 @@ export function useWorkspaceController(
                 statementBalanceCheck: saved
                   ? saved.statementBalanceCheck
                   : item.statementBalanceCheck,
+                originalReviewGuidance: saved?.originalReviewGuidance ?? item.originalReviewGuidance,
                 reviewGuidance: saved
                   ? saved.reviewGuidance
                   : item.reviewGuidance,

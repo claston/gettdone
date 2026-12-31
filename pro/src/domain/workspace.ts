@@ -1,3 +1,4 @@
+import { visibleRowWarnings } from "./review-warnings";
 import type { WorkspaceEvent } from "./workspace-events";
 
 export type ConversionStatus =
@@ -72,6 +73,8 @@ export interface SourceRegion {
 export interface Conversion {
   statementScope?: string;
   ofxBalanceUnconfirmed?: boolean;
+  excludedRows?: number;
+  originalReviewGuidance?: Conversion["reviewGuidance"];
   reviewGuidance?: {
     category: "financial_discrepancy" | "validation_incomplete" | "information";
     title: string;
@@ -273,11 +276,17 @@ export function transactionHasState(
   return Object.values(transaction.fieldStates).includes(state);
 }
 
+export function hasFieldNotice(row: Transaction): boolean {
+  return transactionHasState(row, "SUSPECTED") &&
+    (!row.warningTypes?.length || visibleRowWarnings(row.warningTypes).length > 0);
+}
+
 export function filterTransactions(
   transactions: Transaction[],
   filter: TransactionFilter,
 ): Transaction[] {
   if (filter === "ALL") return transactions;
+  if (filter === "SUSPECTED") return transactions.filter(hasFieldNotice);
   return transactions.filter((transaction) =>
     transactionHasState(transaction, filter),
   );

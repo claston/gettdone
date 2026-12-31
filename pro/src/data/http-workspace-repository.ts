@@ -134,6 +134,7 @@ export interface ApiAnalysis {
   pdf_processing_metrics?: {
     page_count?: number;
     statement_no_activity?: number;
+    ocr_unresolved_rows?: number;
     partial_statement?: number;
     ocr_balance_arithmetic_matches?: number;
     balance_bounds_unavailable?: number;
@@ -460,6 +461,7 @@ export function createHttpWorkspaceRepository(
         const reviewed = {
           ...item,
           statementBalanceCheck,
+          originalReviewGuidance: item.originalReviewGuidance ?? item.reviewGuidance,
           reviewGuidance,
           transactions: context.savedTransactions!,
         };
@@ -1121,6 +1123,10 @@ function mapConversion({
     documentType: analysis?.document_type,
     documentTypeHistory: analysis?.document_type_history,
     noActivity: analysis?.pdf_processing_metrics?.statement_no_activity === 1,
+    excludedRows: Number.isSafeInteger(analysis?.pdf_processing_metrics?.ocr_unresolved_rows) &&
+      Number(analysis?.pdf_processing_metrics?.ocr_unresolved_rows) > 0
+        ? analysis?.pdf_processing_metrics?.ocr_unresolved_rows
+        : undefined,
     partialStatement,
     reviewWarnings,
     reviewGuidance: analysis?.review_guidance,

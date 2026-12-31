@@ -271,9 +271,11 @@ describe("WorkspaceScreen", () => {
       getBatch: vi.fn(async () => batch),
     };
     render(<WorkspaceScreen batchId={batch.id} repository={repository} />);
-    expect(await screen.findByText(/Extrato parcial:/)).toHaveTextContent(
-      "extrato consolidado completo",
-    );
+    const notice = await screen.findByText(/^Extrato parcial\b/);
+    expect(notice).toHaveAttribute("role", "status");
+    expect(notice).toHaveTextContent("Os movimentos disponíveis foram convertidos");
+    expect(notice).toHaveTextContent("antes de usar os totais");
+    expect(notice).toHaveTextContent("extrato consolidado completo");
     expect(
       screen.getByDisplayValue(
         batch.conversions[0].transactions[0].description,
@@ -738,7 +740,7 @@ describe("WorkspaceScreen", () => {
     );
 
     await screen.findAllByText("Santander_092026.pdf");
-    fireEvent.click(screen.getByRole("button", { name: /Suspeitos/ }));
+    fireEvent.click(screen.getByRole("button", { name: /A conferir/ }));
 
     expect(screen.getAllByRole("row")).toHaveLength(4);
   });

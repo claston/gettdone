@@ -265,3 +265,16 @@ it("exibe a diferença uma vez por extrato antes do download, inclusive após ex
   expect(download).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "OFX" })).toBeEnabled();
 });
+
+it("mantém resultado parcial e diferença acessíveis em cada formato", () => {
+  render(<DocumentDownload disabled={false} conversion={{
+    ...conversion, partialStatement:true,
+    reviewGuidance:{category:"financial_discrepancy",title:"Confira os saldos",message:"Há diferença."},
+  }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Baixar" }));
+  for (const name of ["OFX","CSV","Excel"]) {
+    const button=screen.getByRole("button", {name});
+    expect(button).toBeEnabled();
+    expect(button).toHaveAccessibleDescription(/totais podem estar incompletos.*divergência/);
+  }
+});

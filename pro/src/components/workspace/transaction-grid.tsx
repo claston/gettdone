@@ -12,6 +12,7 @@ import {
 import { Search, Plus, ExternalLink, RotateCcw, Trash2 } from "lucide-react";
 import {
   filterTransactions,
+  hasFieldNotice,
   formatCurrency,
   transactionHasState,
 } from "@/domain/workspace";
@@ -27,7 +28,7 @@ import { BalanceReviewNotice, TransactionReviewNote } from "./balance-review";
 import {
   accountLabel,
   ofxReviewNotices,
-  fieldReviewWarnings,
+  warningTargets,
   reviewWarningText,
 } from "@/domain/review-warnings";
 import { usePageSync } from "./use-page-sync";
@@ -52,6 +53,11 @@ const EditableCell = memo(function EditableCell({
     value: string,
   ): string | null;
 }) {
+  const targets = warningTargets(transaction, field);
+  const highlighted = transaction.warningTypes?.length
+    ? targets.length > 0 && transactionHasState(transaction, "SUSPECTED") && transaction.fieldStates[field] !== "EDITED"
+    : transaction.fieldStates[field] === "SUSPECTED";
+  const hint = targets.length ? reviewWarningText(targets) : undefined;
   const rawValue = transaction[field];
   const formatted =
     typeof rawValue === "number" ? formatCurrency(rawValue) : (rawValue ?? "");
@@ -75,7 +81,7 @@ const EditableCell = memo(function EditableCell({
         aria-label={`${{ date: "Data", description: "Descrição", documentNumber: "Documento", credit: "Crédito", debit: "Débito", balance: "Saldo" }[field]} de ${transaction.description}`}
         maxLength={field === "documentNumber" ? 1024 : undefined}
         readOnly={field === "balance" || transaction.isDeleted}
-        className={`${transaction.fieldStates[field] === "SUSPECTED" ? "is-suspected" : ""} ${transaction.fieldStates[field] === "EDITED" ? "is-edited" : ""} ${error ? "is-invalid" : ""}`}
+        className={`${highlighted ? "is-suspected" : ""} ${transaction.fieldStates[field] === "EDITED" ? "is-edited" : ""} ${error ? "is-invalid" : ""}`}
         value={value}
         onChange={(event) => {
           const nextValue = event.target.value;
@@ -86,24 +92,10 @@ const EditableCell = memo(function EditableCell({
           field !== "description" && field !== "balance" && commit(value)
         }
         aria-invalid={Boolean(error)}
-        aria-describedby={
-          fieldReviewWarnings(transaction.warningTypes ?? []).length
-            ? `review-${transaction.id}`
-            : undefined
-        }
-        title={
-          error ??
-          (transaction.fieldStates[field] === "SUSPECTED"
-            ? reviewWarningText(transaction.warningTypes ?? [])
-            : undefined)
-        }
+        aria-describedby={targets.length ? `review-${transaction.id}` : undefined}
+        title={error ?? hint}
       />
-      {transaction.fieldStates[field] === "SUSPECTED" && (
-        <span
-          className="field-dot"
-          title={reviewWarningText(transaction.warningTypes ?? [])}
-        />
-      )}
+      {highlighted && <span className="field-dot" title={hint} />}
     </div>
   );
 });
@@ -375,9 +367,10 @@ export function TransactionGrid({
     }
     return rows;
   }, [conversion.transactions]);
-  const suspected = conversion.transactions.filter((item) =>
-    transactionHasState(item, "SUSPECTED"),
-  ).length;
+  const repeatedHistory = conversion.transactions.filter((item) =>
+    !item.isDeleted && item.warningTypes?.includes("ocr_description_confidence_unconfirmed"),
+  ).length > 1;
+  const suspected = conversion.transactions.filter(hasFieldNotice).length;
   const edited = conversion.transactions.filter((item) =>
     transactionHasState(item, "EDITED"),
   ).length;
@@ -394,9 +387,8 @@ export function TransactionGrid({
         !(conversion.statementScope && conversion.reviewWarnings?.some((warning) =>
           warning === "undated_grid_excluded" || warning === "post_period_entries")) && (
         <div className="page-sync-notice" role="status">
-          Extrato parcial: o arquivo pode ter páginas ausentes ou um limite de
-          consulta do banco. Os movimentos disponíveis foram convertidos.
-          Confira o período e os saldos; se o banco informar limite de consulta,
+          Extrato parcial. Os movimentos disponíveis foram convertidos. Confira o período,
+          as páginas e os saldos antes de usar os totais. Se o banco informar limite de consulta,
           baixe o extrato consolidado completo.
         </div>
       )}
@@ -461,7 +453,7 @@ export function TransactionGrid({
           className={filter === "SUSPECTED" ? "active" : ""}
           onClick={() => setFilter("SUSPECTED")}
         >
-          Suspeitos <span>{suspected}</span>
+          A conferir <span>{suspected}</span>
         </button>
         <button
           className={filter === "EDITED" ? "active" : ""}
@@ -628,7 +620,7 @@ export function TransactionGrid({
                         if (node) rowElements.current.set(transaction.id, node);
                         else rowElements.current.delete(transaction.id);
                       }}
-                      className={`${transactionHasState(transaction, "SUSPECTED") ? "suspected-row" : ""} ${transaction.isDeleted ? "deleted-row" : ""} ${transaction.id === matchId ? "located-row" : ""} ${transaction.id === locatedTransactionId ? "source-active-row" : ""}`}
+                      className={`${hasFieldNotice(transaction) ? "suspected-row" : ""} ${transaction.isDeleted ? "deleted-row" : ""} ${transaction.id === matchId ? "located-row" : ""} ${transaction.id === locatedTransactionId ? "source-active-row" : ""}`}
                       onPointerMove={(event) => {
                         if (
                           event.pointerType === "touch" ||
@@ -670,14 +662,14 @@ export function TransactionGrid({
                         pointer.current = null;
                       }}
                     >
-                      <td>
+                      <td data-label="Data">
                         <EditableCell
                           transaction={transaction}
                           field="date"
                           onCommit={commitField}
                         />
                       </td>
-                      <td>
+                      <td data-label="Histórico">
                         <EditableCell
                           transaction={transaction}
                           field="description"
@@ -689,6 +681,7 @@ export function TransactionGrid({
                           </small>
                         )}
                         <TransactionReviewNote
+                          compact={repeatedHistory}
                           transaction={transaction}
                           onShowReference={
                             reference
@@ -704,28 +697,28 @@ export function TransactionGrid({
                           <span className="deleted-badge">Excluído</span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Documento">
                         <EditableCell
                           transaction={transaction}
                           field="documentNumber"
                           onCommit={commitField}
                         />
                       </td>
-                      <td>
+                      <td data-label="Crédito">
                         <EditableCell
                           transaction={transaction}
                           field="credit"
                           onCommit={commitField}
                         />
                       </td>
-                      <td>
+                      <td data-label="Débito">
                         <EditableCell
                           transaction={transaction}
                           field="debit"
                           onCommit={commitField}
                         />
                       </td>
-                      <td>
+                      <td data-label="Saldo">
                         <EditableCell
                           transaction={transaction}
                           field="balance"
@@ -781,7 +774,7 @@ export function TransactionGrid({
       </div>
       <footer className="grid-legend">
         <span>
-          <i className="legend-suspect" /> Campo suspeito
+          <i className="legend-suspect" /> Campo a conferir
         </span>
         <span>
           <i className="legend-edited" /> Campo alterado

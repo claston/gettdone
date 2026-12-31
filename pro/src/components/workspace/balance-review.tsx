@@ -1,7 +1,8 @@
 import type { BalanceCheck, Conversion, Transaction } from "@/domain/workspace";
-import { formatCurrency } from "@/domain/workspace";
+import { formatCurrency, hasFieldNotice } from "@/domain/workspace";
 import {
-  fieldReviewWarnings,
+  visibleRowWarnings,
+  statementNotices,
   reviewWarningText,
 } from "@/domain/review-warnings";
 
@@ -61,11 +62,11 @@ function BalanceEquation({
       {showResult && (
         <>
           <p>
-            Saldo esperado: <strong>{money(check.expectedBalance)}</strong>.
-            Saldo registrado: <strong>{money(check.reportedBalance)}</strong>.
+            Saldo calculado: <strong>{money(check.expectedBalance)}</strong>.
+            Saldo informado: <strong>{money(check.reportedBalance)}</strong>.
           </p>
           <p>
-            Diferença (registrado − esperado):{" "}
+            Diferença (informado − calculado):{" "}
             <strong>{difference(check.difference)}</strong>.
           </p>
         </>
@@ -77,7 +78,17 @@ function BalanceEquation({
 export function BalanceReviewNotice({
   conversion,
 }: {
-  conversion: Conversion;
+  conversion: Pick<
+    Conversion,
+    | "transactions"
+    | "reviewWarnings"
+    | "excludedRows"
+    | "ocrBalanceMatches"
+    | "partialStatement"
+    | "reviewGuidance"
+    | "originalReviewGuidance"
+    | "statementBalanceCheck"
+  >;
 }) {
   const rows = conversion.transactions.filter(
     (row) =>
@@ -87,6 +98,11 @@ export function BalanceReviewNotice({
   const warnings =
     conversion.reviewWarnings ??
     conversion.transactions.flatMap((row) => row.warningTypes ?? []);
+  const notices = [...statementNotices].filter((code) =>
+    warnings.includes(code),
+  );
+  const excluded = conversion.excludedRows;
+  const partial = Boolean(excluded);
   const summaryWarning = warnings.includes("printed_summary_balance_mismatch");
   const financialWarning = warnings.includes("financial_validation_failed");
   const periodWarning = warnings.includes("document_period_unavailable");
@@ -99,6 +115,7 @@ export function BalanceReviewNotice({
   const manualReview = warnings.includes("manual_review_recommended");
   const balanceWarning = Boolean(
     rows.length ||
+    warnings.includes("printed_totals_differ_from_extracted_movements") ||
     summaryWarning ||
     financialWarning ||
     conversion.statementBalanceCheck,
@@ -111,9 +128,11 @@ export function BalanceReviewNotice({
   );
   const ocrBalanceMatches =
     conversion.ocrBalanceMatches &&
+    conversion.reviewGuidance?.category !== "financial_discrepancy" &&
     !balanceWarning &&
     !blockWarning &&
     !conversion.partialStatement &&
+    !partial &&
     !controlsUnavailable &&
     !changedAmounts;
   const reviewGuidance =
@@ -123,6 +142,7 @@ export function BalanceReviewNotice({
     !(
       conversion.reviewGuidance?.category === "information" &&
       (blockWarning ||
+        partial ||
         conversion.partialStatement ||
         controlWarning ||
         controlsUnavailable ||
@@ -131,7 +151,14 @@ export function BalanceReviewNotice({
     )
       ? conversion.reviewGuidance
       : null;
+  const previous =
+    conversion.originalReviewGuidance ?? conversion.reviewGuidance;
+  const original =
+    !reviewGuidance && previous?.category !== "information" ? previous : null;
   if (
+    !partial &&
+    !notices.length &&
+    !original &&
     !reviewGuidance &&
     !rows.length &&
     !summaryWarning &&
@@ -148,23 +175,87 @@ export function BalanceReviewNotice({
     return null;
   const guidance = (
     <p>
-      Os avisos mostram os valores da conferência registrada. Confira os
-      lançamentos e os saldos no PDF antes de alterar valores ou marcar como
-      revisado.
+      {changedAmounts &&
+        "A comparação usa os valores da última conferência registrada. Confira o resultado após salvar. "}
+      Confira os lançamentos e os saldos no PDF. Não ajuste um valor só para
+      fechar a diferença.
     </p>
   );
   return (
     <div
-      className={`page-sync-notice balance-review-notice${balanceWarning ? " has-financial-error" : ""}`}
+      className={`page-sync-notice balance-review-notice${balanceWarning || reviewGuidance?.category === "financial_discrepancy" ? " has-financial-error" : ""}`}
       role="status"
       aria-label="Conferência do documento"
     >
-      {reviewGuidance && (
+      {partial && (
         <p>
+          <strong>
+            {excluded === 1
+              ? "Uma linha ficou de fora da leitura."
+              : `${excluded} linhas ficaram de fora da leitura.`}
+          </strong>{" "}
+          Os totais podem estar incompletos. Confira o PDF antes de baixar.
+        </p>
+      )}
+      {(summaryWarning || conversion.statementBalanceCheck) && (
+        <p>
+          <strong>
+            Saldo final não confere com o saldo de abertura e os lançamentos.
+          </strong>
+        </p>
+      )}
+      {conversion.statementBalanceCheck && (
+        <>
+          <div className="review-comparison">
+            <p>
+              Saldo calculado:{" "}
+              <strong>
+                {money(conversion.statementBalanceCheck.expectedBalance)}
+              </strong>
+            </p>
+            <p>
+              Saldo informado:{" "}
+              <strong>
+                {money(conversion.statementBalanceCheck.reportedBalance)}
+              </strong>
+            </p>
+            <p>
+              Diferença (informado − calculado):{" "}
+              <strong>
+                {difference(conversion.statementBalanceCheck.difference)}
+              </strong>
+            </p>
+          </div>
+          {guidance}
+          <details>
+            <summary>Ver cálculo do saldo final</summary>
+            <BalanceEquation
+              check={conversion.statementBalanceCheck}
+              statement
+              showResult={false}
+            />
+          </details>
+        </>
+      )}
+      {reviewGuidance && (
+        <p className="review-guidance">
           <strong>{reviewGuidance.title}</strong> {reviewGuidance.message}
         </p>
       )}
+      {original && (
+        <p className="original-guidance">
+          <strong>Leitura original · {original.title}</strong>{" "}
+          {original.message} Esta orientação se refere à leitura original.
+          Confira a versão atual no PDF.
+        </p>
+      )}
+      {notices.map((code) => (
+        <p key={code}>{reviewWarningText([code])}</p>
+      ))}
       {manualReview &&
+        !partial &&
+        !notices.length &&
+        !original &&
         !reviewGuidance &&
         !balanceWarning &&
         !periodWarning &&
@@ -181,15 +272,14 @@ export function BalanceReviewNotice({
       {ocrBalanceMatches && (
         <p>
           <strong>Saldo calculado confere com os saldos lidos.</strong>
-          {conversion.transactions.some((row) =>
-            Object.values(row.fieldStates).includes("SUSPECTED"),
-          ) && " Os campos destacados ainda precisam de conferência."}
+          {conversion.transactions.some(hasFieldNotice) && " Os campos destacados ainda precisam de conferência."}
         </p>
       )}
       {controlWarning && (
         <p>
-          Confira os saldos no PDF: a leitura desses valores teve confiança
-          abaixo do limite.
+          Confira os saldos no PDF. A leitura automática pode ter confundido os
+          números usados na comparação. Mesmo se a soma conferir, compare os
+          saldos com o original.
         </p>
       )}
       {controlsUnavailable && (
@@ -200,8 +290,8 @@ export function BalanceReviewNotice({
       )}
       {structureWarning && (
         <p>
-          A organização de algumas linhas precisa de conferência no PDF. Esse
-          aviso se refere ao documento.
+          A organização de algumas linhas precisa de conferência no PDF.
+          Verifique se cada data e valor acompanha o histórico certo.
         </p>
       )}
       {periodWarning && (
@@ -219,22 +309,23 @@ export function BalanceReviewNotice({
           confirmado.
         </p>
       )}
-      {balanceWarning && <strong>Saldos precisam de conferência.</strong>}{" "}
+      {balanceWarning &&
+        !notices.length &&
+        !reviewGuidance &&
+        !conversion.statementBalanceCheck && (
+          <strong>Saldos precisam de conferência.</strong>
+        )}{" "}
       {rows.length > 0 && (
         <span>
           {rows.length}{" "}
           {rows.length === 1
             ? "lançamento com saldo divergente"
             : "lançamentos com saldo divergente"}
-          . Abra o aviso na linha para ver a comparação.
+          .{" "}
+          {rows.every((row) => row.balanceCheck)
+            ? "Abra o aviso na linha para ver a comparação."
+            : "Confira os valores e os saldos dessas linhas no PDF."}
         </span>
-      )}
-      {(summaryWarning || conversion.statementBalanceCheck) && (
-        <p>
-          <strong>
-            Saldo final não confere com o saldo de abertura e os lançamentos.
-          </strong>
-        </p>
       )}
       {financialWarning &&
         reviewGuidance?.category !== "financial_discrepancy" && (
@@ -243,58 +334,48 @@ export function BalanceReviewNotice({
             convertidos.
           </p>
         )}
-      {conversion.statementBalanceCheck && (
-        <>
-          <p>
-            Saldo esperado:{" "}
-            <strong>
-              {money(conversion.statementBalanceCheck.expectedBalance)}
-            </strong>
-            . Saldo registrado:{" "}
-            <strong>
-              {money(conversion.statementBalanceCheck.reportedBalance)}
-            </strong>
-            .
-          </p>
-          <p>
-            Diferença (registrado − esperado):{" "}
-            <strong>
-              {difference(conversion.statementBalanceCheck.difference)}
-            </strong>
-            .
-          </p>
-          <details>
-            <summary>Ver cálculo do saldo final</summary>
-            <BalanceEquation
-              check={conversion.statementBalanceCheck}
-              statement
-              showResult={false}
-            />
-            {guidance}
-          </details>
-        </>
-      )}
-      {balanceWarning && !conversion.statementBalanceCheck && guidance}
+      {balanceWarning &&
+        !conversion.statementBalanceCheck &&
+        (!reviewGuidance || changedAmounts) &&
+        guidance}
     </div>
   );
 }
 
 export function TransactionReviewNote({
   transaction,
+  compact,
   onShowReference,
 }: {
   transaction: Transaction;
+  compact?: boolean;
   onShowReference?(): void;
 }) {
-  const warnings = fieldReviewWarnings(transaction.warningTypes ?? []);
+  const warnings = visibleRowWarnings(transaction.warningTypes ?? []);
   if (!warnings.length) return null;
   const id = `review-${transaction.id}`;
+  const location =
+    transaction.sourcePage && transaction.sourcePage > 0 ? (
+      <small>Página {transaction.sourcePage} · </small>
+    ) : null;
+  if (
+    compact &&
+    warnings.length === 1 &&
+    warnings[0] === "ocr_description_confidence_unconfirmed"
+  )
+    return (
+      <details id={id} className="transaction-review-note">
+        <summary>{location}Histórico a conferir</summary>
+        {reviewWarningText(warnings)}
+      </details>
+    );
   if (
     !transaction.balanceCheck ||
     !warnings.includes("balance_consistency_failed")
   )
     return (
       <p id={id} className="transaction-review-note">
+        {location}
         {reviewWarningText(warnings)}
       </p>
     );
@@ -302,19 +383,21 @@ export function TransactionReviewNote({
     (code) => code !== "balance_consistency_failed",
   );
   return (
-    <details id={id} className="transaction-review-note">
-      <summary>
-        Saldo não confere · diferença{" "}
-        {difference(transaction.balanceCheck.difference)}
-      </summary>
-      <BalanceEquation check={transaction.balanceCheck} />
-      {onShowReference && (
-        <button type="button" onClick={onShowReference}>
-          Ver lançamento de referência
-        </button>
-      )}
+    <div id={id} className="transaction-review-note">
+      <details>
+        <summary>
+          {location}Saldo não confere · diferença{" "}
+          {difference(transaction.balanceCheck.difference)}
+        </summary>
+        <BalanceEquation check={transaction.balanceCheck} />
+        {onShowReference && (
+          <button type="button" onClick={onShowReference}>
+            Ver lançamento de referência
+          </button>
+        )}
+      </details>
       <p>Confira o lançamento e os saldos de referência no PDF.</p>
       {remaining.length > 0 && <p>{reviewWarningText(remaining)}</p>}
-    </details>
+    </div>
   );
 }

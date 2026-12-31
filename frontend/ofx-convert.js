@@ -1868,16 +1868,24 @@
         `${pages.length === 1 ? "Página" : "Páginas"} ${pages.join(", ")}: ${label} ficam fora dos lançamentos do extrato.${review ? " Confira o PDF original." : ""}`,
     });
     const inferenceOnly = codes.length > 0 && codes.every(supportedInference) && codes.length === warnings.length;
-    if (!warnings.length && isNoActivityStatement(analysis) && state.previewRows.length === 0) {
+    const previous = analysis.original_review_guidance;
+    const original = previous && previous.category !== "information" && previous.message !== guidance?.message
+      ? `<p class="review-original"><strong>Leitura original</strong> · ${escapeAttr(previous.message)}
+         Esta orientação é anterior às alterações. Confira a versão atual no PDF.</p>` : "";
+    if (!warnings.length && !original && isNoActivityStatement(analysis) && state.previewRows.length === 0) {
       return `<section class="review-warning-card" data-review-category="information" role="status">
         <h3 class="review-warning-title">Extrato sem movimentação no período.</h3>
         <p>Você pode baixar o OFX sem lançamentos.</p>
       </section>`;
     }
-    if (!warnings.length) {
-      return "";
-    }
-    const items = warnings.map((item) => `<li>${escapeAttr(item)}</li>`).join("");
+    if (!warnings.length && !original) return "";
+    // Keep document evidence separate from the uncertainty of individual fields.
+    const fieldNotes = new Set(codes.filter((code) => /^ocr_(date|amount|description|reference)_confidence_unconfirmed$/.test(code))
+      .map(mapWarningTypeExplanation));
+    const list = (notes) => notes.length
+      ? `<ul class="review-warning-list">${notes.map((item) => `<li>${escapeAttr(item)}</li>`).join("")}</ul>` : "";
+    const items = list(warnings.filter((item) => !fieldNotes.has(item)));
+    const fields = list(warnings.filter((item) => fieldNotes.has(item)));
     const specific = guidance && warnings.length === 1 && warnings[0] === guidance.message;
     const partial = !isPayablesReport(analysis) && unresolvedRowCount(analysis) > 0;
     const metrics = analysis.pdf_processing_metrics || {};
@@ -1901,10 +1909,23 @@
       category = "inference";
       title = "Dados completados na leitura";
     }
+    if (fields && !partial && !mismatch && category === "validation_incomplete") {
+      if (!items) title = "Confira os campos sinalizados";
+      else if (guidance?.category === category && warnings.every((item) => item === guidance.message || fieldNotes.has(item))) title = guidance.title;
+    }
+    const check = analysis.statement_balance_check;
+    const comparison = check?.difference && [check.expected_balance, check.reported_balance, check.difference].every(Number.isFinite)
+      ? `<dl class="review-comparison">${[
+        ["Saldo calculado", check.expected_balance], ["Saldo informado", check.reported_balance],
+        ["Diferença (informado − calculado)", check.difference],
+      ].map(([label, value]) => `<div><dt>${label}</dt><dd>${formatCurrency(value)}</dd></div>`).join("")}</dl>` : "";
     return `
       <section class="review-warning-card" data-review-category="${category}" role="status" aria-live="polite">
         <h3 class="review-warning-title">${escapeAttr(title)}</h3>
-        <ul class="review-warning-list">${items}</ul>
+        ${comparison}
+        ${items}
+        ${fields ? `<div class="review-reading">${items ? "<strong>Campos a comparar com o PDF</strong>" : ""}${fields}</div>` : ""}
+        ${original}
       </section>
     `;
   }
@@ -1999,10 +2020,13 @@
     if (unresolvedRows > 0) {
       list.unshift(excluded(unresolvedRows));
     }
+    if (warningTypes.includes("opening_balance_ambiguous") && !Number(metrics.opening_balance_ambiguous)) {
+      list.push(mapWarningTypeExplanation("opening_balance_ambiguous"));
+    }
     if (Number(metrics.opening_balance_ambiguous || 0) > 0) {
       list.push(metrics.opening_balance_ambiguity_reason === "conflicting_printed_balances"
         ? "O extrato apresenta saldos iniciais diferentes. Confira qual saldo corresponde ao período antes de exportar."
-        : "O saldo inicial pode incluir aplicações e não foi usado como saldo da conta corrente. Confira e informe o saldo correto antes de exportar.");
+        : "Não foi possível confirmar o saldo inicial. Confira o saldo e o período no PDF antes de exportar.");
     }
     const inferences = [];
     for (const warning of ["date_year_from_statement_period", "native_amount_recovered_from_balances",
@@ -2176,7 +2200,7 @@
       analysis.review_guidance = {
         category: "financial_discrepancy",
         title: "Confira o saldo final",
-        message: `O saldo calculado é ${formatCurrency(check.expected_balance)} e o saldo de referência é ${formatCurrency(check.reported_balance)}. A diferença é de ${formatCurrency(Math.abs(check.difference))}. Confira os lançamentos no extrato antes de exportar.`,
+        message: `O saldo calculado é ${formatCurrency(check.expected_balance)} e o saldo de referência é ${formatCurrency(check.reported_balance)}. A diferença (referência − calculado) é de ${formatCurrency(check.difference)}. Confira os lançamentos no extrato antes de exportar.`,
       };
     } else {
       analysis.review_guidance = analysis.original_statement_check && analysis.original_review_guidance?.category === "financial_discrepancy"
@@ -2534,7 +2558,8 @@
   jumpDownload.addEventListener("click", () => focusSection(downloadSection, document.getElementById("download-title")));
   document.getElementById("back-review").addEventListener("click", focusReview);
   jumpWarning.addEventListener("click", () => {
-    const row = reviewRows.querySelector(".row-has-warning:not(.row-deleted)");
+    const row = reviewRows.querySelector(".row-has-warning[data-discrepancy]:not(.row-deleted)") ||
+      reviewRows.querySelector(".row-has-warning:not(.row-deleted)");
     if (row) focusSection(row, row);
   });
 
@@ -2542,12 +2567,14 @@
     const card = kpis.querySelector(".review-warning-card");
     const field = reviewRows.querySelector(".row-has-warning:not(.row-deleted)");
     const report = financialDocument(analysis);
-    const partial = !report && !isPayablesReport(analysis) && unresolvedRowCount(analysis) > 0;
+    const partial = !report && !isPayablesReport(analysis) && (unresolvedRowCount(analysis) > 0 ||
+      (!statementScope(analysis) && (Number(analysis.pdf_processing_metrics?.partial_statement) > 0 ||
+        reviewCodes(analysis).includes("partial_statement"))));
     const discrepancy = card?.dataset.reviewCategory === "financial_discrepancy";
     const reminders = [];
     if (partial) reminders.push("Resultado parcial. Os totais podem estar incompletos.");
     if (discrepancy) reminders.push(card.querySelector("h3").textContent);
-    if (field && !partial && !discrepancy) reminders.push("Confira os lançamentos sinalizados antes de baixar.");
+    if (field && !partial && !discrepancy) reminders.push("Confira os lançamentos sinalizados antes de baixar. Se os campos estiverem corretos, pode mantê-los como estão.");
     const scope = statementScope(analysis);
     if (scope) reminders.push(scope);
     downloadRisk.hidden = !reminders.length;
@@ -2555,6 +2582,11 @@
     riskText.textContent = reminders.join(" ");
     downloadStatus.textContent = "";
     jumpWarning.hidden = !field;
+    const flagged = reviewRows.querySelectorAll(".row-has-warning:not(.row-deleted)").length;
+    jumpWarning.textContent = reviewRows.querySelector(".row-has-warning[data-discrepancy]:not(.row-deleted)")
+      ? "Ir à primeira divergência de saldo"
+      : flagged > 1 ? `Ir ao primeiro de ${flagged} lançamentos sinalizados` : "Conferir lançamento sinalizado";
+
     jumpDownload.hidden = Boolean(card || field || hasStatementAccounts(analysis) || state.batchResults.length > 1);
     document.getElementById("review-hint").hidden = Boolean(card || field);
     updateOfxNotices();
@@ -2644,6 +2676,8 @@
     const displayRows = rows.every((row) => row.source_sequence != null)
       ? [...rows].sort((a, b) => a.source_sequence - b.source_sequence || (a.source_subsequence || 0) - (b.source_subsequence || 0))
       : rows;
+    const repeatedHistory = displayRows.filter((row) => !row.is_deleted &&
+      row.warning_types?.includes("ocr_description_confidence_unconfirmed")).length > 1;
     reviewRows.innerHTML = displayRows
       .map((row) => {
         const rowClass =
@@ -2657,7 +2691,9 @@
         const warningTypes = fieldReviewWarnings(Array.isArray(row.warning_types)
           ? row.warning_types.filter((value) => String(value || "").trim().toLowerCase() !== "layout_fallback" &&
               !((row.statement_account?.ofx_review || row.statement_account?.account_review) && value === "statement_account_edited"))
-          : []);
+          : []).filter((code) => !["opening_balance_ambiguous", "combined_cash_investment_balance_not_comparable",
+            "scheduled_transactions_excluded", "pending_deposits_excluded", "printed_totals_differ_from_extracted_movements"].includes(code));
+        const discrepancy = warningTypes.some((code) => ["balance_consistency_failed", "position_interval_mismatch"].includes(code));
         const hasWarning = warningTypes.length > 0;
         const creditAmount = getCreditAmount(row);
         const debitAmount = getDebitAmount(row);
@@ -2679,10 +2715,38 @@
           ? `<br><small>${escapeAttr(accountLabel(accountScope))}</small>`
           : "";
         const supported = Boolean(state.analysisSnapshot && hasWarning && warningTypes.every(supportedInference));
-        const warningBadge = hasWarning
-          ? `<span class="row-warning-badge">${escapeAttr(mapWarningTypeLabel(warningTypes[0]))}</span>
-             <span class="row-warning-detail">${escapeAttr(warningTypes.map(mapWarningTypeExplanation).join(" "))}</span>`
-          : "";
+        const codes = [...new Set(warningTypes)];
+        const amountField = creditAmount !== null ? "credit" : "debit";
+        const labels = {
+          ocr_date_confidence_unconfirmed: "date", posting_outside_period: "date", date_year_from_statement_period: "date",
+          daily_position_date_unconfirmed: "balance", balance_consistency_failed: "balance", position_interval_mismatch: "balance",
+          ocr_description_confidence_unconfirmed: "description", ocr_reference_confidence_unconfirmed: "document",
+          shared_operation_reference: "document",
+          ocr_amount_confidence_unconfirmed: amountField, native_amount_overlap: amountField,
+          amount_sign_from_printed_balances: amountField, amount_inferred_from_balances: amountField,
+          native_amount_recovered_from_balances: amountField, ocr_amount_recovered_from_balances: amountField,
+          ocr_amount_recovered_from_summary: amountField, amount_sign_from_explicit_payment_label: amountField,
+          ocr_numeric_separator_normalized: amountField, ocr_duplicate_sign_normalized: amountField,
+          ocr_sign_stroke_overlap_confirmed: amountField, ocr_trailing_mark_confirmed: amountField,
+          ocr_direction_normalized: amountField, ocr_date_year_completed: "date", invoice_due_date_used_for_undated_fee: "date",
+          ocr_balance_recovered_from_context: "balance", balance_indicator_from_independent_controls: "balance",
+          ocr_balance_sign_validated_from_ledger: "balance",
+        };
+        const badge = (field) => codes.filter((code) => (labels[code] || "description") === field ||
+          (code === "native_amount_overlap" && field === "description") ||
+          (code === "daily_position_date_unconfirmed" && field === "date"))
+          .map((code) => `<span class="row-warning-badge">${escapeAttr(mapWarningTypeLabel(code))}</span>`).join("");
+        const page = Number.isInteger(row.source_page) && row.source_page > 0 ? `Página ${row.source_page}` : "";
+        const check = row.balance_check;
+        const comparison = discrepancy && check?.difference && [check.expected_balance, check.reported_balance, check.difference].every(Number.isFinite)
+          ? `<strong>Calculado ${formatCurrency(check.expected_balance)} · Informado ${formatCurrency(check.reported_balance)} · Diferença (informado − calculado) ${formatCurrency(check.difference)}</strong> ` : "";
+        const details = codes.sort((a, b) => Number(/^(balance_consistency_failed|position_interval_mismatch)$/.test(b)) -
+          Number(/^(balance_consistency_failed|position_interval_mismatch)$/.test(a)))
+          .map(mapWarningTypeExplanation).map((note) => `<span>${escapeAttr(note)}</span>`).join(" ");
+        const compact = repeatedHistory && codes.length === 1 && codes[0] === "ocr_description_confidence_unconfirmed";
+        const warningDetail = hasWarning
+          ? `<div class="row-warning-detail">${page ? `<small>${page}</small> ` : ""}${comparison}${compact
+            ? `<details><summary>Como conferir o histórico</summary>${details}</details>` : details}</div>` : "";
         const secondaryActions = !isDraftRowId(row.rowId) && !rowDeleted
           ? `<details class="row-actions-menu">
               <summary aria-label="Mais opções do lançamento" title="Mais opções">&#8943;</summary>
@@ -2692,13 +2756,13 @@
               </div>
             </details>` : "";
         return `
-          <tr class="${rowClass} ${rowDeleted ? "row-deleted" : ""} ${hasWarning ? "row-has-warning" : ""}" ${hasWarning ? `tabindex="-1" data-supported="${supported}"` : ""}>
-            <td data-label="Data">${formatDate(row.date)}</td>
-            <td data-label="Histórico"${descriptionTitleAttr}><span class="review-history-text">${escapeAttr(descriptionCellText)}</span>${warningBadge}${accountMarkup}</td>
-            <td data-label="Documento"><span class="review-document-text" title="${escapeAttr(row.document_number || "")}">${escapeAttr(row.document_number || "—")}</span></td>
-            <td data-label="Crédito">${creditMarkup}</td>
-            <td data-label="Débito">${debitMarkup}</td>
-            <td data-label="Saldo">${runningBalanceMarkup}</td>
+          <tr class="${rowClass} ${rowDeleted ? "row-deleted" : ""} ${hasWarning ? "row-has-warning" : ""}" ${hasWarning ? `tabindex="-1" data-supported="${supported}"` : ""} ${discrepancy ? "data-discrepancy" : ""}>
+            <td data-label="Data">${formatDate(row.date)}${badge("date")}</td>
+            <td data-label="Histórico"${descriptionTitleAttr}><span class="review-history-text">${escapeAttr(descriptionCellText)}</span>${badge("description")}${warningDetail}${accountMarkup}</td>
+            <td data-label="Documento"><span class="review-document-text" title="${escapeAttr(row.document_number || "")}">${escapeAttr(row.document_number || "—")}</span>${badge("document")}</td>
+            <td data-label="Crédito">${creditMarkup}${badge("credit")}</td>
+            <td data-label="Débito">${debitMarkup}${badge("debit")}</td>
+            <td data-label="Saldo">${runningBalanceMarkup}${badge("balance")}</td>
             <td class="actions-cell" data-label="Ações">
               ${
                 !rowDeleted && !isDraftRowId(row.rowId)
@@ -2735,6 +2799,10 @@
   }
 
   function mapWarningTypeLabel(value) {
+    if (value === "posting_outside_period") return "Data fora do período";
+    if (value === "daily_position_date_unconfirmed") return "Data do saldo a conferir";
+    if (value === "native_amount_overlap") return "Valor e histórico a conferir";
+    if (value === "position_interval_mismatch") return "Saldos do intervalo";
     if (value === "ocr_amount_confidence_unconfirmed") return "Valor a conferir";
     if (value === "ocr_date_confidence_unconfirmed") return "Data a conferir";
     if (value === "ocr_description_confidence_unconfirmed") return "Histórico a conferir";
@@ -2771,9 +2839,7 @@
     if (key === "ocr_numeric_separator_normalized") return "Separador conferido";
     if (key === "ocr_balance_sign_validated_from_ledger" || key === "balance_indicator_from_independent_controls") return "Sinal do saldo estimado";
     if (key === "ocr_direction_normalized") return "Tipo conferido";
-    if (key === "balance_consistency_failed") {
-      return "Saldo inconsistente";
-    }
+    if (value === "balance_consistency_failed") return "Saldo inconsistente";
     if (key === "layout_fallback") {
       return "Modelo genérico";
     }
@@ -2790,15 +2856,19 @@
   }
 
   function mapWarningTypeExplanation(value) {
+    if (value === "posting_outside_period") return "A data impressa está fora do período indicado. Compare a data deste lançamento com o período do extrato antes de exportar.";
+    if (value === "daily_position_date_unconfirmed") return "Não foi possível confirmar a data do saldo diário. Compare a data e a posição da conta no PDF.";
+    if (value === "native_amount_overlap") return "Há texto sobre o valor no PDF. Compare o valor, os centavos e o histórico com o original antes de exportar.";
+    if (value === "position_interval_mismatch") return "A variação dos saldos não confere com os lançamentos deste intervalo. Compare os valores e os saldos das linhas marcadas no PDF. Não ajuste um valor só para fechar a diferença.";
     if (value === "statement_account_edited") return "Confira os lançamentos alterados com o extrato de origem antes de exportar.";
     if (value === "amount_sign_from_explicit_payment_label") return "A indicação de débito não foi lida. O lançamento foi tratado como saída pelo histórico de pagamento e pela conferência do saldo impresso. Confira a indicação no PDF antes de exportar.";
-    if (value === "ocr_date_confidence_unconfirmed") return "A leitura da data é incerta. Confira a data no PDF.";
-    if (value === "ocr_amount_confidence_unconfirmed") return "A leitura do valor é incerta. Confira o valor no PDF.";
-    if (value === "ocr_description_confidence_unconfirmed") return "A leitura é incerta. Confira o histórico no PDF.";
-    if (value === "ocr_reference_confidence_unconfirmed") return "A leitura é incerta. Confira o número do documento no PDF.";
-    if (value === "ocr_control_confidence_unconfirmed") return "Confira os saldos no PDF: a leitura desses valores teve confiança abaixo do limite. Esse aviso se refere aos controles do documento.";
+    if (value === "ocr_date_confidence_unconfirmed") return "Confira a data no PDF. A leitura automática pode ter confundido números. Compare o dia, o mês e o ano. Se estiver correta, mantenha a data.";
+    if (value === "ocr_amount_confidence_unconfirmed") return "Confira o valor no PDF. A leitura automática pode ter confundido dígitos ou o sinal. Compare os centavos e veja se é entrada ou saída. Se estiver correto, mantenha o valor.";
+    if (value === "ocr_description_confidence_unconfirmed") return "Confira o histórico no PDF. A leitura automática pode ter confundido letras ou números da descrição. Se estiver correto, mantenha o histórico como está.";
+    if (value === "ocr_reference_confidence_unconfirmed") return "Confira o número do documento no PDF. A leitura automática pode ter confundido caracteres da referência. Se estiver correto, mantenha o número como está.";
+    if (value === "ocr_control_confidence_unconfirmed") return "Confira os saldos no PDF. A leitura automática pode ter confundido os números usados na comparação. Mesmo se a soma conferir, compare os saldos com o original.";
     if (value === "ocr_controls_unavailable") return "Não foi possível identificar os saldos de abertura e fechamento para conferir o documento.";
-    if (value === "ocr_structure_review_required") return "A organização de algumas linhas precisa de conferência no PDF. Esse aviso se refere ao documento.";
+    if (value === "ocr_structure_review_required") return "A organização de algumas linhas precisa de conferência no PDF. Verifique se cada data e valor acompanha o histórico certo.";
     if (value === "date_year_from_statement_period") return "O ano cortado na coluna de data foi completado com o único ano compatível com o período impresso e os dígitos visíveis. Confira a data no documento original.";
     if (value === "native_amount_recovered_from_balances") return "Os centavos cortados no PDF foram recuperados pela diferença entre dois saldos impressos, preservando todos os dígitos visíveis. Confira o valor no documento original.";
     if (value === "scheduled_transactions_excluded") return "Os movimentos agendados foram separados dos lançamentos já efetivados e não entraram no arquivo exportado.";
@@ -2809,10 +2879,10 @@
     if (value === "printed_totals_differ_from_extracted_movements") return "Os totais impressos de créditos e débitos diferem da soma dos movimentos extraídos. Os lançamentos foram preservados; confira o período e os totais no documento original.";
     if (value === "amount_inferred_from_balances") return "Na leitura original, estimamos o valor pela diferença entre os saldos. Confira o valor e o sinal no PDF antes de exportar.";
     if (value === "amount_sign_from_printed_balances") return "Na leitura original, estimamos o sinal pela diferença entre os saldos impressos. Confira no PDF se é uma entrada ou saída.";
-    if (value === "opening_balance_ambiguous") return "O extrato apresenta saldos iniciais diferentes. Confira qual saldo corresponde ao período antes de exportar.";
+    if (value === "opening_balance_ambiguous") return "Não foi possível confirmar o saldo inicial. Confira o saldo e o período no PDF antes de exportar.";
     if (value === "combined_cash_investment_balance_not_comparable") return "Os controles incluem conta corrente e aplicações automáticas. Eles não validam isoladamente o saldo da conta corrente; eventuais diferenças podem incluir rendimentos.";
     if (value === "printed_summary_balance_mismatch") return "O saldo inicial e os totais de entradas e saídas não fecham com o saldo final impresso. Os valores foram preservados para conferência no documento original.";
-    if (value === "partial_statement") return "O arquivo pode estar incompleto por páginas ausentes ou limite de consulta do banco. Os movimentos disponíveis foram convertidos; confira o período e os saldos. Se o banco informar limite de consulta, baixe o extrato consolidado completo.";
+    if (value === "partial_statement") return "O arquivo pode estar incompleto. Os movimentos disponíveis foram convertidos. Confira o período, as páginas e os saldos antes de usar os totais. Se o banco informar limite de consulta, baixe o extrato consolidado completo.";
     if (value === "shared_operation_reference") return "Há movimentos com a mesma referência de operação. Eles foram preservados como aparecem no extrato, pois podem representar retenções, liberações ou outros eventos relacionados. Confira os lançamentos antes de exportar.";
     if (value === "ocr_date_year_completed") return "A leitura cortou o último dígito de um ano. A data foi completada com o único ano informado nas demais datas do extrato. Confira a data no documento original.";
     if (value === "financial_validation_failed") return "Os movimentos legíveis foram convertidos, mas não foi possível confirmar todos os saldos e totais impressos. Confira os valores no documento original antes de exportar.";
@@ -2829,9 +2899,7 @@
     if (value === "accounts_payable_pending") return "Conta em aberto: valor total com data de vencimento, ainda sem pagamento confirmado.";
     if (value === "accounts_payable_partial") return "Conta parcialmente paga: valor total com data de vencimento; o valor em aberto está no histórico.";
     const key = String(value || "").trim().toLowerCase();
-    if (key === "balance_consistency_failed") {
-      return "O saldo calculado para esta linha não bateu com a consistência esperada do extrato.";
-    }
+    if (value === "balance_consistency_failed") return "Saldo não confere. Confira o valor deste lançamento e os saldos de referência no PDF. Não ajuste um valor só para fechar a diferença.";
     if (key === "layout_fallback") {
       return "O PDF foi lido com o modelo genérico porque o layout específico do extrato não foi identificado com confiança.";
     }
@@ -2844,7 +2912,7 @@
     if (key === "textract_table_row_candidate") {
       return "Confira os campos desta linha com a tabela do PDF.";
     }
-    return "Esta linha recebeu um alerta e precisa de revisão antes da exportação.";
+    return "Não foi possível identificar o campo que gerou o aviso. Compare esta linha com o original antes de exportar.";
   }
 
   function restoreViewFromState(viewState) {
@@ -3615,6 +3683,10 @@
       "unsupported_type", "cross_page_transaction_split", "ocr_service_unavailable"];
     const message = publicCodes.includes(job.error_code) ? String(job.error_message || "").trim().slice(0, 500) : "";
     if (message.startsWith("PDF text was extracted")) return "O texto foi lido, mas não foi possível associar datas e valores aos lançamentos. Confira o PDF original.";
+    if (["PdfFinancialValidationError", "OcrFinancialAmbiguityError", "MonetaryPrecisionError", "ConflictingPostingError"].includes(job.error_code)) {
+      return publicMessage(message) ||
+        "Arquivo não convertido. Não foi possível confirmar os dados financeiros. Confira as datas, os valores e os sinais no documento original.";
+    }
     return publicMessage(message) || (publicCodes.includes(job.error_code)
       ? "Não foi possível interpretar o documento. Confira as datas e os valores no PDF."
       : "Não foi possível concluir o processamento. Aguarde um momento antes de tentar novamente." + supportCode("processing"));

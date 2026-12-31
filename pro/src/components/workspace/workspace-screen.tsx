@@ -373,6 +373,14 @@ export function WorkspaceScreen({
       emitWorkspaceEvent(activeRepository, "suspicious_filter_used");
   }, [transactionFilter, activeRepository]);
   const activeConversion = controller.activeConversion;
+  const financialRefusalTitle = [
+    "PdfFinancialValidationError",
+    "OcrFinancialAmbiguityError",
+    "MonetaryPrecisionError",
+    "ConflictingPostingError",
+  ].includes(activeConversion?.errorCode ?? "")
+    ? "Não foi possível confirmar os dados financeiros"
+    : null;
   const confirmReview = useCallback(
     () => controller.markReviewed(),
     [controller],
@@ -611,7 +619,7 @@ export function WorkspaceScreen({
           <div className="progress-track">
             <span style={{ width: `${progress}%` }} />
           </div>
-          <span className="pending-copy">{pending} pendências</span>
+          <span className="pending-copy">{pending} {pending === 1 ? "pendência" : "pendências"}</span>
         </div>
         <div className="header-actions">
           {!embedded && (
@@ -821,7 +829,7 @@ export function WorkspaceScreen({
                   </>
                 ) : activeConversion.ocrMode === "pro" ? (
                   <>
-                    <h3>Conversão PRO interrompida</h3>
+                    <h3>{financialRefusalTitle ?? "Conversão PRO interrompida"}</h3>
                     <p>
                       {activeConversion.errorMessage ??
                         "Não foi possível concluir a leitura deste PDF."}
@@ -836,10 +844,12 @@ export function WorkspaceScreen({
                   </>
                 ) : (
                   <>
-                    <h3>Conversão interrompida</h3>
+                    <h3>{financialRefusalTitle ?? "Conversão interrompida"}</h3>
                     <p>
                       {activeConversion.errorMessage ??
-                        "Tente processar este arquivo novamente sem bloquear o restante do lote."}
+                        (financialRefusalTitle
+                          ? "Confira as datas, os valores e os sinais no documento original. Este arquivo não foi convertido."
+                          : "Tente processar este arquivo novamente sem bloquear o restante do lote.")}
                     </p>
                     <button
                       className="primary-button"

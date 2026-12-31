@@ -29,47 +29,161 @@ export function requiresDocumentReview(conversion: Conversion): boolean {
   );
 }
 
-const ocrFieldLabels = {
-  ocr_date_confidence_unconfirmed: "a data",
-  ocr_amount_confidence_unconfirmed: "o valor",
-  ocr_description_confidence_unconfirmed: "o histórico",
-  ocr_reference_confidence_unconfirmed: "o número do documento",
-};
-export const ocrFieldWarnings = new Set(Object.keys(ocrFieldLabels));
-const fieldList = new Intl.ListFormat("pt-BR");
+// Presentation order only. Free ships independently, with parity tests for field guidance.
+const fieldGuidance = new Map([
+  [
+    "balance_consistency_failed",
+    "Saldo não confere. Confira o valor deste lançamento e os saldos de referência no PDF. Não ajuste um valor só para fechar a diferença.",
+  ],
+  [
+    "position_interval_mismatch",
+    "A variação dos saldos não confere com os lançamentos deste intervalo. Compare os valores e os saldos das linhas marcadas no PDF. Não ajuste um valor só para fechar a diferença.",
+  ],
+  [
+    "printed_totals_differ_from_extracted_movements",
+    "Os totais impressos de créditos e débitos diferem da soma dos movimentos extraídos. Os lançamentos foram preservados; confira o período e os totais no documento original.",
+  ],
+  [
+    "native_amount_overlap",
+    "Há texto sobre o valor no PDF. Compare o valor, os centavos e o histórico com o original antes de exportar.",
+  ],
+  [
+    "posting_outside_period",
+    "A data impressa está fora do período indicado. Compare a data deste lançamento com o período do extrato antes de exportar.",
+  ],
+  [
+    "daily_position_date_unconfirmed",
+    "Não foi possível confirmar a data do saldo diário. Compare a data e a posição da conta no PDF.",
+  ],
+  [
+    "amount_sign_from_explicit_payment_label",
+    "A indicação de débito não foi lida. O lançamento foi tratado como saída pelo histórico de pagamento e pela conferência do saldo impresso. Confira a indicação no PDF antes de exportar.",
+  ],
+  [
+    "date_year_from_statement_period",
+    "O ano cortado na coluna de data foi completado com o único ano compatível com o período impresso e os dígitos visíveis. Confira a data no documento original.",
+  ],
+  [
+    "native_amount_recovered_from_balances",
+    "Os centavos cortados no PDF foram recuperados pela diferença entre dois saldos impressos, preservando todos os dígitos visíveis. Confira o valor no documento original.",
+  ],
+  [
+    "scheduled_transactions_excluded",
+    "Os movimentos agendados foram separados dos lançamentos já efetivados e não entraram no arquivo exportado.",
+  ],
+  [
+    "pending_deposits_excluded",
+    "Os depósitos identificados como bloqueados ou pendentes não entraram como dinheiro disponível na conta. Confira a liberação no banco.",
+  ],
+  [
+    "ocr_duplicate_sign_normalized",
+    "A leitura repetiu o sinal de um valor. O sinal duplicado foi normalizado e conferido pelos dois saldos impressos da operação.",
+  ],
+  [
+    "ocr_sign_stroke_overlap_confirmed",
+    "A leitura recuperou um caractere junto ao sinal do valor, confirmado pelo saldo impresso da linha. Confira o valor e o sinal no PDF original antes de exportar.",
+  ],
+  [
+    "ocr_trailing_mark_confirmed",
+    "A leitura encontrou uma marca após o valor. O número e o sinal foram preservados e conferidos pelo saldo da linha. Confira o lançamento no PDF original.",
+  ],
+  [
+    "amount_inferred_from_balances",
+    "Na leitura original, estimamos o valor pela diferença entre os saldos. Confira o valor e o sinal no PDF antes de exportar.",
+  ],
+  [
+    "amount_sign_from_printed_balances",
+    "Na leitura original, estimamos o sinal pela diferença entre os saldos impressos. Confira no PDF se é uma entrada ou saída.",
+  ],
+  [
+    "opening_balance_ambiguous",
+    "Não foi possível confirmar o saldo inicial. Confira o saldo e o período no PDF antes de exportar.",
+  ],
+  [
+    "combined_cash_investment_balance_not_comparable",
+    "Os controles incluem conta corrente e aplicações automáticas. Eles não validam isoladamente o saldo da conta corrente; eventuais diferenças podem incluir rendimentos.",
+  ],
+  [
+    "shared_operation_reference",
+    "Há movimentos com a mesma referência de operação. Isso não comprova duplicidade. Os lançamentos foram preservados como aparecem no PDF. Não exclua movimentos apenas pela referência.",
+  ],
+  [
+    "ocr_date_year_completed",
+    "A leitura cortou o último dígito de um ano. A data foi completada com o único ano informado nas demais datas do extrato. Confira a data no documento original.",
+  ],
+  [
+    "invoice_due_date_used_for_undated_fee",
+    "Esta anuidade não tem data impressa. Foi usada a data de vencimento da fatura. Confira ou ajuste a data antes de exportar.",
+  ],
+  [
+    "partial_statement_unpaired_credit",
+    "A tarifa associada ao primeiro crédito está fora deste trecho. O valor bruto foi preservado; a conferência dos saldos começa no próximo par completo de tarifa e crédito.",
+  ],
+  [
+    "ocr_numeric_separator_normalized",
+    "A leitura trocou ou omitiu um separador numérico. A escrita foi normalizada e conferida pelos saldos das linhas vizinhas, sem alterar os dígitos.",
+  ],
+  [
+    "ocr_direction_normalized",
+    "A leitura trocou um caractere na coluna Entrada/Saída. O tipo foi normalizado pela coluna e conferido pelos saldos.",
+  ],
+  [
+    "ocr_amount_recovered_from_balances",
+    "O valor ilegível da tarifa foi recuperado pela conferência dos saldos e movimentos vizinhos. Confira no documento original antes de exportar.",
+  ],
+  [
+    "ocr_amount_recovered_from_summary",
+    "O valor foi recuperado pela conferência independente do resumo mensal e do saldo diário. Confira no documento original antes de exportar.",
+  ],
+  [
+    "ocr_balance_recovered_from_context",
+    "Um dígito ilegível do saldo foi recuperado pela conferência dos saldos e movimentos vizinhos. Confira no documento original antes de exportar.",
+  ],
+  [
+    "accounts_payable_pending",
+    "Conta em aberto: valor total com data de vencimento, ainda sem pagamento confirmado.",
+  ],
+  [
+    "accounts_payable_partial",
+    "Conta parcialmente paga: valor total com data de vencimento; o valor em aberto está no histórico.",
+  ],
+  [
+    "ocr_balance_sign_validated_from_ledger",
+    "Estimamos o sinal do saldo a partir dos lançamentos. Confira o sinal no PDF.",
+  ],
+  [
+    "balance_indicator_from_independent_controls",
+    "Estimamos o sinal do saldo a partir dos lançamentos. Confira o sinal no PDF.",
+  ],
+  [
+    "ocr_date_confidence_unconfirmed",
+    "Confira a data no PDF. A leitura automática pode ter confundido números. Compare o dia, o mês e o ano. Se estiver correta, mantenha a data.",
+  ],
+  [
+    "ocr_amount_confidence_unconfirmed",
+    "Confira o valor no PDF. A leitura automática pode ter confundido dígitos ou o sinal. Compare os centavos e veja se é entrada ou saída. Se estiver correto, mantenha o valor.",
+  ],
+  [
+    "ocr_description_confidence_unconfirmed",
+    "Confira o histórico no PDF. A leitura automática pode ter confundido letras ou números da descrição. Se estiver correto, mantenha o histórico como está.",
+  ],
+  [
+    "ocr_reference_confidence_unconfirmed",
+    "Confira o número do documento no PDF. A leitura automática pode ter confundido caracteres da referência. Se estiver correto, mantenha o número como está.",
+  ],
+]);
 
 export function reviewWarningText(warnings: readonly string[]): string {
-  const labels = Object.entries(ocrFieldLabels)
-    .filter(([code]) => warnings.includes(code))
-    .map(([, label]) => label);
-  if (!labels.length) return otherReviewWarningText(warnings);
-  const remaining = fieldReviewWarnings(warnings).filter(
-    (code) => !ocrFieldWarnings.has(code),
-  );
-  const fields = fieldList.format(labels);
-  const note = `A leitura é incerta. Confira ${fields} no PDF.`;
-  return remaining.length
-    ? `${otherReviewWarningText(remaining)} ${note}`
-    : note;
-}
-
-function otherReviewWarningText(warnings: readonly string[]): string {
-  if (warnings.includes("balance_consistency_failed"))
-    return "Saldo não confere. Confira o valor deste lançamento e os saldos de referência no PDF.";
-  if (warnings.some((code) => inferredAmounts.has(code)))
-    return "Na leitura original, estimamos o valor ou o sinal pela diferença entre os saldos. Confira o valor e se é uma entrada ou saída no PDF.";
-  if (warnings.some((code) => inferredBalances.has(code)))
-    return "Estimamos o saldo a partir dos lançamentos. Confira o saldo e o sinal no PDF.";
-  if (
-    warnings.includes("shared_operation_reference") &&
-    warnings.every((code) =>
-      ["shared_operation_reference", "manual_review_recommended"].includes(
-        code,
-      ),
-    )
-  )
-    return "Há movimentos com a mesma referência de operação. Isso não comprova duplicidade; os lançamentos foram preservados como aparecem no PDF. Não exclua movimentos apenas pela referência.";
-  return "Confira a data, a descrição e o valor deste lançamento com o PDF antes de marcar como revisado.";
+  const pending = new Set(fieldReviewWarnings(warnings));
+  const messages = new Set<string>();
+  for (const [code, message] of fieldGuidance) {
+    if (pending.delete(code)) messages.add(message);
+  }
+  if (pending.size || !messages.size)
+    messages.add(
+      "Confira a data, a descrição e o valor deste lançamento com o PDF antes de marcar como revisado.",
+    );
+  return [...messages].join(" ");
 }
 
 const inferredAmounts = new Set([
@@ -112,6 +226,59 @@ export function reviewFields(
 }
 
 import type { Conversion, Transaction, TransactionField } from "./workspace";
+
+// Some readers carry a document notice on the first transaction. Preserve
+// reviewFields and the status contract, but do not attribute it to that row.
+export const statementNotices = new Set([
+  "scheduled_transactions_excluded",
+  "pending_deposits_excluded",
+  "opening_balance_ambiguous",
+  "printed_totals_differ_from_extracted_movements",
+  "combined_cash_investment_balance_not_comparable",
+]);
+
+export function visibleRowWarnings(codes: readonly string[]) {
+  return fieldReviewWarnings(codes).filter(
+    (code) => !statementNotices.has(code),
+  );
+}
+
+// Refine the visible target without changing suspected counts or review status.
+export function warningTargets(
+  row: Transaction,
+  field: TransactionField,
+): string[] {
+  const amount = row.credit != null ? "credit" : "debit";
+  return visibleRowWarnings(row.warningTypes ?? []).filter((code) => {
+    switch (code) {
+      case "shared_operation_reference":
+        return field === "documentNumber";
+      case "position_interval_mismatch":
+        return field === "balance";
+      case "daily_position_date_unconfirmed":
+        return field === "balance" || field === "date";
+      case "posting_outside_period":
+      case "ocr_date_year_completed":
+      case "date_year_from_statement_period":
+      case "invoice_due_date_used_for_undated_fee":
+        return field === "date";
+      case "native_amount_overlap":
+        return field === amount || field === "description";
+      case "ocr_amount_recovered_from_summary":
+      case "ocr_numeric_separator_normalized":
+      case "ocr_duplicate_sign_normalized":
+      case "ocr_direction_normalized":
+      case "ocr_sign_stroke_overlap_confirmed":
+      case "ocr_trailing_mark_confirmed":
+      case "amount_sign_from_explicit_payment_label":
+        return field === amount;
+      default:
+        return reviewFields([code], row.credit ?? -(row.debit ?? 0)).includes(
+          field,
+        );
+    }
+  });
+}
 
 export function accountLabel(
   scope: NonNullable<Transaction["statementAccount"]>,
