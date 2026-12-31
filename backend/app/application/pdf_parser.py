@@ -692,8 +692,28 @@ def _parse_pdf_transactions_strict(
                 extraction_provider="native_pdf_text" if sequential else "native_pdfium_text",
                 native_text_detected=1, textract_attempted=0,
             )
+        from app.application.parsers.pdf.bb_positioned_cash import parse_bb_positioned_cash
+        from app.application.parsers.pdf.native_posting_columns import parse_native_posting_columns
         from app.application.parsers.pdf.positioned_statement import parse_positioned_statement
 
+        # A reader returns None only before claiming its grid. Once claimed,
+        # a broken monetary cell must not be reinterpreted as a flat ledger.
+        for reader, evidence in (
+            (parse_native_posting_columns, "native_text_objects_preserved"),
+            (parse_bb_positioned_cash, "printed_history_cells"),
+        ):
+            grid = reader(raw_bytes, native_pages)
+            if grid is None:
+                continue
+            statement, source = grid
+            lines = tuple(tuple(page.lines) for page in source.pages)
+            pages = tuple("\n".join(cell.text for cell in page) for page in lines)
+            result = _build_verified_statement_result(statement, pages)
+            return _with_parse_observability(
+                replace(result, source_layout_lines=lines, cash_page_texts=statement.visual_pages or result.cash_page_texts),
+                extraction_provider="native_pdfium_text", native_text_detected=1, textract_attempted=0,
+                native_coordinates_used=1, **{evidence: 1},
+            )
         positioned_statement = parse_positioned_statement(raw_bytes, native_pages)
         if positioned_statement is not None:
             statement, pages = positioned_statement
@@ -1897,12 +1917,23 @@ def _build_verified_statement_result(statement, pages):
 
 
 def _explicit_inactive_result(page_texts, *, extraction=None):
-    from app.application.parsers.pdf.explicit_inactive import inactive_text_pages, recognize_explicit_inactive
+    from app.application.parsers.pdf.explicit_inactive import (
+        has_c6_monthly_declaration,
+        inactive_text_pages,
+        recognize_explicit_inactive,
+    )
 
     if extraction is not None:
         page_texts = inactive_text_pages(extraction, page_texts)
     recognized = recognize_explicit_inactive(page_texts)
     if recognized is None:
+        # A query snapshot and summary totals are never posting rows. A
+        # contradictory declaration cannot be retried in raw LINE order.
+        if extraction is not None and has_c6_monthly_declaration(page_texts):
+            raise PdfFinancialValidationError(
+                "Não foi possível confirmar a declaração de mês sem movimentação. "
+                "Confira o período, os totais e os lançamentos no extrato."
+            )
         return None
     layout, controls = recognized
     result = _empty_statement_result(page_texts, structural=True)

@@ -10,6 +10,7 @@ from app.application.normalization.ocr_numeric_separators import normalize_ocr_n
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.bb_cash_controls import is_pending_deposit
 from app.application.parsers.pdf.bb_native_appendix import cash_schedule, check_cash_scope
+from app.application.parsers.pdf.cash_section import unposted_status
 from app.application.parsers.pdf.followup_ocr import _headers, _source
 from app.application.parsers.pdf.page_financial_fragments import preceding_page_amounts
 from app.application.parsers.pdf.row_geometry import local_row_slopes, nearest_row, row_slope
@@ -470,6 +471,9 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
     partial = validate_statement_completeness(["\n".join(line.text for line in page.lines) for page in extraction.pages])
 
     def finish_block():
+        # The execution status belongs to this block even without an appendix.
+        if any(unposted_status(row.transaction.description) for row in rows):
+            fail("Não foi possível confirmar quais lançamentos foram efetivados. Confira o status no extrato.")
         if grouped_decimals and (mismatch or closing is None or opening is None or partial):
             fail()
         incomplete = partial or (closing is None and (continued or bool(blocks)))
@@ -736,7 +740,7 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
         if (blocks or not closing_date or closing is None or min(future_dates) <= closing_date
                 or rows[-1].transaction.date > closing_date):
             fail()
-        check_cash_scope(frames, rows)
+        check_cash_scope(frames)
         last = replace(last, scheduled_entries_excluded=len(future_dates))
     if not blocks:
         if extraction.provider == "native_pdfium_text" and _brl_posting_header(

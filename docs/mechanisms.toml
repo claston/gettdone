@@ -959,6 +959,8 @@ testes = [
   "backend/tests/test_printed_cell_guidance.py::test_specific_review_preserves_the_priority_of_an_actual_financial_mismatch",
   "backend/tests/test_h3_finance.py::test_position_alerts_are_occurrence_specific_even_if_the_net_is_unchanged",
   "backend/tests/test_pdf_review_guidance.py::test_schedule_exclusion_never_hides_a_difference_or_incomplete_coverage",
+  "backend/tests/test_pdf_review_guidance.py::test_simultaneous_ocr_and_interval_warnings_survive_schedule_exclusion",
+  "backend/tests/test_pdf_review_guidance.py::test_overlapping_amount_and_unconfirmed_period_precede_generic_missing_balance_notice",
 ]
 
 [[mecanismo]]
@@ -1116,6 +1118,10 @@ testes = [
   "backend/tests/test_control_authority.py::test_future_table_on_next_page_does_not_reopen_the_book",
   "backend/tests/test_control_authority.py::test_future_heading_cannot_hide_a_second_book_or_unowned_amount",
   "backend/tests/test_control_authority.py::test_cash_schedule_requires_one_confirmed_owner_and_all_dates",
+  "backend/tests/test_control_authority.py::test_payment_status_cannot_depend_on_a_later_schedule",
+  "backend/tests/test_control_authority.py::test_execution_status_conflicts_with_future_cash_grid",
+  "backend/tests/test_bb_posted_and_scheduled.py::test_execution_status_conflicts_with_investment_appendix_instruction",
+  "backend/tests/test_statement_context_boundaries.py::test_completed_payment_in_future_section_requires_resolution",
   "backend/tests/test_control_authority.py::test_bb_currency_requires_a_posting_column_not_a_limit",
 ]
 
@@ -1149,4 +1155,213 @@ testes = [
   "backend/tests/test_monthly_rollover.py::test_occurrence_oracle_rejects_mutations_that_keep_the_net",
   "backend/tests/test_monthly_ocr_downloads.py::test_monthly_review_and_downloads",
   "backend/tests/test_monthly_ocr_downloads.py::test_local_mismatch_keeps_book_under_review",
+]
+
+[[mecanismo]]
+id = "M37"
+titulo = "Uma data de cabeçalho abre uma linha antes das colunas repetidas"
+etapa = "segmentação"
+documentos = ["extrato", "PDF", "nativo", "OCR"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "Grade de caixa consolidada com datas completas. Original nativo, variantes fictícias nativas e grafo OCR."
+sintoma = "A recusa surge na continuação de página mesmo com todos os valores e posições legíveis."
+evidencia = "A leitura anterior de posições partidas em M27 já estava corrigida. Separar uma data da faixa de período ou de emissão ainda criava uma âncora no corpo seguinte. Retirar só esse contexto recuperou o livro."
+decisao = "Identificar a faixa administrativa completa antes de destacar a data. Verificar período, moeda e identificadores sucessivos. Conservar o dígito de agência separado por espaços quando o campo estiver completo e o prefixo coincidir. Admitir operações acima das colunas."
+evitar = "Descartar tudo antes das colunas corta operações. Ignorar qualquer data perto do cabeçalho também oculta linhas incompletas."
+contraprova = "Compare as duas representações com e sem emissão repetida. Mova uma operação para antes das colunas. Troque o dígito da conta ou a moeda, acrescente uma cifra avulsa e mude o período. Compense dois centavos sem alterar a posição."
+lacuna = "Um período incompatível exige revisão de cobertura. A prova em grafo não mede a capacidade óptica de uma nova extração."
+destino = "revisão da cobertura do extrato consolidado"
+fonte = "EXP-065E1 · ea0fbb2 · data de contexto após M27"
+pf = ["PF13", "PF15", "PF20", "PF27"]
+cf = ["CF-01", "CF-02", "CF-03", "CF-05", "CF-06", "CF-10", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/consolidated_cash_columns.py::_segments",
+  "backend/app/application/parsers/pdf/ofx_evidence.py::statement_headers",
+  "backend/app/application/parsers/pdf/consolidated_cash_columns.py::_dated_rows",
+  "backend/app/application/parsers/pdf/consolidated_cash_columns.py::parse_consolidated_cash",
+]
+testes = [
+  "backend/tests/test_statement_context_boundaries.py::test_repeated_scope_dates_are_not_ledger_anchors",
+  "backend/tests/test_statement_context_boundaries.py::test_posting_above_repeated_columns_remains_in_cash",
+  "backend/tests/test_statement_context_boundaries.py::test_contradictory_scope_preserves_cash_under_review",
+  "backend/tests/test_statement_context_boundaries.py::test_scope_does_not_prove_two_compensating_movements",
+  "backend/tests/test_statement_context_boundaries.py::test_other_labels_on_the_same_band_cannot_mask_scope_changes",
+  "backend/tests/test_statement_context_boundaries.py::test_branch_suffix_belongs_to_the_complete_agency_field",
+]
+
+[[mecanismo]]
+id = "M38"
+titulo = "O contato institucional ocupa o lugar de uma linha no fim da grade"
+etapa = "segmentação"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "Extratos cooperativos nativos com documento opcional, posição por operação e contato institucional ao fim da página."
+sintoma = "A última posição já confere quando o leitor tenta interpretar os telefones como outra linha de caixa."
+evidencia = "O leitor posicionado conservou as referências que se confundiam com o histórico em uma rota anterior. Aceitava uma forma compacta do nome do serviço. Remover só as faixas de contato isolou a nova recusa."
+decisao = "Percorrer o fim da página em busca de um bloco completo de telefones vinculado ao emissor. Exigir rótulo e sintaxe de atendimento. Sem contato, o cabeçalho institucional e a mesma grade ainda identificam o leitor que separa os futuros."
+evitar = "Truncar no primeiro prefixo de atendimento pode esconder troca de conta, valor órfão ou outra operação. A cooperativa não prova a agência."
+contraprova = "Alterne espaço no nome, números e agendamentos. Transfira o mesmo texto para o histórico. Anexe uma data, outra conta ou uma quantia ao contato e confronte a referência de cada ocorrência."
+lacuna = "O bloco não identifica por si só outra instituição, outra gramática ou um rodapé livre. A referência separada pode mudar o FITID de uma nova conversão."
+destino = "revisão de rodapés e documentos na grade por posição"
+fonte = "EXP-065E1 · ea0fbb2 · limite do atendimento cooperativo"
+pf = ["PF13", "PF20", "PF27"]
+cf = ["CF-01", "CF-02", "CF-03", "CF-06", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/positioned_statement.py::_contact_footer",
+  "backend/app/application/sweep_statement_detection.py::sicredi_columns",
+  "backend/app/application/parsers/pdf/positioned_statement.py::parse_positioned_statement",
+]
+testes = [
+  "backend/tests/test_statement_context_boundaries.py::test_contact_numbers_are_not_positioned_fields",
+  "backend/tests/test_statement_context_boundaries.py::test_contact_block_does_not_terminate_validation",
+  "backend/tests/test_statement_context_boundaries.py::test_contact_in_a_transaction_is_its_history",
+  "backend/tests/test_statement_context_boundaries.py::test_contact_prefix_cannot_hide_another_field",
+  "backend/tests/test_statement_context_boundaries.py::test_standalone_contact_variations_keep_the_ledger",
+  "backend/tests/test_statement_context_boundaries.py::test_issuer_header_owns_the_cash_grid_even_without_a_phone",
+]
+
+[[mecanismo]]
+id = "M39"
+titulo = "A posição substitui o valor quando a descrição avança ou faltam casas decimais"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "Grade nativa com data de lançamento, histórico e descrição separados, valor assinado e posição. Prova de seleção, prévia e vínculo por ocorrência."
+sintoma = "O histórico recebe a quantia e o módulo da posição vira movimento. A contagem pode permanecer exata, até com alertas de saldo."
+evidencia = "O leitor tabular perde a primeira cifra em descrições sobrepostas e em quantias inteiras ou com uma casa. Objetos independentes preservaram valor, posição, página e texto. A cadeia de posições serviu para conferência posterior."
+decisao = "Vincular os objetos às colunas da própria grade, validar cada quantia por inteiro e marcar a sobreposição. Usar a direção do livro só para comparar intervalos e preservar a ordem impressa."
+evitar = "A última cifra com duas casas não comprova a quantia. Subtrair posições ou usar o cabeçalho sem data como fechamento também não resolve a autoridade da coluna."
+contraprova = "Variar a largura do histórico, retirar os centavos, inverter a ordem dos objetos e dividir páginas. Mudar duas quantias em sentidos opostos deve preservar a leitura literal e acusar os dois intervalos. Célula ausente ou com sinais concorrentes exige suspensão."
+lacuna = "Uma linha em texto plano, uma referência opcional ou uma extração OCR precisam demonstrar sua própria separação. M26 e M27 descrevem hipóteses vizinhas com papéis físicos distintos."
+destino = "revisão de colunas e posições por movimento"
+fonte = "EXP-065E1 · ea0fbb2 · autoridade de valor e posição"
+pf = ["PF13", "PF17", "PF20", "PF27", "PF28"]
+cf = ["CF-01", "CF-02", "CF-03", "CF-05", "CF-06", "CF-10", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/native_posting_columns.py::parse_native_posting_columns",
+  "backend/app/application/parsers/pdf/native_posting_columns.py::_posting",
+  "backend/app/application/parsers/pdf/native_posting_columns.py::_monetary_fields",
+  "backend/app/application/parsers/pdf/native_table_source.py::read_native_table_source",
+  "backend/app/application/pdf_parser.py::_parse_pdf_transactions_strict",
+]
+testes = [
+  "backend/tests/test_native_posting_columns.py::test_short_decimals_and_long_details_preserve_both_columns",
+  "backend/tests/test_native_posting_columns.py::test_column_ambiguity_does_not_fall_back_to_the_running_balance",
+  "backend/tests/test_native_posting_columns.py::test_compensating_changes_cannot_rewrite_printed_amounts_or_hide_bad_intervals",
+  "backend/tests/test_native_posting_columns.py::test_same_day_reverse_chain_does_not_supply_global_balances",
+  "backend/tests/test_native_posting_columns.py::test_split_position_cannot_create_a_posting_when_value_column_is_empty",
+  "backend/tests/test_native_posting_columns.py::test_short_right_aligned_posting_uses_both_printed_edges_across_pages",
+  "backend/tests/test_native_posting_columns.py::test_short_figure_without_matching_edges_cannot_supply_missing_cash",
+  "backend/tests/test_native_posting_columns.py::test_payee_branch_in_detail_column_is_never_the_ofx_owner",
+]
+
+[[mecanismo]]
+id = "M40"
+titulo = "A leitura tabular perde a referência e os complementos de uma grade com agência de origem"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "Grade nativa de seis colunas com origem facultativa, histórico em mais de uma linha, documento, quantia e posição assinadas. Identidade da conta em cabeçalho separado."
+sintoma = "A quantidade de movimentos e os centavos podem coincidir mesmo com referência ausente, histórico incompleto e conta desvinculada."
+evidencia = "O leitor tabular misturou a referência ao texto e deixou complementos fora do movimento. A posição horizontal do título e dos fragmentos permitiu demonstrar a atribuição por ocorrência e conferir as posições de forma independente."
+decisao = "Reconhecer a instituição pelo cabeçalho ou pelo canal institucional. Separar agência titular e origem do movimento. Vincular as células assinadas a seus próprios títulos e conservar a referência e o complemento na linha documentada."
+evitar = "Contagem, soma e fechamento não demonstram identidade. Uma agência em um lançamento não comprova a conta titular. Uma posição conciliável não autoriza completar uma quantia ilegível."
+contraprova = "Permutar a ordem de emissão dos objetos, variar o tamanho da referência e manter lançamentos idênticos consecutivos. Suprimir uma direção, mudar a conta na continuação ou deslocar uma posição deve impedir validação indevida."
+lacuna = "A prova depende de títulos localizáveis e células atribuíveis. Uma grade OCR, um documento sem referência ou a moeda de um bloco independente exigem evidência própria."
+destino = "revisão de associação, referência e histórico em documentos nativos"
+fonte = "EXP-065E1 · ea0fbb2 · identidade e autoridade de colunas"
+pf = ["PF13", "PF17", "PF20", "PF27", "PF28"]
+cf = ["CF-01", "CF-02", "CF-03", "CF-05", "CF-06", "CF-10", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/bb_positioned_cash.py::parse_bb_positioned_cash",
+  "backend/app/application/parsers/pdf/bb_positioned_cash.py::_fields",
+  "backend/app/application/parsers/pdf/bb_positioned_cash.py::_identity",
+  "backend/app/application/pdf_parser.py::_parse_pdf_transactions_strict",
+]
+testes = [
+  "backend/tests/test_bb_positioned_cash.py::test_origins_cannot_replace_branch_or_reference",
+  "backend/tests/test_bb_positioned_cash.py::test_signed_balance_never_fills_an_unresolved_movement",
+  "backend/tests/test_bb_positioned_cash.py::test_changed_account_or_unowned_cash_stops_the_statement",
+  "backend/tests/test_bb_positioned_cash.py::test_counterparty_heading_cannot_establish_the_owner_of_an_aligned_pair",
+  "backend/tests/test_bb_positioned_cash.py::test_repeated_holder_and_payee_in_posted_cash_do_not_change_the_ofx_account",
+  "backend/tests/test_bb_positioned_cash.py::test_compensating_variation_only_changes_the_printed_position",
+]
+
+[[mecanismo]]
+id = "M41"
+titulo = "A quebra de linha divide o estado de uma operação não efetivada"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "E3"
+protecao = "direta"
+adr = "062-02"
+alcance = "Prova fictícia nas grades de descrição e de origem, no extrato cooperativo, no resumo BTG e no BB com ou sem anexo. O nome da operação e o estado podem ocupar fragmentos diferentes."
+sintoma = "Um PIX não efetuado chega à prévia e ao relatório como caixa. As colunas assinadas e o saldo ainda podem conferir."
+evidencia = "Na reprodução independente, a frase inteira impediu a publicação. Deslocar a última palavra para a linha seguinte permitiu a passagem de estados negativos em duas gramáticas."
+decisao = "Rever o estado no histórico reunido a cada complemento, inclusive quando a primeira palavra está na linha que contém o valor."
+evitar = "Examinar só o fragmento destacado não encontra a negativa. Uma nota histórica sobre agendamento também não delimita uma seção inteira."
+contraprova = "Quebrar PIX NÃO EFETIVADO, PIX EM ANÁLISE e PIX A LIQUIDAR. Preservar PIX EFETIVADO na mesma posição e a nota explicativa em uma compra."
+lacuna = "A regra distingue o estorno explicitamente efetivado do estado da operação original quando a frase identifica os dois papéis. Estados livres e frases incompletas continuam sem prova geral."
+destino = "revisão de lançamentos pendentes na grade nativa"
+fonte = "EXP-065E1 · reprodução independente de M39 e M40"
+pf = ["PF13", "PF20", "PF27"]
+cf = ["CF-01", "CF-02", "CF-06", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/cash_section.py::unsettled_posting",
+  "backend/app/application/parsers/pdf/cash_section.py::unposted_status",
+  "backend/app/application/parsers/pdf/cash_section.py::explicit_completion",
+  "backend/app/application/parsers/pdf/native_posting_columns.py::_continuation",
+  "backend/app/application/parsers/pdf/bb_positioned_cash.py::parse_bb_positioned_cash",
+]
+testes = [
+  "backend/tests/test_statement_context_boundaries.py::test_status_belongs_to_the_complete_history",
+  "backend/tests/test_statement_context_boundaries.py::test_phone_does_not_override_explicit_status_in_an_attached_line",
+  "backend/tests/test_bb_positioned_cash.py::test_contact_prefix_cannot_consume_a_status_on_a_page_boundary",
+  "backend/tests/test_bb_positioned_cash.py::test_independent_heading_aligned_with_a_posting_cannot_be_its_detail",
+  "backend/tests/test_btg_summary_statement.py::test_completed_reversal_is_not_the_unposted_original",
+  "backend/tests/test_bb_positioned_cash.py::test_execution_status_belongs_to_the_reversal_or_its_original_not_both",
+  "backend/tests/test_native_posting_columns.py::test_missing_coverage_and_embedded_payment_note_keep_readable_movements_under_review",
+]
+
+[[mecanismo]]
+id = "M42"
+titulo = "Declaração mensal contraditória volta ao leitor genérico como caixa"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "E3"
+protecao = "direta"
+adr = "062-02"
+alcance = "Resumo mensal C6 de uma página com declaração explícita. OCR fictício até a prévia. A ordem serial varia sem mudar as posições na página."
+sintoma = "A data de emissão recebe a posição de consulta e os totais como se fossem lançamentos."
+evidencia = "Na base b08ceee, inverter as linhas mantendo as caixas fez o leitor genérico publicar três operações quando a competência impedia confirmar a inatividade. Com a declaração completa, as duas ordens retornaram zero movimentos."
+decisao = "Depois de reconhecer o resumo e a declaração, interromper a leitura se falhar a prova do mês inativo. Não reenviar as linhas brutas à gramática de lançamentos."
+evitar = "Uma prova de inatividade que falhou não comprova atividade. Recusar só pela menção de um banco ou por um histórico com a palavra saldo também perde caixa válido."
+contraprova = "Alternar posição nula e positiva, ordem física e inversa, competência, emissão, data da consulta, entrada e movimento contraditório. Preservar a declaração coerente sem fabricar saldo final."
+lacuna = "Escopo de uma página com sinais explícitos. Não demonstra equivalência óptica, reconstrução de documentos incompletos ou prevalência em produção."
+destino = "arbitragem no reconhecimento de inatividade"
+fonte = "EXP-065E1 · composição da D3 com a E1 · contraprova sintética"
+pf = ["PF13", "PF20", "PF27"]
+cf = ["CF-01", "CF-02", "CF-03", "CF-06", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/explicit_inactive.py::has_c6_monthly_declaration",
+  "backend/app/application/parsers/pdf/explicit_inactive.py::_c6_month",
+  "backend/app/application/pdf_parser.py::_explicit_inactive_result",
+]
+testes = [
+  "backend/tests/test_control_authority.py::test_inactive_summary_must_never_fall_back_to_postings",
+  "backend/tests/test_control_authority.py::test_inactive_month_is_independent_of_line_serialization",
 ]

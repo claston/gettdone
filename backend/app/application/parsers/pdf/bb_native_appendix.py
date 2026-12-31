@@ -4,6 +4,7 @@ from itertools import pairwise
 
 from app.application.normalization.explicit_signed_money import parse_parenthesized_signed_money
 from app.application.normalization.text import normalize_upper_text as upper
+from app.application.parsers.pdf.cash_section import explicit_completion
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, day, fail
 
 INFO = "INFORMACOES ADICIONAIS"
@@ -75,7 +76,7 @@ def cash_schedule(lines):
                  and re.fullmatch(rf"{NUMBER}\s*[CD]", upper(value.text)))
         label = upper(history.text)
         _require(re.fullmatch(DATE, anchor.text) and re.search("[A-Z]", label)
-                 and not re.search(r"\b(?:EFETIVAD[OA]|REALIZAD[OA]|LIQUIDAD[OA])\b", label)
+                 and not explicit_completion(label)
                  and not re.search(rf"{NUMBER}|{DATE}", label)
                  and not re.match(r"^(?:\d+\s+)?(?:SALDO|TOTAL|LANCAMENTOS|EXTRATO|AGENCIA|CONTA|RESUMO)\b",
                                   label))
@@ -103,9 +104,8 @@ def check_cash_close(lines, anchor, columns):
     _require(re.fullmatch(rf"{NUMBER}\s*[CD]", " ".join(positions)))
 
 
-def check_cash_scope(frames, rows):
+def check_cash_scope(frames):
     """An appendix cannot strengthen a ledger containing unowned evidence."""
-    from app.application.parsers.pdf.cash_section import unposted_status
     from app.application.parsers.pdf.row_geometry import nearest_row
 
     accounts, branches = set(), set()
@@ -119,7 +119,6 @@ def check_cash_scope(frames, rows):
         for cell in financial:
             _require(nearest_row(cell, dates, slope=slope, max_distance=cell.bbox["height"] * .6))
     _require(len(accounts) <= 1 and len(branches) <= 1)
-    _require(not any(unposted_status(row.transaction.description) for row in rows))
     _, columns, dates, lines, _, _ = frames[-1]
     check_cash_close(lines, dates[-1], columns)
 
@@ -163,7 +162,8 @@ def appendix_entries(parts, end, closing):
         _require(_aligned((anchor, text, value)) and abs(anchor.bbox["left"]-xs[0]) < .02
                  and abs(text.bbox["left"]-xs[1]) < .02 and value.bbox["left"] > .72)
         _require(re.fullmatch(DATE, anchor.text) and day(anchor.text) > end and _SIGNED.fullmatch(value.text))
-        _require(re.search("[A-Z]", upper(text.text)) and not re.search(rf"{NUMBER}|{DATE}", text.text)
+        _require(re.search("[A-Z]", upper(text.text)) and not explicit_completion(text.text)
+                 and not re.search(rf"{NUMBER}|{DATE}", text.text)
                  and not re.match(r"^(?:SALDO|TOTAL|LANCAMENTOS|EXTRATO|AGENCIA|CONTA|RESUMO)\b", upper(text.text)))
     # The investment's own snapshot is not the automatic redemption available in cash.
     pair(len(rows)-2, "BB RENDE FACIL", NUMBER)

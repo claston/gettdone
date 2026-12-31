@@ -31,6 +31,41 @@ def test_schedule_exclusion_never_hides_a_difference_or_incomplete_coverage(coun
     assert "não conferem" in conflict["message"] and f"{count} lançamento" in conflict["message"]
 
 
+@pytest.mark.parametrize("layout", ["sicredi_native_signed_value_balance_v1",
+                                    "banco_do_brasil_autoatendimento_cd_ocr_v1"])
+def test_simultaneous_ocr_and_interval_warnings_survive_schedule_exclusion(layout):
+    data = dict(analysis(scheduled_entries_excluded=1, printed_interval_discrepancies=1,
+                         balance_consistency_failed=1, statement_rows_parsed=3,
+                         export_recommendation_reason="ocr_field_review"),
+                layout_inference_name=layout)
+    data["preview_transactions"] = [{"warning_types": [
+        "ocr_amount_confidence_unconfirmed", "ocr_control_confidence_unconfirmed",
+        "ocr_description_confidence_unconfirmed", "ocr_reference_confidence_unconfirmed",
+    ]}]
+    before = deepcopy(data)
+    notice = build_pdf_review_guidance(data)
+    assert notice["category"] == "financial_discrepancy"
+    text = notice["message"]
+    assert text.count("1 lançamento futuro") == 1
+    marked = text.split("Nos lançamentos marcados,")[-1]
+    assert all(field in marked for field in ("o valor", "o saldo", "o histórico", "o número do documento", "PDF"))
+    assert ("agência" in text) == layout.startswith("sicredi")
+    assert data == before
+
+
+def test_overlapping_amount_and_unconfirmed_period_precede_generic_missing_balance_notice():
+    data = dict(analysis(document_period_unavailable=1, export_recommendation_reason="incomplete_printed_positions",
+                         canonical_warning_types_list=["native_amount_overlap"]),
+                layout_inference_name="native_posting_columns_v1")
+    notice = build_pdf_review_guidance(data)
+    assert notice["category"] == "validation_incomplete"
+    assert all(t in notice["message"] for t in ("sobre o valor", "período completo", "inicial e final"))
+    data["pdf_processing_metrics"]["balance_consistency_failed"] = 1
+    notice = build_pdf_review_guidance(data)
+    assert notice["category"] == "financial_discrepancy"
+    assert "sobre o valor" in notice["message"] and "não confere" in notice["message"]
+
+
 def shared_reference():
     return analysis(
         financial_controls_validated=1,

@@ -8,7 +8,7 @@ from typing import NoReturn
 
 from app.application.errors import PdfFinancialValidationError
 from app.application.normalization.text import normalize_upper_text
-from app.application.parsers.pdf.cash_section import unposted_status
+from app.application.parsers.pdf.cash_section import counterparty_context, unposted_status
 from app.application.parsers.pdf.document_period import unique_document_period
 from app.application.parsers.pdf.layout_specific.contract import LayoutSpecificParseContext, LayoutSpecificParseResult
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction
@@ -103,8 +103,7 @@ def _check_statement_owner(lines, ledger):
         text = "\n".join(metadata)
         for match in _ACCOUNT.finditer(text):
             context = text[:match.start()].rsplit("EXTRATO CONTA CORRENTE", 1)[-1]
-            if re.search(r"\b(?:DESTINATARIO|BENEFICIARIO|FAVORECIDO|CONTRAPARTE|RECEBEDOR|PAGADOR|REMETENTE)\b",
-                         context):
+            if counterparty_context(context):
                 _fail()
             accounts.add(_fields(match))
         matches = list(_AGENCY_ACCOUNT.finditer(text))
