@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from .monetary import KINDS
 from .ownership import CASES as OWNERSHIP
 from .postings import KINDS as POSTINGS
+from .sicoob import HOLDS
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,16 @@ class Route:
 
 
 MECHANISMS = {
+    "limites-ocr": Route("Ausência ou conflito de evidência no Sicoob", "PF12",
+                         tuple(f"{kind}-ocr-0" for kind in HOLDS)),
+    "referencia-ocr": Route("Fragmentos adjacentes com testemunha independente", "PF19", ("fragment-ocr-1",),
+                            "backend/tests/test_causal_documents.py::test_fragment_keeps_the_two_printed_words"),
+    "agenda-terminal": Route("Agenda interfere no período do caixa", "PF06", ("agenda-ocr-1",),
+                             "backend/tests/test_causal_documents.py::test_agenda_contrast_removes_only_the_terminal_page"),
+    "ordem-periodo": Route("Ordem de LINE perde o intervalo impresso", "PF20",
+                           ("period_order-ocr-0", "period_order-ocr-1"),
+                           "backend/tests/test_causal_documents.py::test_only_period_line_order_changes"),
+    "dia-vinculado": Route("Deslocamento do dia com vínculos de palavras", "PF29", ("linked_day-ocr-1",)),
     "valor-posicao": Route("Valor abreviado confundido com saldo ou aviso deslocado", "PF34",
                            tuple(f"{kind}-pdf-{i}" for kind in ("precision", "displaced") for i in (1, 2)),
                            "backend/tests/test_variable_positions.py::test_every_position_and_signed_movement_survives_in_printed_order"),

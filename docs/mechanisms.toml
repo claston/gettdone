@@ -96,20 +96,26 @@ protecao = "direta"
 adr = "062-02"
 alcance = "Sicoob, interpretação da referência na mesma linha e coluna"
 sintoma = "Duas referências candidatas impedem a leitura após uma quebra."
-evidencia = "Em b1f7216 os fragmentos falham. A união com espaço passa. Em 2004692 o par e o controle preservam a projeção ordenada em quatro sementes."
+evidencia = "Em b1f7216 duas LINE adjacentes são referências ambíguas. Unir com espaço mantendo as WORD passa. Em 2004692, quatro sementes preservam ordem, referência, data, valor, histórico e página. H3 quick --mechanism referencia-ocr confere também seleção, prévia e aviso."
 decisao = "Conferir geometria e exigir referência íntegra do mesmo padrão em outra operação."
 evitar = "Concatenar só pela distância funde identificadores independentes."
 contraprova = "Retirar a testemunha ou movê-la para controle deve bloquear. Manter uma testemunha válida e o espaço."
-lacuna = "Preservar o par causal em gerador independente. A prova focal não alcança os arquivos."
+lacuna = "Sem prova óptica ou de entrega pareada. Variar padrões de comprimento e testemunhas entre páginas."
 destino = "EXP-065A1"
-fonte = "EXP-065A · b1f7216 → 2004692"
-pf = ["PF09", "PF19", "PF20"]
+fonte = "EXP-065A e A1 · b1f7216 → 2004692 · tests.h3_finance.causal_replay"
+pf = ["PF04", "PF09", "PF11", "PF12", "PF13", "PF19", "PF20", "PF21"]
 cf = ["CF-02", "CF-11"]
 codigo = [
   "backend/app/application/parsers/pdf/sicoob_sections.py::reference",
   "backend/app/application/parsers/pdf/sicoob_sections.py::check_reference_witnesses",
+  "backend/tests/h3_finance/sicoob.py::ledger",
+  "backend/tests/h3_finance/ocr_graph.py::text_graph",
+  "backend/tests/h3_finance/causal_replay.py::contrast",
 ]
 testes = [
+  "backend/tests/test_causal_documents.py::test_fragment_keeps_the_two_printed_words",
+  "backend/tests/test_causal_documents.py::test_equal_totals_and_agreeing_stages_do_not_prove_the_source",
+  "backend/tests/test_h3_finance.py::test_h3_regression",
   "backend/tests/test_sicoob_terminal_sections.py::test_reference_fragments_require_one_column_one_row_and_a_matching_printed_pattern",
   "backend/tests/test_sicoob_terminal_sections.py::test_control_or_unassigned_reference_is_not_a_witness",
   "backend/tests/test_sicoob_terminal_sections.py::test_ambiguous_or_unwitnessed_references_remain_blocked",
@@ -126,20 +132,26 @@ protecao = "direta"
 adr = "062-03"
 alcance = "Sicoob, página terminal inteira no intermediário"
 sintoma = "Uma data da agenda bloqueia o ano dos efetivos."
-evidencia = "Em b1f7216 a data futura entra no período de caixa. Sem a última página o controle passa. Em 2004692 quatro sementes preservam débitos repetidos."
+evidencia = "Em b1f7216 contextual_row_date tenta situar uma data de agosto no caixa de julho. Sem a página terminal o controle passa. Em 2004692 quatro sementes preservam os débitos repetidos e excluem dois agendamentos. H3 quick --mechanism agenda-terminal confere o aviso e a contagem."
 decisao = "Delimitar e contar a agenda antes de contextualizar o ano dos lançamentos. Comparar M18."
 evitar = "Remover a página inteira não isola o título. Cortar no primeiro termo pode ocultar caixa posterior."
 contraprova = "Manter gêmeos e título no histórico. Bloquear órfão após resumo e centavo ilegível."
-lacuna = "Preservar o contraste original em gerador e testar o título isolado. Sem prova de entrega pareada."
+lacuna = "O negativo sem título é fictício. E4 só para a retirada da página completa. Sem prova de entrega pareada."
 destino = "EXP-065A1"
-fonte = "EXP-065A · b1f7216 → 2004692"
-pf = ["PF01", "PF06", "PF10", "PF20"]
+fonte = "EXP-065A e A1 · b1f7216 → 2004692 · tests.h3_finance.causal_replay"
+pf = ["PF01", "PF04", "PF06", "PF10", "PF11", "PF12", "PF13", "PF20", "PF21"]
 cf = ["CF-01", "CF-02", "CF-06"]
 codigo = [
   "backend/app/application/parsers/pdf/reviewed_cash_columns.py::parse_reviewed_cash",
   "backend/app/application/parsers/pdf/sicoob_sections.py::future_count",
+  "backend/tests/h3_finance/sicoob.py::book",
+  "backend/tests/h3_finance/sicoob.py::ledger",
+  "backend/tests/h3_finance/causal_replay.py::contrast",
 ]
 testes = [
+  "backend/tests/test_causal_documents.py::test_agenda_contrast_removes_only_the_terminal_page",
+  "backend/tests/test_causal_documents.py::test_equal_totals_and_agreeing_stages_do_not_prove_the_source",
+  "backend/tests/test_h3_finance.py::test_h3_regression",
   "backend/tests/test_sicoob_terminal_sections.py::test_future_period_cannot_supply_missing_year_of_postings",
   "backend/tests/test_sicoob_terminal_sections.py::test_future_memo_in_posted_row_is_not_a_section_heading",
   "backend/tests/test_sicoob_terminal_sections.py::test_future_title_cannot_authorize_orphan_or_resumed_cash",
@@ -644,25 +656,31 @@ etapa = "data"
 documentos = ["extrato", "PDF", "OCR"]
 estado = "demonstrada"
 nivel = "não medido"
-protecao = "correlata"
+protecao = "parcial"
 adr = "062-02"
-alcance = "Sicoob, sonda de LINE no período rotulado"
+alcance = "Sicoob fictício, blocos de texto até a prévia. Transferência para documento particular não medida."
 sintoma = "Permutar objetos do mesmo cabeçalho deixa data abreviada sem ano."
-evidencia = "A concatenação serial exige rótulo antes do intervalo. A inversão perde o período na sonda e a rota anula o ano avulso."
+evidencia = "Em b1f7216, 2004692 e b5aa06a, quatro sementes por revisão perdem o intervalo em labelled_row_period. Na a1d19af a inversão conserva WORD, caixas e CHILD, mas contextual_row_date recusa as três operações. O controle entrega todas."
 decisao = "Comparar a associação espacial local com a ordem serial antes de resolver o ano."
 evitar = "Ordenar o documento inteiro mistura blocos. Emissão não prova competência."
-contraprova = "Permutar só LINE com geometria fixa. Testar virada de ano, intervalos conflitantes e data completa."
-lacuna = "Falta invariância permanente no adaptador e no percurso completo."
+contraprova = "H3 diagnose --mechanism ordem-periodo deve expor a recusa. Datas completas atravessam a virada de ano. Sem período ou com períodos concorrentes, suspender datas abreviadas."
+lacuna = "Corrigir a associação local sem misturar seções. Promover period_order-ocr-1 após confrontar movimentos e controles. Sem prova de incidência em produção."
 destino = "EXP-066"
-fonte = "EXP-065A · 2004692 → b5aa06a"
-pf = ["PF04", "PF26", "PF29", "PF30"]
+fonte = "EXP-065A K01 e A1 · b1f7216 → a1d19af · tests.h3_finance.causal_replay"
+pf = ["PF04", "PF12", "PF13", "PF14", "PF20", "PF21"]
 cf = ["CF-01", "CF-02"]
 codigo = [
   "backend/app/application/parsers/pdf/reviewed_cash_columns.py::parse_reviewed_cash",
   "backend/app/application/parsers/pdf/statement_row_context.py::labelled_row_period",
   "backend/app/application/parsers/pdf/statement_row_context.py::contextual_row_date",
+  "backend/tests/h3_finance/sicoob.py::ledger",
+  "backend/tests/h3_finance/ocr_graph.py::swap_lines",
+  "backend/tests/h3_finance/causal_replay.py::contrast",
 ]
 testes = [
+  "backend/tests/test_causal_documents.py::test_only_period_line_order_changes",
+  "backend/tests/test_causal_documents.py::test_full_dates_do_not_need_header_order_even_across_years",
+  "backend/tests/test_causal_documents.py::test_equal_totals_and_agreeing_stages_do_not_prove_the_source",
   "backend/tests/test_statement_year.py::test_short_dates_in_local_range",
 ]
 
