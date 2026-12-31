@@ -306,7 +306,10 @@ class ConversionPipeline:
             idx for idx, candidate in enumerate(candidates)
             if not is_payables_report and not candidate.confirmed and self.is_balance_metadata_row(metadata_candidate_rows, idx)
         )
-        expected = authorize_selection(candidates, normalized_transactions, controls, native_memo=extension == "ofx")
+        # A verified history cell can contain dates or punctuation which are
+        # significant to the customer even when matching normalizes them.
+        native_memo = extension == "ofx" or bool((parse_metrics or {}).get("printed_history_cells"))
+        expected = authorize_selection(candidates, normalized_transactions, controls, native_memo=native_memo)
         kept_indices = [idx for idx in range(len(candidates)) if idx not in controls]
         transaction_ids = [candidates[i].transaction_id for i in kept_indices]
         if extension == "ofx" and canonical_transactions:
@@ -365,7 +368,7 @@ class ConversionPipeline:
         # MEMO is editable text, including punctuation, accents and symbols.
         transactions = [
             replace(row, description=source.description)
-            if extension == "ofx" or (source.description != row.description and requires_original_history(source.description))
+            if native_memo or (source.description != row.description and requires_original_history(source.description))
             else row
             for row, source in zip(transactions, parsed_transactions, strict=True)
         ]

@@ -17,6 +17,8 @@ _ACCOUNT = re.compile(r"\bAG(?:ENCIA)?\.?\s*:?\s*(\d{3,8}(?:-\d)?)\s*\|?\s*"
                       r"(?:C/?C|CONTA(?:[ -]CORRENTE)?)\s*:?\s*(\d{4,20}(?:[-.]\d)?)(?=\s|\||$)")
 _TOTAL = re.compile(rf"TOTAL(?: DA MOVIMENTACAO)?(?:\s+[+-]?\s*{NUMBER}\s*[CD-]?){{3}}")
 _HEADER = re.compile(r"^DATA\s+(?:LANCAMENTO|HISTORICO)\s+(?:DO?CTO|DOC(?:UMENTO)?)\.?\s+CREDITOS?\b.*\bDEBITOS?\b.*\bSALDO\b")
+SIGNED_GRID = re.compile(r"(?:DATA|DIA) (?:HISTORICO|DESCRICAO) (?:DOCUMENTO|DOC\.?) "
+                         r"VALOR(?: ?(?:\(R\$\)|R\$))? SALDO(?: ?(?:\(R\$\)|R\$))?")
 _NOTICE = re.compile(r"OS DADOS ACIMA TEM COMO BASE \d{2}/\d{2}/\d{4} (?:AS )?\d{2}H\d{2} E ESTAO SUJEITOS A ALTERACOES\.?")
 _GRID = re.compile(r"DATA (?:LANCAMENTO|HISTORICO) (?:DO?CTO|DOC(?:UMENTO)?)\.? CREDITOS? \((?:R\$|BRL)\) "
                    r"DEBITOS? \((?:R\$|BRL)\) SALDO \((?:R\$|BRL)\)")
@@ -31,16 +33,32 @@ _QUERY = re.compile(r"(?:\bENTRE\s+|\bPERIODO\s*:?\s*(?:DE\s+)?|(?:^|\|)\s*DE\s+
 UNATTRIBUTED_GRID = "scoped_cash_columns_native_v1"
 
 
-def monthly_candidate(compact):
+def _bradesco_header(header):
+    from app.application.bank_identity import resolve_statement_issuer
+
+    evidence = resolve_statement_issuer(header)
+    return evidence and evidence.source == "header" and evidence.bank_name == "Bradesco"
+
+
+def monthly_candidate(compact, first_page):
     """Request physical verification. A title cannot grant or withdraw scope."""
     grid = (("DCTO" in compact or "DOC" in compact) and "SALDOANTERIOR" in compact
             and ("LANCAMENTO" in compact or "HISTORICO" in compact))
     if not grid:
         return False
     legacy = "EXTRATOMENSAL/PORPERIODO" in compact and "EXTRATODE:" in compact
+    # An identified query with a real credit/debit table can be verified
+    # without a logo. The grid itself never establishes the issuer.
+    headings = [upper(line) for line in first_page.splitlines()]
+    opening = next((i for i, label in enumerate(headings) if "SALDO ANTERIOR" in label), len(headings))
+    headings = headings[:opening]
+    labelled_grid = any(_HEADER.match(s) for s in headings)
+    if not labelled_grid and any(SIGNED_GRID.fullmatch(s) for s in headings):
+        return False
     scoped = ("CREDITO" in compact and "DEBITO" in compact
               and ("EXTRATODE:" in compact or re.search(r"(?:ENTRE|PERIODO:?(?:DE)?|\|DE)\d{2}/\d{2}/", compact)
-                   and ("BRADESCO" in compact or "|CC:" in compact or "|CONTA:" in compact)))
+                   and (labelled_grid or "|CC:" in compact or "|CONTA:" in compact
+                        or "BRADESCO" in compact and _bradesco_header(first_page))))
     return legacy or scoped
 
 
@@ -53,7 +71,7 @@ def monthly_layout(header, layout):
     # matching columns alone cannot introduce a new bank into the FITID.
     compact = upper(header).replace(" ", "")
     known = "EXTRATOMENSAL/PORPERIODO" in compact and "EXTRATODE:" in compact
-    return layout if known or re.search(r"\bBRADESCO\b", upper(header)) else UNATTRIBUTED_GRID
+    return layout if known or _bradesco_header(header) else UNATTRIBUTED_GRID
 
 
 def ambiguous():

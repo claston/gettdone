@@ -36,6 +36,7 @@ def validate_statement_completeness(pages) -> bool:
             return True
         text = re.sub(r"(?m)^\s*CONTINUA NA PAGINA\s+\d+\s*$", "", text)
         matches = re.findall(r"\b(?:PAGINA|FOLHA)\s*:?\s*(?:DE\s*)?(\d+)\s*(?:/|DE)\s*(\d+)\b", text)
+        matches += re.findall(r"(?m)^PAG\.?\s*:?\s*(\d+)\s*(?:/|DE)\s*(\d+)$", text)
         # The same explicit page number can appear in the header and footer.
         # Distinct pairs, physical order and the total still have to agree.
         matches = list(dict.fromkeys(matches))

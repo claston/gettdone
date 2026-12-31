@@ -118,6 +118,15 @@ def statement_blocks(pages, *, validate_identity=True):
         dated_reset = (period is None and current is None and opening_date and opening
                        and opening_date != opening and opening_starts_ledger
                        and ("ULTIMOS LANCAMENTOS" not in normalized or new_query))
+        if index and opening_starts_ledger and (changed or dated_reset):
+            from app.application.parsers.pdf.bradesco_monthly import SIGNED_GRID
+
+            # A control with a movement AND a position cannot silently
+            # open a headerless block and lose its conflicting amount.
+            if (len(re.findall(r"\d,\d{2}\s*[CD]\b", first_dated)) >= 2
+                    and any(SIGNED_GRID.fullmatch(upper(s)) for s in pages[start].splitlines())):
+                raise PdfFinancialValidationError(
+                    "Não foi possível distinguir o saldo inicial de um lançamento. Confira os valores no extrato.")
         if index and (changed or dated_reset or positional_reset):
             blocks.append(StatementBlock(start, index, current))
             start, opening = index, None

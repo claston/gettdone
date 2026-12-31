@@ -49,7 +49,7 @@ def _kind(pages):
     if ("MOVIMENTACAO DO PERIODO - CONTA CORRENTE" in header
             and ("BRADESCO" in text or "RENTAB.INVEST FACILCRED" in text)):
         return BRADESCO_MOVEMENTS
-    if monthly_candidate(compact):
+    if monthly_candidate(compact, pages[0] if pages else ""):
         return BRADESCO_MONTHLY
     if ("EXTRATO CONSOLIDADO INTELIGENTE" in text and "SANTANDER" in text
             and "EXTRATO_PJ_A4_INTELIGENTE" in text and "SALDO DE CONTA CORRENTE EM" in text):

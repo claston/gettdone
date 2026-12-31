@@ -14,6 +14,7 @@ from app.application.parsers.pdf.bradesco_monthly import (
     _TITLE,
     _TOTAL,
     _UNSETTLED,
+    SIGNED_GRID,
     MonthlyScope,
     ambiguous,
     monthly_layout,
@@ -123,7 +124,20 @@ def scoped_text_ledger(pages):
                 and any(_ACCOUNT.search(s) for s in labels)):
             ambiguous()
         return None
+    header = next(i for i, label in enumerate(labels) if _HEADER.match(label))
+    # A split grid belonging solely to the scheduled appendix cannot
+    # redefine the signed amount column of the preceding cash ledger.
+    if (any(SIGNED_GRID.fullmatch(s) for s in labels[:header])
+            and any(re.match(r"^(?:LANCAMENTOS FUTUROS|AGENDAMENTOS)\b", s) for s in labels[:header])):
+        return None
     start, end = unique_document_period(queries)
+    # A signed pair cannot stand in for a missing debit/credit cell in
+    # an unpositioned split grid without independent directional totals.
+    if (not any(_TOTAL.fullmatch(s) for s in labels)
+            and any((match := _POSTING.fullmatch(s)) and match[1]
+                    and not match[3].startswith(("+", "-")) for s in labels)
+            and any(_GRID.fullmatch(s) for s in labels)):
+        ambiguous()
     if not titles:
         # Do not replace the ordinary single-scope reader on title evidence alone.
         if not multiple and not any((m := _POSTING.fullmatch(s)) and m[1] and
@@ -133,7 +147,6 @@ def scoped_text_ledger(pages):
     if len(titles) != 1 or _TITLE[labels[titles[0]]] != "recent":
         ambiguous()
     split = titles[0]
-    header = next(i for i, label in enumerate(labels) if _HEADER.match(label))
     owners = set(_ACCOUNT.findall(" ".join(labels[:header])))
     if (len(owners) != 1 or header >= split or not printed_queries(labels[:header])
             or not any(_HEADER.match(s) for s in labels[split:])
