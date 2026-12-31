@@ -295,6 +295,7 @@ def annotate_balance_consistency(
     *,
     balance_checkpoints: dict[int, float] | None = None,
     descending: bool | None = None,
+    exact_cents: bool = False,
 ) -> tuple[int, int]:
     """Count arithmetic comparisons and mismatches, never independent confirmations."""
     checked_count = 0
@@ -303,6 +304,11 @@ def annotate_balance_consistency(
     amounts_since_balance = 0.0
     movements_since_balance: list[float] = []
     tolerance = 0.01
+
+    def differs(reported, expected):
+        difference = abs(reported - expected)
+        return round(difference, 2) != 0 if exact_cents else difference > tolerance
+
     if descending is None:
         descending = resolve_descending_running_balance(canonical_transactions)
 
@@ -324,7 +330,7 @@ def annotate_balance_consistency(
 
             checked_count += 1
             expected_current_balance = checkpoint + current.amount
-            if abs(current.running_balance - expected_current_balance) > tolerance:
+            if differs(current.running_balance, expected_current_balance):
                 failed_count += 1
                 if "balance_consistency_failed" not in current.warnings:
                     current.warnings.append("balance_consistency_failed")
@@ -404,7 +410,7 @@ def annotate_balance_consistency(
             expected_current_balance = previous_balance_row.running_balance + amounts_since_balance
 
         checked_count += 1
-        if abs(current.running_balance - expected_current_balance) > tolerance:
+        if differs(current.running_balance, expected_current_balance):
             failed_count += 1
             if "balance_consistency_failed" not in current.warnings:
                 current.warnings.append("balance_consistency_failed")

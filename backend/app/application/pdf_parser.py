@@ -903,7 +903,10 @@ def _parse_pdf_transactions_strict(
             native_text_detected=native_text_detected,
             reference_month_year=reference_month_year,
         )
-    if primary_result.financial_document is not None:
+    # A representation with extra scheduled rows must not win on row count.
+    if primary_result.financial_document is not None or (
+            primary_result.layout.layout_name == "generic_statement_ptbr"
+            and primary_result.parse_metrics.get("scheduled_entries_excluded")):
         return _with_parse_observability(primary_result, textract_attempted=textract_attempted,
                                          native_text_detected=native_text_detected)
     if using_native_text and (context.source_extraction is None or primary_result.parse_metrics.get("selected_parser") == "grouped"):
@@ -1983,6 +1986,18 @@ def _parse_statement_page_texts(
     from app.application.parsers.pdf.statement_year import bind_statement_years, check_savings_coverage, mark_unscoped_dates
 
     lines = _flatten_statement_lines(page_texts, preserve_layout_spacing=preserve_layout_spacing)
+    from app.application.parsers.pdf.layout_specific.pagbank import PAGBANK_SIMPLE_LAYOUT
+
+    # A three-column heading and a summary can nominate a simple account
+    # profile even without an issuer. Check both explicit sections first.
+    simple_profile = layout.layout_name == PAGBANK_SIMPLE_LAYOUT or (
+        layout_profile is not None and layout_profile.expected_column_order == ("date", "description", "amount")
+        and layout.layout_name not in DEFAULT_PDF_LAYOUT_PARSER_REGISTRY.registered_layout_names)
+    if layout.layout_name == "generic_statement_ptbr" or simple_profile:
+        from app.application.parsers.pdf.scheduled_cash_statement import scheduled_cash_statement
+
+        if scheduled := scheduled_cash_statement(lines, inferred_profile=simple_profile):
+            return _build_verified_statement_result(scheduled, page_texts)
     lines = _normalize_caixa_web_ocr_lines(lines, layout_name=layout.layout_name)
     lines = dated_lines = bind_statement_years(lines, layout.layout_name)
     # An unreadable day must still close the previous daily group.
@@ -2506,6 +2521,7 @@ def _build_pdf_parse_result(
         canonical_transactions[::-1] if reverse_position_checks else canonical_transactions,
         balance_checkpoints=balance_checkpoints,
         descending=False if reverse_position_checks else comparison_order,
+        exact_cents=parser_selection_reason == "printed_statement_columns",
     ) if validate_running_balances else (0, 0)
     canonical_quality_metrics = build_canonical_quality_metrics(canonical_transactions)
     parse_metrics = build_pdf_parse_metrics(
@@ -4219,7 +4235,7 @@ def _classify_tabular_statement_line(
     if not rest:
         return None, False
 
-    amount_tokens = find_profile_tabular_amount_tokens(rest, None if columns else tabular_profile)
+    amount_tokens = columns.monetary_tokens(line, rest) if columns else find_profile_tabular_amount_tokens(rest, tabular_profile)
     if not amount_tokens:
         return None, False
 

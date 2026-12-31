@@ -186,6 +186,8 @@ def observe(fmt, rows, *, publish=False):
         opening=exact_cents(out.opening_balance) if out.opening_balance is not None else None,
         closing=exact_cents(out.closing_balance) if out.closing_balance is not None else None,
         checks=metrics.get("printed_balance_checks", 0),
+        balance_alerts=tuple(i for i, row in enumerate(out.preview_transactions)
+                             if "balance_consistency_failed" in row.warning_types),
         differences=metrics.get("printed_interval_discrepancies"),
         validated=bool(metrics.get("financial_controls_validated")),
         published=publication_cycle(out) if publish else (),

@@ -9,7 +9,7 @@ from app.application.bank_resolver import DEFAULT_BANK_CODE
 from app.application.conversion_pipeline import ConversionPipeline
 from app.application.models import ClosingResolution, TransactionRow
 from app.application.normalization.balance import opening_from_posting, posting_bounds, resolve_descending_running_balance
-from app.application.normalization.statement_balance_columns import opening_balance_from_columns
+from app.application.normalization.statement_balance_columns import cites_opening, opening_balance_from_columns
 from app.application.parsers.pdf.layout_specific.bradesco_card_web import BRADESCO_CARD_WEB_LAYOUT
 from app.application.parsers.pdf.layout_specific.bradesco_daily_order import (
     resolve_bradesco_period_closing,
@@ -137,6 +137,8 @@ def _read_opening_balance(rows, extracted_text, layout_name) -> float | None:
             and re.search(r"\bSALDO ANT\b", normalized_line) is None
             and not opening_label_pattern.search(raw_line)
         ):
+            continue
+        if cites_opening(normalized_line):
             continue
         candidate_lines = [raw_line]
         if (
@@ -277,7 +279,7 @@ def _extract_labeled_balance(
 
 def _is_opening_balance_description(description: str) -> bool:
     normalized = _normalize_text_for_profile(description)
-    return "SALDO ANTERIOR" in normalized or "SALDO INICIAL" in normalized
+    return ("SALDO ANTERIOR" in normalized or "SALDO INICIAL" in normalized) and not cites_opening(normalized)
 
 
 def _is_balance_metadata_row(rows: list[TransactionRow], index: int) -> bool:
@@ -286,7 +288,7 @@ def _is_balance_metadata_row(rows: list[TransactionRow], index: int) -> bool:
         return True
 
     normalized = _normalize_text_for_profile(row.description)
-    if "SALDO" not in normalized:
+    if "SALDO" not in normalized or cites_opening(normalized):
         return False
     if row.running_balance is not None:
         return False

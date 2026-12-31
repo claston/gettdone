@@ -90,8 +90,13 @@ As colunas abaixo identificam a origem sanitizada, a condição de disparo e a r
 | 31 | P `footer`, contato e tabela repetida | Conservar a sequência física em S2, a ordem contábil da prévia e a abertura inferida em revisão | CF-01/02/04/05 |
 | 32 | P `memo`, citação de saldo e histórico repartido | Manter documento, texto, página e valores do par entre controles genuínos, sem incorporar cabeçalho | CF-01/02/03/11 |
 | 33 | P `forward`, `reverse`, `intraday`, `cent_conflict` | O sentido da apresentação não cria um saldo. Conferir as posições por ocorrência e a indicação de inferência a cada entrega | CF-03/04/07/08/10/11 |
+| 34 | P `precision`, `displaced`, inteiro e décimo em colunas permutadas | Comparar a seleção, a prévia, cada posição e os intervalos com alerta em ambas as grafias | CF-01/03/06 |
 
 PF09 e PF19 compartilham a comparação ordenada. PF10 pode passar mesmo com históricos trocados. PF13 observa as ocorrências já selecionadas de S2. Uma linha de abertura ainda pode aparecer na tabela bruta. PF20 usa a referência anterior à leitura e cobre perdas antes de S2. Uma falha de cenário pode atingir várias PF. Identifique a causa nos fatos, sem somar os marcadores como defeitos independentes.
+
+### Valor, posição e avisos
+
+Em `backend`, rode `quick --mechanism valor-posicao`. O [livro descendente](../backend/tests/h3_finance/postings.py) tem um estorno positivo com saldo negativo e dois débitos iguais. O controle escreve centavos completos. As variantes abreviam o valor e trocam a ordem das colunas. Uma posição intermediária incorreta afeta duas transições, apesar de o líquido e os extremos permanecerem iguais. PF34 exige as duas ressalvas nas linhas de comparação, sem atribuir a divergência a um pagamento específico. As [mutações](../backend/tests/test_h3_finance.py) também deslocam os avisos mantendo a quantidade.
 
 ### Narrativa e limites do grupo
 

@@ -207,6 +207,18 @@ def test_mixed_opening_remains_a_control(fmt):
     assert (result.opening_balance, result.closing_balance) == (100, 165.5)
 
 
+@pytest.mark.parametrize("fmt", ["csv", "xlsx", "ofx"])
+@pytest.mark.parametrize("label", ["PAGAMENTO REFERENTE AO SALDO ANTERIOR", "PIX ESTORNO DO SALDO INICIAL",
+                                   "PAGTO REFERENTE SALDO ANTERIOR", "COMPRA AJUSTE SALDO ANTERIOR",
+                                   "DEVOLUÇÃO DO SALDO ANTERIOR", "DEPÓSITO DE SALDO ANTERIOR",
+                                   "AJUSTE DE SALDO ANTERIOR", "TRANSF. PARA COBRIR SALDO ANTERIOR"])
+def test_opening_citation_does_not_supply_a_balance_on_reimport(fmt, label):
+    rows = [("2028-04-01", label, -1367, ""), ("2028-04-02", "PIX", 1367, "")]
+    data = convert(rows, fmt)
+    verify(data, rows, 0)
+    assert data.opening_balance is None and data.closing_balance is None
+
+
 @pytest.mark.parametrize("fmt", ["csv", "xlsx"])
 def test_matching_drops_in_both_projections_cannot_be_saved(fmt):
     result = build_default_conversion_pipeline().run(filename="test." + fmt, raw_bytes=encode(BASE, fmt), analysis_id="an_pair")

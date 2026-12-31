@@ -205,6 +205,8 @@ def build(s: Scenario) -> Document:
         from .narratives import ledger
 
         return ledger(s.kind, s.variant)
+    if s.fmt == "pdf" and s.kind in ("precision", "displaced") and s.variant in (0, 1, 2):
+        return postings.position_grid(s.kind, s.variant)
     if s.fmt == "pdf" and s.kind in postings.KINDS and not s.variant:
         return postings.ledger(s.kind)
     if s.fmt == "ocr" and s.kind in ("day", "day_mismatch", "day_tie", "day_missing"):
@@ -271,6 +273,7 @@ CASES = (
     *(Scenario(kind, "pdf", variant=i) for kind in ("narrative", "footer", "memo") for i in range(2)),
     Scenario("posted"),
     *(Scenario(kind, "pdf") for kind in postings.KINDS),
+    *(Scenario(kind, "pdf", variant=i) for kind in ("precision", "displaced") for i in range(3)),
     *(Scenario(kind, fmt, variant=i) for fmt in ("csv", "xlsx") for kind in monetary.KINDS
       for i in range(6 if kind == "money" else 1)),
     *(Scenario(kind, "pdf", variant=i) for kind in ("route_period", "route_crossing", "route_overlap")
