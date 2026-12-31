@@ -65,6 +65,26 @@ def test_btg_footer_never_publishes_an_account_prefix(suffix):
         parse_pdf_transactions(generate_native_text_pdf(tuple(map(tuple, pages))))
 
 
+def test_btg_continuation_can_end_the_account_at_the_copyright_notice():
+    book = btg_book(8)
+    pages = btg_pages(book)
+    for page in pages:
+        page[-2] = page[-2].replace("00072841", "00072841 - 7")
+    pages[1][-2] = pages[1][-2].split(" · PDF gerado em")[0]
+    a = analysis(generate_native_text_pdf(tuple(map(tuple, pages))))
+    assert (a.bank_branch, a.account_number) == ("0012", "00072841-7")
+    assert_book(a, book)
+
+
+@pytest.mark.parametrize("suffix", [" - 77", " 654", " - *", " - 4"])
+def test_btg_copyright_does_not_clear_an_incomplete_or_conflicting_owner(suffix):
+    pages = btg_pages(btg_book(8))
+    pages[0][-2] = pages[0][-2].replace("00072841", "00072841 - 7")
+    pages[1][-2] = pages[1][-2].split(" · PDF gerado em")[0] + suffix
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(generate_native_text_pdf(tuple(map(tuple, pages))))
+
+
 @pytest.mark.parametrize("separator", [" - ", " – ", " | ", "\n"])
 def test_btg_owner_separators_are_distinct_from_the_check_digit(separator):
     pages = btg_pages(btg_book(8))

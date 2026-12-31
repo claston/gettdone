@@ -29,7 +29,8 @@ _VALUES = re.compile(rf"^(.+?)\s+({_CURRENCY})\s+({_POSITION})$")
 _ANCHOR = re.compile(rf"^SALDO DE (ABERTURA|FECHAMENTO)\s+({_POSITION})$")
 _PAGE = re.compile(r"(?:^|\s)(\d{1,4})\s*/\s*(\d{1,4})$")
 _PAIR = (r"AGENCIA:?\s+(\d+(?:\s*-\s*[\dX])?)\s*[·|–-]?\s*"
-         r"CONTA:?\s+(\d+(?:\.\d+)*(?:\s*-\s*[\dX])?)(?=\s*(?:[·|,;]|(?:[-–—]\s*)?PDF GERADO EM\b|$))")
+         r"CONTA:?\s+(\d+(?:\.\d+)*(?:\s*-\s*[\dX])?)"
+         r"(?=\s*(?:[·|,;]|(?:[-–—]\s*)?PDF GERADO EM\b|©\s*\d{4}\s+BTG\b|$))")
 _ACCOUNT = re.compile(r"\bBANCO (\d{3})\s*[·|–-]?\s*" + _PAIR)
 _AGENCY_ACCOUNT = re.compile(r"\b" + _PAIR)
 _CHART_TICK = re.compile(r"^R\$\s*\d{1,3}(?:\.\d{3})*$")
