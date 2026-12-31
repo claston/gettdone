@@ -134,6 +134,22 @@ def test_contact_prefix_cannot_consume_a_status_on_a_page_boundary(contact):
         parse_pdf_transactions(positioned_pdf(pages))
 
 
+@pytest.mark.parametrize("split", [True, False])
+def test_execution_status_belongs_to_the_reversal_or_its_original_not_both(split):
+    pages = specimen()
+    memo = "ESTORNO EFETIVADO DO PIX RECUSADO"
+    pages[0] = [(x, y, ("ESTORNO EFETIVADO DO PIX" if split else memo) if (x, y) == (155, 644) else t)
+                for x, y, t in pages[0] if (x, y) != (155, 633)]
+    if split:
+        pages[0].append((155, 633, "RECUSADO"))
+    r = parse_pdf_transactions(positioned_pdf(pages))
+    assert r.transactions[0].description == memo
+    assert [row.amount for row in r.transactions] == [-11.91, -11.91, -220.0]
+    pages[0].append((155, 622, "CANCELADO"))
+    with pytest.raises(PdfFinancialValidationError):
+        parse_pdf_transactions(positioned_pdf(pages))
+
+
 def test_later_scope_applies_to_the_complete_grid_without_reassigning_the_first_page():
     pages = specimen()
     pages[1].append((32, 755, "Período de 01/07/2035 a 31/07/2035"))

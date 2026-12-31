@@ -6,7 +6,7 @@ from app.application.bank_identity import resolve_statement_issuer
 from app.application.normalization.money import money_float
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.bb_cash_controls import signed_balance_role
-from app.application.parsers.pdf.cash_section import counterparty_context, unposted_status, unsettled_heading, unsettled_posting
+from app.application.parsers.pdf.cash_section import counterparty_context, unposted_status, unsettled_heading
 from app.application.parsers.pdf.document_period import unique_document_period
 from app.application.parsers.pdf.followup_ocr import _source
 from app.application.parsers.pdf.native_table_source import read_native_table_source
@@ -154,11 +154,10 @@ def parse_bb_positioned_cash(raw, pages):
         footer = False
         for cells in bands[first:]:
             label = upper(_text(cells))
-            # A contact label is not authority to discard a financial status.
-            if unposted_status(label):
-                fail()
             if _footer(label):
-                if re.search(r"\b(?:LANCAMENTOS FUTUROS|AGENDAMENTOS)\b", label):
+                # Check contact lines before discarding them. In the cash grid
+                # the history and its attached detail own the status together.
+                if unposted_status(label) or re.search(r"\b(?:LANCAMENTOS FUTUROS|AGENDAMENTOS)\b", label):
                     fail()
                 if re.search(r"\b(?:WWW\.)?BB\.COM\.BR\s*[-–—]?\s*CENTRAL DE ATENDIMENTO BB\b", label):
                     issuer = "bb.com.br - Central de Atendimento BB"
@@ -174,7 +173,7 @@ def parse_bb_positioned_cash(raw, pages):
                     fail()
                 previous = rows[-1]
                 description = f"{previous.transaction.description} {anchor.text}"
-                if unsettled_posting(description):
+                if unposted_status(description):
                     fail()
                 evidence = _source(previous, page, cells)
                 rows[-1] = replace(previous, transaction=replace(previous.transaction, description=description),
@@ -199,7 +198,7 @@ def parse_bb_positioned_cash(raw, pages):
                 closing, closing_date = balance, date
             else:
                 memo, reference, amount, position = _fields(cells, heading)
-                if (running is None or _SCOPE.match(upper(memo.text)) or unsettled_heading(memo.text)
+                if (running is None or _SCOPE.match(upper(memo.text)) or unposted_status(memo.text)
                         or not any(c.isalpha() for c in memo.text) or re.search(r"\d,\d", memo.text)):
                     fail()
                 value, balance = _signed(amount), _signed(position)

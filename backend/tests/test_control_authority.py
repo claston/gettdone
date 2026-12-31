@@ -291,6 +291,18 @@ def test_cash_schedule_requires_one_confirmed_owner_and_all_dates(fault):
         parse_pdf_transactions(positioned_pdf(pages))
 
 
+@pytest.mark.parametrize("state", ["EFETUADO", "PROCESSADO", "CONCLUÍDO", "LIQUIDADO"])
+def test_execution_status_conflicts_with_future_cash_grid(state):
+    opening, book, closing = bb_book(8)
+    page, = bb_pages(book, opening, closing)
+    page[-2] = (260, page[-2][1], "PIX " + state)
+    with pytest.raises(InvalidFileContentError):
+        parse_pdf_transactions(positioned_pdf([page]))
+    page[-2] = (260, page[-2][1], "PIX NÃO " + state)
+    parsed = parse_pdf_transactions(positioned_pdf([page]))
+    assert len(parsed.transactions) == 8 and parsed.parse_metrics["scheduled_entries_excluded"] == 1
+
+
 def test_future_table_on_next_page_does_not_reopen_the_book():
     opening, book, closing = bb_book(8)
     page, = bb_pages(book, opening, closing)

@@ -1119,6 +1119,8 @@ testes = [
   "backend/tests/test_control_authority.py::test_future_heading_cannot_hide_a_second_book_or_unowned_amount",
   "backend/tests/test_control_authority.py::test_cash_schedule_requires_one_confirmed_owner_and_all_dates",
   "backend/tests/test_control_authority.py::test_payment_status_cannot_depend_on_a_later_schedule",
+  "backend/tests/test_control_authority.py::test_execution_status_conflicts_with_future_cash_grid",
+  "backend/tests/test_bb_posted_and_scheduled.py::test_execution_status_conflicts_with_investment_appendix_instruction",
   "backend/tests/test_statement_context_boundaries.py::test_completed_payment_in_future_section_requires_resolution",
   "backend/tests/test_control_authority.py::test_bb_currency_requires_a_posting_column_not_a_limit",
 ]
@@ -1327,6 +1329,7 @@ testes = [
   "backend/tests/test_statement_context_boundaries.py::test_phone_does_not_override_explicit_status_in_an_attached_line",
   "backend/tests/test_bb_positioned_cash.py::test_contact_prefix_cannot_consume_a_status_on_a_page_boundary",
   "backend/tests/test_btg_summary_statement.py::test_completed_reversal_is_not_the_unposted_original",
+  "backend/tests/test_bb_positioned_cash.py::test_execution_status_belongs_to_the_reversal_or_its_original_not_both",
   "backend/tests/test_native_posting_columns.py::test_missing_coverage_and_embedded_payment_note_keep_readable_movements_under_review",
 ]
 

@@ -4,6 +4,7 @@ from itertools import pairwise
 
 from app.application.normalization.explicit_signed_money import parse_parenthesized_signed_money
 from app.application.normalization.text import normalize_upper_text as upper
+from app.application.parsers.pdf.cash_section import explicit_completion
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER, day, fail
 
 INFO = "INFORMACOES ADICIONAIS"
@@ -75,7 +76,7 @@ def cash_schedule(lines):
                  and re.fullmatch(rf"{NUMBER}\s*[CD]", upper(value.text)))
         label = upper(history.text)
         _require(re.fullmatch(DATE, anchor.text) and re.search("[A-Z]", label)
-                 and not re.search(r"\b(?:EFETIVAD[OA]|REALIZAD[OA]|LIQUIDAD[OA])\b", label)
+                 and not explicit_completion(label)
                  and not re.search(rf"{NUMBER}|{DATE}", label)
                  and not re.match(r"^(?:\d+\s+)?(?:SALDO|TOTAL|LANCAMENTOS|EXTRATO|AGENCIA|CONTA|RESUMO)\b",
                                   label))
@@ -161,7 +162,8 @@ def appendix_entries(parts, end, closing):
         _require(_aligned((anchor, text, value)) and abs(anchor.bbox["left"]-xs[0]) < .02
                  and abs(text.bbox["left"]-xs[1]) < .02 and value.bbox["left"] > .72)
         _require(re.fullmatch(DATE, anchor.text) and day(anchor.text) > end and _SIGNED.fullmatch(value.text))
-        _require(re.search("[A-Z]", upper(text.text)) and not re.search(rf"{NUMBER}|{DATE}", text.text)
+        _require(re.search("[A-Z]", upper(text.text)) and not explicit_completion(text.text)
+                 and not re.search(rf"{NUMBER}|{DATE}", text.text)
                  and not re.match(r"^(?:SALDO|TOTAL|LANCAMENTOS|EXTRATO|AGENCIA|CONTA|RESUMO)\b", upper(text.text)))
     # The investment's own snapshot is not the automatic redemption available in cash.
     pair(len(rows)-2, "BB RENDE FACIL", NUMBER)
