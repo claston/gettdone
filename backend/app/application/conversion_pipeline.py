@@ -198,9 +198,14 @@ class ConversionPipeline:
         canonical_transactions = list(parsed_document.canonical_transactions or [])
         # Physical provenance survives parser-specific accounting reordering.
         # Never sort the accounting rows themselves to serve the reviewer.
-        def source_key(index: int) -> tuple[int, int, int]:
+        def source_key(index: int) -> tuple[int, float, int]:
             row = canonical_transactions[index] if index < len(canonical_transactions) else None
             sequence = row.source_sequence if row and row.source_sequence is not None else index + 1
+            if row and (row.layout_name or "").endswith("_printed_cash_columns_v1") and row.source_regions:
+                # The date cell is the first witness of each posted row. Its
+                # position survives both OCR shuffling and a ledger reversal.
+                anchor = row.source_regions[0]
+                return (anchor.page, anchor.top, sequence)
             if row and (layout_inference_name == "ocr_positioned_credit_debit_v1"
                         or (parse_metrics or {}).get("physical_row_order")):
                 # OCR indices locate evidence but do not define physical order.

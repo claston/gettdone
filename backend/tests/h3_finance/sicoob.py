@@ -128,7 +128,7 @@ def ledger(kind, variant, credit, *, year=2032, crossing=False, full_dates=False
     if variant and warning:
         props |= codes(11)
     encoded = (b for b in blocks if b["BlockType"] == "LINE" and b["Page"] == 1)
-    return TerminalDocument(cash.postings, props, rows, cash.account, bounds=cash.bounds,
+    return TerminalDocument(cash.postings, props, rows, cash.account, bounds=cash.bounds, descending=terminal,
                             cells=posting_cells(encoded), control_cells=posting_cells(lines),
                             scheduled=len(cash.scheduled) if terminal and variant else 0,
                             warning=warning if variant else "")

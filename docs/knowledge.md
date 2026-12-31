@@ -1,5 +1,7 @@
 # Investigar por mecanismo
 
+**Oportunidade para a EXP-066.** Ao comparar uma campanha com a base remota vigente, verificar automaticamente se outra campanha já publicou um dos novos IDs para uma decisão distinta. Sinalizar a colisão antes da publicação, preservar a ficha publicada e apontar referências a atualizar. Distinguir esse caso da manutenção legítima de uma ficha existente. A verificação atual de uma só árvore não cobre essa concorrência.
+
 Quando houver dúvida sobre uma decisão já enfrentada, procure o sintoma ou o símbolo. Abra a contraprova e o limite de uma ficha antes de abrir o código na sua revisão. A [Skill de investigação](../.agents/skills/investigate-financial-document/SKILL.md) continua sendo o ponto de partida.
 
 ```powershell
@@ -17,7 +19,7 @@ A [consulta](../scripts/knowledge.py) lê apenas o [catálogo](mechanisms.toml) 
 ## Leia a prova em três eixos
 
 - **Estado**. Hipótese aponta onde investigar. Observação descreve um efeito ou controle. Demonstrada exige contraste discriminante no alcance indicado. Uma causa pode estar isolada em uma função sem prova de entrega.
-- **Transferência**. Use a [escala E0–E5](../.agents/skills/investigate-financial-document/references/equivalence.md). “Não medido” difere de E0. O nível se limita ao recorte em `alcance`. M04 e M05 preservam E4 para a interpretação da referência e a retirada da página inteira, respectivamente. Repita os [contrastes fictícios em quatro sementes](h3-finance.md#contrastes-causais-de-ocr). M22 confirma uma recusa sintética sem medir transferência para um original.
+- **Transferência**. Use a [escala E0–E5](../.agents/skills/investigate-financial-document/references/equivalence.md). “Não medido” difere de E0. O nível se limita ao recorte em `alcance`. M04 e M05 preservam E4 para a interpretação da referência e a retirada da página inteira, respectivamente. Repita os [contrastes fictícios em quatro sementes](h3-finance.md#contrastes-causais-de-ocr). M22 protege duas recusas e uma troca de ano sintéticas. M43 e M44 isolam a origem do ano e a ordem de seleção. A transferência para um original permanece sem medição.
 - **Proteção**. Direta alcança a decisão no recorte. Parcial deixa variantes materiais abertas. Correlata exercita apenas um risco vizinho. Ausente usa `testes = ["nenhum"]`. `--lacunas` reúne as três últimas. Mesmo uma proteção direta tem limites. Para preparar uma atividade, leve ID, lacuna, contraprova e destino sugerido. Confirme responsável e situação na campanha vigente.
 
 A coluna `decisao` orienta um diagnóstico. Só o [contrato vigente](financial-contracts.md) estabelece a regra. Confira a [arquitetura](architecture.md) e o estado da [ADR relacionada](decisions/062.md) antes de reutilizar uma proposta. As PF são pontos de entrada no [H3](h3-finance.md#localizar-um-mecanismo). Um teste nomeado não comprova toda a contraprova proposta. A fonte identifica a síntese histórica e revisões para inspeção com `git show`. O primeiro conjunto foi conferido em `b5aa06a` a partir da EXP-065B. Sua consulta independe dos cadernos locais.

@@ -62,6 +62,10 @@ Compare o inventário de origem com a prévia mesmo quando o líquido fecha. No 
 
 ## CF-02 Ordem e repetições
 
+**Competência e continuação** — Antes de separar períodos, confronte a conta dos cabeçalhos físicos, inclusive em páginas sem colunas repetidas. A posição do título não autoriza descartar lançamentos acima dele. Verifique até pares que se compensam. Após o resumo, uma nova grade da mesma conta com abertura própria e dias completos pode ser lida sem período. Preserve a cobertura desconhecida em revisão, sem validar saldos globais nem emprestar o ano de outro bloco. A [prova de composição](../backend/tests/test_statement_period_composition.py) também distingue operações não efetivadas (M41), inatividade mensal (M42), origem do ano (M43) e ordem física (M44). Confira CF-01, CF-06 e CF-11.
+
+**Competência das grades posicionadas** — A ordem de armazenamento localiza a evidência. O leitor identifica o campo de período antes da tabela e usa a mesma declaração para separar blocos e completar datas curtas. Um título ilegível interrompe a herança. Um campo de emissão adjacente encerra o intervalo. Histórico, vencimento, agenda e fechamento conciliado não fornecem ano ao lançamento. O dia abreviado exige uma única data civil possível. A data completa permanece legível sem período opcional. Na revisão, confira [os contrastes de M22, M43 e M44](h3-finance.md#contrastes-causais-de-ocr). Corrigir o ano ao converter de novo muda o FITID V2 e pode duplicar movimentos já importados. Confira cada ocorrência antes da reimportação.
+
 **Continuação da grade** — Identifique a faixa inteira de período ou emissão antes de separar a data. Confira as linhas acima das colunas repetidas. Um contato de atendimento no fim da página só pode ser excluído com contexto institucional e sintaxe completa. [Casos de fronteira](../backend/tests/test_statement_context_boundaries.py) cobrem contradição de conta e moeda, operações antes das colunas, datas avulsas e valores compensatórios. Confira CF-06 se o período divergir.
 
 **Produto** — Preserve repetições legítimas e páginas de cada bloco. Lacunas exigem revisão, sem afirmar continuidade.

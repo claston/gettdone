@@ -657,27 +657,29 @@ testes = [
 
 [[mecanismo]]
 id = "M22"
-titulo = "Ordem de LINE desfaz o período"
+titulo = "Ordem de LINE e narrativa substituem a competência impressa"
 etapa = "data"
 documentos = ["extrato", "PDF", "OCR"]
 estado = "demonstrada"
 nivel = "não medido"
-protecao = "parcial"
+protecao = "direta"
 adr = "062-02"
-alcance = "Sicoob fictício, blocos de texto até a prévia. Transferência para documento particular não medida."
-sintoma = "Permutar objetos do mesmo cabeçalho deixa data abreviada sem ano."
+alcance = "Grade fictícia Sicoob em OCR e PDF nativo. No grafo citado, até os downloads Free e PRO. Sem equivalência com original."
+sintoma = "Permutar objetos do mesmo cabeçalho deixa data abreviada sem ano ou troca o ano apesar de saldos corretos."
 evidencia = "Em b1f7216, 2004692 e b5aa06a, quatro sementes por revisão perdem o intervalo em labelled_row_period. Em a1d19af, a inversão preserva WORD, caixas e CHILD. Sem outro período há recusa. Com período no histórico, as três operações de 2038 saem em 2037 na seleção e na prévia, com recomendação segura."
-decisao = "Comparar a associação espacial local com a ordem serial antes de resolver o ano."
-evitar = "Ordenar o documento inteiro mistura blocos. Emissão não prova competência."
-contraprova = "H3 diagnose --mechanism ordem-periodo e periodo-citado. Datas completas mantêm o ano. Sem período ou com cabeçalhos conflitantes, suspender datas abreviadas. Uma narrativa não é cabeçalho."
-lacuna = "Priorizar associação local por papel e seção. Promover os três diagnósticos após conferir ano, saldo, arquivos e risco de duplicidade por FITID V2. Sem prova de incidência em produção."
-destino = "EXP-066"
-fonte = "EXP-065A K01 e A1 · b1f7216 → a1d19af · tests.h3_finance.causal_replay"
+decisao = "Vincular rótulo e intervalo pelo campo do cabeçalho. Usar a mesma prova para separar meses e exigir uma única data civil para cada dia curto. Manter o índice original apenas como referência de origem."
+evitar = "Ordenar o documento inteiro mistura blocos. Comparar a linha inteira descarta o período ao lado da emissão. Em continuação sem títulos, a data dentro do intervalo não inicia a tabela. Uma declaração incompleta interrompe a herança."
+contraprova = "H3 quick --mechanism ordem-periodo e periodo-citado. Permutar LINE, WORD e CHILD, preservar duplicatas, alternar a competência, remover o intervalo e fragmentar um rodapé conflitante. Conferir M24 e os FITIDs antes de reimportar."
+lacuna = "Sem prova óptica, incidência em produção ou garantia para tabelas arbitrárias. A coluna de data dupla tem regras próprias em M10."
+destino = "revisão temporal"
+fonte = "EXP-065A K01, A1 e A2 · b1f7216 → a1d19af → b08ceee · tests.h3_finance.causal_replay"
 pf = ["PF04", "PF12", "PF13", "PF14", "PF20", "PF21", "PF23"]
-cf = ["CF-01", "CF-02"]
+cf = ["CF-01", "CF-02", "CF-06", "CF-11"]
 codigo = [
   "backend/app/application/parsers/pdf/reviewed_cash_columns.py::parse_reviewed_cash",
-  "backend/app/application/parsers/pdf/statement_row_context.py::labelled_row_period",
+  "backend/app/application/parsers/pdf/reviewed_cash_columns.py::cash_block_periods",
+  "backend/app/application/parsers/pdf/statement_blocks.py::parse_cash_continuation",
+  "backend/app/application/parsers/pdf/statement_row_context.py::cash_page_period",
   "backend/app/application/parsers/pdf/statement_row_context.py::contextual_row_date",
   "backend/tests/h3_finance/sicoob.py::ledger",
   "backend/tests/h3_finance/ocr_graph.py::swap_lines",
@@ -686,6 +688,14 @@ codigo = [
 ]
 testes = [
   "backend/tests/test_causal_documents.py::test_quoted_year_is_not_the_posting_year",
+  "backend/tests/test_period_authority.py::test_graph_order_preserves_the_printed_book",
+  "backend/tests/test_period_authority.py::test_later_declaration_resets_year_even_beside_issue_date",
+  "backend/tests/test_period_authority.py::test_split_footer_can_contradict_but_never_supply_a_period",
+  "backend/tests/test_period_authority.py::test_separate_months_retain_their_own_header_when_objects_move",
+  "backend/tests/test_period_authority.py::test_period_on_a_continuation_without_column_titles",
+  "backend/tests/test_period_authority.py::test_memo_on_a_continuation_cannot_open_a_period",
+  "backend/tests/test_period_authority.py::test_page_number_survives_reordered_intermediate_pages",
+  "backend/tests/test_period_authority_http.py::test_quoted_period_downloads_and_restore",
   "backend/tests/test_causal_documents.py::test_only_period_line_order_changes",
   "backend/tests/test_causal_documents.py::test_full_dates_do_not_need_header_order_even_across_years",
   "backend/tests/test_causal_documents.py::test_equal_totals_and_agreeing_stages_do_not_prove_the_source",
@@ -735,7 +745,7 @@ sintoma = "Somas iguais escondem perda ou ordem legítima parece erro."
 evidencia = "PF13 começa após a leitura. Na D2, retirar o gatilho de recusa devolveu os pares na base, mas não todos os históricos e documentos. A paridade pode preservar o erro."
 decisao = "Fixar fatos, ordem e normalização antes da leitura. Confrontar fonte com PF20 e auditar também os arquivos. Na leitura, conferir external_reference_id da ocorrência. Na prévia, conferir document_number. O OFX pode conservar a grafia original."
 evitar = "Usar saída como gabarito cria circularidade. Não somar falhas coincidentes de duas PF."
-contraprova = "Perder o mesmo par em duas etapas, permutar históricos com total fixo e aceitar par neutro. A D2 detectou mutações de referência, complemento, repetição e página. Comparar saída literal e reentrada normalizada separadamente."
+contraprova = "Perder o mesmo par em duas etapas, permutar históricos com total fixo e aceitar par neutro. A D2 detectou mutações de referência, complemento, repetição e página. Na A2, antecipar três datas em S2 e na prévia conserva dois controles. PF20 detecta a troca. Conferir o histórico literal na reentrada OFX e o normalizado em CSV e XLSX."
 lacuna = "Desafiar percepção compartilhada e projeções fora do oráculo atual."
 destino = "EXP-066"
 fonte = "EXP-065 · 9286aaa → b5aa06a · EXP-065D2 fce8c3d · EXP-065D3 sobre a1d19af"
@@ -750,6 +760,8 @@ testes = [
   "backend/tests/test_statement_issuer.py::test_document_and_narrative_are_distinct_on_every_page",
   "backend/tests/test_h3_finance.py::test_oracle_catches_association_and_compensating_losses",
   "backend/tests/test_movement_conservation.py::test_independent_reference_detects_agreeing_but_incomplete_exports",
+  "backend/tests/test_causal_documents.py::test_quoted_year_is_not_the_posting_year",
+  "backend/tests/test_period_authority_http.py::test_quoted_period_downloads_and_restore",
   "backend/tests/test_control_authority.py::test_only_the_dated_position_closes_the_posted_ledger",
 ]
 
@@ -1364,4 +1376,73 @@ codigo = [
 testes = [
   "backend/tests/test_control_authority.py::test_inactive_summary_must_never_fall_back_to_postings",
   "backend/tests/test_control_authority.py::test_inactive_month_is_independent_of_line_serialization",
+]
+
+[[mecanismo]]
+id = "M43"
+titulo = "Ano administrativo assume a data abreviada da operação"
+etapa = "data"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "não medido"
+protecao = "direta"
+adr = "062-02"
+alcance = "Grades fictícias de Santander, Pagme e Caixa no leitor de colunas com saldo. A prova chega ao resultado do leitor OCR."
+sintoma = "Um dia curto recebe o ano da emissão, do vencimento, do agendamento ou de uma citação. Outro ano no histórico pode causar recusa mesmo com período legível."
+evidencia = "Em b08ceee, a busca global de um único ano aceita as quatro origens em três perfis. Com período do extrato e citação de outro ano, os três recusam a data curta e aceitam a completa."
+decisao = "Separar data do lançamento e rótulo de período antes de interpretar o ano. Sem evidência local suficiente, suspender data curta. Preservar a data completa."
+evitar = "Apenas excluir rótulos conhecidos deixa outros anos narrativos elegíveis. Uma soma exata não prova competência."
+contraprova = "Trocar apenas a origem do ano, manter o valor e o saldo. Variar datas completas e abreviadas no mesmo perfil. Conferir M22 para o vínculo espacial."
+lacuna = "A prova não alcança outros leitores, títulos implícitos ou anos com dígitos danificados. A associação entre duas colunas de data pertence a M10."
+destino = "revisão temporal"
+fonte = "EXP-065A2 · b08ceee"
+pf = ["PF04", "PF12", "PF20"]
+cf = ["CF-01", "CF-02", "CF-06"]
+codigo = [
+  "backend/app/application/parsers/pdf/reviewed_cash_columns.py::parse_reviewed_cash",
+  "backend/app/application/parsers/pdf/statement_row_context.py::cash_page_period",
+  "backend/app/application/parsers/pdf/statement_row_context.py::contextual_row_date",
+]
+testes = [
+  "backend/tests/test_period_authority.py::test_unrelated_year_cannot_supply_a_short_day",
+  "backend/tests/test_period_authority.py::test_date_column_and_declared_period_outrank_memo",
+  "backend/tests/test_statement_period_composition.py::test_second_ledger_cannot_disappear_behind_first_summary",
+  "backend/tests/test_statement_period_composition.py::test_new_grid_after_summary_keeps_full_days_without_borrowing_coverage",
+  "backend/tests/test_statement_period_composition.py::test_undated_coverage_never_inherits_a_neighbouring_range",
+  "backend/tests/test_statement_period_composition.py::test_repeated_columns_are_not_the_period_or_owner_boundary",
+  "backend/tests/test_statement_period_composition.py::test_account_label_cannot_move_behind_a_column_in_storage",
+]
+
+[[mecanismo]]
+id = "M44"
+titulo = "Índice de armazenamento reordena a seleção da grade"
+etapa = "conservação"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "não medido"
+protecao = "direta"
+adr = "062-06"
+alcance = "Ordem das três ocorrências fictícias em S2 e prévia no percurso de colunas OCR. Ver M22 e M24."
+sintoma = "Mudar a ordem dos objetos move o débito para antes do crédito em S2, sem mudar a posição impressa."
+evidencia = "Na permutação 17 da A2 sobre b08ceee, a primeira ocorrência da seleção de quoted_period é um débito e a prévia começa pelo crédito. A data também está errada nos dois estágios."
+decisao = "A primeira região de cada ocorrência da grade é a célula de data. Usar sua página e altura para a identidade física, mantendo a prévia contábil e todas as referências de LINE intactas."
+evitar = "Usar a ordem contábil como física troca os identificadores das pontas na grade decrescente, inclusive quando os dias empatam. A comparação por conjunto também perde o vínculo dos débitos gêmeos."
+contraprova = "Permutar LINE, WORD e CHILD. Comparar seleção, prévia e identidade com a posição física da data. Inverter a direção impressa, com um e dois dias. Conferir a sequência em memória e persistida no comparador de PDF."
+lacuna = "Sem garantia para outros leitores que consomem texto linear, palavras sem geometria ou grafos contraditórios."
+destino = "revisão de conservação"
+fonte = "EXP-065A2 · b08ceee"
+pf = ["PF04", "PF13", "PF20", "PF23"]
+cf = ["CF-01", "CF-02", "CF-07"]
+codigo = [
+  "backend/app/application/pdf_parser.py::_parse_textract_text_pages_impl",
+  "backend/app/application/conversion_pipeline.py::ConversionPipeline",
+  "backend/tests/h3_finance/sicoob.py::posting_cells",
+]
+testes = [
+  "backend/tests/test_period_authority.py::test_graph_order_preserves_the_printed_book",
+  "backend/tests/test_period_authority.py::test_physical_identity_survives_accounting_reversal",
+  "backend/tests/test_statement_period_composition.py::test_balancing_pair_before_repeated_columns_survives_the_header",
+  "backend/tests/test_statement_period_composition.py::test_continuation_header_must_account_for_earlier_amounts",
+  "backend/tests/test_statement_period_composition.py::test_terminal_agenda_does_not_date_or_offset_postings_on_a_reordered_page_list",
+  "backend/tests/test_causal_documents.py::test_equal_totals_and_agreeing_stages_do_not_prove_the_source",
 ]
