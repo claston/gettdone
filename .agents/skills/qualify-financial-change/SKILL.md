@@ -5,6 +5,8 @@ description: Qualifique ou revise mudanças financeiras em leitores, valores, sa
 
 ## Delimitar o efeito
 
+Ao rever uma decisão conhecida ou fechar uma campanha, [confira as lacunas e preserve a contraprova](../../../docs/knowledge.md#da-primeira-pista-ao-encerramento).
+
 Identifique base, candidata, escopo autorizado e contratos afetados no [mapa](../../../docs/financial-contracts.md). Para uma revisão, abra o [roteiro independente](references/review.md) e preserve o modo solicitado. Para defeito documental ainda sem causa, comece pela [investigação](../investigate-financial-document/SKILL.md). Não acesse originais por inferência.
 
 1. Fixe o esperado independente e demonstre a falha na base e um controle válido. Corrija a primeira decisão causal com as abstrações existentes, sem exceção por arquivo ou relaxamento de guarda. Meça recusas legítimas e excessivas. Delimite correção, contenção e [equivalência](../investigate-financial-document/references/equivalence.md).
