@@ -1067,3 +1067,35 @@ testes = [
   "backend/tests/test_statement_issuer.py::test_counter_gap_preserves_cash_for_review_without_global_validation",
   "backend/tests/test_statement_issuer.py::test_closing_must_not_exceed_printed_period",
 ]
+
+[[mecanismo]]
+id = "M36"
+titulo = "O dia de abertura pertence ao saldo e o título de mês só vale abaixo dele"
+etapa = "segmentação"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "E5"
+protecao = "direta"
+adr = "062-02"
+alcance = "E5 para a recusa por abertura datada na grade mensal Bradesco e entrega sob revisão. E3 para as variações sintéticas de inclinação, cortes e sinais."
+sintoma = "O leitor recusa a abertura com dia. Suprimir o dia pode expor perda de movimentos antes do primeiro título da folha seguinte."
+evidencia = "Na base, original e grafo fictício pararam na mesma condição de SALDO ANTERIOR. Retirar só o dia desbloqueou a abertura em ambos. A folha única sem dia já passava. Na candidata, prévia e arquivos preservaram ocorrências e referências, com revisão do intervalo divergente no original."
+decisao = "Validar o dia de abertura sem transmiti-lo. Reconhecer a continuação por título, sequência física e conta compatível. Reunir os complementos na ordem visual. Exigir mês local da nova grade e conferir cada posição impressa."
+evitar = "Iniciar a leitura sempre nas primeiras colunas impressas corta a continuação. Fechar o saldo líquido não prova que cada célula foi preservada."
+contraprova = "Compare graph(dated=False, continuation=False) com a abertura datada, o corte no histórico e a inversão dos blocos. Troque conta, omita o título mensal ou destaque o sinal. Altere só o saldo e confira a revisão sem ajuste de operação."
+lacuna = "A equivalência da decisão não comprova grafia, conciliação global, novos resultados do OCR ou transferência para outra família. A continuação sem prova de adjacência exige investigação."
+destino = "revisão da grade mensal OCR"
+fonte = "EXP-065E · 349fe4a · abertura datada"
+pf = ["PF13", "PF15", "PF20", "PF24", "PF27", "PF29", "PF34"]
+cf = ["CF-01", "CF-02", "CF-03", "CF-05", "CF-06", "CF-10", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/bradesco_monthly_ocr.py::parse_bradesco_monthly",
+  "backend/app/application/parsers/pdf/bradesco_monthly_ocr.py::_check_amount_cells",
+]
+testes = [
+  "backend/tests/test_monthly_rollover.py::test_month_boundaries_do_not_truncate_cash_or_own_the_next_day",
+  "backend/tests/test_monthly_rollover.py::test_no_carry_through_conflict_or_missing_evidence",
+  "backend/tests/test_monthly_rollover.py::test_occurrence_oracle_rejects_mutations_that_keep_the_net",
+  "backend/tests/test_monthly_ocr_downloads.py::test_monthly_review_and_downloads",
+  "backend/tests/test_monthly_ocr_downloads.py::test_local_mismatch_keeps_book_under_review",
+]

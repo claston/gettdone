@@ -279,6 +279,24 @@ it("explica avisos antigos sem inventar valores de comparação", () => {
   expect(screen.queryByText(/Saldo esperado/)).not.toBeInTheDocument();
 });
 
+it("mostra a dúvida do histórico junto da conferência do saldo", () => {
+  render(
+    <TransactionReviewNote
+      transaction={{
+        ...transaction,
+        warningTypes: [
+          "balance_consistency_failed",
+          "ocr_description_confidence_unconfirmed",
+        ],
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByText(/Saldo não confere/));
+  expect(screen.getByText(/Saldo esperado/)).toHaveTextContent("900,00");
+  expect(screen.getByText(/Confira o histórico no PDF/)).toBeVisible();
+  expect(screen.queryByText(/a descrição e o valor/)).not.toBeInTheDocument();
+});
+
 it("avisa quando é preciso desfazer movimentos na ordem decrescente", () => {
   render(
     <TransactionReviewNote

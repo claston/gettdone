@@ -29,7 +29,31 @@ export function requiresDocumentReview(conversion: Conversion): boolean {
   );
 }
 
+const ocrFieldLabels = {
+  ocr_date_confidence_unconfirmed: "a data",
+  ocr_amount_confidence_unconfirmed: "o valor",
+  ocr_description_confidence_unconfirmed: "o histórico",
+  ocr_reference_confidence_unconfirmed: "o número do documento",
+};
+export const ocrFieldWarnings = new Set(Object.keys(ocrFieldLabels));
+const fieldList = new Intl.ListFormat("pt-BR");
+
 export function reviewWarningText(warnings: readonly string[]): string {
+  const labels = Object.entries(ocrFieldLabels)
+    .filter(([code]) => warnings.includes(code))
+    .map(([, label]) => label);
+  if (!labels.length) return otherReviewWarningText(warnings);
+  const remaining = fieldReviewWarnings(warnings).filter(
+    (code) => !ocrFieldWarnings.has(code),
+  );
+  const fields = fieldList.format(labels);
+  const note = `A leitura é incerta. Confira ${fields} no PDF.`;
+  return remaining.length
+    ? `${otherReviewWarningText(remaining)} ${note}`
+    : note;
+}
+
+function otherReviewWarningText(warnings: readonly string[]): string {
   if (warnings.includes("balance_consistency_failed"))
     return "Saldo não confere. Confira o valor deste lançamento e os saldos de referência no PDF.";
   if (warnings.some((code) => inferredAmounts.has(code)))
@@ -45,19 +69,8 @@ export function reviewWarningText(warnings: readonly string[]): string {
     )
   )
     return "Há movimentos com a mesma referência de operação. Isso não comprova duplicidade; os lançamentos foram preservados como aparecem no PDF. Não exclua movimentos apenas pela referência.";
-  const fields = fieldReviewWarnings(warnings);
-  if (fields.length && fields.every((code) => ocrFieldWarnings.has(code))) {
-    const date = fields.includes("ocr_date_confidence_unconfirmed");
-    const amount = fields.includes("ocr_amount_confidence_unconfirmed");
-    return `Confiança da leitura abaixo do limite. Confira ${date && amount ? "a data e o valor" : date ? "a data" : "o valor"} no PDF.`;
-  }
   return "Confira a data, a descrição e o valor deste lançamento com o PDF antes de marcar como revisado.";
 }
-
-export const ocrFieldWarnings = new Set([
-  "ocr_date_confidence_unconfirmed",
-  "ocr_amount_confidence_unconfirmed",
-]);
 
 const inferredAmounts = new Set([
   "amount_inferred_from_balances",
@@ -81,7 +94,14 @@ export function reviewFields(
     if (code === "balance_consistency_failed" || inferredBalances.has(code))
       fields.add("balance");
     else if (code === "ocr_date_confidence_unconfirmed") fields.add("date");
-    else if (code === "ocr_amount_confidence_unconfirmed" || inferredAmounts.has(code))
+    else if (code === "ocr_description_confidence_unconfirmed")
+      fields.add("description");
+    else if (code === "ocr_reference_confidence_unconfirmed")
+      fields.add("documentNumber");
+    else if (
+      code === "ocr_amount_confidence_unconfirmed" ||
+      inferredAmounts.has(code)
+    )
       fields.add(amount >= 0 ? "credit" : "debit");
     else {
       fields.add("description");

@@ -37,7 +37,7 @@ it("Free renderiza 42 linhas sem alertas repetidos e conserva uma divergência l
   const render = runInNewContext(
     `${source.slice(
       source.indexOf("  function renderRows()"),
-      source.indexOf("  function mapWarningTypeLabel("),
+      source.indexOf("  function restoreViewFromState("),
     )}; renderRows;`,
     {
       state: { previewRows: rows },
@@ -56,14 +56,15 @@ it("Free renderiza 42 linhas sem alertas repetidos e conserva uma divergência l
       formatDate: String,
       escapeAttr: String,
       isDraftRowId: () => false,
-      mapWarningTypeExplanation: String,
-      mapWarningTypeLabel: String,
     },
   );
   render();
   expect(reviewRows.querySelectorAll("tr")).toHaveLength(42);
   expect(reviewRows.querySelectorAll(".row-has-warning")).toHaveLength(0);
-  rows[8].warning_types.push("balance_consistency_failed");
+  rows[8].warning_types.push(
+    "balance_consistency_failed",
+    "ocr_description_confidence_unconfirmed",
+  );
   render();
   expect(page.getElementById("review-title")?.textContent).toBe(
     "Revisão · 2 de 3 · extrato.pdf",
@@ -74,6 +75,12 @@ it("Free renderiza 42 linhas sem alertas repetidos e conserva uma divergência l
   expect(reviewRows.querySelectorAll(".row-has-warning")).toHaveLength(1);
   expect(reviewRows.querySelector(".row-has-warning")).toHaveTextContent(
     "Movimento 8",
+  );
+  expect(reviewRows.querySelector(".row-warning-badge")).toHaveTextContent(
+    "Saldo inconsistente",
+  );
+  expect(reviewRows.querySelector(".row-warning-detail")).toHaveTextContent(
+    "Confira o histórico no PDF",
   );
 });
 
@@ -110,6 +117,8 @@ it("Free e PRO distinguem avisos do documento de alertas concretos da mesma form
     "balance_consistency_failed",
     "ocr_date_confidence_unconfirmed",
     "ocr_amount_confidence_unconfirmed",
+    "ocr_description_confidence_unconfirmed",
+    "ocr_reference_confidence_unconfirmed",
     "ambiguous_amount",
     "unknown_warning",
   ]) {
@@ -125,6 +134,54 @@ it("explica referência compartilhada sem sugerir que o valor está errado", () 
   ]);
   expect(message).toContain("não comprova duplicidade");
   expect(message).toContain("preservados");
+});
+
+it.each([
+  [
+    "ocr_description_confidence_unconfirmed",
+    "description",
+    "Histórico",
+    "o histórico",
+  ],
+  [
+    "ocr_reference_confidence_unconfirmed",
+    "documentNumber",
+    "Documento",
+    "o número do documento",
+  ],
+])(
+  "Free e PRO apontam somente o campo de leitura incerta (%s)",
+  (code, field, label, target) => {
+    const source = readFileSync(
+      resolve(process.cwd(), "../frontend/ofx-convert.js"),
+      "utf8",
+    );
+    const free = runInNewContext(
+      `${source.slice(
+        source.indexOf("  function mapWarningTypeLabel("),
+        source.indexOf("  function restoreViewFromState("),
+      )}; [mapWarningTypeLabel, mapWarningTypeExplanation];`,
+    ) as ((value: string) => string)[];
+    const warnings = ["manual_review_recommended", code];
+    expect(free[0](code)).toBe(`${label} a conferir`);
+    for (const message of [free[1](code), reviewWarningText(warnings)]) {
+      expect(message).toContain(`Confira ${target} no PDF`);
+      expect(message).not.toMatch(/valor|crédito|débito|data/i);
+    }
+    for (const amount of [-5, 5])
+      expect(reviewFields(warnings, amount)).toEqual([field]);
+  },
+);
+
+it("preserva a prioridade do saldo e identifica também a dúvida no histórico", () => {
+  const codes = [
+    "ocr_description_confidence_unconfirmed",
+    "balance_consistency_failed",
+  ];
+  expect(reviewFields(codes, -5)).toEqual(["description", "balance"]);
+  expect(reviewWarningText(codes)).toMatch(
+    /^Saldo não confere.*Confira o histórico no PDF/,
+  );
 });
 
 it("prioriza divergência real mesmo com referência compartilhada", () => {
