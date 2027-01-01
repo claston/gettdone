@@ -400,6 +400,39 @@ def test_adjacent_control_cells_keep_their_own_day_and_amount(parts, typed):
 
 
 @pytest.mark.real_http
+def test_reopened_pro_batch_observes_suspension_and_restoration_of_interval_counts(tmp_path, monkeypatch):
+    from tests.ocr_conversion_http_helpers import worker_case
+
+    monkeypatch.setenv("TEXTRACT_ENABLED", "false")
+    keys = ("printed_interval_discrepancies", "balance_consistency_checked", "balance_consistency_failed",
+            "printed_balance_checks")
+    raw = document("21/07/2025 SALDO FINAL 398,64")
+    with worker_case(tmp_path, raw, include_batch_id=True) as (client, job, batch):
+        original = job["result"]["analysis"]
+        row = original["preview_transactions"][1]
+
+        def saved_at(day):
+            edit = dict(row_id=row["transaction_id"], description=row["description"], date=day,
+                        credit=44.02, document_number="06317")
+            response = client.post("/api/pro/convert-edits/" + original["analysis_id"],
+                                   json=dict(job_id=job["job_id"], batch_id=batch, edits=[edit]))
+            assert response.status_code == 200
+            batch_result = client.get("/api/pro/conversion-batches/" + batch)
+            assert batch_result.status_code == 200
+            return batch_result.json()["jobs"][0]["result"]["analysis"]
+
+        outside = saved_at("2025-07-23")
+        metrics = outside["pdf_processing_metrics"]
+        assert outside["statement_balance_check"] is None
+        assert metrics["export_recommendation_reason"] == "unconfirmed_balance_scope"
+        assert not set(keys).intersection(metrics)
+        assert outside["review_guidance"]["category"] == "validation_incomplete"
+        restored = saved_at(row["date"])
+        assert [restored["pdf_processing_metrics"][k] for k in keys] == [1, 3, 1, 4]
+        assert restored["statement_balance_check"]["difference"] == -0.01
+
+
+@pytest.mark.real_http
 def test_date_edit_outside_control_window_suspends_and_restores_checks(tmp_path, monkeypatch):
     monkeypatch.setenv("TEXTRACT_ENABLED", "false")
     with review(tmp_path, document("21/07/2025 SALDO FINAL 398,64"), False) as (a, save, _, reopen):

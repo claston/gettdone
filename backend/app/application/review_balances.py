@@ -177,6 +177,19 @@ def batch_balance_projection(content):
             "pdf_processing_metrics": {k: metrics[k] for k in _projection_keys(part) if k in metrics}}
 
 
+def batch_review_metrics(previous, revision):
+    """Replace the owned interval counters, even when scope was lost or restored."""
+    current = revision.get("pdf_processing_metrics") or {}
+    projected = {key: current.get(key, value) for key, value in previous.items()}
+    if any(part.get("grid_controls") for part in revision.get("document_parts") or []):
+        for key in _INTERVAL_METRICS:
+            if key in current:
+                projected[key] = current[key]
+            else:
+                projected.pop(key, None)
+    return projected
+
+
 def _restore_metrics(metrics, source, keys=_REVIEW_METRICS):
     for key in keys:
         metrics.pop(key, None)

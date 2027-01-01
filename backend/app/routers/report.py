@@ -26,6 +26,7 @@ from app.application.conversion_feedback import save_feedback
 from app.application.errors import InvalidFileContentError
 from app.application.normalization.money import money_float
 from app.application.ofx_text import ExportTextError
+from app.application.review_balances import batch_review_metrics
 from app.dependencies import (
     get_access_control_service,
     get_async_conversion_report_service,
@@ -541,9 +542,7 @@ def apply_convert_edits(
                     if "document_parts" in result:
                         projection["document_parts"] = result["document_parts"]
                         previous = record.result.payload["analysis"].get("pdf_processing_metrics") or {}
-                        projection["pdf_processing_metrics"] = {
-                            key: result["pdf_processing_metrics"].get(key, value) for key, value in previous.items()
-                        }
+                        projection["pdf_processing_metrics"] = batch_review_metrics(previous, result)
                     batch_service.repository.update_analysis(payload.job_id, analysis=projection)
                 except Exception:
                     # Artifacts are already committed. Never report a failed save after success,
