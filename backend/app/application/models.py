@@ -129,3 +129,4 @@ class AnalysisData:
     source_descriptions: dict[str, str] | None = None
     ofx_evidence: dict | None = None
     original_closing_calculated: bool = False
+    unposted_count: int = 0

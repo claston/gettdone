@@ -64,6 +64,15 @@ class Document:
 
 
 @dataclass(frozen=True)
+class ResumedDocument(Document):
+    cells: tuple[tuple[int, int], ...] = ()
+    descending: bool = False
+
+    def physical_order(self, postings):
+        return postings[::-1] if self.descending else postings
+
+
+@dataclass(frozen=True)
 class Bounds:
     opening: int | None
     closing: int | None
@@ -238,7 +247,7 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
             if not out.parsed:
                 unknown.add(code)
                 continue
-            physical = doc.physical_order(actual) if isinstance(doc, TerminalDocument) else actual
+            physical = doc.physical_order(actual) if isinstance(doc, (TerminalDocument, ResumedDocument)) else actual
             good = signature(out.parsed) == physical
         elif code == "PF35":
             if peer is None:
@@ -356,8 +365,10 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
             # A wrong opening can coexist with an exact list of cash flows.
             good = not out.blocked and actual == signature(want)
         elif code == "PF20":
-            physical = doc.physical_order(want) if isinstance(doc, TerminalDocument) else want
+            physical = doc.physical_order(want) if isinstance(doc, (TerminalDocument, ResumedDocument)) else want
             good = signature(out.parsed) == signature(physical) and actual == signature(want)
+            if isinstance(doc, ResumedDocument):
+                good = good and out.cells == doc.cells and out.pages == tuple(page for page, _ in doc.cells) and not out.scheduled
             if isinstance(doc, TerminalDocument):
                 good = (good and out.pages == (1,) * len(want) and out.cells == doc.cells
                         and out.validated and not out.mismatch)

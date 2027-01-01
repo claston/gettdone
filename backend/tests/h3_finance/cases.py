@@ -44,6 +44,7 @@ TABLE = {
     "cancel": ("Cancelada", "mixed", (1, 3, 14)),
     "punctuation": ("Cancelada.", "mixed", (1, 3, 14)),
     "pending": ("Pendente", "mixed", (1, 3, 14)),
+    "execution_conflict": ("Pendente", "hold", (1, 5, 12)),
     "question": ("Cancelada?", "hold", (12,)),
     "conflict": ("Efetivada", "hold", (5, 12)),
     "admin": ("Efetivada", "keep", (5, 14)),
@@ -291,6 +292,9 @@ CASES = (
     *(Scenario("quoted_period", "ocr", cents=4321, variant=i) for i in (0, 1)),
     *(Scenario(kind, "pdf", variant=i) for kind in ("narrative", "footer", "memo") for i in range(2)),
     Scenario("posted"),
+    *(Scenario("execution_conflict", fmt, memo=memo, more=(100,), variant=i)
+      for fmt in ("csv", "xlsx")
+      for i, memo in enumerate(("PIX CREDITADO", "123 PIX CREDITADO", "DOC 031 - PIX LIQUIDADO - PEDIDO 411"))),
     *(Scenario(kind, "pdf") for kind in postings.KINDS),
     *(Scenario(kind, "pdf", variant=i) for kind in ("precision", "displaced") for i in range(3)),
     *(Scenario(kind, fmt, variant=i) for fmt in ("csv", "xlsx") for kind in monetary.KINDS
@@ -339,12 +343,14 @@ CASES = (
     *(Scenario(kind, "grid", variant=i) for kind in ("cells", "neighbors") for i in range(3)),
     *(Scenario(kind, "grid", cents=8000) for kind in ("cash", "combined", "conflicting")),
     *(
-        Scenario(kind, fmt, diagnostic=True)
+        Scenario(kind, fmt, variant=variant)
         for fmt in ("csv", "xlsx")
         for kind in ("cancel", "punctuation", "pending", "question", "conflict", "reheader")
+        for variant in (0, 1, 2)
     ),
-    *(Scenario(kind, "ocr", diagnostic=True) for kind in ("section", "early", "owners", "recipient", "notice")),
-    Scenario("sale", "pdf", diagnostic=True),
+    *(Scenario(kind, "ocr", variant=v) for kind in ("section", "early", "owners", "recipient", "notice") for v in (0, 1)),
+    Scenario("sale", "pdf"),
+    *(Scenario(kind, "pdf", variant=v) for kind in ("timed_return", "group_return") for v in (0, 1, 2)),
     Scenario("position", "pdf"),
     Scenario("retype", "pdf", memo="Debit card refund", cents=700, variant=1),
     Scenario("retype", "pdf", memo="Credit reversal"),

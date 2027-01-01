@@ -80,6 +80,7 @@ class Fields:
     kind: str
     value: str
     balance: str
+    status: str | None = None
 
     def signed_value(self, page):
         if not single_sign(self.value):
@@ -94,7 +95,7 @@ class Fields:
 _ROLES = {"DATA": "date", "DIA": "date", "DESCRICAO": "memo", "HISTORICO": "memo",
           "DOC": "document", "DOC.": "document", "DCTO.": "document", "DOCUMENTO": "document",
           "COMPLEMENTO": "note", "OBSERVACAO": "note", "LANCAMENTO": "memo", "MOVIMENTO": "value",
-          "TIPO": "kind", "VALOR": "value", "SALDO": "balance"}
+          "TIPO": "kind", "VALOR": "value", "SALDO": "balance", "STATUS": "status", "SITUACAO": "status"}
 _COMPACT_TYPE = re.compile(r"\s+(CR[EÉ]DITO|D[EÉ]BITO|C|D)$", re.I)
 _DOCUMENT = re.compile(r"\s+(\d+)$")
 
@@ -180,8 +181,13 @@ class Grid:
                 cells[role] = (value + " " + cells[role]).strip()
         memo = (cells["memo"] + " " + cells.get("note", "")).strip()
         value = re.sub(r"(?<=,)\s+(?=\d{2}$)", "", cells["value"])
+        # Only a bound BRL amount cell may shed redundant fractional zeros.
+        # Never widen the token scanner used for prose, dates or references.
+        if "kind" in self.roles and re.fullmatch(r"(?:[+−-]?\s*(?:R\$\s*)?|R\$\s*[+−-]?\s*)"
+                                                r"(?:\d+|\d{1,3}(?:\.\d{3})+),\d{2}0+", value):
+            value = value[:value.index(",") + 3]
         return cells["date"], Fields(memo, cells.get("document", ""), cells.get("kind", "").replace(" ", ""),
-                                     value, cells.get("balance", ""))
+                                     value, cells.get("balance", ""), cells.get("status"))
 
     def compact(self, text, page, words):
         """In a single stream only the declared suffix and its separators survive."""

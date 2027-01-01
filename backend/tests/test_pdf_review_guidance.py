@@ -16,6 +16,25 @@ def analysis(**metrics):
     }
 
 
+def test_reload_rebuilds_exclusion_note_and_preserves_current_financial_evidence():
+    data = analysis(balance_consistency_failed=1)
+    saved = build_pdf_review_guidance({"file_type": "csv", "unposted_count": 2})
+    assert saved["unposted_count"] == "2"
+    data["review_guidance"] = {**saved, "message": "Dados antigos"}
+    current = build_pdf_review_guidance(data)
+    assert current["category"] == "financial_discrepancy"
+    assert current["message"].count("2 operações sem efetivação") == 1
+    assert "Dados antigos" not in current["message"]
+    assert current == build_pdf_review_guidance({**data, "review_guidance": current})
+    assert "unposted_count" not in build_pdf_review_guidance({**data, "unposted_count": 0})
+
+
+@pytest.mark.parametrize("count", [None, "", "0", "-1", "2.5", True, pytest.param("1" * 4500, id="oversized")])
+def test_reload_does_not_infer_exclusions_from_invalid_metadata_or_presentation(count):
+    saved = {"message": "1 operação sem efetivação", "unposted_count": count}
+    assert build_pdf_review_guidance({"file_type": "csv", "review_guidance": saved}) is None
+
+
 @pytest.mark.parametrize("count", [1, 8])
 def test_schedule_exclusion_never_hides_a_difference_or_incomplete_coverage(count):
     data = dict(analysis(scheduled_entries_excluded=count, balance_bounds_unavailable=1),

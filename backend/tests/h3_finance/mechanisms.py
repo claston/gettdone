@@ -100,5 +100,8 @@ MECHANISMS = {
     "patrimonio": Route("Posição patrimonial entra no caixa", "PF18", ("position-pdf-0", "portfolio-pdf-1", "resume-pdf-1"),
                         "backend/tests/test_itau_monthly_aggregate.py::test_monthly_cash_and_positions"),
     "contas": Route("Titulares incompatíveis na mesma grade", "PF07", ("owners-ocr-0",)),
-    "efetivacao": Route("Estado pendente tratado como operação", "PF01", ("pending-csv-0", "pending-xlsx-0", "pending_block-pdf-0")),
+    "efetivacao": Route("Estado da ocorrência e retomada da seção", "PF01",
+                        ("pending-csv-0", "pending-xlsx-0", "pending_block-pdf-0", "cancel-csv-0", "cancel-xlsx-0",
+                         "section-ocr-0", "notice-ocr-0", "timed_return-pdf-1", "group_return-pdf-2",
+                         "execution_conflict-csv-1", "execution_conflict-xlsx-2")),
 }

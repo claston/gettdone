@@ -33,7 +33,8 @@ def _direction(raw: object, *, dedicated: bool) -> int | None:
     return None
 
 
-def _read_value(fields: dict[str, object]) -> tuple[float, int | None]:
+def _read_value(fields: dict[str, object]) -> tuple[float, int | None, int | None]:
+    """Return magnitude, sign and any direction required by a lone placeholder."""
     values = {key: amount_and_sign(fields[key]) for key in ("debit", "credit")
               if fields.get(key) is not None and str(fields[key]).strip()}
     if len(values) == 2:
@@ -45,18 +46,23 @@ def _read_value(fields: dict[str, object]) -> tuple[float, int | None]:
     if len(values) > 1 or ("amount" not in fields and not values):
         raise InvalidFileContentError("Confira se cada lançamento tem um valor em apenas uma das colunas de débito e crédito.")
     if not values:
-        return amount_and_sign(fields["amount"])
+        amount, explicit = amount_and_sign(fields["amount"])
+        return amount, explicit, None
     column, (value, sign) = values.popitem()
     role = -1 if column == "debit" else 1
     if sign and sign != role:
         raise InvalidFileContentError(INVALID_DIRECTION)
     if "amount" in fields:
         amount, explicit = amount_and_sign(fields["amount"])
+        if amount and not value and sign is None:
+            # Only an independently signed posting on the opposite side
+            # can explain a lone zero. The zero cannot assign its sign.
+            return amount, explicit, -role
         if abs(amount) != abs(value):
             raise InvalidFileContentError(INVALID_AMOUNT)
         if explicit and explicit != role:
             raise InvalidFileContentError(INVALID_DIRECTION)
-    return abs(value), role
+    return abs(value), role, None
 
 
 class TabularAmounts:
@@ -66,8 +72,21 @@ class TabularAmounts:
         self.directional: set[str] = set()
         self.unsigned_blanks: set[str] = set()
 
+    def observe_excluded(self, fields: dict[str, object]) -> None:
+        """An excluded instruction can identify a column, never assign a row's sign."""
+        for key, raw in fields.items():
+            if key.partition(":")[0] in DIRECTION_FIELDS and raw and str(raw).strip():
+                try:
+                    marker = _direction(raw, dedicated=False)
+                except InvalidFileContentError:
+                    continue
+                if marker:
+                    self.directional.add(key)
+        if self.directional & self.unsigned_blanks:
+            raise InvalidFileContentError(INVALID_DIRECTION)
+
     def resolve(self, fields: dict[str, object]) -> tuple[float, str]:
-        amount, sign = _read_value(fields)
+        amount, sign, opposite = _read_value(fields)
         blanks = set()
         ambiguous_category = False
         for key, raw in fields.items():
@@ -88,6 +107,8 @@ class TabularAmounts:
                 if sign and sign != direction:
                     raise InvalidFileContentError(INVALID_DIRECTION)
                 sign = direction
+        if opposite is not None and sign != opposite:
+            raise InvalidFileContentError(INVALID_DIRECTION)
         if not sign and amount:
             if ambiguous_category:
                 raise InvalidFileContentError(INVALID_DIRECTION)

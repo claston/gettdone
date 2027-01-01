@@ -7,13 +7,14 @@ from decimal import Decimal
 from app.application.bank_identity import resolve_statement_issuer
 from app.application.normalization.amount import parse_amount
 from app.application.normalization.text import normalize_upper_text as upper
-from app.application.parsers.pdf.cash_section import unsettled_heading, unsettled_posting
+from app.application.parsers.pdf.cash_section import scheduled_title, unsettled_heading, unsettled_posting
 from app.application.parsers.pdf.document_period import unique_document_period
 from app.application.parsers.pdf.followup_ocr import _source
 from app.application.parsers.pdf.native_table_source import read_native_table_source
 from app.application.parsers.pdf.positioned_statement import _bands
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import DATE, VerifiedStatement, _row, day, fail
+from app.application.parsers.posting_authority import DECLARED_POSTINGS
 
 _UNIT = r"(?: ?(?:R\$|BRL|\((?:R\$|BRL)\)))?"
 _HEADER = re.compile(r"DATA ?(?:DO )?LANC(?:AMENTO|\.) HISTORICO (?:DESCRICAO(?: ?/ ?DETALHE)?|DETALHE) "
@@ -29,7 +30,7 @@ _FOOTER = re.compile(r"(?:PAG(?:INA)?\.?|FOLHA)\s*:?\s*\d+\s*(?:/|DE)\s*\d+|CONS
 _TITLE = re.compile(r"EXTRATO (?:D[AE] )?CONTA[ -]CORRENTE")
 _VALUE = re.compile(r"(?:(?:[+-]\s*)?(?:R\$\s*)?|R\$\s*[+-]\s*)"
                     r"(?:\d+(?:,\d{1,2}0*)?|\d{1,3}(?:\.\d{3})+,\d{1,2}0*)")
-_NON_POSTING = re.compile(r"^(?:SALDO|TOTAL|SUBTOTAL|RESUMO|LIMITE)\b|\b(?:PENDENTES?|AGENDAD[OA]S?)\b")
+_NON_POSTING = re.compile(r"^(?:SALDO|TOTAL|SUBTOTAL|RESUMO|LIMITE)\b")
 
 
 def _left(c):
@@ -128,7 +129,7 @@ def _posting(page, cells, columns, pairs):
     label = upper(memo[0].text)
     description = " ".join(c.text for c in memo)
     if (not any(c.isalpha() for c in label) or _NON_POSTING.search(label) or unsettled_posting(description)
-            or any(unsettled_heading(c.text) for c in memo)):
+            or any(scheduled_title(c.text) for c in memo)):
         fail()
     value, balance = _amount(amount), _amount(position) if position else None
     if position:
@@ -190,6 +191,9 @@ def _header_fields(headers):
 
 
 def parse_native_posting_columns(raw, pages):
+    if any(DECLARED_POSTINGS.fullmatch(upper(line)) for line in pages[0].splitlines()):
+        source = read_native_table_source(raw, preserve_text_objects=True)
+        return _counted_ledger(source), source
     title = upper(pages[0]).replace(" ", "")
     if (not all(key in title for key in ("EXTRATO", "DATA", "LANC", "HISTORICO", "VALOR", "SALDO"))
             or not ("DESCRICAO" in title or "DETALHE" in title)):
@@ -256,3 +260,77 @@ def parse_native_posting_columns(raw, pages):
         reverse_position_checks=reverse, printed_interval_discrepancies=differences,
         validation_failed=bool(differences), visual_text=visual[0], visual_pages=visual, posting_currency=currency)
     return statement, source
+
+
+def _counted_ledger(source):
+    """Check a declared posting count independently of net, gross and balance controls."""
+    headers, periods, rows = set(), set(), []
+    checks = {}
+    count = None
+    account = None
+    for page in source.pages:
+        anchors = None
+        for band in _bands(page):
+            cells = sorted(band, key=_left)
+            label = upper(" ".join(c.text for c in cells))
+            if _FOOTER.fullmatch(label):
+                continue
+            if label in {"DATA HISTORICO DOCUMENTO VALOR", "DATA DESCRICAO DOCUMENTO VALOR"}:
+                if len(cells) != 4 or any(_right(a) >= _left(b) for a, b in zip(cells, cells[1:])):
+                    fail()
+                anchors = cells
+                continue
+            if anchors is None:
+                if match := DECLARED_POSTINGS.fullmatch(label):
+                    if count is not None and count != int(match[1]):
+                        fail()
+                    count = int(match[1])
+                elif _ACCOUNT.fullmatch(label):
+                    if account and account != label:
+                        fail()
+                    account = label
+                elif period := _PERIOD.fullmatch(label):
+                    periods.add(period.groups())
+                elif label not in {"MOEDA: BRL", "MOEDA BRL"}:
+                    fail()
+                headers.add(label)
+                continue
+            # A summary has neither date nor document. One missing witness
+            # is an incomplete row, never permission to remove the other.
+            if len(cells) not in (2, 4):
+                fail()
+            slots = anchors if len(cells) == 4 else anchors[1::2]
+            if any(abs(_left(c) - _left(a)) > a.bbox["height"] for c, a in zip(cells, slots, strict=True)):
+                fail()
+            if any(_right(a) >= _left(b) for a, b in zip(cells, cells[1:])):
+                fail()
+            value = _amount(cells[-1:])
+            if len(cells) == 2:
+                key = upper(cells[0].text)
+                if key in checks or key not in {"SALDO INICIAL", "SALDO FINAL", "TOTAL DE ENTRADAS", "TOTAL DE SAIDAS"}:
+                    fail()
+                checks[key] = Decimal(str(value))
+                continue
+            when, memo, ref, amount = cells
+            if (not re.fullmatch(DATE, when.text) or not re.fullmatch(r"[\w./-]+", ref.text)
+                    or not amount.text.startswith(("+", "-", "−")) or unsettled_posting(memo.text)):
+                fail()
+            row = _row(page.page_number, when.line_index, day(when.text), memo.text, value, reference=ref.text)
+            rows.append(_source(row, page, cells))
+    if not rows or count != len(rows):
+        fail("A quantidade de operações difere da indicada no título. Confira as datas e os documentos dos lançamentos.")
+    start, end = unique_document_period(periods)
+    if start and any(not start <= r.transaction.date <= end for r in rows):
+        fail()
+    amounts = [Decimal(str(r.transaction.amount)) for r in rows]
+    opening, closing = checks.get("SALDO INICIAL"), checks.get("SALDO FINAL")
+    mismatch = (opening is not None and closing is not None and opening + sum(amounts) != closing)
+    for key, side in (("TOTAL DE ENTRADAS", 1), ("TOTAL DE SAIDAS", -1)):
+        if key in checks and sum(a for a in amounts if side * a > 0) != checks[key]:
+            mismatch = True
+    if mismatch:
+        financial_mismatch()
+    return VerifiedStatement(rows, "native_counted_postings_v1", opening, closing, validation_failed=mismatch,
+                             balances_are_printed=True, document_period=(start, end) if start else None,
+                             balance_bounds_unavailable=opening is None or closing is None,
+                             posting_currency="BRL" if headers & {"MOEDA: BRL", "MOEDA BRL"} else None)
