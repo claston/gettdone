@@ -78,7 +78,10 @@ def test_negative_qualifier_preserves_explicit_schedule_only(kind):
         assert [row.amount for row in analysis.report_transactions] == [73.20]
         assert analysis.pdf_processing_metrics["scheduled_entries_excluded"] == planned
         assert analysis.unposted_count == 2 - planned
-        assert ("futuros ou pendentes" in build_pdf_review_guidance(analysis)["message"]) == bool(planned)
+        assert ("scheduled_transactions_excluded" in analysis.preview_transactions[0].warning_types) == bool(planned)
+        message = build_pdf_review_guidance(analysis)["message"]
+        assert "futuros ou pendentes" not in message
+        assert ("sem efetivação confirmada" in message) == (not planned)
 
 
 @pytest.mark.parametrize("fmt", ["csv", "xlsx"])

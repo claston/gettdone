@@ -30,10 +30,9 @@ def build_pdf_review_guidance(analysis):
         notes.append("1 operação sem efetivação confirmada ficou fora dos totais e dos arquivos." if count == 1 else
                      f"{count} operações sem efetivação confirmada ficaram fora dos totais e dos arquivos.")
     scheduled = _get(review_metrics(analysis), "scheduled_entries_excluded")
-    if _positive_int(scheduled) and _get(analysis, "layout_inference_name") in {
-        "bradesco_empresas_negocios_extrato_lancamentos_v1", "infinitepay_movimentacoes_data_hora_ocr_v1",
-        "sumup_extrato_periodo_data_hora_v1", "santander_internet_banking_empresarial_periodo_agrupado_v1",
-    }:
+    # Verified statements already carry the scheduled_transactions_excluded
+    # warning rendered in both products. The typed grid has only a metric.
+    if _positive_int(scheduled) and _get(analysis, "layout_inference_name") == "bradesco_empresas_negocios_extrato_lancamentos_v1":
         notes.append("1 lançamento futuro ou pendente ficou fora dos totais e dos arquivos." if scheduled == 1 else
                      f"{scheduled} lançamentos futuros ou pendentes ficaram fora dos totais e dos arquivos.")
     if not notes:
