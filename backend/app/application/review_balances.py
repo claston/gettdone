@@ -181,7 +181,8 @@ def batch_review_metrics(previous, revision):
     """Replace the owned interval counters, even when scope was lost or restored."""
     current = revision.get("pdf_processing_metrics") or {}
     projected = {key: current.get(key, value) for key, value in previous.items()}
-    if any(part.get("grid_controls") for part in revision.get("document_parts") or []):
+    if any(part.get("grid_controls") or part.get("printed_position_sequences")
+           for part in revision.get("document_parts") or []):
         for key in _INTERVAL_METRICS:
             if key in current:
                 projected[key] = current[key]
@@ -268,10 +269,10 @@ def review_statement_balances(content, original, preview, report, overrides):
                         if c["kind"] == "closing" and c["nature"] == "ledger"), None)
             scoped = bool(scoped and (not end or not dates or dates[-1] <= end))
             scoped = scoped and bool(rank) and all(r.source_sequence in rank for r in active)
-            if not scoped:
-                for key in _INTERVAL_METRICS:
-                    metrics.pop(key, None)
-                metrics["export_recommendation_reason"] = "unconfirmed_balance_scope"
+        if not scoped and (part.get("grid_controls") or part.get("printed_position_sequences")):
+            for key in _INTERVAL_METRICS:
+                metrics.pop(key, None)
+            metrics["export_recommendation_reason"] = "unconfirmed_balance_scope"
         part.pop("closing_interval_check", None)
         for row in (*preview, *report):
             row.balance_check = None

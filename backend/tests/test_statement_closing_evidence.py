@@ -234,6 +234,37 @@ def test_opening_alone_does_not_make_a_period_summary(tmp_path):
     assert not any("informado no PDF" in str(row[0]) for row in sheet.values)
 
 
+@pytest.mark.real_http
+@pytest.mark.parametrize("delta", [-1, 0, 1, 2])
+def test_tabular_positions_do_not_require_a_dated_opening(tmp_path, monkeypatch, delta):
+    monkeypatch.setenv("TEXTRACT_ENABLED", "false")
+    raw = native_pdf(["\n".join([
+        "SICREDI", "Associado EMPRESA EXEMPLO", "Cooperativa 0101", "Conta 12345-6", "Extrato",
+        "Período de 01/04/2024 a 30/04/2024", "Data Descrição Documento Valor (R$) Saldo (R$)",
+        "SALDO ANTERIOR 100,00", "01/04/2024 RECEBIMENTO PIX PIX_CRED 100001 +254,63 354,63",
+        f"02/04/2024 PIX CLIENTE 100002 -184,27 170,{36+delta:02d}",
+        "03/04/2024 PIX CLIENTE 100003 +184,27 354,63",
+    ])])
+    with review(tmp_path, raw, False) as (a, save, export, reopen):
+        assert a["pdf_processing_metrics"]["selected_parser"] == "tabular"
+        assert [cents(r["amount"]) for r in a["preview_transactions"]] == [25463, -18427, 18427]
+
+        def differences(state):
+            return [cents((r.get("balance_check") or {}).get("difference", 0)) for r in state["preview_transactions"]]
+
+        assert differences(a) == [0, delta, -delta]
+        assert reopen()["document_parts"][0]["balance_controls"][0]["date"] is None
+        initial = export("ofx")
+        first = a["preview_transactions"][0]
+        edit = dict(row_id=first["transaction_id"], date=first["date"], description=first["description"],
+                    credit=255.63, document_number=first["document_number"])
+        save([edit])
+        assert differences(reopen()) == [-100, delta, -delta]
+        save([{**edit, "credit": 254.63}])
+        assert differences(reopen()) == [0, delta, -delta]
+        assert export("ofx") == initial
+
+
 def test_dated_reader_control_also_precedes_a_present_posting():
     from tests.h3_finance.postings import ledger
     from tests.h3_finance.reader import render

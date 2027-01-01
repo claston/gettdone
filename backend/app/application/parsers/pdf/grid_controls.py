@@ -145,7 +145,7 @@ def with_grid_controls(result, controls):
     # without either endpoint. Leave other readers' own checkpoints intact.
     interior = positions >= 2 and (metrics.get("selected_parser") == "layout_specific_modern_accounts"
                                    or metrics.get("parser_selection_reason") == "printed_statement_columns")
-    if not ends and not other_close and not (any(c.date for c in starts) and positions) and not interior:
+    if not ends and not other_close and not (starts and positions) and not interior:
         return result
     period = statement_period_from_text(result.extracted_text)
     # A lone opening without a documented window cannot establish the
@@ -161,9 +161,14 @@ def with_grid_controls(result, controls):
         end = None
     if start and anchors and any(low < (c.page, c.line) < high for c in starts):
         start = None
-    if start and (not start.date or start.date > first or period and
-                  date.fromisoformat(period["start_date"]) - date.fromisoformat(start.date) not in (
-                      timedelta(), timedelta(days=1))):
+    if start and not start.date:
+        # A single opening label before the entire grid belongs to its
+        # documented window. Never infer a day or accept an invalid date.
+        if not period or not anchors or any(c.date_line or (c.page, c.line) >= low for c in starts):
+            start = None
+    elif start and (start.date > first or period and
+                    date.fromisoformat(period["start_date"]) - date.fromisoformat(start.date) not in (
+                        timedelta(), timedelta(days=1))):
         start = None
     if end and (not end.date or end.date < last or period and end.date > period["end_date"]):
         end = None
