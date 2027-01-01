@@ -219,17 +219,32 @@ class ExportArtifactService:
             summary_sheet.append(["Saldo bancário", "Não informado pelo documento"])
         elif grouped_statement:
             original = {c["kind"]: float(c["amount"]) for c in grouped_statement["balance_controls"]
-                        if c["nature"] == "ledger"}
-            inferred = grouped_statement["opening_origin"] == "inferred"
+                        if c["nature"] == "ledger" and grouped_statement.get(c["kind"] + "_origin") == "printed"}
+            inferred = grouped_statement["opening_origin"] == "inferred" or opening.origin == "calculated"
             if reviewed_balances and reviewed_balances["opening"] is not None:
                 summary_sheet.append(["Saldo anterior revisado", opening_balance_value])
                 if "opening" in original:
                     summary_sheet.append(["Saldo anterior informado no PDF", original["opening"]])
             else:
                 summary_sheet.append(["Saldo anterior inferido" if inferred else "Saldo anterior", opening_balance_value])
+            if inferred and opening.origin == "calculated" and (note := summary_note(opening, "opening")):
+                summary_sheet.cell(2, 2).comment = Comment(note, "OFX Simples")
             summary_sheet.append(["Saldo final informado no PDF", original.get("closing")])
+            if grouped_statement.get("grid_controls"):
+                for item in grouped_statement["balance_controls"]:
+                    if item["kind"] == "closing" and item["nature"] == "ledger" and original.get("closing") is not None:
+                        day = self._format_convert_date(item["date"]) if item.get("date") else None
+                        note = f"Saldo de {day}." if day else "Data do saldo não confirmada."
+                        if balance_check or grouped_statement.get("closing_interval_check"):
+                            note += " Há divergência. Confira o saldo e os lançamentos no extrato."
+                        summary_sheet.cell(summary_sheet.max_row, 2).comment = Comment(note, "OFX Simples")
+                        break
             summary_sheet.append(["Saldo final calculado na conversão", grouped_statement.get("calculated_closing_balance")])
-            if closing_balance_value is not None and (
+            if ("closing_origin" not in grouped_statement and closing_balance_value is not None
+                    and closing.origin != "manual"):
+                summary_sheet.append(["Posição após o último lançamento do extrato original" if closing.origin != "calculated"
+                                      else "Saldo calculado na análise original", closing_balance_value])
+            elif closing_balance_value is not None and (
                     closing_balance_value != original.get("closing") or reviewed_balances and reviewed_balances["closing"] is not None):
                 summary_sheet.append(["Saldo final revisado", closing_balance_value])
         elif reviewed_balances:

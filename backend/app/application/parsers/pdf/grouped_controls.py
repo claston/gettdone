@@ -88,7 +88,7 @@ def include_control_evidence(parts, result):
     return parts
 
 
-def project_grouped_balances(part, metrics, preview, report, credits, outflows):
+def project_grouped_balances(part, metrics, preview, report, credits, outflows, *, canonical=None):
     """Compare only compatible observations. Computed positions never enter the parser's checks."""
     ledger = {c["kind"]: c for c in part["balance_controls"] if c["nature"] == "ledger"}
     opening = metrics.get("printed_opening_balance")
@@ -121,6 +121,12 @@ def project_grouped_balances(part, metrics, preview, report, credits, outflows):
         metrics.update(balance_validation_status="review_required", export_recommendation="review_recommended")
         return opening, closing, None
 
+    # Compare before filling empty positions. The same pair of movements
+    # must retain its independent witnesses after a review.
+    if any(row.running_balance is not None for row in report):
+        from app.application.parsers.pdf.grid_controls import project_grid_controls
+
+        project_grid_controls(part, metrics, preview, report, canonical, credits, outflows)
     if descending:
         preview, report = preview[::-1], report[::-1]
     if opening is None and not part["requires_review"]:
@@ -151,7 +157,7 @@ def project_grouped_balances(part, metrics, preview, report, credits, outflows):
         part["calculated_closing_balance"] = calculate_running_balances(preview, report, opening, fill_only=True)
         if part["opening_origin"] == "printed" and closing is not None:
             check = statement_balance_check(opening, credits, outflows, closing, len(report))
-            metrics["printed_balance_checks"] = 1
+            metrics.setdefault("printed_balance_checks", 1)
             if check:
                 # Statement comparisons always run forward, including on descending PDFs.
                 check = replace(check, reference_date=start, reference_page=ledger["opening"]["page"],

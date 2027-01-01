@@ -79,6 +79,11 @@ def _statement_guidance(analysis, missing_agency):
     warnings.update(filter(None, re.split(r'[,|]', metric('canonical_warning_types', ''))))
     warnings.discard('')
     rows = [*(_get(analysis, "report_transactions") or []), *(_get(analysis, "preview_transactions") or [])]
+    grid = next((part for part in _get(analysis, "document_parts") or [] if _get(part, "grid_controls")), None)
+    if grid:
+        # Canonical warning codes describe extraction. The current rows and
+        # interval counter describe the active projection after an edit.
+        warnings.discard("balance_consistency_failed")
     for row in rows:
         if not _get(row, "is_deleted", False):
             warnings.update(_get(row, "warning_types", []) or [])
@@ -101,6 +106,19 @@ def _statement_guidance(analysis, missing_agency):
             "printed_totals_differ_from_extracted_movements",
         }
     )
+    if grid and not dependent and not metric("partial_statement") and not metric("ocr_unresolved_rows"):
+        if mismatch:
+            return {"category": "financial_discrepancy", "title": "Confira os saldos do extrato",
+                    "message": "A variação entre os saldos difere da soma dos lançamentos. "
+                               "Compare as datas e os valores com o PDF antes de importar o OFX." + _suffix(located)}
+        if reason == "unconfirmed_balance_scope" and not inferred_opening:
+            message = "Não foi possível confirmar os saldos de todo o período."
+            if "closing_origin" not in grid and _get(analysis, "original_closing_reference"):
+                message = "A última posição da conta não confirma o saldo no fim do período."
+            elif _get(grid, "closing_origin") is None:
+                message = "Não foi possível identificar um saldo final válido para a conta e o período."
+            return {"category": "validation_incomplete", "title": "Confira o período do extrato",
+                    "message": message + " Confira a conta, as datas e os saldos no PDF antes de importar o OFX."}
     if (not mismatch and not metric("partial_statement") and metric("statement_no_activity")
             and _get(analysis, "layout_inference_name") == "c6_explicit_no_activity_v1"):
         return {"category": "information", "title": "Extrato sem movimentação",
@@ -270,7 +288,8 @@ def _statement_guidance(analysis, missing_agency):
         }
     grouped = next((part for part in _get(analysis, "document_parts") or []
                     if _get(part, "calculated_closing_balance") is not None), None)
-    if (grouped and not warnings and not metric("partial_statement") and not metric("document_period_unavailable")
+    if (grouped and not _get(grouped, "grid_controls") and not warnings
+            and not metric("partial_statement") and not metric("document_period_unavailable")
             and not any(_get(p, "requires_review") and p is not grouped for p in _get(analysis, "document_parts"))):
         if reason == "opening_inferred_from_posting":
             message = "Calculamos o saldo inicial a partir do saldo de um lançamento e dos movimentos anteriores."
@@ -429,6 +448,13 @@ def _located_details(analysis, rows):
             if code in fields:
                 details.append(location + fields[code])
     for index, part in enumerate(_get(analysis, 'document_parts', []) or [], 1):
+        terminal = _get(part, "closing_interval_check")
+        detail = _balance_description(terminal)
+        if detail and detail != comparison:
+            line = _get(terminal, "reference_line")
+            page = _get(terminal, "reference_page")
+            anchor = f" da página {page}, linha {line}" if _positive_int(page) and _positive_int(line) else ""
+            details.append(f"Da posição{anchor} até o fechamento, " + detail)
         if not _get(part, 'requires_review', False) or (comparison and _get(part, 'balance_controls')):
             continue
         pages = [str(page) for page in (_get(part, 'pages', []) or []) if _positive_int(page)]

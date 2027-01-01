@@ -80,6 +80,7 @@ from app.application.parsers.pdf.caixa_manager_ocr import is_caixa_manager
 from app.application.parsers.pdf.empty_statement import has_complete_santander_inactive_summary, has_explicit_no_activity
 from app.application.parsers.pdf.generic_title_reports import MESSAGE as TITLE_REPORT_VALIDATION_MESSAGE
 from app.application.parsers.pdf.generic_title_reports import parse_native_title_report, parse_ocr_title_report
+from app.application.parsers.pdf.grid_controls import table_controls, with_grid_controls
 from app.application.parsers.pdf.grouped_controls import (
     detached_control,
     grouped_checkpoints,
@@ -2124,6 +2125,7 @@ def _parse_statement_page_texts(
             validate_running_balances=not specialized_selection.metrics.get("printed_net_yield"),
         )
         result = replace(result, parse_metrics={**result.parse_metrics, **specialized_selection.metrics})
+        result = with_grid_controls(result, specialized_selection.ledger_controls)
         return mark_unscoped_dates(result, dated_lines)
     from app.application.parsers.pdf.statement_control_rows import movement_candidates
 
@@ -2212,6 +2214,8 @@ def _parse_statement_page_texts(
     if selected_parser == "grouped" and daily and daily.inconsistent(result.transactions):
         result = _with_parse_observability(result, statement_validation_failed=1, balance_bounds_unavailable=1,
                                            financial_controls_validated=0)
+    if selected_parser in {"inline", "tabular", "columnar", "multiline"}:
+        result = with_grid_controls(result, table_controls(lines))
     return mark_unscoped_dates(with_grouped_controls(result, grouped_controls), dated_lines)
 
 
@@ -3561,7 +3565,8 @@ def _bound_table_selection(page_texts, profile, scoped_lines):
         check_typed_totals(lines, [row for row in rows if row.transaction.confirmed_posting])
     # Do not let a guessed delta, or a competing reader with more rows,
     # replace amounts bound to printed columns.
-    return LayoutSpecificParseResult(rows, "tabular", "printed_statement_columns")
+    return LayoutSpecificParseResult(rows, "tabular", "printed_statement_columns",
+                                     ledger_controls=tuple(table_controls(lines)))
 
 
 def _parse_tabular_statement_rows(

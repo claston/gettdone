@@ -32,6 +32,7 @@ from app.application.normalization.money import monetary_totals, money_float
 from app.application.normalization.transaction_normalizer import normalize_transactions as default_normalize_transactions
 from app.application.ofx_text import requires_original_history
 from app.application.parsers.ofx_corrections import CORRECTION_ERROR
+from app.application.parsers.pdf.grid_controls import project_grid_controls
 from app.application.parsers.pdf.grouped_controls import project_grouped_balances
 from app.application.parsers.service import ParsedDocument, ParsingService
 from app.application.pdf_parser import parse_pdf_transactions
@@ -449,12 +450,14 @@ class ConversionPipeline:
             # Daily checkpoints inside a fragment are not statement boundaries.
             opening_balance = closing_balance = None
         # A dated ledger supplied by the reader is a separate observation.
-        # It outranks a sum, including on an empty statement. Do not promote
-        # a suppressed bound or use a date from a different account.
-        dated_over_calculation = bool(calculated_closing and closing_balance is not None and not any(account_scopes)
-                                      and parse_metrics and parse_metrics.get("ledger_date")
-                                      and parse_metrics.get("ledger_amount") is not None)
-        if dated_over_calculation:
+        # A terminal posting is also subordinate to a separate reader control.
+        # Preserve vetoes and the reader's own choice among declared controls.
+        dated_override = bool((calculated_closing or posting_day) and closing_balance is not None
+                              and not any(account_scopes) and not incomplete and parse_metrics
+                              and parse_metrics.get("ledger_date") and parse_metrics.get("ledger_amount") is not None
+                              and not parse_metrics.get("closing_balance_unavailable")
+                              and not parse_metrics.get("statement_validation_failed"))
+        if dated_override:
             closing_balance = money_float(parse_metrics["ledger_amount"])
             calculated_closing = False
         # In a mixed statement the remaining layout can look like another
@@ -474,6 +477,12 @@ class ConversionPipeline:
             bank_name = bank_branch = account_number = inferred_bank_code = None
         document_parts = deepcopy(parsed_document.document_parts or [])
         statement_check = None
+        grids = [p for p in document_parts if p.get("included_in_statement") and p.get("grid_controls")]
+        if (len(grids) == 1 and parse_metrics and report_rows and not is_payables_report and not any(account_scopes)
+                and not parse_metrics.get("statement_blocks_count") and not parse_metrics.get("balance_bounds_unavailable")):
+            parse_metrics = dict(parse_metrics)
+            statement_check = project_grid_controls(grids[0], parse_metrics, preview_rows, report_rows,
+                                                    selected_canonical_transactions, total_inflows, total_outflows)
         if (parse_metrics and parse_metrics.get("selected_parser") == "grouped" and preview_rows
                 and not is_payables_report and not any(account_scopes) and not parse_metrics.get("statement_blocks_count")
                 and not parse_metrics.get("balance_bounds_unavailable")):
@@ -481,9 +490,10 @@ class ConversionPipeline:
             if len(parts) == 1 and any(c.get("nature") == "ledger" for c in parts[0].get("balance_controls", [])):
                 parse_metrics = dict(parse_metrics)
                 posting_day = None
-                calculated_closing = dated_over_calculation = False
+                calculated_closing = dated_override = False
                 opening_balance, closing_balance, statement_check = project_grouped_balances(
-                    parts[0], parse_metrics, preview_rows, report_rows, total_inflows, total_outflows)
+                    parts[0], parse_metrics, preview_rows, report_rows, total_inflows, total_outflows,
+                    canonical=selected_canonical_transactions)
                 if "calculated_closing_balance" in parts[0] and opening_balance is not None:
                     # Only grouped statements may fill absent positions, in accounting order.
                     projected = list(expected)
@@ -498,11 +508,11 @@ class ConversionPipeline:
                         if source.position is None:
                             projected[seq] = source._replace(position=cursor)
                     expected = tuple(projected)
-        if dated_over_calculation or "printed_net_yield" in (parse_metrics or {}) or any(
+        if dated_override or "printed_net_yield" in (parse_metrics or {}) or any(
                 "printed_summary_balance_mismatch" in row.warnings for row in selected_canonical_transactions):
             statement_check = statement_balance_check(opening_balance, total_inflows, total_outflows,
                 closing_balance, len(transactions), net_yield=(parse_metrics or {}).get("printed_net_yield"))
-        if statement_check and dated_over_calculation:
+        if statement_check and dated_override:
             parse_metrics = dict(parse_metrics, financial_controls_validated=0, balance_validation_status="review_required",
                                  export_recommendation="review_recommended",
                                  export_recommendation_reason="printed_summary_balance_mismatch")

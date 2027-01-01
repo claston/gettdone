@@ -1446,3 +1446,67 @@ testes = [
   "backend/tests/test_statement_period_composition.py::test_terminal_agenda_does_not_date_or_offset_postings_on_a_reordered_page_list",
   "backend/tests/test_causal_documents.py::test_equal_totals_and_agreeing_stages_do_not_prove_the_source",
 ]
+
+[[mecanismo]]
+id = "M45"
+titulo = "A posição de uma operação ocupa o lugar do fechamento declarado"
+etapa = "saldo"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "não medido"
+protecao = "direta"
+adr = "062-02"
+alcance = "Grade de conta corrente com declaração de saldo destacada. Ver também M27 e M29."
+sintoma = "A conta fecha pela última posição. O download informa esse valor na data da operação mesmo quando o documento declara outro fechamento."
+evidencia = "Em C18b a posição de 398,65 em 21/07 chega ao OFX. O controle de 398,64 em 29/07 desaparece antes da seleção dos movimentos. Com valores iguais a troca de data ainda é visível."
+decisao = "Preservar a observação com natureza, células de origem e data própria ao retirar os controles da grade. Verificar conta, moeda e período antes da comparação. Materializar o par valor e data da mesma evidência."
+evitar = "Recuperar a data buscando uma cifra igual pode selecionar uma aplicação ou atribuir a data do documento a um saldo manual."
+contraprova = "Variar um centavo e uma semana de forma independente. Remover o controle, repeti-lo com e sem conflito, separar células, colocar uma aplicação antes do caixa e editar só o fechamento. Ler os bytes depois da restauração."
+lacuna = "A prova sintética não mede OCR remoto, novos formatos de resumo ou a fidelidade de uma imagem particular."
+destino = "revisão de autoridade temporal e materialização"
+fonte = "EXP-066A · C18 · b2b329e"
+pf = ["PF13", "PF20", "PF23", "PF33"]
+cf = ["CF-03", "CF-04", "CF-05", "CF-06", "CF-09", "CF-10", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/grid_controls.py::with_grid_controls",
+  "backend/app/application/balance_publication.py::closing_date",
+  "backend/app/application/conversion_pipeline.py::ConversionPipeline",
+]
+testes = [
+  "backend/tests/test_statement_closing_evidence.py::test_download_declared_close_or_terminal_position",
+  "backend/tests/test_statement_closing_evidence.py::test_xlsx_date_belongs_to_cash_even_when_portfolio_precedes_the_close",
+  "backend/tests/test_statement_closing_evidence.py::test_adjacent_control_cells_keep_their_own_day_and_amount",
+  "backend/tests/test_statement_closing_evidence.py::test_local_ocr_preserves_the_dated_declaration",
+]
+
+[[mecanismo]]
+id = "M46"
+titulo = "Duas diferenças locais desaparecem em um total conciliado"
+etapa = "revisão"
+documentos = ["extrato", "PDF"]
+estado = "demonstrada"
+nivel = "não medido"
+protecao = "direta"
+adr = "062-03"
+alcance = "Posições sucessivas do mesmo livro na conversão e após revisão. A comparação terminal pode conter zero movimentos."
+sintoma = "O fechamento bate e duas divergências de sinais opostos perdem a localização. Uma alteração de valor também pode propagar o primeiro erro para o lançamento seguinte."
+evidencia = "Em C19 apenas nove de doze intervalos divergentes aparecem na base. Um centavo deslocado na posição intermediária altera as duas diferenças, mantendo idênticos o fluxo e o saldo final."
+decisao = "Comparar em centavos entre observações independentes e retomar a partir da posição impressa mesmo em caso de erro. Após edição, selecionar as posições da fotografia original e os movimentos ativos em ordem contábil."
+evitar = "Usar o acumulado recalculado como segunda âncora ou condicionar toda comparação local à existência da abertura."
+contraprova = "Compensar a posição intermediária com sinais invertidos. Variar ordem e células vazias. Editar e excluir sem abertura, mover uma data para fora do controle final e restaurar."
+lacuna = "O resultado depende de ordem e cobertura demonstráveis. Intervalos entre contas ou blocos independentes não são comparáveis."
+destino = "revisão de conciliação por intervalo"
+fonte = "EXP-066A · C19 · b2b329e"
+pf = ["PF13", "PF23", "PF34"]
+cf = ["CF-05", "CF-06", "CF-07", "CF-08"]
+codigo = [
+  "backend/app/application/balance_checks.py::compare_positions",
+  "backend/app/application/review_balances.py::review_statement_balances",
+  "backend/app/application/parsers/pdf/grid_controls.py::project_grid_controls",
+]
+testes = [
+  "backend/tests/test_statement_closing_evidence.py::test_offsetting_intervals_not_masked_by_closing",
+  "backend/tests/test_statement_closing_evidence.py::test_exact_sparse_interval_resets_on_each_printed_position",
+  "backend/tests/test_statement_closing_evidence.py::test_edit_without_opening_preserves_each_comparable_interval",
+  "backend/tests/test_statement_closing_evidence.py::test_date_edit_outside_control_window_suspends_and_restores_checks",
+]

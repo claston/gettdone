@@ -21,7 +21,9 @@ def closing_date(content, closing_balance):
         part = included[0]
         controls = [c for c in part.get("balance_controls", [])
                     if c.get("kind") == "closing" and c.get("nature") == "ledger"]
-        if part["closing_origin"] != "printed" or len(controls) != 1 or controls[0].get("origin") != "printed":
+        if (part["closing_origin"] != "printed" or not controls or any(c.get("origin") != "printed" for c in controls)
+                or any((c.get("date"), c.get("amount")) != (controls[0].get("date"), controls[0].get("amount"))
+                       for c in controls)):
             return None
         reference = controls[0]
     if not reference:

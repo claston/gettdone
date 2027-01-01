@@ -13,6 +13,7 @@ from app.application.normalization.pdf_amount_tokens import (
 )
 from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.normalization.pdf_row_match_rules import is_amount_only_row, is_date_only_row
+from app.application.parsers.pdf.grid_controls import grid_control, table_controls
 from app.application.parsers.pdf.layout_specific.business_columns import Grid, business_section, row_words
 from app.application.parsers.pdf.layout_specific.contract import (
     LayoutSpecificParseContext,
@@ -89,8 +90,9 @@ class ModernAccountLayoutParser:
         lines: list[_PdfLine],
         context: LayoutSpecificParseContext,
     ) -> LayoutSpecificParseResult | None:
+        controls = []
         if layout_name == BRADESCO_EMPRESAS_LAYOUT:
-            rows = _parse_bradesco_rows(lines, context)
+            rows = _parse_bradesco_rows(lines, context, controls)
         elif layout_name == SICREDI_MODERN_LAYOUT:
             rows = _parse_sicredi_rows(lines)
         elif layout_name in {PICPAY_GROUPED_LAYOUT, BANCO_BV_GROUPED_LAYOUT}:
@@ -104,10 +106,15 @@ class ModernAccountLayoutParser:
 
         if not rows:
             return None
+        if layout_name != BRADESCO_EMPRESAS_LAYOUT:
+            detached = table_controls(lines)
+            if any(c.date for c in detached):
+                controls = detached
         return LayoutSpecificParseResult(
             rows=rows,
             selected_parser="layout_specific_modern_accounts",
             selection_reason=f"layout_specific_modern_accounts:{layout_name}",
+            ledger_controls=tuple(controls),
         )
 
 
@@ -118,7 +125,7 @@ def _business_control(text):
     }
 
 
-def _parse_bradesco_rows(lines: list[_PdfLine], context: LayoutSpecificParseContext) -> list[_ParsedTransaction]:
+def _parse_bradesco_rows(lines: list[_PdfLine], context: LayoutSpecificParseContext, controls) -> list[_ParsedTransaction]:
     rows = []
     evidence = row_words(context)
     untyped = Grid(("date", "memo", "value", "balance"), ())
@@ -126,7 +133,10 @@ def _parse_bradesco_rows(lines: list[_PdfLine], context: LayoutSpecificParseCont
     future = interrupted = False
     owner = None
     page = 0
-    for line in lines:
+    consumed = None
+    for index, line in enumerate(lines):
+        if consumed and (line.page_number, line.line_number) <= consumed:
+            continue
         if page and line.page_number > page + 1:
             if pending:
                 raise ambiguous(page)
@@ -160,6 +170,12 @@ def _parse_bradesco_rows(lines: list[_PdfLine], context: LayoutSpecificParseCont
             grid, interrupted = header, False
             continue
 
+        if observation := grid_control(lines, index):
+            if pending:
+                raise ambiguous(page)
+            controls.append(observation)
+            consumed = observation.page, observation.line
+            continue
         match = _DATE_AT_START_PATTERN.match(line.text)
         body = match["rest"] if match else line.text
         tokens = find_amount_tokens(body)

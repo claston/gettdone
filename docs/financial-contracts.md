@@ -152,6 +152,8 @@ Em qualquer família com controles comparáveis, subtraia de cada posição impr
 
 Entregue os movimentos comprovados com revisão quando faltar evidência de conciliação. Só descreva a diferença como observada entre informações impressas quando os dois controles tiverem o mesmo escopo e todos os movimentos intermediários estiverem cobertos, com valores independentes dos saldos. Se a origem permanecer incerta, informe a limitação. Ambiguidade material sobre a operação, o sinal ou o pertencimento suspende a entrega. Veja [PF23](h3-finance.md#intervalos-entre-controles) e os [testes de células assinadas](../backend/tests/test_bb_native_cells.py).
 
+Um fechamento separado da última operação define mais um intervalo, inclusive quando não há novos lançamentos. Data, valor, natureza e origem acompanham o mesmo controle. Após edição, compare a versão ativa com as posições originais aplicáveis. Ao restaurar, recupere também os avisos originais. Veja [M45 e M46](mechanisms.toml) e as [contraprovas de fechamento e materialização](../backend/tests/test_statement_closing_evidence.py).
+
 **Produto** — Não ajuste movimentos para forçar conciliação.
 
 **Limite** — Na reconciliação circular da OFX-47, os saldos que reconstroem um valor não fornecem confirmação independente. [`_maybe_reconcile_single_token_balance_noise`](../backend/app/application/pdf_parser.py) pode reinterpretar um valor sem sinal explícito como saldo e derivar o movimento pela diferença.
