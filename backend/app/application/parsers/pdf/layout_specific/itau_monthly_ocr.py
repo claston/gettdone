@@ -92,7 +92,8 @@ def parse_itau_monthly_ocr(pages: list[ExtractedPage]) -> MonthlyOcrResult:
                 value for value in amounts if credit_left <= value.bbox["left"] < balance_left
                 and abs(value.bbox["top"] - top) <= tolerance
             ]
-            if current_date is None or len(candidates) != 1 or candidates[0].id in used_amounts:
+            missing_date = current_date is None or (period is None and current_date.count("/") == 1)
+            if missing_date or len(candidates) != 1 or candidates[0].id in used_amounts:
                 result.unresolved_rows += 1
                 continue
             value = candidates[0]

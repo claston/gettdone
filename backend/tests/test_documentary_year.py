@@ -152,6 +152,7 @@ def test_day_only_and_cdb_never_get_a_period_from_pdf_metadata(stamp):
 @pytest.mark.parametrize("heading", [
     "(Período: 01/06/26 - 30/06/26)",
     "Cooperativa 9999 Conta 00000-0 Período: 01/06/2026 - 30/06/2026",
+    "Cooperativa: 9999 / NOMEConta: 00000-0 / EMPRESAPeríodo: 01/06/2026 - 30/06/2026",
     "Cooperativa: Conta: Período:\nEmissão: 01/06/2035\n01/06/2026 - 30/06/2026",
 ])
 def test_range_in_account_field_takes_precedence_over_issue_date(heading):

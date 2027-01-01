@@ -43,7 +43,12 @@ Period = tuple[date, date]
 
 _LONG_DAY = rf"\d{{1,2}} DE (?:{'|'.join(FULL_MONTH_TO_NUMBER)}) DE \d{{4}}"
 _LONG_RANGE = re.compile(rf"({_LONG_DAY}) (?:A|ATE|[-–]) ({_LONG_DAY})")
-_ACCOUNT_PERIOD = re.compile(r"(?:COOPERATIVA|COOP\.).{0,50}\bCONTA\b.{0,48}\b(PERIODO\b.*)")
+# Some PDFs omit the space before both field labels. Require the account
+# preamble and field delimiters when there is no word boundary.
+_ACCOUNT_PERIOD = re.compile(
+    r"(?:COOPERATIVA|COOP\.).{0,80}?(?:\bCONTA\b|CONTA:).{0,80}?"
+    r"((?:\bPERIODO\b|PERIODO:).*)"
+)
 _SECTION = re.compile(r"^(?:EXTRATO|MOVIMENTACAO|CONTA CORRENTE|CONTA POUPANCA|RESUMO)\b")
 
 
