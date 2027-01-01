@@ -3,6 +3,7 @@
 import re
 
 from app.application.normalization.text import normalize_upper_text as upper
+from app.application.parsers.posting_authority import explicit_completion as explicit_completion
 from app.application.parsers.posting_authority import section_effect, unsettled_posting
 
 _UNSETTLED_HEADING = re.compile(
@@ -18,17 +19,9 @@ def unsettled_heading(text):
     return bool(_UNSETTLED_HEADING.match(upper(text).strip(" -:•")))
 
 
-_COMPLETED = r"(?:EFETIVAD|EFETUAD|REALIZAD|LIQUIDAD|CONCLUID|PROCESSAD)[OA]"
-
-
 def unposted_status(text):
     """Flat BB and BTG memos have no separate narrative detail column."""
     return unsettled_posting(text) or section_effect(text) is False or upper(text) in {"AGENDAMENTO", "AGENDAMENTOS"}
-
-
-def explicit_completion(text):
-    """A positive execution status contradicts classification as future cash."""
-    return bool(re.search(rf"(?<!NAO )\b{_COMPLETED}S?\b", upper(text)))
 
 
 def counterparty_context(text):

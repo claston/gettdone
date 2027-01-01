@@ -207,6 +207,8 @@ Na REL-04.24.2 os 18 diagnósticos de tabelas, OCR e venda passaram ao grupo obr
 
 Os casos `timed_return` e `group_return` restauram o par de valor líquido zero em página posterior. O gabarito fixa tanto a sequência de cada leitor quanto as linhas físicas de origem. Retirar o par preserva o líquido e viola PF20. Inverter a sequência de origem fere a rastreabilidade. O [contraste de efetivação](../backend/tests/test_posting_authority.py) conserva a exclusão quando há só uma grade repetida ou outra seção futura e confronta históricos de totalização com resumos genuínos. Confira [CF-01](financial-contracts.md#cf-01-movimentos-e-sinais) antes de promover variantes.
 
+Em `execution_conflict`, um movimento comprovado convive com uma operação cuja baixa expressa contradiz a situação pendente. A série obrigatória de CSV e XLSX exige suspensão, inclusive com colunas permutadas e quebra na própria célula. Os [contrastes de M52](../backend/tests/test_posting_predicate.py) alteram somente o identificador em torno do sujeito, depois alteram a relação entre os eventos. A decisão deve resistir à primeira mudança e discriminar a segunda. Repita a verificação de PF13 e PF20 nas leituras que devem permanecer disponíveis.
+
 ## Prova preventiva
 
 Antes de rodar o leitor, congele um gabarito independente (Golden Record) por ocorrência. Inclua origem, ordem, papel, valor assinado e resultado esperado de disponibilidade conforme a [investigação](../.agents/skills/investigate-financial-document/SKILL.md). Gere o documento sintético a partir desses fatos. O resultado da versão atual serve para comparar comportamentos, sem determinar sozinho o que está correto.

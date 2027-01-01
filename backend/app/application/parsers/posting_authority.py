@@ -4,7 +4,7 @@ The same predicate has different force on a section, on a status cell and
 inside a signed posting. A contradiction in the latter cannot erase a row.
 """
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, auto
 
 from app.application.errors import InvalidFileContentError, PdfFinancialValidationError
@@ -50,14 +50,114 @@ _ORIGINAL = re.compile(
     rf"(?:PIX|TED|DOC|TRANSFERENCIA|PAGAMENTO|COMPRA|DEBITO|CREDITO)(?: \d+)? "
     rf"(?:{_DENIED}|{_DISPUTED}|(?:CANCELAD|RECUSAD|REJEITAD|AGENDAD)[OA])"
 )
-_EVENT = r"(?:PIX|TED|DOC|PAGAMENTO|TRANSFERENCIA|COMPRA|DEBITO|CREDITO|LANCAMENTO|ESTORNO|DEVOLUCAO)"
+_EVENT = (r"(?:PIX|TED|DOC|PAGAMENTO|TRANSFERENCIA|COMPRA|DEBITO|CREDITO|LANCAMENTO|ESTORNO|DEVOLUCAO|"
+          r"TARIFA|TAXA|REEMBOLSO|BOLETO|SAQUE|DEPOSITO|APLICACAO|RESGATE|OPERACAO|TRANSACAO)")
+_INSTRUMENT = r"(?:TRANSFERENCIA VIA (?:PIX|TED|DOC)|PAGAMENTO DE (?:BOLETO|FATURA|TITULO))"
 _EXECUTED = re.compile(
-    rf"{_EVENT}(?: CREDITO| DEBITO)?(?: \d+)?(?: (?:AGENDAD[OA]|PROGRAMAD[OA]|CONTESTAD[OA])(?: E)?)? "
-    rf"(?:FOI )?{_SETTLED}(?:,? (?:E |DEPOIS |POSTERIORMENTE )?CONTESTAD[OA])?\b"
+    rf"(?:{_INSTRUMENT}|{_EVENT})(?: BANCARI[OA])?"
+    r"(?: (?:AGENDAD[OA]|PROGRAMAD[OA]|CONTESTAD[OA]|ENVIAD[OA]|RECEBID[OA])(?: E)?)? "
+    rf"(?:(?:DEPOIS|POSTERIORMENTE|JA) )?(?:FOI )?{_SETTLED}(?: (?:E |DEPOIS |POSTERIORMENTE )?CONTESTAD[OA])?\b"
 )
-_SCHEDULED_INSTRUCTION = re.compile(rf"{_EVENT}(?: \d+)? (?:AGENDAD[OA]|PROGRAMAD[OA])")
-_COMPANY = re.compile(r"(?:[\w&.'-]+ )+FUTUR[OA]S? (?:[\w&.'-]+ )*(?:LTDA|ME|EIRELI|S/?A)")
-_DETAIL_LABEL = re.compile(r"\s+(?:COMPLEMENTO|DETALHE|REFERENCIA):\s+")
+_SCHEDULED_INSTRUCTION = re.compile(rf"{_EVENT} (?:AGENDAD[OA]|PROGRAMAD[OA])")
+_COMPANY = re.compile(r"(?:[\w&']+ )+FUTUR[OA]S? (?:[\w&']+ )*(?:LTDA|ME|EIRELI|S ?A)")
+_DETAIL_LABEL = re.compile(r" (COMPLEMENTO|DETALHE|REFERENCIA) *: *")
+_SEPARATORS = re.compile(r"[\s.:;,|/\\#()\[\]{}*–—−-]+")
+_IDENTIFIER = re.compile(r"(?=[A-Z0-9]*[0-9])[A-Z0-9]+")
+_CODE_LABEL = re.compile(r"COD(?:IGO)?|DOC(?:UMENTO)?|REF(?:ERENCIA)?|NSU|ID|NRO|NO|N°|NUMERO|BANCO|BCO|AUT(?:ENTICACAO)?|PEDIDO")
+_SUBJECT_WORD = re.compile(_EVENT)
+_SPLIT_WORD = re.compile(rf"{_EVENT}|{_SETTLED}|{_UNRESOLVED}|NAO")
+_CONFIRMATION = re.compile(rf"\b{_SETTLED}S?\b")
+_NEGATED = re.compile(rf"\b{_DENIED}S?\b")
+_CITATION = re.compile(
+    r"\b(?:REF|REFERENCIA|REFERENTE|NOTA|FAVORECID[OA]|PAGADOR|BENEFICIARI[OA]|DESTINATARI[OA]|PARA|"
+    r"DE OUTR[OA]|LOJA|EMPRESA|COMERCIO|OFICINA|MERCADO|(?:ESTORNO|DEVOLUCAO|REEMBOLSO|TARIFA|TAXA) D[EOA])\b"
+)
+_QUALIFIER = re.compile(r"(?:AGENDAD|PROGRAMAD|CONTESTAD|ENVIAD|RECEBID|BANCARI)[OA]")
+
+
+def _identifiers(words, index, *, prefix=False):
+    """Read adjacent identifiers, never an unnumbered reference to another event."""
+    doc = reference = None
+    while index < len(words):
+        pos = index
+        if _CODE_LABEL.fullmatch(words[pos]):
+            pos += 1
+        if pos == len(words) or not _IDENTIFIER.fullmatch(words[pos]):
+            break
+        if prefix and words[index] == "DOC":
+            doc = index
+        if not prefix and words[index] in {"REF", "REFERENCIA"}:
+            reference = index
+        index = pos + 1
+    # DOC may itself be the instrument. Look past the whole identifier,
+    # including check digits, before deciding there is another subject.
+    if doc is not None and (index == len(words) or not _SUBJECT_WORD.fullmatch(words[index])):
+        return doc
+    if reference is not None and index < len(words) and _SUBJECT_WORD.fullmatch(words[index]):
+        return reference
+    return index
+
+
+def _predicate_label(description):
+    """A read-only view of one occurrence. Keep the original text for S2 and OFX."""
+    # NFKD decomposes the ordinal indicator in Nº into a lower-case o.
+    text = re.sub(r"\bN\.?[o°](?=\W|\d|$)", "NO ", upper(description))
+    parts = _DETAIL_LABEL.split(text)
+    fragments = [parts[0]]
+    for key, value in zip(parts[1::2], parts[2::2], strict=True):
+        if section_effect(value) is None:
+            # A reference can name a different event. A detail can finish the verb.
+            fragments.extend(("REF" if key == "REFERENCIA" else "", value))
+    words = []
+    text = re.sub(r"\b([A-Z]+)-(?=\d)", lambda m: m[0] if _SPLIT_WORD.fullmatch(m[1]) else m[1],
+                  " ".join(fragments))
+    # A single letter after a hyphen can be the check digit (00.128-X).
+    text = re.sub(r"(?<=\d)-(?=[A-Z]\b)", "", text)
+    for word in _SEPARATORS.split(text):
+        if not word:
+            continue
+        if words and _SPLIT_WORD.fullmatch(words[-1] + word):
+            words[-1] += word
+        else:
+            words.append(word)
+    start = _identifiers(words, 0, prefix=True)
+    if start >= len(words):
+        return ""
+    if not _SUBJECT_WORD.fullmatch(words[start]):
+        return " ".join(words[start:])
+    tail = _identifiers(words, start + 1)
+    if tail < len(words) and words[tail] in {"CREDITO", "DEBITO"}:
+        tail = _identifiers(words, tail + 1)
+    subject = [words[start]]
+    if tail + 1 < len(words) and re.fullmatch(_INSTRUMENT, " ".join([*subject, *words[tail:tail + 2]])):
+        subject.extend(words[tail:tail + 2])
+        tail = _identifiers(words, tail + 2)
+    if tail < len(words) and _QUALIFIER.fullmatch(words[tail]):
+        subject.append(words[tail])
+        tail = _identifiers(words, tail + 1)
+    end = len(words)
+    if end - tail >= 2 and _CODE_LABEL.fullmatch(words[-2]) and _IDENTIFIER.fullmatch(words[-1]):
+        end -= 2
+    return " ".join([*subject, *words[tail:end]])
+
+
+def starts_posting(description):
+    return bool(re.match(rf"{_EVENT}\b", _predicate_label(description)))
+
+
+def _conflicts_with_exclusion(label):
+    if _EXECUTED.match(label) or _CONFIRMATION.match(label):
+        return True
+    # An unresolved affirmative in the governing clause is enough to stop
+    # exclusion, never to publish a movement. A cited event has its own scope.
+    if re.search(r" (?:LTDA|ME|EIRELI|S ?A)$", label):
+        return False
+    clause = _CITATION.split(label, maxsplit=1)[0]
+    return bool(_CONFIRMATION.search(_NEGATED.sub("", clause)))
+
+
+def explicit_completion(description):
+    return _conflicts_with_exclusion(_predicate_label(description))
 
 
 def section_effect(text: str) -> bool | None:
@@ -77,6 +177,7 @@ class PostingScope:
     negative: bool = False
     scheduled: int = 0
     unposted: int = 0
+    _fragments: list[str] = field(default_factory=list, init=False, repr=False)
 
     def transition(self, title: str, *, excluded: bool | None = None) -> bool:
         if excluded is None:
@@ -88,6 +189,7 @@ class PostingScope:
                     )
                 return False
             excluded = not effect
+        self.finish_omission()
         # A negative qualifier can continue a previously identified schedule.
         # Outside that context, lack of execution alone proves no schedule.
         label = upper(title)
@@ -99,8 +201,26 @@ class PostingScope:
                              or (not schedule and re.search(rf"\b{_DENIED}S\b", label)))
         return True
 
+    def start_omission(self, description: str) -> None:
+        """A wrapped memo is one occurrence. Count it only after its final fragment."""
+        self.finish_omission()
+        self._fragments.append(description)
+
+    def extend_omission(self, detail: str) -> None:
+        if self._fragments:
+            self._fragments.append(detail)
+        elif explicit_completion(detail):
+            raise PdfFinancialValidationError(
+                "Não foi possível associar a confirmação de uma operação. Confira as linhas do extrato."
+            )
+
+    def finish_omission(self) -> None:
+        if self._fragments:
+            self.omit(" ".join(self._fragments))
+            self._fragments.clear()
+
     def omit(self, description: str) -> None:
-        if _EXECUTED.match(upper(description)):
+        if explicit_completion(description):
             raise PdfFinancialValidationError(
                 "Uma operação consta como efetivada em outra seção. Confira se houve débito ou crédito no extrato."
             )
@@ -115,14 +235,16 @@ class PostingScope:
 
 def unsettled_posting(description: str) -> bool:
     """Apply the predicate to its subject after joining the occurrence's own cells."""
-    label = re.sub(r"^\d{3}\s+", "", upper(description)).rstrip(".")
-    parts = _DETAIL_LABEL.split(label)
-    label = " ".join([parts[0], *(part for part in parts[1:] if section_effect(part) is None)])
+    return _unsettled(_predicate_label(description))
+
+
+def _unsettled(label):
     if not _STATUS.search(label):
         return False
     # A schedule can subsequently be executed. A dispute can follow a real
     # debit. Neither predicate by itself asserts that there was a second leg.
-    if _ORIGINAL.fullmatch(label) or _EXECUTED.fullmatch(label):
+    executed = _EXECUTED.match(label)
+    if _ORIGINAL.fullmatch(label) or (executed and not _STATUS.search(label, executed.end())):
         return False
     if _COMPANY.fullmatch(label) and not _STATUS.search(re.sub(r"\bFUTUR[OA]S?\b", "", label)):
         return False
@@ -131,7 +253,7 @@ def unsettled_posting(description: str) -> bool:
     if re.fullmatch(rf"{_EVENT}(?: ENVIADO| RECEBIDO)? (?:NOTA|REF\.?|REFERENTE A) {_EVENT} {_UNRESOLVED}", label):
         return False
     if re.fullmatch(rf"{_EVENT}(?: ENVIADO| RECEBIDO)? (?:LOJA|EMPRESA|COMERCIO|OFICINA|MERCADO) "
-                    r"(?:AGENDAD[OA]|CANCELAD[OA]|PENDENTE|FUTUR[OA])(?: LTDA| ME| EIRELI| S/?A)?", label):
+                    r"(?:AGENDAD[OA]|CANCELAD[OA]|PENDENTE|FUTUR[OA])(?: LTDA| ME| EIRELI| S ?A)?", label):
         return False
     return True
 
@@ -154,13 +276,14 @@ def execution(text: object) -> Execution:
 
 def include_posting(description: str, statuses) -> bool:
     states = {execution(value) for value in statuses}
-    memo = upper(description).rstrip(".")
-    if states == {Execution.EXCLUDED}:
-        if not (_EXECUTED.match(memo) or _ORIGINAL.fullmatch(memo)):
-            return False
+    memo = _predicate_label(description)
+    # A negative status on a row describing the reversal of a rejected
+    # instruction leaves two possible subjects for that status.
+    if states == {Execution.EXCLUDED} and not (_conflicts_with_exclusion(memo) or _ORIGINAL.fullmatch(memo)):
+        return False
     if states == {Execution.POSTED} and _SCHEDULED_INSTRUCTION.fullmatch(memo):
         return True
-    if (states and states != {Execution.POSTED}) or unsettled_posting(description):
+    if (states and states != {Execution.POSTED}) or _unsettled(memo):
         raise InvalidFileContentError(
             "Não foi possível confirmar quais operações foram efetivadas. Confira a situação de cada lançamento no arquivo."
         )

@@ -16,7 +16,7 @@ from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _lines, _row, day, fail, money, optional_control_day
 from app.application.parsers.posting_authority import POSTED_TITLE as _POSTED
 from app.application.parsers.posting_authority import UNPOSTED_TITLE as _FUTURE
-from app.application.parsers.posting_authority import PostingScope, unsettled_posting
+from app.application.parsers.posting_authority import PostingScope, starts_posting, unsettled_posting
 from app.application.structured_statement_detection import (
     CONTA_AZUL,
     CRESOL_INACTIVE,
@@ -38,7 +38,6 @@ _ISSUE = re.compile(
     r"(?: AS(?: \d{1,2}:\d{2}(?::\d{2})?)?)?"
 )
 _GROUP_MOVEMENT = re.compile(rf"(?:(.+?)\s+)?(CR[EÉ]DITO|D[EÉ]BITO)\s+R\$\s*({NUMBER})", re.I)
-_OPERATION = re.compile(r"^(?:PIX|TED|DOC|PAGAMENTO|APLICACAO|ESTORNO|TRANSFERENCIA) ")
 _PAGE = r"PAGINA:? *\d+ *(?:/|DE) *\d+"
 _PERIOD = re.compile(rf"EXTRATO BANCARIO DE ({DATE}) A ({DATE})(?: {_PAGE})?")
 _CLOSING = re.compile(rf"SALDO EM ({DATE}) R\$ *({SIGNED})(?: {_PAGE})?")
@@ -46,7 +45,7 @@ _CLOSING = re.compile(rf"SALDO EM ({DATE}) R\$ *({SIGNED})(?: {_PAGE})?")
 
 def _account_header(scope, label, *, continuation):
     """Named bank details in an open transfer cell can belong to its recipient."""
-    if not continuation and " AGENCIA" in label and not _OPERATION.match(label):
+    if not continuation and " AGENCIA" in label and not starts_posting(label):
         label = label[label.rindex(" AGENCIA") + 1:]
     if owner := _OWNER.fullmatch(label):
         parts = owner.groups()
@@ -124,8 +123,12 @@ def _sumup(pages, kind):
     scope = {}
     continuation = False
     section = PostingScope()
+    last_page = None
     for fragments, normalized in lines:
         page, line, raw = fragments[0]
+        if page != last_page:
+            section.finish_omission()
+            last_page = page
         if section.transition(normalized):
             continuation = False
             continue
@@ -134,7 +137,7 @@ def _sumup(pages, kind):
             if match is None:
                 fail()
             if section.excluded:
-                section.omit(match[4])
+                section.start_omission(match[4])
                 continue
             date, hour, amount_text, description = match.groups()
             try:
@@ -155,11 +158,15 @@ def _sumup(pages, kind):
               or re.match(r"AINDA COM DUVIDAS\? (?:ENTRE EM CONTATO|FALE (?:COM|CONOSCO))\b", normalized)
               or normalized.startswith(("EXTRATO BANCARIO", "DOCUMENTO GERADO", "AGENCIA:", "DATA E HORA VALOR"))
               or re.match(rf"SALDO EM(?: {DATE})?(?: R\$|$)|PAGINA:? \d+|4003-6338|0800 ", normalized)):
+            section.finish_omission()
             continuation = False
+        elif section.excluded:
+            section.extend_omission(raw)
         elif continuation:
             if "R$" in raw:
                 fail()
             rows[-1] = _append(rows[-1], raw, page, line)
+    section.finish_omission()
     if not rows:
         fail()
     # The header prints only a closing balance. The opening is derived, never
@@ -230,19 +237,19 @@ def _santander(pages, kind):
                     or re.fullmatch(_PAGE, normalized)
                     or normalized.startswith(("CENTRAL DE ATENDIMENTO", "SAC ", "OUVIDORIA", "EMITIDO EM ", "IMPRESSO EM "))):
                 continue
-            if current and (pending or _OPERATION.match(normalized)):
+            if (current or section.excluded) and (pending or starts_posting(normalized)):
                 pending.append((page, line, raw))
             continue
         match = _GROUP_MOVEMENT.fullmatch(raw)
         if match is None:
+            fail()
+        if pending and match[1] and starts_posting(match[1]):
             fail()
         if section.excluded:
             section.omit(" ".join([text for _, _, text in pending] + [match[1] or ""]).strip())
             pending.clear()
             continue
         if current is None or not (pending or match[1]):
-            fail()
-        if pending and match[1] and _OPERATION.match(upper(match[1])):
             fail()
         amount = money(match[3]) * (-1 if upper(match[2]) == "DEBITO" else 1)
         description = " ".join([text for _, _, text in pending] + [match[1] or ""]).strip()

@@ -25,7 +25,7 @@ from app.application.parsers.pdf.layout_specific.shared import (
 )
 from app.application.parsers.pdf.models import _ParsedTransaction, _PdfLine
 from app.application.parsers.pdf.statement_columns import ambiguous, checked_value, is_statement_control, printed_sign
-from app.application.parsers.posting_authority import PostingScope, include_posting
+from app.application.parsers.posting_authority import Execution, PostingScope, execution, include_posting
 
 BRADESCO_EMPRESAS_LAYOUT = "bradesco_empresas_negocios_extrato_lancamentos_v1"
 SICREDI_MODERN_LAYOUT = "sicredi_extrato_conta_corrente_moderno_movimentacoes_v1"
@@ -141,6 +141,8 @@ def _parse_bradesco_rows(lines: list[_PdfLine], context: LayoutSpecificParseCont
     for index, line in enumerate(lines):
         if consumed and (line.page_number, line.line_number) <= consumed:
             continue
+        if page != line.page_number:
+            scope.finish_omission()
         if page and line.page_number > page + 1:
             if pending:
                 raise ambiguous(page)
@@ -151,6 +153,7 @@ def _parse_bradesco_rows(lines: list[_PdfLine], context: LayoutSpecificParseCont
         words = evidence.get((page, line.line_number), ())
         account = re.fullmatch(r"(?:AG(?:ENCIA)?[.: ]+([\d-]+)\s*[|/]?\s*)?(?:CONTA(?: CORRENTE)?|CC)[.: ]+([\d.-]+)", label)
         if account:
+            scope.finish_omission()
             if pending or ((rows or owner) and owner != account.groups()):
                 raise ambiguous(page)
             if (rows and grid and grid.starts and not interrupted and rows[-1].source_page + 1 == page
@@ -162,6 +165,7 @@ def _parse_bradesco_rows(lines: list[_PdfLine], context: LayoutSpecificParseCont
             grid, interrupted = None, bool(rows)
             continue
         if re.fullmatch(r"PAGINA \d+(?:(?: DE | ?/ ?)\d+)?", label):
+            scope.finish_omission()
             continue
         section = business_section(label, scope.excluded, page)
         if section is not None:
@@ -170,16 +174,35 @@ def _parse_bradesco_rows(lines: list[_PdfLine], context: LayoutSpecificParseCont
             scope.transition(label, excluded=section)
             grid, interrupted = None, bool(rows)
             continue
-        if scope.excluded:
-            if match := _DATE_AT_START_PATTERN.match(line.text):
-                scope.omit(match["rest"])
-            continue
         header = Grid.header(line.text, words, page)
         if header:
+            scope.finish_omission()
             if pending and (pending[2].page_number + 1 != page or not grid or header.roles != grid.roles
                             or bool(header.starts) != bool(grid.starts)):
                 raise ambiguous(page)
             grid, interrupted = header, False
+            continue
+        if scope.excluded:
+            match = _DATE_AT_START_PATTERN.match(line.text)
+            if grid and "status" in grid.roles:
+                # Even a future section cannot erase a conflicting status
+                # cell. Never treat the document number or amount as a memo.
+                cells = grid.cells_for_row(words, page) if grid.starts else None
+                if match:
+                    fields = grid.positioned(cells, page, None)[1] if cells else grid.compact(match["rest"], page, words)
+                    if execution(fields.status) is not Execution.EXCLUDED:
+                        raise PdfFinancialValidationError(
+                            f"Confira a situação da operação na página {page}. A seção não confirma se houve débito ou crédito."
+                        )
+                    scope.start_omission(fields.memo)
+                elif cells and {role for role, text in cells.items() if text} <= {"memo", "note"}:
+                    scope.extend_omission(cells["memo"] + " " + cells.get("note", ""))
+                elif not _business_control(label):
+                    raise ambiguous(page)
+            elif match:
+                scope.start_omission(match["rest"])
+            else:
+                scope.extend_omission(line.text)
             continue
 
         if observation := grid_control(lines, index):
@@ -267,6 +290,7 @@ def _parse_bradesco_rows(lines: list[_PdfLine], context: LayoutSpecificParseCont
             rows[-1].transaction.confirmed_posting = True
         elif not explicit:
             rows[-1].warnings.append("manual_review_recommended")
+    scope.finish_omission()
     if pending or not rows:
         raise ambiguous(page)
     selected = []

@@ -92,9 +92,12 @@ def scheduled_cash_statement(lines, *, inferred_profile):
         if _DETAIL.fullmatch(label) and not find_amount_tokens(label):
             if not anchor or anchor.page_number != line.page_number:
                 fail(_UNCERTAIN)
-            if not pending:
+            if pending:
+                scope.extend_omission(line.text)
+            else:
                 details[anchor].append(line)
             continue
+        scope.finish_omission()
         anchor = None
         if index in footers or _COLUMNS.fullmatch(label):
             continue
@@ -137,7 +140,7 @@ def scheduled_cash_statement(lines, *, inferred_profile):
                 amount = extract_single_trailing_amount_match(match_inline_row(line.text.strip())["rest"])
                 if not amount:
                     fail(_UNCERTAIN)
-                scope.omit(amount.description)
+                scope.start_omission(amount.description)
             else:
                 selected.append(line)
                 if fragments:
@@ -149,6 +152,7 @@ def scheduled_cash_statement(lines, *, inferred_profile):
             continue
         if pending or find_amount_tokens(label) or extract_leading_date_candidate(label) or (selected and scope.metrics()):
             fail(_UNCERTAIN)
+    scope.finish_omission()
     if not scope.metrics():
         return None
 
