@@ -232,7 +232,7 @@ def snapshot_data(data, parsed):
     }
 
 
-def extra_cases():
+def extra_cases(*, password_pdf=None):
     """Reuse existing fixtures, with a small independently transcribed source oracle."""
     import base64
 
@@ -258,7 +258,7 @@ def extra_cases():
         case("free_empty_statement", generate_native_text_pdf((statement_lines("Sem movimentação no período."),)),
              {"movements": [], "balances": [15000, 15000]}),
         case("free_invalid_pdf", b"%PDF-invalid-fictional", {"movements": [], "rejected": True}),
-        case("free_password_protected", _build_encrypted_pdf(password="fictional-test-only"),
+        case("free_password_protected", password_pdf if password_pdf is not None else _build_encrypted_pdf(password="fictional-test-only"),
              {"movements": [], "rejected": True}),
         case("free_unknown_layout", generate_native_text_pdf((("Relatório fictício sem informação financeira recuperável",),)),
              {"movements": [], "rejected": True}),
