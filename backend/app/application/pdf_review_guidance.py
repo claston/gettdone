@@ -25,8 +25,16 @@ def build_pdf_review_guidance(analysis):
     count = _get(analysis, "unposted_count")
     if _get(analysis, "financial_document") is not None:
         return guidance
+    # Stored job responses only carry the string-valued guidance map. Rebuild
+    # the notice with current balance evidence, without parsing display text.
+    if count is None:
+        saved = _get(_get(analysis, "review_guidance"), "unposted_count")
+        if isinstance(saved, str) and re.fullmatch(r"[1-9][0-9]{0,8}", saved):
+            count = int(saved)
+    metadata = {}
     notes = []
     if _positive_int(count):
+        metadata["unposted_count"] = str(count)
         notes.append("1 operação sem efetivação confirmada ficou fora dos totais e dos arquivos." if count == 1 else
                      f"{count} operações sem efetivação confirmada ficaram fora dos totais e dos arquivos.")
     scheduled = _get(review_metrics(analysis), "scheduled_entries_excluded")
@@ -39,8 +47,8 @@ def build_pdf_review_guidance(analysis):
         return guidance
     note = " ".join(notes)
     if guidance:
-        return {**guidance, "message": guidance["message"] + " " + note}
-    return {"category": "information", "title": "Confira as operações efetivadas",
+        return {**guidance, **metadata, "message": guidance["message"] + " " + note}
+    return {**metadata, "category": "information", "title": "Confira as operações efetivadas",
             "message": note + " Compare as operações com o documento antes de importar o OFX."}
 
 

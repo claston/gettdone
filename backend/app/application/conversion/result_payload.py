@@ -52,7 +52,6 @@ def build_analyze_response(
 
     return AnalyzeResponse(
         review_guidance=guidance,
-        unposted_count=analysis_data.unposted_count,
         statement_balance_check=analysis_data.statement_balance_check,
         analysis_id=analysis_data.analysis_id,
         file_type=extension,

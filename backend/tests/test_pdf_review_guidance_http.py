@@ -24,9 +24,10 @@ def test_exclusion_survives_conversion_and_reloading_without_reclassifying_the_r
         for result in (response.json(), enrich_legacy_conversion_result(response.json())):
             analysis = result["analysis"]
             assert analysis["transactions_total"] == 2
-            assert analysis["unposted_count"] == 1
+            assert "unposted_count" not in analysis
+            assert analysis["review_guidance"]["unposted_count"] == "1"
             assert analysis["review_guidance"]["category"] == "information"
-            assert "1 operação sem efetivação" in analysis["review_guidance"]["message"]
+            assert analysis["review_guidance"]["message"].count("1 operação sem efetivação") == 1
         assert client.get("/report/" + analysis["analysis_id"], params=owner).status_code == 200
 
 
