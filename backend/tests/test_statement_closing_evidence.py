@@ -265,6 +265,53 @@ def test_tabular_positions_do_not_require_a_dated_opening(tmp_path, monkeypatch,
         assert export("ofx") == initial
 
 
+@pytest.mark.parametrize("offset", [-1, 0, 1])
+def test_reader_control_closes_the_last_interval_even_when_both_residuals_cancel(tmp_path, offset):
+    from app.application.storage_service import TempAnalysisStorage
+    from tests.h3_finance.postings import ledger
+    from tests.h3_finance.reader import render
+    from tests.test_balance_provenance import read
+
+    pipeline = build_default_conversion_pipeline()
+    result = pipeline.run(filename="grid.pdf", raw_bytes=render("pdf", ledger("forward").rows), analysis_id="grid")
+    parsed = result.parsed_document
+    parsed.canonical_transactions[-1].running_balance = parsed.running_balances[-1] = (12000 + offset) / 100
+
+    def project(day):
+        metrics = dict(parsed.parse_metrics, printed_opening_balance=100, ledger_date=day, ledger_amount="120")
+        return pipeline.run_parsed_document(document=result.document, parsed_document=replace(parsed, parse_metrics=metrics),
+                                            analysis_id="control", parse_ms=0).analysis_data
+
+    a = project("2031-05-20")
+    assert a.closing_balance == 120 and a.original_closing_reference["date"] == "2031-05-20"
+    assert a.statement_balance_check is None
+    assert a.pdf_processing_metrics["printed_interval_discrepancies"] == (2 if offset else 0)
+    if offset:
+        assert cents(a.report_transactions[-1].balance_check.difference) == offset
+        assert cents(a.document_parts[0]["closing_interval_check"]["difference"]) == -offset
+    store = TempAnalysisStorage(tmp_path)
+    store.save_analysis(a)
+    last = a.preview_transactions[-1]
+    for day in ("2031-05-03", "2031-05-21", last.date):
+        store.apply_convert_edits(a.analysis_id, [dict(row_id=last.transaction_id, date=day,
+                                                       description=last.description, debit=10)])
+        saved = read(store, a.analysis_id)[-1]
+        part = saved["document_parts"][0]
+        metrics = saved["pdf_processing_metrics"]
+        if day == "2031-05-21":
+            assert "closing_interval_check" not in part and "printed_interval_discrepancies" not in metrics
+            assert metrics["export_recommendation"] == "review_recommended"
+        else:
+            assert metrics["printed_interval_discrepancies"] == (2 if offset else 0)
+            if offset:
+                assert cents(part["closing_interval_check"]["difference"]) == -offset
+                assert part["closing_interval_check"]["reference_date"] == day
+    for day in ("2031-05-01", "2031-06-01", "2031-05-32"):
+        rejected = project(day)
+        assert rejected.closing_balance is None and rejected.original_closing_reference is None
+        assert rejected.pdf_processing_metrics["export_recommendation"] == "review_recommended"
+
+
 def test_dated_reader_control_also_precedes_a_present_posting(tmp_path):
     from app.application.storage_service import TempAnalysisStorage
     from tests.h3_finance.postings import ledger

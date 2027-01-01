@@ -267,6 +267,9 @@ def review_statement_balances(content, original, preview, report, overrides):
         if part.get("grid_controls"):
             end = next((c["date"] for c in part["balance_controls"]
                         if c["kind"] == "closing" and c["nature"] == "ledger"), None)
+            if part.get("dated_reader_control"):
+                end = (content.get("original_closing_reference") or {}).get("date")
+                scoped = scoped and bool(end)
             scoped = bool(scoped and (not end or not dates or dates[-1] <= end))
             scoped = scoped and bool(rank) and all(r.source_sequence in rank for r in active)
         if not scoped and (part.get("grid_controls") or part.get("printed_position_sequences")):
@@ -306,6 +309,9 @@ def _check_positions(source, part, opening, active, preview, report, metrics, ma
                  for row in active]
     start = opening if manual_open is not None or part.get("opening_origin") == "printed" else None
     closing = source["closing"] if part.get("closing_origin") == "printed" else None
+    if part.get("dated_reader_control"):
+        start = opening if manual_open is not None else metrics.get("printed_opening_balance")
+        closing = source["closing"]
     checks, terminal, checked = compare_positions(active, positions, start, closing)
     if terminal:
         part["closing_interval_check"] = asdict(terminal)

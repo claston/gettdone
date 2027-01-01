@@ -452,11 +452,11 @@ class ConversionPipeline:
         # A dated ledger supplied by the reader is a separate observation.
         # A terminal posting is also subordinate to a separate reader control.
         # Preserve vetoes and the reader's own choice among declared controls.
-        dated_override = bool((calculated_closing or posting_day) and closing_balance is not None
-                              and not any(account_scopes) and not incomplete and parse_metrics
-                              and parse_metrics.get("ledger_date") and parse_metrics.get("ledger_amount") is not None
-                              and not parse_metrics.get("closing_balance_unavailable")
-                              and not parse_metrics.get("statement_validation_failed"))
+        dated_reader = bool(not any(account_scopes) and not incomplete and parse_metrics
+                            and parse_metrics.get("ledger_date") and parse_metrics.get("ledger_amount") is not None
+                            and not parse_metrics.get("closing_balance_unavailable")
+                            and not parse_metrics.get("statement_validation_failed"))
+        dated_override = bool(dated_reader and (calculated_closing or posting_day) and closing_balance is not None)
         if dated_override:
             closing_balance = money_float(parse_metrics["ledger_amount"])
             calculated_closing = False
@@ -484,8 +484,25 @@ class ConversionPipeline:
             # A positions-only grid does not own the reader's separate
             # dated observation. Preserve its authority across review even
             # if the original comparison happened to balance.
-            if dated_override and "closing_origin" not in grids[0]:
-                grids[0]["dated_reader_control"] = True
+            if (dated_reader and "closing_origin" not in grids[0] and (dated_override or closing_balance is None)
+                    and not parse_metrics.get("balance_period_mismatch")):
+                grid = grids[0]
+                grid["dated_reader_control"] = True
+                day = parse_metrics["ledger_date"]
+                try:
+                    valid_day = datetime.strptime(day, "%Y-%m-%d").date().isoformat() == day
+                except (TypeError, ValueError):
+                    valid_day = False
+                if (not valid_day or day < max(row.date for row in report_rows)
+                        or grid.get("period") and day > grid["period"]["end_date"]):
+                    dated_override = False
+                    closing_balance = posting_day = None
+                    parse_metrics.update(closing_balance_unavailable=1, balance_period_mismatch=1)
+                else:
+                    # An inconsistent position chain cannot revoke an
+                    # independent declaration or supply its date.
+                    closing_balance = money_float(parse_metrics["ledger_amount"])
+                    dated_override, calculated_closing = True, False
             statement_check = project_grid_controls(grids[0], parse_metrics, preview_rows, report_rows,
                                                     selected_canonical_transactions, total_inflows, total_outflows)
         if (parse_metrics and parse_metrics.get("selected_parser") == "grouped" and preview_rows

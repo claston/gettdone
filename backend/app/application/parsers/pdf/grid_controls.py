@@ -232,6 +232,9 @@ def project_grid_controls(part, metrics, preview, report, canonical, credits, ou
         return None
     opening = metrics.get("printed_opening_balance") if part.get("opening_origin") == "printed" else None
     closing = metrics.get("printed_closing_balance") if part.get("closing_origin") == "printed" else None
+    if part.get("dated_reader_control"):
+        opening = metrics.get("printed_opening_balance")
+        closing = float(metrics["ledger_amount"])
     part["accounting_order"] = [report[i].source_sequence for i in order]
     ordered = [report[i] for i in order]
     local, terminal, checked = compare_positions(ordered, [r.running_balance for r in ordered], opening, closing)
@@ -254,7 +257,7 @@ def project_grid_controls(part, metrics, preview, report, canonical, credits, ou
     check = statement_balance_check(opening, credits, outflows, closing, len(report))
     if opening is not None:
         part["calculated_closing_balance"] = float(Decimal(str(opening)) + Decimal(str(credits)) + Decimal(str(outflows)))
-        if check:
+        if check and start:
             check = replace(check, reference_date=start["date"], reference_page=start["page"], reference_line=start["line"])
     failures = sum(bool(c) for c in local)
     if canonical is not None:
