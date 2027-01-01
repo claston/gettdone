@@ -1,10 +1,13 @@
+import hashlib
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from pathlib import Path
 from threading import BoundedSemaphore
 from typing import Callable
 
+from app.application.document_extraction_models import ExtractedLine, ExtractedPage, RawDocumentExtraction
 from app.application.errors import InvalidFileContentError
 
 PDF_OCR_DISABLED_MESSAGE = (
@@ -12,6 +15,39 @@ PDF_OCR_DISABLED_MESSAGE = (
 )
 _OCR_SEMAPHORE: BoundedSemaphore | None = None
 FIRST_PAGE_HEADER_OCR_MAX_FILE_BYTES = 10 * 1024 * 1024
+
+
+class PositionedOcrPages(list[str]):
+    """Keep the original text interface and the boxes from the same local OCR job."""
+
+    def __init__(self, texts, extraction):
+        super().__init__(texts)
+        self.source_extraction = extraction
+
+
+def _table_page(engine, page, number, lang, deadline):
+    # A single text block preserves sparse columns. Render at four pixels per
+    # PDF point to keep small separators distinct without upscaling large pages.
+    width, height = page.get_size()
+    scale = min(4, (12_000_000 / (width * height)) ** .5)
+    bitmap = page.render(scale=scale)
+    try:
+        with bitmap.to_pil() as original, original.convert("L") as image:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise InvalidFileContentError("OCR timeout")
+            data = engine.image_to_data(image, lang=lang, config="--psm 6",
+                                        output_type=engine.Output.DICT, timeout=remaining)
+            width, height = image.size
+    finally:
+        bitmap.close()
+    lines = []
+    for i, token in enumerate(data["text"]):
+        if token.strip():
+            box = {key: data[key][i] / size for key, size in (
+                ("left", width), ("width", width), ("top", height), ("height", height))}
+            lines.append(ExtractedLine(f"p{number}_w{i}", number, len(lines)+1, token, data["conf"][i], box))
+    return ExtractedPage(number, lines)
 
 
 def is_pdf_ocr_enabled() -> bool:
@@ -109,6 +145,7 @@ def _extract_pdf_page_texts_with_ocr(
             )
 
         texts: list[str] = []
+        positioned = []
         render_dpi = _get_pdf_ocr_render_dpi()
         selected_page_indexes = page_indexes if page_indexes is not None else tuple(range(len(document)))
         if any(page_index < 0 or page_index >= len(document) for page_index in selected_page_indexes):
@@ -121,6 +158,7 @@ def _extract_pdf_page_texts_with_ocr(
             bitmap = None
             image = None
             try:
+                deadline = time.monotonic() + page_timeout_seconds
                 page = document[page_index]
                 bitmap = page.render(scale=render_dpi / 72)
                 image = bitmap.to_pil()
@@ -154,6 +192,11 @@ def _extract_pdf_page_texts_with_ocr(
                         )
                         or ""
                     ).strip()
+                if engine == "tesseract" and crop_top_ratio is None:
+                    from app.application.parsers.pdf.history_grid import has_history_grid
+
+                    if positioned or has_history_grid(text):
+                        positioned.append(_table_page(pytesseract, page, page_index+1, ocr_lang, deadline))
                 if on_progress is not None:
                     on_progress(progress_index, total_pages)
                 texts.append(text)
@@ -172,6 +215,9 @@ def _extract_pdf_page_texts_with_ocr(
                     page.close()
                 except Exception:
                     pass
+        if positioned:
+            return PositionedOcrPages(texts, RawDocumentExtraction(
+                "tesseract", hashlib.sha256(raw_bytes).hexdigest(), positioned, {"page_count": len(texts)}))
         return texts
     finally:
         try:
