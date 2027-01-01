@@ -6,6 +6,7 @@ import pytest
 
 from app.application import pdf_parser as pdf_parser_module
 from app.application.default_conversion_pipeline import _resolve_ofx_account_type
+from app.application.errors import PdfFinancialValidationError
 from app.application.ofx_writer import build_ofx_statement
 from app.application.parsers.pdf.layout_specific.contract import LayoutSpecificParseContext
 
@@ -253,8 +254,18 @@ def test_parse_pdf_page_texts_supports_sicoob_visual_examples(case_name: str) ->
     case = SICOOB_EXAMPLE_CASES[case_name]
     # Text-only layout examples have no PDF geometry; native integration tests
     # use real containers and verify detached signs and page continuations.
+    text = case["text"]
+    # The future list has no year. The investment report only dates its
+    # generation. Keep the originals as negative controls before adding scope.
+    if case_name in {"cartao_lancamentos_futuros", "aplicacoes_sem_saldo"}:
+        with pytest.raises(PdfFinancialValidationError):
+            pdf_parser_module._parse_pdf_transactions_from_page_texts(
+                [text], context=LayoutSpecificParseContext(is_native_text=True))
+        text = "Período: 01/01/2023 a 31/12/2023\n" + text
     result = pdf_parser_module._parse_pdf_transactions_from_page_texts(
-        [case["text"]], context=LayoutSpecificParseContext(is_native_text=True))
+        [text], context=LayoutSpecificParseContext(is_native_text=True))
+    if text != case["text"]:
+        assert {transaction.date[:4] for transaction in result.transactions} == {"2023"}
 
     assert result.layout.layout_name == case["profile"]
     assert [transaction.amount for transaction in result.transactions] == case["amounts"]

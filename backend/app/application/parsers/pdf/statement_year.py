@@ -43,6 +43,7 @@ Period = tuple[date, date]
 
 _LONG_DAY = rf"\d{{1,2}} DE (?:{'|'.join(FULL_MONTH_TO_NUMBER)}) DE \d{{4}}"
 _LONG_RANGE = re.compile(rf"({_LONG_DAY}) (?:A|ATE|[-–]) ({_LONG_DAY})")
+_ACCOUNT_PERIOD = re.compile(r"(?:COOPERATIVA|COOP\.).{0,50}\bCONTA\b.{0,48}\b(PERIODO\b.*)")
 _SECTION = re.compile(r"^(?:EXTRATO|MOVIMENTACAO|CONTA CORRENTE|CONTA POUPANCA|RESUMO)\b")
 
 
@@ -52,9 +53,15 @@ def _period(text: str) -> Period | None:
         text = "PERIODO: " + title[1].replace(" AT\ufffd ", " A ")
     if text.startswith("EXTRATO DE ") and text[11:12].isdigit():
         text = "PERIODO " + text[11:]
+    if wrapped := re.fullmatch(r"\((PERIODO\b.+)\)", text):
+        text = wrapped[1]
+    if embedded := _ACCOUNT_PERIOD.fullmatch(text):
+        text = embedded[1]
     label = _LABEL.match(text)
     if label:
         value = label[1]
+        if short := re.fullmatch(r"(\d{2}/\d{2}/\d{2}) (?:A|ATE|[-–]) (\d{2}/\d{2}/\d{2})", value):
+            value = " A ".join(day[:-2] + "20" + day[-2:] for day in short.groups())
         if span := _LONG_RANGE.fullmatch(value):
             try:
                 start, end = (date.fromisoformat(parse_statement_date(part, None)) for part in span.groups())
@@ -83,6 +90,16 @@ def _period(text: str) -> Period | None:
 def statement_periods(texts: list[str], pages: list[int] | None = None) -> list[Period | None]:
     """Reassemble a wrapped heading on its own page, never across a posting."""
     periods = [_period(text) for text in texts]
+    # Extraction by column can separate an account's printed period from
+    # its label. Match a single complete range on that page, never a timestamp.
+    for i, text in enumerate(texts):
+        field = _ACCOUNT_PERIOD.fullmatch(text)
+        if not field or field[1].rstrip(" :") != "PERIODO":
+            continue
+        candidates = [j for j, item in enumerate(texts) if j > i and (not pages or pages[j] == pages[i])
+                      and re.fullmatch(r"\d{2}/\d{2}/\d{4} [-–] \d{2}/\d{2}/\d{4}", item)]
+        if len(candidates) == 1:
+            periods[i] = _period("PERIODO " + texts[candidates[0]])
     for i, text in enumerate(texts[:-1]):
         if periods[i] or not (_LABEL.match(text) or _TITLE.match(text)
                               or re.fullmatch(rf"(?:{'|'.join(_MONTHS)})\s*(?:[/\-]|DE)?", text)):

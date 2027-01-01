@@ -122,3 +122,38 @@ def test_cycle_requires_consistent_reference_and_handles_december_without_januar
     for title in ("Data: 99/99/2026", span + "\nData: 05/01/2027", "Vencimento: 05/01/2026"):
         with pytest.raises(InvalidFileContentError):
             purchases(title)
+
+
+@pytest.mark.parametrize("stamp", [None, (7, 2010), (8, 2037)])
+def test_day_only_and_cdb_never_get_a_period_from_pdf_metadata(stamp):
+    from app.application.parsers.pdf.layout_specific.banco_do_brasil_cdb import BB_CDB_LAYOUT, BancoDoBrasilCdbLayoutParser
+    from app.application.parsers.pdf.layout_specific.banrisul import BANRISUL_MONOSPACE_LAYOUT, BanrisulLayoutParser
+    from app.application.parsers.pdf.layout_specific.contract import LayoutSpecificParseContext
+
+    context = LayoutSpecificParseContext(reference_month_year=stamp)
+
+    def read(parser, name, text):
+        lines = bind_statement_years(pdf_parser._flatten_statement_lines([text]), name)
+        result = parser.parse(layout_name=name, lines=lines, context=context)
+        return [(r.transaction.date, r.transaction.amount, r.external_reference_id) for r in result.rows]
+
+    mono = "MOVIMENTOS DA CONTA CORRENTE\n"
+    lines = "03 REND CDB AUT 0000RC 0,62"
+    cdb = "31/12 Aplicação - 0910058285917\nvalor capital 25,00\n02/01 Resgate - 0910058285917\nvalor líquido 26,00"
+    with pytest.raises(InvalidFileContentError):
+        read(BanrisulLayoutParser(), BANRISUL_MONOSPACE_LAYOUT, mono + lines)
+    with pytest.raises(InvalidFileContentError):
+        read(BancoDoBrasilCdbLayoutParser(), BB_CDB_LAYOUT, cdb)
+    assert read(BanrisulLayoutParser(), BANRISUL_MONOSPACE_LAYOUT, mono + "MOVIMENTOS NOV/2021\n" + lines) == [
+        ("2021-11-03", 0.62, "0000RC")]
+    assert read(BancoDoBrasilCdbLayoutParser(), BB_CDB_LAYOUT, "Período: 31/12/2023 a 02/01/2024\n" + cdb) == [
+        ("2023-12-31", -25, "0910058285917"), ("2024-01-02", 26, "0910058285917")]
+
+@pytest.mark.parametrize("heading", [
+    "(Período: 01/06/26 - 30/06/26)",
+    "Cooperativa 9999 Conta 00000-0 Período: 01/06/2026 - 30/06/2026",
+    "Cooperativa: Conta: Período:\nEmissão: 01/06/2035\n01/06/2026 - 30/06/2026",
+])
+def test_range_in_account_field_takes_precedence_over_issue_date(heading):
+    lines = pdf_parser._flatten_statement_lines([heading + "\n15/06 PIX 100,00"])
+    assert bind_statement_years(lines, "tabular_v1")[-1].statement_year == 2026
