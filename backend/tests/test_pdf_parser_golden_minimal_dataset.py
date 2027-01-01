@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from app.application import pdf_parser as pdf_parser_module
@@ -72,9 +74,17 @@ def test_pdf_parser_golden_minimal_dataset_stability(monkeypatch, scenario_name:
                 layout_override=_build_layout_override(layout_name=scenario["layout_name"]),
             )
         return
+    sample = scenario.get("sample_text")
+    # The original minimal fragments intentionally have no header. Exercise
+    # both outcomes without changing their source lines or the golden records.
+    if sample and re.search(r"(?m)^\d{2}/\d{2}(?: |$)", sample) and not re.search(r"\b\d{4}\b", sample):
+        with pytest.raises(InvalidFileContentError, match="confirmar o ano"):
+            _run_pdf_parser_scenario(monkeypatch=monkeypatch, sample_text=sample,
+                                     layout_override=_build_layout_override(layout_name=scenario["layout_name"]))
+        sample = re.sub(r"(?m)^(\d{2}/\d{2})\b", r"\1/2026", sample)
     result = _run_pdf_parser_scenario(
         monkeypatch=monkeypatch,
-        sample_text=scenario.get("sample_text"),
+        sample_text=sample,
         sample_pages=scenario.get("sample_pages"),
         layout_override=_build_layout_override(layout_name=scenario["layout_name"]),
     )
@@ -124,6 +134,7 @@ def test_pdf_parser_golden_minimal_dataset_stability(monkeypatch, scenario_name:
 def test_pdf_parser_golden_negative_unsupported_layout_message(monkeypatch) -> None:
     sample_text = "\n".join(
         [
+            "Período: 04/2026",
             "10/04 1,00",
             "11/04 2,00",
         ]
@@ -171,7 +182,7 @@ def test_pdf_parser_golden_multi_page_traceability_keeps_source_coordinates(monk
     page_one = "\n".join(
         [
             "BANCO INTER",
-            "RESUMO",
+            "Período: 04/2026",
         ]
     )
     page_two = "\n".join(

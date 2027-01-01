@@ -2065,7 +2065,9 @@ def _parse_statement_page_texts(
         if scheduled := scheduled_cash_statement(lines, inferred_profile=simple_profile):
             return _build_verified_statement_result(scheduled, page_texts)
     lines = _normalize_caixa_web_ocr_lines(lines, layout_name=layout.layout_name)
-    lines = dated_lines = bind_statement_years(lines, layout.layout_name)
+    scoped = _scope_profile_transaction_lines(lines, layout_profile=layout_profile)
+    selected = {(row.page_number, row.line_number) for row in scoped} if scoped is not lines else None
+    lines = dated_lines = bind_statement_years(lines, layout.layout_name, selected=selected)
     # An unreadable day must still close the previous daily group.
     daily_lines = lines if layout.layout_name == "nubank_statement_ptbr" and context and context.is_native_text else None
     if layout.layout_name in {BRADESCO_EMPRESAS_LAYOUT, DIGITAL_CREDIT_CARD_LAYOUT, BRADESCO_CARD_WEB_LAYOUT, BTG_SUMMARY_LAYOUT, XP_LAYOUT,
@@ -2748,6 +2750,11 @@ def _filter_invalid_leading_date_candidate_lines(lines: list[_PdfLine]) -> tuple
             continue
         try:
             parse_row_date(raw_date, fallback_year=line.statement_year or inferred_year)
+        except PdfFinancialValidationError:
+            # This can be a counter or a field owned by a specialist. Never
+            # drop a potentially financial row just because its year is missing.
+            filtered_lines.append(line)
+            continue
         except InvalidFileContentError:
             skipped += 1
             continue
@@ -3394,8 +3401,8 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
     transactions: list[_ParsedTransaction] = []
     candidates = 0
     default_year = _infer_default_statement_year_from_lines(lines)
-    pending_inline: tuple[str, str, int, int] | None = None
-    pending_columnar_inline: list[tuple[str, str, int, int]] = []
+    pending_inline: tuple[str, str, int, int, int | None] | None = None
+    pending_columnar_inline: list[tuple[str, str, int, int, int | None]] = []
     columnar_amount_mode = False
     columnar_balance_mode = False
     saw_opening_balance_label = False
@@ -3404,7 +3411,7 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
 
     for line in lines:
         if pending_inline is not None:
-            _, _, source_page, _ = pending_inline
+            _, _, source_page, _, _ = pending_inline
             if line.page_number != source_page:
                 pending_inline = None
 
@@ -3428,12 +3435,12 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
             columnar_balance_mode = False
 
         if columnar_amount_mode and pending_columnar_inline and is_amount_only_row(stripped_line):
-            pending_date, pending_description, source_page, source_line = pending_columnar_inline.pop(0)
+            pending_date, pending_description, source_page, source_line, year = pending_columnar_inline.pop(0)
             amount = parse_pdf_amount(stripped_line)
             signed_amount = compute_hint_signed_amount(raw_amount=amount, description=pending_description)
             transactions.append(
                 _build_parsed_transaction(
-                    date=pending_date,
+                    date=parse_row_date(pending_date, fallback_year=year),
                     description=pending_description,
                     amount=signed_amount,
                     source_page=source_page,
@@ -3447,12 +3454,12 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
             continue
 
         if pending_inline is not None and is_amount_only_row(line.text.strip()):
-            pending_date, pending_description, source_page, source_line = pending_inline
+            pending_date, pending_description, source_page, source_line, year = pending_inline
             amount = parse_pdf_amount(line.text.strip())
             signed_amount = compute_hint_signed_amount(raw_amount=amount, description=pending_description)
             transactions.append(
                 _build_parsed_transaction(
-                    date=pending_date,
+                    date=parse_row_date(pending_date, fallback_year=year),
                     description=pending_description,
                     amount=signed_amount,
                     source_page=source_page,
@@ -3463,7 +3470,7 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
             pending_inline = None
             continue
         if pending_inline is not None:
-            pending_date, pending_description, source_page, source_line = pending_inline
+            pending_date, pending_description, source_page, source_line, year = pending_inline
             continuation = line.text.strip()
             if _is_inline_pending_continuation_blocker(continuation):
                 pending_inline = None
@@ -3478,6 +3485,7 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
                     f"{pending_description} {continuation}".strip(),
                     source_page,
                     source_line,
+                    year,
                 )
                 continue
             pending_inline = None
@@ -3489,20 +3497,10 @@ def _parse_inline_statement_rows(lines: list[_PdfLine]) -> tuple[list[_ParsedTra
             if match:
                 rest = match.group("rest").strip()
                 if rest and extract_single_trailing_amount_match(rest) is None and not should_skip_transaction_description(rest):
-                    pending_columnar_inline.append(
-                        (
-                            parse_row_date(match.group("date"), fallback_year=inferred_year),
-                            rest,
-                            line.page_number,
-                            line.line_number,
-                        )
-                    )
-                    pending_inline = (
-                        parse_row_date(match.group("date"), fallback_year=inferred_year),
-                        rest,
-                        line.page_number,
-                        line.line_number,
-                    )
+                    # Resolve only when an amount is actually assigned. A
+                    # heading or timestamp can also look like a partial row.
+                    pending_inline = (match.group("date"), rest, line.page_number, line.line_number, inferred_year)
+                    pending_columnar_inline.append(pending_inline)
                     continue
             pending_inline = None
             pending_columnar_inline = []

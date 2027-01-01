@@ -423,8 +423,6 @@ def _infer_card_year(lines: list[_PdfLine], *, context: LayoutSpecificParseConte
     inferred = infer_default_statement_year_from_lines(lines)
     if inferred is not None:
         return inferred
-    if context.reference_month_year is not None:
-        return context.reference_month_year[1]
     return None
 
 

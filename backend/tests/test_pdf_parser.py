@@ -58,6 +58,7 @@ def test_parse_pdf_transactions_ignores_nubank_currency_conversion_details() -> 
         "•••• 2715 CLAUDE.AI SUBSCRIPTION",
         'IOF DE "CLAUDE.AI SUBSCRIPTION"',
     ]
+    assert [transaction.date for transaction in result.transactions] == ["2025-12-13"] * 2
     assert [transaction.amount for transaction in result.transactions] == [567.33, 19.86]
     assert result.parse_metrics["balance_consistency_failed"] == 0
 
@@ -248,7 +249,7 @@ def test_parse_pdf_transactions_respects_credit_column_before_description_hint()
     assert result.layout.layout_name == "santander_negocios_empresas_extrato_consolidado_inteligente_conta_corrente_v1"
     assert result.transactions == [
         pdf_parser_module.NormalizedTransaction(
-            date="2026-03-01",
+            date="2021-03-01",
             description="PAGAMENTO CARTAO DE DEBITO 585269",
             amount=3006.98,
             type="inflow",
@@ -275,7 +276,7 @@ def test_parse_pdf_transactions_respects_credit_column_when_row_has_no_running_b
     assert result.layout.layout_name == "santander_negocios_empresas_extrato_consolidado_inteligente_conta_corrente_v1"
     assert result.transactions == [
         pdf_parser_module.NormalizedTransaction(
-            date="2026-03-01",
+            date="2021-03-01",
             description="PAGAMENTO CARTAO DE DEBITO 585269",
             amount=3006.98,
             type="inflow",
@@ -563,19 +564,19 @@ def test_parse_pdf_transactions_keeps_grouped_transaction_when_standalone_minus_
 
     assert result.transactions == [
         pdf_parser_module.NormalizedTransaction(
-            date="2026-03-01",
+            date="2021-03-01",
             description="TARIFA RECOLHIMENTO DE VALORES",
             amount=-257.62,
             type="outflow",
         ),
         pdf_parser_module.NormalizedTransaction(
-            date="2026-03-01",
+            date="2021-03-01",
             description="PAGAMENTO CARTAO DE DEBITO GETNET-ELO DEBITO 585269",
             amount=-3006.98,
             type="outflow",
         ),
         pdf_parser_module.NormalizedTransaction(
-            date="2026-03-01",
+            date="2021-03-01",
             description="PAGAMENTO CARTAO DE DEBITO GETNET-MASTERCARD 585269",
             amount=-3380.36,
             type="outflow",
@@ -732,9 +733,10 @@ def test_parse_pdf_transactions_skips_invalid_date_only_candidate_and_keeps_grou
 
 
 def test_parse_pdf_transactions_ignores_placeholder_year_when_valid_row_has_no_year() -> None:
-    result = pdf_parser_module._parse_pdf_transactions_from_page_texts(
-        ["00/00/0000 LANCAMENTO INVALIDO 10,00\n10/04 PIX RECEBIDO 25,00"]
-    )
+    text = "00/00/0000 LANCAMENTO INVALIDO 10,00\n10/04 PIX RECEBIDO 25,00"
+    with pytest.raises(InvalidFileContentError, match="confirmar o ano"):
+        pdf_parser_module._parse_pdf_transactions_from_page_texts([text])
+    result = pdf_parser_module._parse_pdf_transactions_from_page_texts([text.replace("10/04 PIX", "10/04/2026 PIX")])
 
     assert len(result.transactions) == 1
     assert result.transactions[0].date.endswith("-04-10")
@@ -774,7 +776,7 @@ def test_parse_pdf_transactions_skips_invalid_date_candidate_from_native_text(mo
 
 
 def test_parse_pdf_transactions_uses_ocr_fallback_when_enabled(monkeypatch) -> None:
-    ocr_text = "00/00/0000 LANCAMENTO INVALIDO 10,00\n10/04 PIX 10,00"
+    ocr_text = "00/00/0000 LANCAMENTO INVALIDO 10,00\n10/04/2026 PIX 10,00"
     monkeypatch.setenv("PDF_OCR_ENABLED", "true")
     monkeypatch.setattr(pdf_parser_module, "_read_native_pdf_page_texts", lambda raw_bytes: [])
     monkeypatch.setattr(
@@ -1479,6 +1481,7 @@ def test_parse_pdf_transactions_adjusts_year_rollover_from_december_to_january(m
 def test_parse_pdf_transactions_preserves_explicit_negative_amount_despite_credit_hint(monkeypatch) -> None:
     sample_text = "\n".join(
         [
+            "Período: 06/2026",
             "12/06 AJUSTE CONTABIL CREDITO MANUAL -R$ 45,00",
             "13/06 ESTORNO TARIFA PACOTE R$ 45,00",
         ]
@@ -1959,6 +1962,7 @@ def test_parse_pdf_transactions_upgrades_santander_grouped_statement_to_layout_t
     native_text = """
     BANCO SANTANDER BRASIL S.A.
     EXTRATO
+    Período: 01/2024
     AGÊNCIA 1234 CONTA CORRENTE 123456-7
     MOVIMENTAÇÃO
     DATA DESCRIÇÃO Nº DOCUMENTO VALOR R$ SALDO R$
@@ -1969,6 +1973,7 @@ def test_parse_pdf_transactions_upgrades_santander_grouped_statement_to_layout_t
     layout_text = """
     BANCO SANTANDER BRASIL S.A.
     EXTRATO
+    Período: 01/2024
     AGÊNCIA 1234 CONTA CORRENTE 123456-7
     MOVIMENTAÇÃO
     DATA DESCRIÇÃO Nº DOCUMENTO VALOR R$ SALDO R$
@@ -1982,10 +1987,11 @@ def test_parse_pdf_transactions_upgrades_santander_grouped_statement_to_layout_t
     """
     monkeypatch.setattr(pdf_parser_module, "_read_native_pdf_page_texts", lambda raw_bytes: [native_text])
     monkeypatch.setattr(pdf_parser_module, "_read_layout_native_pdf_page_texts", lambda raw_bytes: [layout_text])
-    monkeypatch.setattr(pdf_parser_module.text_extraction, "read_pdf_creation_month_year", lambda raw_bytes: (1, 2024))
+    monkeypatch.setattr(pdf_parser_module.text_extraction, "read_pdf_creation_month_year", lambda raw_bytes: (1, 2034))
 
     result = parse_pdf_transactions(b"%PDF synthetic")
 
+    assert {tx.date[:4] for tx in result.transactions} == {"2024"}
     assert result.parse_metrics["selected_parser"] == "layout_specific_santander_statement"
     assert [transaction.amount for transaction in result.transactions] == [100.0, -40.0, 60.0, -10.0, -60.0]
     assert result.parse_metrics["balance_consistency_checked"] == 1
@@ -2156,8 +2162,9 @@ def test_parse_pdf_transactions_scopes_vangogh_movements_and_treats_inss_benefit
     assert all("CONDICOES CONTRATUAIS" not in transaction.description for transaction in result.transactions)
 
 
-def test_parse_pdf_transactions_parses_santander_credit_card_invoice_sections_without_mixing_headers() -> None:
-    text = """
+@pytest.mark.parametrize("cycle", ["", "Período: 01/11/2025 a 05/01/2026\n"])
+def test_parse_pdf_transactions_parses_santander_credit_card_invoice_sections_without_mixing_headers(cycle) -> None:
+    text = cycle + """
     Data: 05/01/2026
     Detalhamento da Fatura
     Pagamento e Demais Creditos
@@ -2984,6 +2991,7 @@ def test_parse_pdf_transactions_supports_banco_do_nordeste_extrato_consolidado_s
 
 def test_parse_pdf_transactions_supports_banco_do_nordeste_fundos_rentabilidade_statement(monkeypatch) -> None:
     native_text = """
+    Competência: abril/2021
     FUNDOS DE INVESTIMENTOS - RENTABILIDADE ( % )
     ADMINISTRADOR FIDUCIARIO:
     PRODUTO
@@ -3055,7 +3063,7 @@ def test_parse_pdf_transactions_supports_banco_do_nordeste_fundos_rentabilidade_
     """
     monkeypatch.setattr(pdf_parser_module, "_read_native_pdf_page_texts", lambda raw_bytes: [native_text])
     monkeypatch.setattr(pdf_parser_module, "_read_layout_native_pdf_page_texts", lambda raw_bytes: [native_text])
-    monkeypatch.setattr(pdf_parser_module.text_extraction, "read_pdf_creation_month_year", lambda raw_bytes: (4, 2021))
+    monkeypatch.setattr(pdf_parser_module.text_extraction, "read_pdf_creation_month_year", lambda raw_bytes: (5, 2033))
 
     result = parse_pdf_transactions(b"%PDF synthetic")
 
@@ -3174,6 +3182,7 @@ def test_parse_pdf_transactions_keeps_explicit_negative_sign_even_if_running_bal
 def test_parse_pdf_transactions_does_not_reconcile_grouped_sign_from_non_adjacent_running_balance(monkeypatch) -> None:
     sample_text = "\n".join(
         [
+            "Período: 27/10/2021 a 30/11/2021",
             "01. Conta Corrente e Aplicações Automáticas",
             "Conta Corrente |",
             "Movimentação",
@@ -3437,7 +3446,7 @@ def test_parse_pdf_transactions_supports_santander_mobile_grouped_dates_and_inli
 def test_parse_columnar_statement_blocks_skips_incomplete_rows_and_parses_valid_block(monkeypatch) -> None:
     lines = [
         pdf_parser_module._PdfLine(text="15/04", page_number=1, line_number=1),
-        pdf_parser_module._PdfLine(text="16/04", page_number=1, line_number=2),
+        pdf_parser_module._PdfLine(text="16/04", page_number=1, line_number=2, statement_year=2026),
         pdf_parser_module._PdfLine(text="Pagamento", page_number=1, line_number=3),
         pdf_parser_module._PdfLine(text="DEBITO", page_number=1, line_number=4),
         pdf_parser_module._PdfLine(text="10,00", page_number=1, line_number=5),
@@ -3561,7 +3570,7 @@ def test_parse_inline_statement_line_rejects_trailing_non_noise_text_after_amoun
 
 def test_parse_inline_statement_rows_parses_split_amount_on_next_line() -> None:
     lines = [
-        pdf_parser_module._PdfLine(text="03/04 PIX RECEBIDO CLIENTE ACME", page_number=1, line_number=4),
+        pdf_parser_module._PdfLine(text="03/04 PIX RECEBIDO CLIENTE ACME", page_number=1, line_number=4, statement_year=2026),
         pdf_parser_module._PdfLine(text="250,00", page_number=1, line_number=5),
     ]
 
@@ -3578,7 +3587,7 @@ def test_parse_inline_statement_rows_parses_split_amount_on_next_line() -> None:
 
 def test_parse_inline_statement_rows_parses_multiline_description_then_amount() -> None:
     lines = [
-        pdf_parser_module._PdfLine(text="03/04 PAGAMENTO FORNECEDOR ALFA", page_number=1, line_number=10),
+        pdf_parser_module._PdfLine(text="03/04 PAGAMENTO FORNECEDOR ALFA", page_number=1, line_number=10, statement_year=2026),
         pdf_parser_module._PdfLine(text="INDUSTRIA E COMERCIO LTDA", page_number=1, line_number=11),
         pdf_parser_module._PdfLine(text="150,25", page_number=1, line_number=12),
     ]
@@ -3596,7 +3605,7 @@ def test_parse_inline_statement_rows_parses_multiline_description_then_amount() 
 
 def test_parse_inline_statement_rows_ignores_ocr_noise_line_in_pending_multiline() -> None:
     lines = [
-        pdf_parser_module._PdfLine(text="03/04 PAGAMENTO FORNECEDOR ALFA", page_number=1, line_number=60),
+        pdf_parser_module._PdfLine(text="03/04 PAGAMENTO FORNECEDOR ALFA", page_number=1, line_number=60, statement_year=2026),
         pdf_parser_module._PdfLine(text="||", page_number=1, line_number=61),
         pdf_parser_module._PdfLine(text="INDUSTRIA E COMERCIO LTDA", page_number=1, line_number=62),
         pdf_parser_module._PdfLine(text="150,25", page_number=1, line_number=63),

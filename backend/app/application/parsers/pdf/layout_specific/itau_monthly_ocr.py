@@ -2,13 +2,12 @@ import re
 from dataclasses import dataclass, field
 
 from app.application.document_extraction_models import ExtractedLine, ExtractedPage
-from app.application.normalization.date import infer_default_statement_year
 from app.application.normalization.pdf_amount_tokens import parse_pdf_amount
-from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction
 from app.application.parsers.pdf.models import _ParsedTransaction
 from app.application.parsers.pdf.row_geometry import bind_dates, row_slope, supported_slope
+from app.application.parsers.pdf.statement_year import posting_date, statement_periods
 from app.application.source_regions import evidence_regions
 
 _AMOUNT = re.compile(r"^[+-]?(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}[+-]?$")
@@ -26,10 +25,7 @@ class MonthlyOcrResult:
 def parse_itau_monthly_ocr(pages: list[ExtractedPage]) -> MonthlyOcrResult:
     """Read this layout's printed financial columns; never use pen marks as amount signs."""
     result = MonthlyOcrResult()
-    year = infer_default_statement_year([line.text for page in pages for line in page.lines])
-    if year is None:
-        years = {int(value) for page in pages for line in page.lines for value in re.findall(r"\b(20\d{2})\b", line.text)}
-        year = next(iter(years)) if len(years) == 1 else None
+    period = None
     current_date = None
     for page in pages:
         columns = _columns(page.lines)
@@ -38,6 +34,15 @@ def parse_itau_monthly_ocr(pages: list[ExtractedPage]) -> MonthlyOcrResult:
                 result.unresolved_rows += 1
             continue
         date_x, desc_x, credit_x, debit_x, balance_x, header_y, slope = columns
+        headings = [normalize_upper_text(item.text) for item in sorted(
+            (line for line in page.lines if line.bbox and line.bbox["top"] < header_y),
+            key=lambda line: (line.bbox["top"], line.bbox["left"]))]
+        declared = {p for p in statement_periods(headings) if p}
+        if declared or any(re.match(r"^(?:PERIODO|COMPETENCIA)\b", item) for item in headings):
+            scoped = next(iter(declared)) if len(declared) == 1 else None
+            if not scoped or scoped != period:
+                current_date = None
+            period = scoped
         desc_left = (date_x + desc_x) / 2
         credit_left = credit_x - 0.025
         debit_left = debit_x - 0.025
@@ -87,7 +92,7 @@ def parse_itau_monthly_ocr(pages: list[ExtractedPage]) -> MonthlyOcrResult:
                 value for value in amounts if credit_left <= value.bbox["left"] < balance_left
                 and abs(value.bbox["top"] - top) <= tolerance
             ]
-            if year is None or current_date is None or len(candidates) != 1 or candidates[0].id in used_amounts:
+            if current_date is None or len(candidates) != 1 or candidates[0].id in used_amounts:
                 result.unresolved_rows += 1
                 continue
             value = candidates[0]
@@ -104,7 +109,7 @@ def parse_itau_monthly_ocr(pages: list[ExtractedPage]) -> MonthlyOcrResult:
                 and abs(item.bbox["top"] - top) <= tolerance
             ]
             result.rows.append(build_parsed_transaction(
-                date=parse_row_date(current_date, fallback_year=year), description=description.text,
+                date=posting_date(current_date, period), description=description.text,
                 amount=amount, source_page=page.page_number, source_line=description.line_index,
                 running_balance=parse_pdf_amount(balances[0].text) if len(balances) == 1 else None,
                 has_explicit_amount_sign=True,

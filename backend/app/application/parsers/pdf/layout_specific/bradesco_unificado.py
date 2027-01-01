@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
 
 from app.application.normalization.date import parse_statement_date
 from app.application.normalization.pdf_amount_tokens import has_explicit_amount_sign, parse_pdf_amount
@@ -51,7 +50,12 @@ def _parse_movimentacao_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:
     if not movement_lines:
         return []
 
-    fallback_year = _infer_reference_year(lines) or datetime.now().year
+    # Date of the positions section, distinct from the deposit eligibility cutoff.
+    positions = {m[1] for line in lines[:len(lines) - len(movement_lines)]
+                 if (m := re.fullmatch(r"EM (\d{2}/\d{2}/\d{4})", normalize_text(line.text)))}
+    fallback_year = infer_default_statement_year_from_lines(lines)
+    if fallback_year is None and len(positions) == 1:
+        fallback_year = int(parse_statement_date(positions.pop(), None)[:4])
     parsed_rows: list[_ParsedTransaction] = []
     previous_running_balance: float | None = None
     index = 0
@@ -62,7 +66,7 @@ def _parse_movimentacao_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:
             index += 1
             continue
 
-        current_date = parse_statement_date(line.text.strip(), fallback_year)
+        current_date = parse_statement_date(line.text.strip(), line.statement_year or fallback_year)
         next_index = index + 1
         description_parts: list[str] = []
         document_value: str | None = None
@@ -164,18 +168,6 @@ def _slice_movimentacao_lines(lines: list[_PdfLine]) -> list[_PdfLine]:
         if normalize_text(line.text) == "DEMONSTRATIVO DA MOVIMENTACAO":
             return lines[index + 1 :]
     return []
-
-
-def _infer_reference_year(lines: list[_PdfLine]) -> int | None:
-    years: list[int] = []
-    for line in lines:
-        for raw in re.findall(r"\b\d{2}/\d{2}/(\d{4})\b", line.text):
-            year = int(raw)
-            if 1900 <= year <= 2100:
-                years.append(year)
-    if years:
-        return max(years)
-    return infer_default_statement_year_from_lines(lines)
 
 
 def _resolve_signed_amount(

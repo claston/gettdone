@@ -7,11 +7,11 @@ from app.application.normalization.date import MONTH_PATTERN, STATEMENT_DATE_TOK
 from app.application.normalization.pdf_amount_tokens import is_amount_like
 
 DATE_TOKEN = STATEMENT_DATE_TOKEN
-INLINE_ROW_PATTERN = re.compile(rf"^(?P<date>{DATE_TOKEN})\s+(?P<rest>.+)$", re.IGNORECASE)
+INLINE_ROW_PATTERN = re.compile(rf"^(?P<date>{DATE_TOKEN})(?:\s+|,\s*(?=\w+-FEIRA\b))(?P<rest>.+)$", re.IGNORECASE)
 # A comma before the time is a separator. Letting the glued OCR fallback
 # handle it would backtrack into the year and treat its last digit as text.
 TABULAR_DATE_PREFIX_PATTERN = re.compile(
-    rf"^(?P<date>{DATE_TOKEN})(?:\s+|,\s*(?=\d{{1,2}}:\d{{2}}))(?P<rest>.+)$", re.IGNORECASE
+    rf"^(?P<date>{DATE_TOKEN})(?:\s+|,\s*(?=\d{{1,2}}:\d{{2}}|\w+-FEIRA\b))(?P<rest>.+)$", re.IGNORECASE
 )
 FULL_YEAR_PREFIX = re.compile(rf"^(?P<date>{DATE_TOKEN})(?<=\d{{4}})(?P<rest>.*)$", re.IGNORECASE)
 TABULAR_DATE_PREFIX_GLUE_PATTERN = re.compile(rf"^(?P<date>{DATE_TOKEN})(?P<rest>[A-Z0-9].+)$", re.IGNORECASE)

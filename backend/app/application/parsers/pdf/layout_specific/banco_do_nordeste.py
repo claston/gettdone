@@ -54,10 +54,7 @@ class BancoDoNordesteLayoutParser:
             selected_parser = "layout_specific_banco_nordeste_consolidado"
             selection_reason = "layout_specific_banco_nordeste_consolidado"
         elif layout_name == BANCO_NORDESTE_FUNDOS_RENTABILIDADE_LAYOUT:
-            rows = _parse_fundos_rentabilidade_rows(
-                lines,
-                reference_month_year=context.reference_month_year,
-            )
+            rows = _parse_fundos_rentabilidade_rows(lines)
             selected_parser = "layout_specific_banco_nordeste_fundos_rentabilidade"
             selection_reason = "layout_specific_banco_nordeste_fundos_rentabilidade"
         else:
@@ -169,11 +166,9 @@ def _parse_extrato_consolidado_rows(lines: list[_PdfLine]) -> list[_ParsedTransa
 
 def _parse_fundos_rentabilidade_rows(
     lines: list[_PdfLine],
-    *,
-    reference_month_year: tuple[int, int] | None,
 ) -> list[_ParsedTransaction]:
     movement_lines = _slice_fundos_rentabilidade_lines(lines)
-    statement_month_year = _infer_month_year(lines) or reference_month_year
+    statement_month_year = _infer_month_year(lines)
     if not movement_lines or statement_month_year is None:
         return []
 

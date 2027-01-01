@@ -1,6 +1,3 @@
-import re
-from datetime import datetime, timezone
-
 import pytest
 
 from app.application.errors import InvalidFileContentError
@@ -40,10 +37,9 @@ def test_parse_statement_date_supports_common_statement_formats(raw: str, expect
     assert parse_statement_date(raw, fallback_year=None) == expected
 
 
-def test_parse_statement_date_uses_current_year_when_fallback_missing() -> None:
-    expected_year = datetime.now(timezone.utc).year
-    parsed = parse_statement_date("1/4", fallback_year=None)
-    assert re.fullmatch(rf"{expected_year}-04-01", parsed)
+def test_parse_statement_date_requires_year_evidence() -> None:
+    with pytest.raises(InvalidFileContentError, match="confirmar o ano"):
+        parse_statement_date("1/4", fallback_year=None)
 
 
 def test_parse_statement_date_rejects_invalid_input() -> None:
@@ -56,14 +52,15 @@ def test_build_iso_date_rejects_invalid_month() -> None:
         build_iso_date("2026", "XXX", "01")
 
 
-def test_infer_default_statement_year_prefers_most_frequent_year() -> None:
+def test_infer_default_statement_year_rejects_a_majority_across_years() -> None:
     lines = [
         "01/04/2025 PIX RECEBIDO 100,00",
         "15/04/2025 TARIFA 20,00",
-        "20 ABR 2024 AJUSTE",
+        "20 ABR 2024 AJUSTE 0,10",
     ]
 
-    assert infer_default_statement_year(lines) == 2025
+    assert infer_default_statement_year(lines) is None
+    assert infer_default_statement_year(lines[:2]) == 2025
 
 
 def test_infer_default_statement_year_supports_two_digit_years() -> None:

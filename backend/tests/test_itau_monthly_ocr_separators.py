@@ -185,3 +185,24 @@ def test_standard_amount_still_works_without_the_additional_recovery_controls():
     assert len(result.canonical_transactions) == 6
     assert result.canonical_transactions[1].amount == -20000
     assert result.parse_metrics["ocr_unresolved_rows"] == 0
+
+
+@pytest.mark.parametrize("year, second_day, expected", [
+    (2024, None, "2024-04-05"), (2025, None, None), (2025, "08/04", "2025-04-08"),
+])
+def test_new_monthly_grid_cannot_inherit_the_day_from_a_closed_period(year, second_day, expected):
+    from app.application.parsers.pdf.layout_specific.itau_monthly_ocr import parse_itau_monthly_ocr
+
+    def grid(number, reference, day):
+        cells = [(f"Período: 04/{reference}", .03, .02), ("Data", .04, .13), ("Descrição", .20, .13),
+                 ("Entradas R$", .53, .13), ("Saídas R$", .70, .13), ("Saldo R$", .84, .13),
+                 ("PIX RECEBIDO", .20, .21), ("25,00", .53, .21)]
+        if day:
+            cells.append((day, .04, .21))
+        return ExtractedPage(number, lines=[replace(_line(f"{number}-{i}", *cell), page_number=number)
+                                            for i, cell in enumerate(cells)])
+
+    result = parse_itau_monthly_ocr([grid(1, 2024, "05/04"), grid(2, year, second_day)])
+    assert [(r.transaction.date, r.source_page) for r in result.rows] == [
+        ("2024-04-05", 1), *([(expected, 2)] if expected else [])]
+    assert result.unresolved_rows == int(expected is None)

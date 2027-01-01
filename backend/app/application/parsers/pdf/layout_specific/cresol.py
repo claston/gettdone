@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from app.application.normalization.pdf_amount_tokens import (
     AmountToken,
@@ -65,7 +64,7 @@ class CresolLayoutParser:
         lines: list[_PdfLine],
         context: LayoutSpecificParseContext,
     ) -> LayoutSpecificParseResult | None:
-        fallback_year = _resolve_fallback_year(lines, context=context)
+        fallback_year = infer_default_statement_year_from_lines(lines)
         if layout_name in _DATED_TABLE_LAYOUTS:
             rows = _parse_dated_table_rows(
                 lines,
@@ -89,7 +88,7 @@ class CresolLayoutParser:
 def _parse_dated_table_rows(
     lines: list[_PdfLine],
     *,
-    fallback_year: int,
+    fallback_year: int | None,
     merge_date_continuations: bool = False,
 ) -> list[_ParsedTransaction]:
     rows: list[_ParsedTransaction] = []
@@ -115,7 +114,7 @@ def _parse_dated_table_rows(
             continue
         rows.append(
             _build_row(
-                date=parse_row_date(match.group("date"), fallback_year=fallback_year),
+                date=parse_row_date(match.group("date"), fallback_year=line.statement_year or fallback_year),
                 description=description,
                 amount_token=amount_token,
                 source=line,
@@ -144,7 +143,7 @@ def _append_description(row: _ParsedTransaction, continuation: str) -> _ParsedTr
     )
 
 
-def _parse_grouped_list_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_ParsedTransaction]:
+def _parse_grouped_list_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> list[_ParsedTransaction]:
     rows: list[_ParsedTransaction] = []
     current_date: str | None = None
     inside_transactions = False
@@ -163,7 +162,7 @@ def _parse_grouped_list_rows(lines: list[_PdfLine], *, fallback_year: int) -> li
 
         date_match = _DATE_ROW_PATTERN.match(line.text)
         if date_match is not None:
-            current_date = parse_row_date(date_match.group("date"), fallback_year=fallback_year)
+            current_date = parse_row_date(date_match.group("date"), fallback_year=line.statement_year or fallback_year)
             rest = date_match.group("rest")
             if _is_balance_description(rest):
                 continue
@@ -232,12 +231,3 @@ def _has_explicit_amount_sign(amount_token: AmountToken) -> bool:
     return has_amount_token_explicit_sign(amount_token) or bool(
         re.search(r"[CD]\s*$", amount_token.value, flags=re.IGNORECASE)
     )
-
-
-def _resolve_fallback_year(lines: list[_PdfLine], *, context: LayoutSpecificParseContext) -> int:
-    inferred = infer_default_statement_year_from_lines(lines)
-    if inferred is not None:
-        return inferred
-    if context.reference_month_year is not None:
-        return context.reference_month_year[1]
-    return datetime.now(timezone.utc).year
