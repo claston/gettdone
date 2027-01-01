@@ -121,6 +121,8 @@ it("mostra o alcance da validação do documento sem afirmar erro financeiro", (
     />,
   );
   expect(screen.getByText("Validação automática incompleta")).toBeVisible();
+  expect(screen.getByRole("status", { name: "Conferência do documento" }))
+    .toHaveAttribute("tabindex", "0");
   expect(screen.getByText(/164 verificações/)).toBeVisible();
   expect(screen.queryByText(/Saldo final não confere/)).not.toBeInTheDocument();
 });

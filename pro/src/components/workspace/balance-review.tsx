@@ -192,6 +192,7 @@ export function BalanceReviewNotice({
       className={`page-sync-notice balance-review-notice${balanceWarning || reviewGuidance?.category === "financial_discrepancy" ? " has-financial-error" : reviewGuidance?.category === "information" ? " is-information" : ""}`}
       role="status"
       aria-label="Conferência do documento"
+      tabIndex={0}
     >
       {partial && (
         <p>
