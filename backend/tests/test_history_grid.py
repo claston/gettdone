@@ -268,3 +268,59 @@ def test_protruding_sign_needs_a_close_amount_and_a_distant_balance(neighbor):
              if line.text in positions else line for line in page.lines]
     with pytest.raises(InvalidFileContentError):
         read(replace(data, pages=[replace(page, lines=lines)]))
+
+
+@pytest.mark.parametrize("footer", [False, True])
+@pytest.mark.parametrize("title", ["Extrato da conta", "Extrato mensal", ""])
+def test_wide_titles_and_issue_outside_the_ledger(footer, title):
+    rows = grid()
+    issue = "Emissão 03/03/2033 09:40"
+    if not footer:
+        rows.insert(0, (issue,))
+    else:
+        rows.append((issue,))
+    if title:
+        rows.insert(0, (title,))
+    data = source(rows, order="columns")
+    page = data.pages[0]
+    # These headings and their cells extend beyond the midpoint of the starts.
+    widths = {"Data": .066, "29/02": .069, "Valor (R$)": .110}
+    lines = []
+    for line in page.lines:
+        box = dict(line.bbox)
+        if line.text in widths:
+            box["width"] = widths[line.text]
+        if line.text in ("17,50", "-", "35,00"):
+            box["left"] = {"17,50": .727, "-": .780, "35,00": .745}[line.text]
+        lines.append(replace(line, bbox=box))
+    out = read(replace(data, pages=[replace(page, lines=lines)]))
+    assert [(r.date, r.amount) for r in out.canonical_transactions] == [
+        ("2032-02-29", -17.5), ("2032-02-29", -17.5), ("2032-02-29", 35)]
+
+
+@pytest.mark.parametrize("suffix", ["02/03/2033", "02/03/2033 11:37"])
+def test_emission_never_supplies_a_missing_period(suffix):
+    with pytest.raises(InvalidFileContentError):
+        read(source([("Emissão " + suffix,), *grid(month="")]))
+
+
+def test_position_after_closing_must_be_distinct_from_a_later_posting():
+    rows = grid()
+    assert len(read(source([*rows, rows[4]])).canonical_transactions) == 3
+    for tail in (rows[5], ("Emissão 03/03/2033 PIX 50,00",), ("29/02", "SALDO APLIC AUT MAIS", "", "1,00", "")):
+        with pytest.raises(InvalidFileContentError):
+            read(source([*rows, tail]))
+
+
+def test_split_history_heading_in_reverse_order():
+    data = source(grid(), order="reverse")
+    page = data.pages[0]
+    lines = []
+    for line in page.lines:
+        if line.text.startswith("Histórico"):
+            lines.append(replace(line, id="title-end", text="Lançamentos", bbox={**line.bbox, "left": .29, "width": .11}))
+            line = replace(line, text="Histórico de", bbox={**line.bbox, "width": .12})
+        lines.append(line)
+    lines = [replace(line, line_index=i) for i, line in enumerate(lines, 1)]
+    result = read(replace(data, pages=[replace(page, lines=lines)]))
+    assert [r.amount for r in result.canonical_transactions] == [-17.5, -17.5, 35]

@@ -19,17 +19,28 @@ _MONTH = re.compile(r"[A-Z]{3,9}\s*/\s*\d{4}")
 _TITLE = re.compile(rf"(DATA|{_MONTH.pattern}) HISTORICO(?: DE LAN[CG]AMENTOS)? "
                     r"(ORIG(?:EM)?\.?|DOCUMENTO|DOC\.) VALOR(?: \(R\$\))? SALDO(?: \(R\$\))?")
 _AMOUNT = re.compile(rf"([+−-]?)({NUMBER})([+−-]?)")
+_ISSUE = re.compile(r"(?:EMISSAO|EMITIDO EM) \d\d/\d\d/\d{4}(?: \d\d:\d\d)?")
+_ACCOUNT_TITLE = re.compile(r"ITAU|EXTRATO(?: MENSAL)?(?: DE CONTA CORRENTE| DA CONTA)?")
 _PAIR = re.compile(r"AGENCIA:?\s+(\d{3,6})\s+CONTA:?\s+(\d{3,12}(?:-\d)?)")
 
 
 def has_history_grid(text):
+    source = text
     text = upper(text)
     tokens = set(text.replace(":", " ").replace(".", " ").split())
     return ({"HISTORICO", "VALOR", "SALDO", "CONTA", "AGENCIA"} <= tokens
             and bool({"ORIG", "ORIGEM", "DOCUMENTO", "DOC"} & tokens)
             and bool(re.search(r"\bHISTORICO DE LAN[CG]AMENTOS\b", text) or
+                     {"DATA", "NOME"} <= tokens and _split_heading(source) or
                      "EXTRATO MENSAL DE CONTA CORRENTE" in text and
                      re.search(r"\bDATA HISTORICO (?:ORIG|DOC\.?) VALOR\b", text)))
+
+
+def _split_heading(text):
+    # Individual title cells can arrive in any order. The physical row must
+    # still have a complete, ordered heading before any posting is accepted.
+    lines = {upper(line) for line in text.splitlines()}
+    return "HISTORICO DE" in lines and bool(lines & {"LANCAMENTOS", "LANGAMENTOS"})
 
 
 def _fields(pattern, text):
@@ -95,8 +106,14 @@ class Heading:
 def _account_fields(bands, heads):
     labels, values = (b[1] for b in bands[-2:])
     require(upper(_text(labels)).replace(":", "") == "AGENCIA CONTA NOME")
-    require(all(re.fullmatch(r"ITAU|EXTRATO(?: MENSAL)?(?: DE CONTA CORRENTE)?", upper(_text(parts)))
-                for _, parts in bands[:-2]))
+    for _, parts in bands[:-2]:
+        text = upper(_text(parts))
+        # A labelled issue timestamp can share the title band. It never
+        # participates in choosing the statement period.
+        issue = _ISSUE.search(text)
+        if issue and issue.end() == len(text) and (not issue.start() or text[issue.start()-1] == " "):
+            text = text[:issue.start()].strip()
+        require(not text or _ACCOUNT_TITLE.fullmatch(text))
     require(len(values) >= 4 and re.fullmatch(r"\d{3,6}", values[0].text)
             and re.fullmatch(r"\d{3,12}(?:-\d)?", values[1].text))
     require(len(labels) == 3 and all(abs(left(tag) - left(value)) < .04
@@ -121,8 +138,9 @@ def _heading(bands):
     require(i is not None and i >= 2)
     title = _TITLE.fullmatch(labels[i])
     titles = bands[i][1]
-    heads = [left(titles[0]), *(left(t) for t in titles[1:] if re.match(
+    anchors = [titles[0], *(t for t in titles[1:] if re.match(
         r"^(?:HISTORICO|ORIG(?:EM)?|DOCUMENTO|DOC|VALOR|SALDO)\b", upper(t.text)))]
+    heads = list(map(left, anchors))
     require(len(heads) == 5 and all(a < b for a, b in zip(heads, heads[1:])))
     layout = ITAU_HISTORY_LAYOUT
     if labels[i-2].replace(":", "") == "AGENCIA CONTA NOME":
@@ -148,8 +166,16 @@ def _heading(bands):
     period = statement_periods([month])[0]
     require(period)
     # The history is left-aligned, whereas both financial columns are right-aligned.
-    edges = [(heads[0]+heads[1])/2, heads[2] - .15*(heads[2]-heads[1]),
-             (heads[2]+heads[3])/2, (heads[3]+heads[4])/2]
+    # A midpoint between left edges may cut through a wide heading. Respect
+    # the actual label when there is clear space before the next column.
+    date_end = heads[0] + anchors[0].bbox["width"] if title[1] == "DATA" else heads[0]
+    amount_end = heads[3] + anchors[3].bbox["width"]
+    require(date_end < heads[1] and amount_end < heads[4])
+    separator = (heads[3]+heads[4])/2
+    if heads[4] - amount_end > .035:
+        separator = max(separator, amount_end)
+    edges = [(date_end+heads[1])/2, heads[2] - .15*(heads[2]-heads[1]),
+             (heads[2]+heads[3])/2, separator]
     return Heading(i, tuple(edges), period, account, title[2].startswith("DOC"), layout)
 
 
@@ -175,7 +201,7 @@ def _cells(parts, edges):
                 if bisect_right(edges, left(neighbor)) != j:
                     a, b = sorted([part, neighbor], key=left)
                     require(left(b) - left(a) - a.bbox["width"] > .035)
-        if j < 4 and left(part) + part.bbox["width"] > edges[j]:
+        if j < 4 and left(part) + part.bbox["width"] > edges[j] + 1e-9:
             # Only a trailing sign may straddle the divider. Its center must
             # still be on the amount side, within one glyph of that amount.
             # The neighbor check above also excludes a nearby balance.
@@ -207,7 +233,10 @@ def parse_history_grid(extraction):
         require(document is None or (blocks[0].layout == header.layout and header.document == document))
         document = header.document
         visual.append(f"Agência: {account[0]} Conta: {account[1]}\n" + "\n".join(_text(parts) for _, parts in bands))
-        for band, parts in bands[index+1:]:
+        for row_index, (band, parts) in enumerate(bands[index+1:], index+1):
+            if _ISSUE.fullmatch(upper(_text(parts))):
+                require(blocks and blocks[-1].closing is not None and row_index == len(bands)-1)
+                continue
             if upper(_text(parts)) == upper(_text(bands[index][1])):
                 require([left(p) for p in parts] == [left(p) for p in bands[index][1]])
                 continue
@@ -222,11 +251,13 @@ def parse_history_grid(extraction):
                 cash = balance
                 last_date = date
             else:
-                require(blocks and blocks[-1].closing is None and blocks[-1].document_period == tuple(map(str, period)))
+                require(blocks and blocks[-1].document_period == tuple(map(str, period)))
                 block = blocks[-1]
+                position = re.fullmatch(r"SALDO APLIC\.? AUT\.?(?: MAIS)?", label)
+                require(block.closing is None or (position and date == last_date))
                 require(last_date <= date)
                 last_date = date
-                if label in ("SALDO FINAL", "SALDO DO DIA") or re.fullmatch(r"SALDO APLIC\.? AUT\.?(?: MAIS)?", label):
+                if label in ("SALDO FINAL", "SALDO DO DIA") or position:
                     require(value is None and balance is not None and not origin)
                     if label.startswith("SALDO APLIC"):
                         continue
