@@ -12,7 +12,7 @@ from tests.h3_finance.oracle import CATALOG, Observation, Published, judge
 
 def test_catalog_is_reachable():
     assert {code for case in CASES for code in build(case).properties} == set(CATALOG)
-    assert len(CATALOG) == 34
+    assert len(CATALOG) == 35
     assert len({case.name for case in CASES}) == len(CASES)
 
 
@@ -329,3 +329,24 @@ def test_h3_regression(case):
 
     verdict = check(case)
     assert verdict.ok, verdict
+
+
+def test_clock_oracle_rejects_shared_and_one_sided_drift():
+    from datetime import timezone
+
+    from tests.h3_finance.clocks import clock
+    from tests.h3_finance.reader import check
+
+    case = Scenario("clock", "pdf", variant=1)
+    doc = build(case)
+    with clock(1) as simulated:
+        assert simulated.now().year == 2026 and simulated.now(timezone.utc).year == 2027
+    out = check(case).observed
+    assert judge(doc, out, out).ok
+    assert "PF35" in judge(doc, out).unknown
+    for mutation in (replace(out, entries=(replace(out.entries[0], day="2027-09-01"), *out.entries[1:])),
+                     replace(out, parsed=out.parsed[::-1]), replace(out, advice="safe_to_export"),
+                     replace(out, posting_keys=out.posting_keys[::-1]), replace(out, cells=out.cells[::-1]),
+                     replace(out, warnings=((), ()))):
+        for left, right in ((mutation, out), (out, mutation), (mutation, mutation)):
+            assert "PF35" in judge(doc, left, right).failed

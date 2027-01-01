@@ -1,5 +1,6 @@
 """Numerical evidence for a balance warning; never a correction to financial data."""
 from dataclasses import asdict, dataclass
+from decimal import Decimal
 from math import isfinite
 from typing import Literal
 
@@ -22,16 +23,53 @@ class BalanceCheck:
 
 def make_balance_check(*, reference_balance, movements, expected_balance, reported_balance,
                        descending=False, reference=None):
+    expected, reported = Decimal(str(expected_balance)), Decimal(str(reported_balance))
     return BalanceCheck(
         reference_balance=round(reference_balance, 2),
-        credits_total=round(sum(value for value in movements if value > 0), 2),
-        debits_total=round(-sum(value for value in movements if value < 0), 2),
-        expected_balance=round(expected_balance, 2), reported_balance=round(reported_balance, 2),
-        difference=round(reported_balance - expected_balance, 2), movements_count=len(movements),
+        # Empty sides have always serialized as the integer zero.
+        credits_total=float(sum(Decimal(str(value)) for value in movements if value > 0)) or 0,
+        debits_total=float(-sum(Decimal(str(value)) for value in movements if value < 0)) or 0,
+        expected_balance=float(expected), reported_balance=float(reported),
+        difference=float(reported - expected), movements_count=len(movements),
         order="descending" if descending else "ascending",
         reference_date=getattr(reference, "date", None), reference_page=getattr(reference, "source_page", None),
         reference_line=getattr(reference, "source_line", None),
     )
+
+
+def compare_positions(rows, positions, opening=None, closing=None):
+    """One accounting sequence. None means no observation, including at either end.
+
+    The carry after each comparison is the observed value, even on failure.
+    A detached terminal can disagree across an interval with zero postings.
+    """
+    checks = []
+    reference = None
+    previous = opening
+    movements = []
+    checked = 0
+    for row, position in zip(rows, positions, strict=True):
+        movements.append(row.amount)
+        check = None
+        if position is not None:
+            if previous is not None:
+                checked += 1
+                check = _interval(previous, movements, position, reference)
+            previous, reference, movements = position, row, []
+        checks.append(check)
+    terminal = None
+    if closing is not None and reference is not None:
+        checked += 1
+        terminal = _interval(previous, movements, closing, reference)
+    return checks, terminal, checked
+
+
+def _interval(previous, movements, reported, reference):
+    expected = sum((Decimal(str(value)) for value in movements), Decimal(str(previous)))
+    if Decimal(str(reported)) != expected:
+        return make_balance_check(reference_balance=previous, movements=movements, expected_balance=expected,
+                                  reported_balance=reported, reference=reference)
+    return None
 
 
 def parse_balance_check(value) -> BalanceCheck | None:
@@ -56,11 +94,12 @@ def statement_balance_check(opening, credits, outflows, closing, count, *, net_y
     values = (opening, credits, outflows, closing, 0 if net_yield is None else net_yield)
     if not all(isinstance(n, (int, float)) and not isinstance(n, bool) and isfinite(n) for n in values):
         return None
-    expected = round(opening + credits - abs(outflows) + (net_yield or 0), 2)
-    if round(closing - expected, 2) == 0:
+    start, incoming, outgoing, end, extra = (Decimal(str(value)) for value in values)
+    expected = start + incoming - abs(outgoing) + extra
+    if end == expected:
         return None
-    return BalanceCheck(round(opening, 2), round(credits, 2), round(abs(outflows), 2), expected,
-                        round(closing, 2), round(closing - expected, 2), count, net_yield=net_yield)
+    return BalanceCheck(opening, credits, abs(outflows), float(expected), closing,
+                        float(end - expected), count, net_yield=net_yield)
 
 
 def enrich_legacy_balance_checks(analysis: dict) -> dict:

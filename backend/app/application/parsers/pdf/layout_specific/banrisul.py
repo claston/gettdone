@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
+from app.application.errors import PdfFinancialValidationError
 from app.application.normalization.date import MONTH_TO_NUMBER
 from app.application.normalization.pdf_amount_tokens import (
     AmountToken,
@@ -77,7 +78,7 @@ class BanrisulLayoutParser:
         context: LayoutSpecificParseContext,
     ) -> LayoutSpecificParseResult | None:
         if layout_name == BANRISUL_MONOSPACE_LAYOUT:
-            rows = _parse_monospace_rows(lines, context=context)
+            rows = _parse_monospace_rows(lines)
         elif layout_name == BANRISUL_OPERATIONS_LAYOUT:
             rows = _parse_operation_receipt_rows(lines)
         elif layout_name == BANRISUL_PIX_LAYOUT:
@@ -87,7 +88,7 @@ class BanrisulLayoutParser:
         elif layout_name == BANRISUL_CDB_LAYOUT:
             rows = _parse_cdb_rows(lines)
         elif layout_name in {BANRISUL_CARD_HISTORY_LAYOUT, BANRISUL_CARD_SIMPLE_LAYOUT}:
-            rows = _parse_credit_card_rows(lines, context=context)
+            rows = _parse_credit_card_rows(lines)
         else:
             return None
         if not rows:
@@ -105,11 +106,9 @@ class BanrisulLayoutParser:
 
 def _parse_monospace_rows(
     lines: list[_PdfLine],
-    *,
-    context: LayoutSpecificParseContext,
 ) -> list[_ParsedTransaction]:
     in_movement_table = False
-    reference_month_year = context.reference_month_year
+    reference_month_year = None
     current_day: int | None = None
     pending_description_parts: list[str] = []
     pending_document: str | None = None
@@ -143,6 +142,9 @@ def _parse_monospace_rows(
             continue
 
         fixed_width_match = _FIXED_WIDTH_ROW_PATTERN.fullmatch(line.text)
+        if reference_month_year is None and (fixed_width_match or _DAY_PATTERN.fullmatch(line.text.strip())):
+            raise PdfFinancialValidationError(
+                "Não foi possível confirmar o mês e o ano dos lançamentos. Confira o período do extrato.")
         if fixed_width_match is not None and reference_month_year is not None:
             raw_day = fixed_width_match.group("day")
             if raw_day is not None:
@@ -378,10 +380,8 @@ def _parse_cdb_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:
 
 def _parse_credit_card_rows(
     lines: list[_PdfLine],
-    *,
-    context: LayoutSpecificParseContext,
 ) -> list[_ParsedTransaction]:
-    fallback_year = _infer_card_year(lines, context=context)
+    fallback_year = _infer_card_year(lines)
     rows: list[_ParsedTransaction] = []
     date_pattern = re.compile(r"^\s*(?P<date>\d{1,2}/\d{1,2}(?:/\d{4})?)\s+(?P<rest>.+)$")
     for line in lines:
@@ -400,7 +400,7 @@ def _parse_credit_card_rows(
         amount = abs(raw_amount) if is_payment or raw_amount < 0 else -abs(raw_amount)
         rows.append(
             build_parsed_transaction(
-                date=parse_row_date(match.group("date"), fallback_year=fallback_year),
+                date=parse_row_date(match.group("date"), fallback_year=line.statement_year or fallback_year),
                 description=description,
                 amount=amount,
                 source_page=line.page_number,
@@ -411,7 +411,7 @@ def _parse_credit_card_rows(
     return rows
 
 
-def _infer_card_year(lines: list[_PdfLine], *, context: LayoutSpecificParseContext) -> int | None:
+def _infer_card_year(lines: list[_PdfLine]) -> int | None:
     full_text = normalize_text(" ".join(line.text for line in lines))
     reference_match = re.search(
         r"\b(?:JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)"
@@ -420,12 +420,7 @@ def _infer_card_year(lines: list[_PdfLine], *, context: LayoutSpecificParseConte
     )
     if reference_match is not None:
         return int(reference_match.group(1))
-    inferred = infer_default_statement_year_from_lines(lines)
-    if inferred is not None:
-        return inferred
-    if context.reference_month_year is not None:
-        return context.reference_month_year[1]
-    return None
+    return infer_default_statement_year_from_lines(lines)
 
 
 def _find_trailing_amount_token(value: str) -> AmountToken | None:

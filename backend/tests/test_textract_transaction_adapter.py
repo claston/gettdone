@@ -148,3 +148,52 @@ def test_adapter_raises_friendly_error_when_no_candidate_found() -> None:
     extraction = RawDocumentExtraction(provider="aws_textract", document_hash="h4", pages=[ExtractedPage(page_number=1)], metrics={})
     with pytest.raises(InvalidFileContentError):
         adapt_textract_extraction_to_transactions(extraction)
+
+
+@pytest.mark.parametrize("title", ["Período: 31/12/1999 a 29/02/2000", "Emissão: 30/03/2000", ""])
+def test_ocr_short_date_uses_the_period_above_its_own_grid(title):
+    lines = [ExtractedLine("title", 1, 1, title)] if title else []
+    lines += [ExtractedLine("day1", 1, 2, "31/12 PIX RECEBIDO 10,00"), ExtractedLine("day2", 1, 3, "29/02 TARIFA -2,00")]
+    extraction = RawDocumentExtraction("synthetic", "dates", [ExtractedPage(1, lines=lines)], {})
+    if title.startswith("Período"):
+        result = adapt_textract_extraction_to_transactions(extraction)
+        assert [(t.date, t.amount, t.source_line) for t in result.canonical_transactions] == [
+            ("1999-12-31", 10, 2), ("2000-02-29", -2, 3)]
+    else:
+        with pytest.raises(InvalidFileContentError):
+            adapt_textract_extraction_to_transactions(extraction)
+
+
+@pytest.mark.parametrize("second", ["Período: 04/2025", "Período: ilegível",
+                                    "Período: 01/04/2024 a 30/04/2024 05/04/2024 PIX RECEBIDO 30,00"])
+def test_ocr_period_is_a_boundary_and_cannot_hide_a_posting(second):
+    text = ("Período: 01/04/2024 a 30/04/2024", "01/04 PIX RECEBIDO 10,00", second, "02/04 TARIFA -2,00")
+    lines = [ExtractedLine(str(i), 1, i, value) for i, value in enumerate(text, 1)]
+    extraction = RawDocumentExtraction("synthetic", "dates", [ExtractedPage(1, lines=lines)], {})
+    if second == "Período: 04/2025":
+        result = adapt_textract_extraction_to_transactions(extraction)
+        assert [(t.date, t.amount) for t in result.transactions] == [("2024-04-01", 10), ("2025-04-02", -2)]
+    else:
+        with pytest.raises(InvalidFileContentError):
+            adapt_textract_extraction_to_transactions(extraction)
+
+
+@pytest.mark.parametrize("interior", [True, False])
+def test_ocr_grid_cannot_span_two_periods(interior):
+    def box(top, left=0.1):
+        return {"left": left, "top": top, "width": 0.10, "height": 0.02}
+
+    titles = [ExtractedLine("a", 1, 1, "Período: 04/2024", bbox=box(0.04))]
+    if interior:
+        titles.append(ExtractedLine("b", 1, 2, "Período: 04/2025", bbox=box(0.35)))
+    text = [["Data", "Descrição", "Valor"], ["01/04", "PIX RECEBIDO", "10,00"], ["02/04", "TARIFA", "-2,00"]]
+    cells = [[ExtractedCell(i, j, v, bbox=box(0.10 + i * 0.1, 0.05 + 0.2 * j))
+              for j, v in enumerate(row, 1)] for i, row in enumerate(text, 1)]
+    page = ExtractedPage(1, lines=titles, tables=[ExtractedTable(id="t", page_number=1, table_index=1, rows=cells)])
+    extraction = RawDocumentExtraction("synthetic", "dates", [page], {})
+    if interior:
+        with pytest.raises(InvalidFileContentError):
+            adapt_textract_extraction_to_transactions(extraction)
+    else:
+        result = adapt_textract_extraction_to_transactions(extraction)
+        assert [(t.date, t.amount) for t in result.transactions] == [("2024-04-01", 10), ("2024-04-02", -2)]

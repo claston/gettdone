@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
 from dataclasses import dataclass
 
-from app.application.errors import InvalidFileContentError
+from app.application.errors import InvalidFileContentError, PdfFinancialValidationError
 from app.application.normalization.date import STATEMENT_DATE_TOKEN
 from app.application.normalization.pdf_amount_tokens import (
     AmountToken,
@@ -65,12 +64,6 @@ _DATE_AT_START_PATTERN = re.compile(
     flags=re.IGNORECASE,
 )
 _DATE_PATTERN = re.compile(rf"(?<!\d)(?:{STATEMENT_DATE_TOKEN})(?!\d)", flags=re.IGNORECASE)
-_YEAR_PATTERN = re.compile(r"\b(19\d{2}|20\d{2}|2100)\b")
-_MONTH_YEAR_PATTERN = re.compile(
-    r"\b(?:JAN(?:EIRO)?|FEV(?:EREIRO)?|MAR(?:CO)?|ABR(?:IL)?|MAI(?:O)?|JUN(?:HO)?|"
-    r"JUL(?:HO)?|AGO(?:STO)?|SET(?:EMBRO)?|OUT(?:UBRO)?|NOV(?:EMBRO)?|DEZ(?:EMBRO)?)"
-    r"\s*[/ -]\s*(20\d{2})\b"
-)
 _SAVINGS_AMOUNT_PATTERN = re.compile(
     r"(?<![\d,.])(?P<amount>\(?(?:[+\-]\s*)?(?:R\$\s*)?"
     r"(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}[+\-]?\)?)(?![\d,.])",
@@ -100,9 +93,7 @@ class ItauLayoutParser:
         if layout_name not in self.layout_names:
             return None
 
-        fallback_year = _infer_itau_year(lines)
-        if fallback_year is None and context.reference_month_year is not None:
-            fallback_year = context.reference_month_year[1]
+        fallback_year = infer_default_statement_year_from_lines(lines)
 
         if layout_name == ITAU_EMPRESAS_MASTERCARD_LAYOUT:
             rows = _parse_empresas_mastercard_rows(lines, fallback_year=fallback_year)
@@ -140,7 +131,7 @@ def _parse_date_first_rows(lines: list[_PdfLine], *, fallback_year: int | None) 
         amount_tokens = find_amount_tokens(rest)
         if not amount_tokens:
             continue
-        date = _parse_date(match.group("date"), fallback_year=fallback_year)
+        date = _parse_date(match.group("date"), fallback_year=line.statement_year or fallback_year)
         if date is None:
             continue
         amount_token = amount_tokens[0]
@@ -404,6 +395,8 @@ def _build_row(
 def _parse_date(raw_date: str, *, fallback_year: int | None) -> str | None:
     try:
         return parse_row_date(raw_date, fallback_year=fallback_year)
+    except PdfFinancialValidationError:
+        raise
     except InvalidFileContentError:
         return None
 
@@ -413,23 +406,6 @@ def _find_savings_amount_tokens(text: str) -> list[AmountToken]:
         AmountToken(value=match.group("amount"), start=match.start("amount"), end=match.end("amount"))
         for match in _SAVINGS_AMOUNT_PATTERN.finditer(text)
     ]
-
-
-def _infer_itau_year(lines: list[_PdfLine]) -> int | None:
-    inferred_year = infer_default_statement_year_from_lines(lines)
-    if inferred_year is not None:
-        return inferred_year
-    month_header_years = [
-        int(year)
-        for line in lines
-        for year in _MONTH_YEAR_PATTERN.findall(normalize_text(line.text))
-    ]
-    if month_header_years:
-        return Counter(month_header_years).most_common(1)[0][0]
-    years = [int(year) for line in lines for year in _YEAR_PATTERN.findall(line.text)]
-    if not years:
-        return None
-    return Counter(years).most_common(1)[0][0]
 
 
 def _is_balance_or_summary_row(raw_description: str) -> bool:

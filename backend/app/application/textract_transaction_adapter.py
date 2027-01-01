@@ -26,6 +26,7 @@ from app.application.parsers.pdf.statement_columns import (
     single_sign,
     statement_header,
 )
+from app.application.parsers.pdf.statement_year import _period, posting_date
 from app.application.source_regions import evidence_regions
 
 
@@ -107,12 +108,43 @@ def _sections_for_rows(extraction: RawDocumentExtraction) -> deque[tuple[int, st
     return source
 
 
+_DECLARATION = re.compile(r"^(?:PERIODO|COMPETENCIA|MES (?:DE )?REFERENCIA)\b")
+
+
+def _ocr_heading(text, page):
+    period = _period(text)
+    if not period or find_amount_tokens(text) or len(_DATE.findall(text)) > 2:
+        raise ambiguous(page)
+    return period
+
+
+def _page_heading(page):
+    """Only one separate field above a single grid can supply its short dates."""
+    if len(page.tables) != 1:
+        return None
+    headings = [line for line in page.lines if _DECLARATION.match(normalize_upper_text(line.text))]
+    if len(headings) != 1:
+        return None
+    field = headings[0]
+    tops = [c.bbox["top"] for row in page.tables[0].rows for c in row if c.bbox]
+    if not tops or not field.bbox or field.bbox["top"] + field.bbox["height"] > min(tops):
+        return None
+    return _ocr_heading(normalize_upper_text(field.text), page.page_number)
+
+
+def _ocr_day(raw, period):
+    if raw.count("/") == 1:
+        return posting_date(raw, period)
+    return parse_row_date(raw, fallback_year=None)
+
+
 def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[CanonicalTransaction], set[int]]:
     rows: list[CanonicalTransaction] = []
     confirmed: set[int] = set()
     recognized_page = None
     sections = _sections_for_rows(extraction)
     for page in extraction.pages:
+        period = _page_heading(page)
         for table in page.tables:
             if len(table.rows) < 2:
                 continue
@@ -169,7 +201,7 @@ def _from_header_tables(extraction: RawDocumentExtraction) -> tuple[list[Canonic
                     confirmed.add(len(rows))
                 rows.append(
                     CanonicalTransaction(
-                        date=parse_row_date(date_raw, fallback_year=None),
+                        date=_ocr_day(date_raw, period),
                         description=description,
                         amount=amount,
                         type="inflow" if amount >= 0 else "outflow",
@@ -213,6 +245,7 @@ def _single_amount(text, page):
 def _from_table_rows(extraction: RawDocumentExtraction) -> list[CanonicalTransaction]:
     rows: list[CanonicalTransaction] = []
     for page in extraction.pages:
+        period = _page_heading(page)
         for table in page.tables:
             for row_index, row in enumerate(table.rows, start=1):
                 text = " ".join(cell.text.strip() for cell in row if cell.text.strip())
@@ -222,7 +255,7 @@ def _from_table_rows(extraction: RawDocumentExtraction) -> list[CanonicalTransac
                 amount = _single_amount(text, page.page_number)
                 rows.append(
                     CanonicalTransaction(
-                        date=parse_row_date(dates[0], fallback_year=None),
+                        date=_ocr_day(dates[0], period),
                         description=text,
                         amount=amount,
                         type="inflow" if amount >= 0 else "outflow",
@@ -240,6 +273,8 @@ def _from_table_rows(extraction: RawDocumentExtraction) -> list[CanonicalTransac
 def _from_line_windows(extraction: RawDocumentExtraction) -> list[CanonicalTransaction]:
     rows: list[CanonicalTransaction] = []
     for page in extraction.pages:
+        period = None
+        posted = False
         lines = sorted(page.lines, key=lambda value: value.line_index)
         if any(pending_section(normalize_upper_text(c.text)) or
                re.match(r"AGENDAMENTOS?|TRANSACOES PENDENTES", normalize_upper_text(c.text)) for c in lines):
@@ -251,6 +286,14 @@ def _from_line_windows(extraction: RawDocumentExtraction) -> list[CanonicalTrans
         index = 0
         while index < len(lines):
             current = lines[index]
+            text = normalize_upper_text(current.text)
+            if _DECLARATION.match(text):
+                declared = _ocr_heading(text, page.page_number)
+                if len(physical.get(current.id, ())) > 1 or (period and period != declared and not posted):
+                    raise ambiguous(page.page_number)
+                period, posted = declared, False
+                index += 1
+                continue
             dates = _DATE.findall(current.text)
             if not dates:
                 if find_amount_tokens(current.text) and (bands or rows):
@@ -262,7 +305,8 @@ def _from_line_windows(extraction: RawDocumentExtraction) -> list[CanonicalTrans
                 joined = " ".join(item.text for item in window)
                 if find_amount_tokens(joined):
                     break
-                if _DATE.search(next_line.text) or _BARRIER.search(normalize_upper_text(next_line.text)):
+                label = normalize_upper_text(next_line.text)
+                if _DATE.search(next_line.text) or _BARRIER.search(label) or _DECLARATION.match(label):
                     raise ambiguous(page.page_number)
                 window.append(next_line)
             joined = " ".join(item.text for item in window).strip()
@@ -270,7 +314,7 @@ def _from_line_windows(extraction: RawDocumentExtraction) -> list[CanonicalTrans
             confidence_values = [line.confidence for line in window if isinstance(line.confidence, float)]
             rows.append(
                 CanonicalTransaction(
-                    date=parse_row_date(dates[0], fallback_year=None),
+                    date=_ocr_day(dates[0], period),
                     description=joined,
                     amount=amount,
                     type="inflow" if amount >= 0 else "outflow",
@@ -282,6 +326,7 @@ def _from_line_windows(extraction: RawDocumentExtraction) -> list[CanonicalTrans
                     source_regions=evidence_regions(page.page_number, window, words=page.words),
                 )
             )
+            posted = True
             index += len(window)
     return rows
 

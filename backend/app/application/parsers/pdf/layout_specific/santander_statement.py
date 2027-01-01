@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from app.application.normalization.pdf_amount_tokens import (
     AmountToken,
@@ -110,7 +109,7 @@ def _parse_consolidated_basic_rows(
     *,
     context: LayoutSpecificParseContext,
 ) -> list[_ParsedTransaction]:
-    fallback_year = _resolve_fallback_year(lines, context=context)
+    fallback_year = infer_default_statement_year_from_lines(lines)
     inside_movements = False
     current_date: str | None = None
     rows: list[_ParsedTransaction] = []
@@ -137,7 +136,7 @@ def _parse_consolidated_basic_rows(
         date_match = _DATE_ROW_PATTERN.match(line.text)
         body = raw_content
         if date_match is not None:
-            current_date = parse_row_date(date_match.group("date"), fallback_year=fallback_year)
+            current_date = parse_row_date(date_match.group("date"), fallback_year=line.statement_year or fallback_year)
             body = date_match.group("rest").strip()
 
         amount_tokens = tuple(find_amount_tokens(body))
@@ -188,7 +187,7 @@ def _parse_consolidated_intelligent_rows(
     *,
     context: LayoutSpecificParseContext,
 ) -> list[_ParsedTransaction]:
-    fallback_year = _resolve_fallback_year(lines, context=context)
+    fallback_year = infer_default_statement_year_from_lines(lines)
     rows: list[_ParsedTransaction] = []
     inside_movements = False
     current_date: str | None = None
@@ -214,7 +213,7 @@ def _parse_consolidated_intelligent_rows(
         date_match = _DATE_ROW_PATTERN.match(line.text)
         content = line.text.strip()
         if date_match is not None:
-            current_date = parse_row_date(date_match.group("date"), fallback_year=fallback_year)
+            current_date = parse_row_date(date_match.group("date"), fallback_year=line.statement_year or fallback_year)
             content = date_match.group("rest").strip()
             description_parts = []
             description_source = line
@@ -312,7 +311,7 @@ def _parse_movement_rows(
     *,
     context: LayoutSpecificParseContext,
 ) -> list[_ParsedTransaction]:
-    fallback_year = _resolve_fallback_year(lines, context=context)
+    fallback_year = infer_default_statement_year_from_lines(lines)
     inside_movements = False
     current_date: str | None = None
     rows: list[_ParsedTransaction] = []
@@ -521,12 +520,3 @@ def _append_description(row: _ParsedTransaction, continuation: str) -> _ParsedTr
         external_reference_id=row.external_reference_id,
         has_explicit_amount_sign=row.has_explicit_amount_sign,
     )
-
-
-def _resolve_fallback_year(lines: list[_PdfLine], *, context: LayoutSpecificParseContext) -> int:
-    inferred = infer_default_statement_year_from_lines(lines)
-    if inferred is not None:
-        return inferred
-    if context.reference_month_year is not None:
-        return context.reference_month_year[1]
-    return datetime.now(timezone.utc).year

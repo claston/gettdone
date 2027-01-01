@@ -17,6 +17,7 @@ class Route:
 
 
 MECHANISMS = {
+    "relogio": Route("Ano da execução substitui a competência", "PF35", tuple(f"clock-pdf-{i}" for i in range(1, 5))),
     "limites-ocr": Route("Ausência ou conflito de evidência no Sicoob", "PF12",
                          tuple(f"{kind}-ocr-0" for kind in HOLDS)),
     "referencia-ocr": Route("Fragmentos adjacentes com testemunha independente", "PF19", ("fragment-ocr-1",),

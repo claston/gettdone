@@ -25,11 +25,12 @@ from app.application.statement_period_history import statement_period_from_text
 
 _MONTHS = {**MONTH_TO_NUMBER, **FULL_MONTH_TO_NUMBER}
 _MONTH = re.compile(rf"({'|'.join(_MONTHS)}|\d{{1,2}})(?:\s*[/\-]\s*|\s+(?:DE\s+)?)(\d{{4}})")
-_LABEL = re.compile(r"^(?:EXTRATO\b.*?\s+)?(?:PERIODO(?: DO EXTRATO)?|COMPETENCIA|MES (?:DE )?REFERENCIA)\b"
+_LABEL = re.compile(r"^(?:EXTRATO\b.*?\s+)?(?:PERIODOS?(?: DO EXTRATO| DOS LANCAMENTOS)?|COMPETENCIA|MES (?:DE )?REFERENCIA)\b"
                     r"\s*[:\-]?\s*(?:DE\s+)?(.*)$")
 SAVINGS_TITLE = re.compile(r"^(?:CONTA (?:DE )?POUPANCA|(?:ITAU )?EXTRATO (?:D[AE] )?POUPANCA)\b")
 DAILY_TITLE = re.compile(r"LANCAMENTOS DO DIA\s*:?\s*(\d{1,2}/\d{1,2}(?:/\d{2,4})?)")
-_TITLE = re.compile(r"^(?:(?:ITAU )?EXTRATO (?:DE |DA )?(?:POUPANCA|CONTA CORRENTE|MENSAL)|CONTA (?:DE )?POUPANCA|MOVIMENTOS)\s*[-:]?\s+")
+_TITLE = re.compile(r"^(?:(?:ITAU )?EXTRATO (?:DE |DA )?(?:POUPANCA|CONTA CORRENTE|MENSAL)|CONTA (?:DE )?POUPANCA|MOVIMENTOS|RESUMO)"
+                    r"\s*[-:]?\s+")
 _SHORT = re.compile(rf"\d{{1,2}}(?:\s*[/.-]\s*(?:\d{{1,2}}|{MONTH_PATTERN})|\s+(?:{MONTH_PATTERN})"
                     rf"|\s+DE\s+(?:{'|'.join(FULL_MONTH_TO_NUMBER)}))")
 _SUMMARY = re.compile(r"^(?:SALDO\b|TOTAL (?:DE )?(?:CREDITOS|DEBITOS|ENTRADAS|SAIDAS)\b)")
@@ -40,15 +41,48 @@ _ERROR = ("Não foi possível confirmar a data de todos os lançamentos. "
 Period = tuple[date, date]
 
 
+_LONG_DAY = rf"\d{{1,2}} DE (?:{'|'.join(FULL_MONTH_TO_NUMBER)}) DE \d{{4}}"
+_LONG_RANGE = re.compile(rf"({_LONG_DAY}) (?:A|ATE|[-–]) ({_LONG_DAY})")
+# Some PDFs omit the space before both field labels. Require the account
+# preamble and field delimiters when there is no word boundary.
+_ACCOUNT_PERIOD = re.compile(
+    r"(?:COOPERATIVA|COOP\.).{0,80}?(?:\bCONTA\b|CONTA:).{0,80}?"
+    r"((?:\bPERIODO\b|PERIODO:).*)"
+)
+_SECTION = re.compile(r"^(?:EXTRATO|MOVIMENTACAO|CONTA CORRENTE|CONTA POUPANCA|RESUMO)\b")
+
+
 def _period(text: str) -> Period | None:
+    # Missing accent glyphs do not erase two intact, explicitly labelled dates.
+    if title := re.fullmatch(r"LAN[C\ufffd]AMENTOS (?:DO )?PER[I\ufffd]ODO: (.+)", text):
+        text = "PERIODO: " + title[1].replace(" AT\ufffd ", " A ")
+    if text.startswith("EXTRATO DE ") and text[11:12].isdigit():
+        text = "PERIODO " + text[11:]
+    if wrapped := re.fullmatch(r"\((PERIODO\b.+)\)", text):
+        text = wrapped[1]
+    if embedded := _ACCOUNT_PERIOD.fullmatch(text):
+        text = embedded[1]
     label = _LABEL.match(text)
     if label:
         value = label[1]
+        if short := re.fullmatch(r"(\d{2}/\d{2}/\d{2}) (?:A|ATE|[-–]) (\d{2}/\d{2}/\d{2})", value):
+            value = " A ".join(day[:-2] + "20" + day[-2:] for day in short.groups())
+        if span := _LONG_RANGE.fullmatch(value):
+            try:
+                start, end = (date.fromisoformat(parse_statement_date(part, None)) for part in span.groups())
+            except InvalidFileContentError:
+                return None
+            return (start, end) if start <= end else None
         period = statement_period_from_text("PERIODO: " + re.sub(r"\bATE\b", "A", value))
         if period:
             return date.fromisoformat(period["start_date"]), date.fromisoformat(period["end_date"])
     else:
         value = _TITLE.sub("", text)
+    if re.fullmatch(r"\d{2}/\d{2}/\d{4} (?:A|ATE) \d{2}/\d{2}/\d{4}", text):
+        return _period("PERIODO " + text)
+    if header := re.fullmatch(r".{0,40}\b(?:AGENCIA CONTA NOME|EXTRATO MENSAL(?: CONTA CORRENTE)?) (.+?)"
+                              r"(?: MOVIMENTACAO\b.*)?", text):
+        value = header[1]
     month = _MONTH.fullmatch(value)
     if month:
         number = int(month[1]) if month[1].isdigit() else _MONTHS[month[1]]
@@ -56,6 +90,66 @@ def _period(text: str) -> Period | None:
         if 1 <= number <= 12 and 1900 <= year <= 2100:
             return date(year, number, 1), date(year, number, calendar.monthrange(year, number)[1])
     return None
+
+
+def statement_periods(texts: list[str], pages: list[int] | None = None) -> list[Period | None]:
+    """Reassemble a wrapped heading on its own page, never across a posting."""
+    periods = [_period(text) for text in texts]
+    # Extraction by column can separate an account's printed period from
+    # its label. Match a single complete range on that page, never a timestamp.
+    for i, text in enumerate(texts):
+        field = _ACCOUNT_PERIOD.fullmatch(text)
+        if not field or field[1].rstrip(" :") != "PERIODO":
+            continue
+        candidates = [j for j, item in enumerate(texts) if j > i and (not pages or pages[j] == pages[i])
+                      and re.fullmatch(r"\d{2}/\d{2}/\d{4} [-–] \d{2}/\d{2}/\d{4}", item)]
+        if len(candidates) == 1:
+            periods[i] = _period("PERIODO " + texts[candidates[0]])
+    for i, text in enumerate(texts[:-1]):
+        if periods[i] or not (_LABEL.match(text) or _TITLE.match(text)
+                              or re.fullmatch(rf"(?:{'|'.join(_MONTHS)})\s*(?:[/\-]|DE)?", text)):
+            continue
+        joined = text
+        for j in range(i + 1, min(i + 3, len(texts))):
+            if pages and pages[i] != pages[j]:
+                break
+            joined += " " + texts[j]
+            if period := _period(joined):
+                periods[i] = period
+                break
+    # The transaction range is tied to the dated invoice, even if December
+    # belongs to the preceding civil year. An issue date alone is insufficient.
+    for i, text in enumerate(texts):
+        if i and (span := _CYCLE.fullmatch(text)) and (invoice := _INVOICE.match(texts[i - 1])):
+            if pages and pages[i - 1] != pages[i]:
+                continue
+            try:
+                end = date(int(invoice[2]), MONTH_TO_NUMBER[span[4]], int(span[3]))
+                if end.month != MONTH_TO_NUMBER[invoice[1]]:
+                    continue
+                month = MONTH_TO_NUMBER[span[2]]
+                start = date(end.year - (month > end.month), month, int(span[1]))
+            except ValueError:
+                continue
+            if start <= end:
+                periods[i] = start, end
+    # Once the table has started, a bare month in a continuation or
+    # administrative field is not a new declaration of scope.
+    body = False
+    for i, text in enumerate(texts):
+        if _SECTION.match(text):
+            body = False
+        if periods[i] and (_MONTH.fullmatch(text) or re.fullmatch(r"[A-Z]+ *[/\-]?", text)):
+            previous = texts[i - 1] if i else ""
+            if body or (i and not (_SECTION.match(previous) or _TITLE.match(previous) or periods[i - 1])):
+                periods[i] = None
+        if text.startswith("DATA ") or match_tabular_date_prefix(text) and find_amount_tokens(text):
+            body = True
+    return periods
+
+
+_CYCLE = re.compile(rf"TRANSACOES DE (\d{{1,2}}) ({MONTH_PATTERN}) A (\d{{1,2}}) ({MONTH_PATTERN})")
+_INVOICE = re.compile(rf"FATURA \d{{1,2}} ({MONTH_PATTERN}) (\d{{4}})\b")
 
 
 def _truncated(token: str) -> bool:
@@ -102,13 +196,14 @@ def _page_counter(lines: list[_PdfLine], index: int, text: str) -> bool:
     return page_end and bool(re.fullmatch(rf"{page}\s*/\s*{lines[-1].page_number}", text))
 
 
-def bind_statement_years(lines: list[_PdfLine], layout: str) -> list[_PdfLine]:
+def bind_statement_years(lines: list[_PdfLine], layout: str, *, selected: set[tuple[int, int]] | None = None) -> list[_PdfLine]:
     """Keep physical lines intact. A page break alone neither opens nor closes a period."""
     texts = [upper(line.text) for line in lines]
     savings = any(SAVINGS_TITLE.match(text) for text in texts)
-    if not savings and not layout.endswith("_statement_ptbr"):
+    declared_periods = statement_periods(texts, [line.page_number for line in lines])
+    specialist = not savings and not layout.endswith("_statement_ptbr")
+    if specialist and not any(declared_periods):
         return lines
-    declared_periods = [_period(t) for t in texts]
     # Without a declaration, preserve the separate contracts of specialist
     # readers (e.g. account layouts with a dedicated statement context).
     if not savings and not any(declared_periods) and not any(_LABEL.match(t) or _ISSUE.match(t) for t in texts):
@@ -123,14 +218,17 @@ def bind_statement_years(lines: list[_PdfLine], layout: str) -> list[_PdfLine]:
         if index in footers:
             continue
         line = lines[index]
-        if _page_counter(lines, index, text):
+        if _page_counter(lines, index, text) or (_MONTH.fullmatch(text) and not declared_periods[index]):
             continue
-        if identity := _ACCOUNT.match(text):
+        if not specialist and (identity := _ACCOUNT.match(text)):
             if (account and identity[1] != account) or (posted and not account):
                 raise PdfFinancialValidationError(
                     "Não foi possível confirmar se os lançamentos são da mesma conta. Confira as contas no extrato.")
             account = identity[1]
         declared = declared_periods[index]
+        if specialist and posted and re.fullmatch(r"PERIODO \d{2}/\d{2} A \d{2}/\d{2}/\d{2}", text):
+            # A prior billing interval printed as a continuation of the memo.
+            continue
         if declared or _LABEL.match(text):
             if declared != period:
                 conflict = not declared or bool(period and not posted)
@@ -138,6 +236,8 @@ def bind_statement_years(lines: list[_PdfLine], layout: str) -> list[_PdfLine]:
                 posted = False
             elif not declared:
                 conflict = True
+            continue
+        if selected is not None and (line.page_number, line.line_number) not in selected:
             continue
         if savings and (title := DAILY_TITLE.fullmatch(text)):
             if conflict:
@@ -153,9 +253,19 @@ def bind_statement_years(lines: list[_PdfLine], layout: str) -> list[_PdfLine]:
             if _SUMMARY.match(rest) or (re.match(r"^\d{1,2}:\d{2}\b", rest) and not find_amount_tokens(rest)):
                 continue
         else:
-            if extract_leading_date_candidate(text) and find_amount_tokens(text):
+            if not specialist and extract_leading_date_candidate(text) and find_amount_tokens(text):
                 raise PdfFinancialValidationError(_ERROR)
             continue
+        if specialist:
+            # Split controls and installment fractions are not posting dates.
+            if is_date_only_row(text) and index + 1 < len(texts) and (
+                    _SUMMARY.match(texts[index + 1]) or is_amount_only_row(texts[index + 1])):
+                continue
+            if not _SHORT.fullmatch(token):
+                posted = True
+                continue
+            if not period and not conflict:
+                raise PdfFinancialValidationError(_ERROR)
         if conflict and (period or _SHORT.fullmatch(token)):
             raise PdfFinancialValidationError(_ERROR)
         result[index] = replace(line, statement_year=_posting_year(token, period))

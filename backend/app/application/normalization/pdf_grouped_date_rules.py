@@ -3,9 +3,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
-from app.application.normalization.date import MONTH_PATTERN, build_iso_date
+from app.application.normalization.date import MONTH_PATTERN, build_iso_date, parse_statement_date
 from app.application.normalization.text import normalize_upper_text
 
 DATE_HEADER_PATTERN = re.compile(rf"^(?P<day>\d{{2}})\s+(?P<month>{MONTH_PATTERN})\s+(?P<year>\d{{4}})(?P<rest>.*)$")
@@ -67,15 +66,9 @@ def parse_grouped_date_line(
         rest_value = (slash_match.group("rest") or "").strip()
         if rest_value and not allow_slash_date_rest:
             return None
-        year_value = slash_match.group("year")
-        if year_value is None:
-            year_value = str(inferred_year if inferred_year is not None else datetime.now(timezone.utc).year)
-        elif len(year_value) == 2:
-            year_value = f"20{year_value}"
+        token = normalized_line[:slash_match.start("rest")]
         return GroupedDateMatch(
-            date=datetime(int(year_value), int(slash_match.group("month")), int(slash_match.group("day"))).strftime(
-                "%Y-%m-%d"
-            ),
+            date=parse_statement_date(token, inferred_year),
             rest=rest_value,
         )
 
@@ -122,15 +115,7 @@ def parse_grouped_date_line(
     if not month_only_match:
         return None
 
-    year_value = month_only_match.group("year")
-    if year_value is None:
-        year_value = str(inferred_year if inferred_year is not None else datetime.now(timezone.utc).year)
-
     return GroupedDateMatch(
-        date=build_iso_date(
-            year=year_value,
-            month_abbrev=month_only_match.group("month"),
-            day=month_only_match.group("day"),
-        ),
+        date=parse_statement_date(normalized_line[:month_only_match.start("rest")], inferred_year),
         rest=month_only_match.group("rest"),
     )

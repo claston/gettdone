@@ -153,7 +153,17 @@ def publication_cycle(data):
         return initial, read(), read(bank_code=data.bank_code)
 
 
-def observe(fmt, rows, *, publish=False):
+def _posting_keys(data):
+    from app.application.storage_service import TempAnalysisStorage
+
+    with TemporaryDirectory(prefix="h3-clock-") as directory:
+        storage = TempAnalysisStorage(Path(directory))
+        storage.save_analysis(data)
+        ofx = storage.get_convert_report_path(data.analysis_id, "ofx").read_text(encoding="cp1252")
+        return tuple(zip(re.findall(r"<DTPOSTED>([0-9]{8})", ofx), re.findall(r"<FITID>([^<\s]+)", ofx), strict=True))
+
+
+def observe(fmt, rows, *, publish=False, posting_keys=False):
     raw = render(fmt, rows)
     options = {"pdf_parser": ocr_parser(rows)} if fmt == "ocr" else {}
     ext = fmt if fmt in ("csv", "xlsx") else "pdf"
@@ -193,6 +203,7 @@ def observe(fmt, rows, *, publish=False):
         differences=metrics.get("printed_interval_discrepancies"),
         validated=bool(metrics.get("financial_controls_validated")),
         published=publication_cycle(out) if publish else (),
+        posting_keys=_posting_keys(out) if posting_keys else (),
         opening_source=out.original_opening_inferred_from,
         pages=tuple(row.source_page for row in out.preview_transactions),
         positions=tuple(exact_cents(row.running_balance) if row.running_balance is not None else None
@@ -211,6 +222,14 @@ def observe(fmt, rows, *, publish=False):
 
 def check(case):
     doc = build(case)
+    if "PF35" in doc.properties:
+        from .clocks import clock
+
+        with clock(0):
+            peer = observe(case.fmt, doc.rows, posting_keys=True)
+        with clock(case.variant):
+            out = observe(case.fmt, doc.rows, posting_keys=True)
+        return judge(doc, out, peer)
     peer = None
     if case.variant and (case.kind != "binding" or "PF04" in doc.properties):
         control = build(replace(case, variant=0))

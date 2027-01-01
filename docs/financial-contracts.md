@@ -152,6 +152,8 @@ Em qualquer família com controles comparáveis, subtraia de cada posição impr
 
 Entregue os movimentos comprovados com revisão quando faltar evidência de conciliação. Só descreva a diferença como observada entre informações impressas quando os dois controles tiverem o mesmo escopo e todos os movimentos intermediários estiverem cobertos, com valores independentes dos saldos. Se a origem permanecer incerta, informe a limitação. Ambiguidade material sobre a operação, o sinal ou o pertencimento suspende a entrega. Veja [PF23](h3-finance.md#intervalos-entre-controles) e os [testes de células assinadas](../backend/tests/test_bb_native_cells.py).
 
+Um fechamento separado da última operação define mais um intervalo, inclusive quando não há novos lançamentos. Data, valor, natureza e origem acompanham o mesmo controle. Após edição, compare a versão ativa com as posições originais aplicáveis. Ao restaurar, recupere também os avisos originais. Veja [M45 e M46](mechanisms.toml) e as [contraprovas de fechamento e materialização](../backend/tests/test_statement_closing_evidence.py).
+
 **Produto** — Não ajuste movimentos para forçar conciliação.
 
 **Limite** — Na reconciliação circular da OFX-47, os saldos que reconstroem um valor não fornecem confirmação independente. [`_maybe_reconcile_single_token_balance_noise`](../backend/app/application/pdf_parser.py) pode reinterpretar um valor sem sinal explícito como saldo e derivar o movimento pela diferença.
@@ -257,3 +259,9 @@ Antes de editar, confira a [identidade de cada ocorrência](rel-04-4-1-11-identi
 **Hoje** — Siga [`FinancialIncorporations.confirm`](../backend/app/application/financial_incorporations.py) e o filtro [`accepted_source_sql`](../backend/app/application/financial_visibility.py).
 
 **Testes** — [Isolamento](../backend/tests/test_converter_financial_isolation.py) cobre `test_only_explicit_send_contributes_and_converter_does_not_block_send` e `test_same_file_in_converter_cannot_reuse_or_edit_an_accepted_import`. [`test_edit_invalidates_preview_and_requires_review_again`](../backend/tests/test_financial_preparation_postgres.py) cobre confirmação obsoleta. Como em CF-08, os casos PostgreSQL exigem banco local descartável.
+
+## Autoridade do ano do lançamento
+
+Para CF-01, CF-02, CF-06 e CF-11, a data completa pertence ao lançamento. Uma data abreviada exige ano comprovado no seu escopo. Em períodos com mais de um exercício, valide o dia e mês em cada ano do intervalo e exija solução única. A página seguinte pode continuar a mesma seção. Um cabeçalho novo ou uma troca de conta exige reavaliar o vínculo. Emissão, vencimento isolado, texto do histórico, data do arquivo e relógio do serviço não definem competência.
+
+A interrupção por data indeterminada e o aviso de cobertura parcial são decisões distintas. Preserve os dias comprovados de um extrato parcial e sua ressalva. Veja [PF35](h3-finance.md#independência-do-relógio) e [as contraprovas](../backend/tests/test_documentary_year.py). A conservação após a leitura e a igualdade dos saldos, sozinhas, não detectam um ano incorreto presente desde a extração.

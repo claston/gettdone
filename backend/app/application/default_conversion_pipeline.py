@@ -177,7 +177,14 @@ def _closing_with_origin(rows, *, opening_balance, layout_name, extracted_text=N
     if layout_name == BRADESCO_CARD_WEB_LAYOUT:
         return ClosingResolution(None)
     if layout_name == BRADESCO_EMPRESAS_LAYOUT:
-        return ClosingResolution(resolve_bradesco_period_closing(rows))
+        closing = resolve_bradesco_period_closing(rows)
+        if closing is None:
+            return ClosingResolution(None)
+        last_day = max(row.date for row in rows)
+        terminal = next(row for row in reversed(rows) if row.date == last_day)
+        if terminal.running_balance is None:
+            return ClosingResolution(closing, calculated=True)
+        return ClosingResolution(closing, last_day)
     if layout_name == "nubank_statement_ptbr":
         printed = _nubank_summary_balance(extracted_text, "SALDO FINAL DO PERIODO")
         if printed is not None:

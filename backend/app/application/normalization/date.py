@@ -1,7 +1,7 @@
 import re
-from datetime import datetime, timezone
+from datetime import datetime
 
-from app.application.errors import InvalidFileContentError
+from app.application.errors import InvalidFileContentError, PdfFinancialValidationError
 from app.application.normalization.text import normalize_upper_text
 
 MONTH_TO_NUMBER = {
@@ -147,71 +147,53 @@ def build_iso_date(year: str, month_abbrev: str, day: str) -> str:
 
 
 def infer_default_statement_year(lines: list[str]) -> int | None:
-    preferred_year_counts: dict[int, int] = {}
-    year_counts: dict[int, int] = {}
-    has_consolidated_statement_marker = any(
-        re.search(r"\bEXTRATO_PJ_A4_(?:BASICO|INTELIGENTE)\b", normalize_upper_text(line))
-        for line in lines
-    )
+    """Only dated fields can supply a year. Ignore dates quoted in the memo."""
+    from app.application.parsers.pdf.statement_year import statement_periods
 
-    for line in lines:
-        normalized_line = normalize_upper_text(line)
-        preferred_years = []
-        if has_consolidated_statement_marker:
-            preferred_years.extend(
-                re.findall(
-                    rf"\bRESUMO\s*-\s*(?:{FULL_MONTH_PATTERN})\s*/\s*(\d{{4}})\b",
-                    normalized_line,
-                )
-            )
-        preferred_years.extend(
-            re.findall(r"\b(?:MES\s+REFERENCIA|PERIODO)\s*:\s*\d{1,2}/(\d{4})\b", normalized_line)
-        )
-        for raw in preferred_years:
-            year = int(raw)
-            if not 1900 <= year <= 2100:
-                continue
-            preferred_year_counts[year] = preferred_year_counts.get(year, 0) + 1
-            year_counts[year] = year_counts.get(year, 0) + 1
-        for raw in re.findall(r"\b\d{1,2}[./-]\d{1,2}[./-](\d{4})\b", line):
-            year = int(raw)
-            if not 1900 <= year <= 2100:
-                continue
-            year_counts[year] = year_counts.get(year, 0) + 1
-        for raw in re.findall(r"\b\d{1,2}[./-]\d{1,2}[./-](\d{2})\b", line):
-            year = int(f"20{raw}")
-            if not 1900 <= year <= 2100:
-                continue
-            year_counts[year] = year_counts.get(year, 0) + 1
-        for raw in re.findall(rf"\b\d{{1,2}}\s+(?:{MONTH_PATTERN})\s+(\d{{4}})\b", normalized_line):
-            year = int(raw)
-            if not 1900 <= year <= 2100:
-                continue
-            year_counts[year] = year_counts.get(year, 0) + 1
-        for raw in re.findall(r"\b(\d{4})-\d{1,2}-\d{1,2}\b", line):
-            year = int(raw)
-            if not 1900 <= year <= 2100:
-                continue
-            year_counts[year] = year_counts.get(year, 0) + 1
-        for raw in re.findall(
-            rf"\b\d{{1,2}}\s+DE\s+(?:{'|'.join(FULL_MONTH_TO_NUMBER)})\s+DE\s+(\d{{4}})\b",
-            normalized_line,
-        ):
-            year = int(raw)
-            if not 1900 <= year <= 2100:
-                continue
-            year_counts[year] = year_counts.get(year, 0) + 1
+    texts = [normalize_upper_text(line) for line in lines]
+    periods = {period for period in statement_periods(texts) if period}
+    if periods:
+        years = {endpoint.year for period in periods for endpoint in period}
+        return next(iter(years)) if len(years) == 1 else None
 
-    if preferred_year_counts:
-        return max(preferred_year_counts.items(), key=lambda item: item[1])[0]
-    if not year_counts:
-        return None
-    return max(year_counts.items(), key=lambda item: item[1])[0]
+    years = set()
+    balances = set()
+    dated_grid = any(text.startswith("DATA MOV") for text in texts)
+    for i, text in enumerate(texts):
+        match = _DATED_FIELD.match(text)
+        if match:
+            tail = text[match.end():].strip()
+            try:
+                day = datetime.fromisoformat(parse_statement_date(match[1], None))
+            except InvalidFileContentError:
+                continue
+            if text.startswith("SALDO "):
+                balances.add(day)
+            elif _POSTING_AMOUNT.search(tail) and not _NONPOSTING.match(tail):
+                years.add(day.year)
+            elif (dated_grid and not tail and i + 1 < len(texts)
+                  and re.match(day.strftime("%d/%m ") + r"\d{2}:\d{2}\b", texts[i + 1])):
+                # Two adjacent cells of the same operation in a dual date/time grid.
+                years.add(day.year)
+    if len(balances) > 1:
+        years.update(day.year for day in balances)
+    return next(iter(years)) if len(years) == 1 else None
+
+
+_DATED_FIELD = re.compile(
+    rf"^(?:SALDO (?:ANT(?:ERIOR)? )?EM )?({STATEMENT_DATE_TOKEN})(?=\s|$)"
+)
+_POSTING_AMOUNT = re.compile(r"\d[.,]\d{2}(?!\d)")
+_NONPOSTING = re.compile(r"^(?:SALDO|EMISSAO|VENCIMENTO|AGENDAMENTO|IMPRESSAO|EMITIDO|IMPRESSO)\b")
+_MISSING_YEAR = ("Não foi possível confirmar o ano de todos os lançamentos. "
+                 "Confira o período do extrato e as datas das movimentações.")
 
 
 def _resolve_statement_year(year_raw: str | None, *, fallback_year: int | None) -> int:
     if year_raw is None:
-        return fallback_year if fallback_year is not None else datetime.now(timezone.utc).year
+        if fallback_year is None:
+            raise PdfFinancialValidationError(_MISSING_YEAR)
+        return fallback_year
     if len(year_raw) == 2:
         return int(f"20{year_raw}")
     if len(year_raw) == 3:
@@ -229,7 +211,4 @@ def _build_numeric_iso_date(*, year: int, month: int, day: int, raw: str) -> str
 def _resolve_truncated_year_prefix(year_prefix: str, *, fallback_year: int | None) -> int:
     if fallback_year is not None and str(fallback_year).startswith(year_prefix):
         return fallback_year
-    current_year = datetime.now(timezone.utc).year
-    if str(current_year).startswith(year_prefix):
-        return current_year
-    raise InvalidFileContentError(f"Invalid date value in PDF statement: {year_prefix!r}.")
+    raise PdfFinancialValidationError(_MISSING_YEAR)

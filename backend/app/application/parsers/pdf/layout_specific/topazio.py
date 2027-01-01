@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from app.application.normalization.pdf_amount_tokens import (
     AmountToken,
@@ -55,7 +54,7 @@ class TopazioLayoutParser:
         if layout_name != TOPAZIO_CURRENT_ACCOUNT_LAYOUT:
             return None
 
-        fallback_year = _resolve_fallback_year(lines, context=context)
+        fallback_year = infer_default_statement_year_from_lines(lines)
         rows = _parse_transaction_rows(lines, fallback_year=fallback_year)
         if not rows:
             return None
@@ -66,7 +65,7 @@ class TopazioLayoutParser:
         )
 
 
-def _parse_transaction_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_ParsedTransaction]:
+def _parse_transaction_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> list[_ParsedTransaction]:
     rows: list[_ParsedTransaction] = []
     for line in lines:
         match = _DATE_ROW_PATTERN.match(line.text)
@@ -84,7 +83,7 @@ def _parse_transaction_rows(lines: list[_PdfLine], *, fallback_year: int) -> lis
 
         rows.append(
             build_parsed_transaction(
-                date=parse_row_date(match.group("date"), fallback_year=fallback_year),
+                date=parse_row_date(match.group("date"), fallback_year=line.statement_year or fallback_year),
                 description=description,
                 amount=parse_amount_token(amount_token),
                 source_page=line.page_number,
@@ -110,12 +109,3 @@ def _clean_description(value: str, *, amount_token: AmountToken) -> str:
 def _is_balance_description(value: str) -> bool:
     normalized = normalize_text(value)
     return any(token in normalized for token in _BALANCE_TOKENS)
-
-
-def _resolve_fallback_year(lines: list[_PdfLine], *, context: LayoutSpecificParseContext) -> int:
-    inferred = infer_default_statement_year_from_lines(lines)
-    if inferred is not None:
-        return inferred
-    if context.reference_month_year is not None:
-        return context.reference_month_year[1]
-    return datetime.now(timezone.utc).year

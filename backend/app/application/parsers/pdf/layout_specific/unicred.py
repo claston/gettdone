@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from app.application.document_extraction_models import ExtractedLine, ExtractedPage
 from app.application.normalization.pdf_amount_tokens import parse_pdf_amount
@@ -61,7 +60,7 @@ class UnicredLayoutParser:
         if layout_name != UNICRED_MODERN_CURRENT_LAYOUT:
             return None
 
-        fallback_year = _resolve_fallback_year(lines, context=context)
+        fallback_year = infer_default_statement_year_from_lines(lines)
         rows = _parse_transaction_rows(lines, fallback_year=fallback_year)
         if not rows:
             return None
@@ -84,7 +83,7 @@ def parse_unicred_textract_rows(
     ]
     if not reconstructed_lines:
         return []
-    fallback_year = _resolve_fallback_year(reconstructed_lines, context=context)
+    fallback_year = infer_default_statement_year_from_lines(reconstructed_lines)
     return _parse_transaction_rows(reconstructed_lines, fallback_year=fallback_year)
 
 
@@ -158,7 +157,7 @@ def _line_position(line: ExtractedLine) -> tuple[float, float] | None:
     return float(left), float(top)
 
 
-def _parse_transaction_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_ParsedTransaction]:
+def _parse_transaction_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> list[_ParsedTransaction]:
     rows: list[_ParsedTransaction] = []
     previous_balance = None
     for line in lines:
@@ -192,7 +191,7 @@ def _parse_transaction_rows(lines: list[_PdfLine], *, fallback_year: int) -> lis
         previous_balance = running_balance
         rows.append(
             build_parsed_transaction(
-                date=parse_row_date(match.group("date"), fallback_year=fallback_year),
+                date=parse_row_date(match.group("date"), fallback_year=line.statement_year or fallback_year),
                 description=description,
                 amount=amount,
                 source_page=line.page_number,
@@ -234,13 +233,3 @@ def _resolve_transaction_amount(
 def _clean_description(rest: str, *, amount_start: int) -> str:
     description = rest[:amount_start]
     return re.sub(r"\s+", " ", description).strip(" -|;")
-
-
-def _resolve_fallback_year(
-    lines: list[_PdfLine],
-    *,
-    context: LayoutSpecificParseContext,
-) -> int:
-    if context.reference_month_year is not None:
-        return context.reference_month_year[1]
-    return infer_default_statement_year_from_lines(lines) or datetime.now(timezone.utc).year

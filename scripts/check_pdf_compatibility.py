@@ -225,6 +225,9 @@ def make_corpus():
             rows, bank_code="323", review=True)
     add("santander_partial", generate_native_text_pdf((SANTANDER.splitlines(),)),
         [["2026-09-01", 50], ["2026-09-02", -20]], bank_code="033", review=True)
+    cases[-1]["correction_reason"] = (
+        "The partial statement header identifies September 2026 for both postings on page 2/17, independently of processing time."
+    )
     add("bradesco_native_wrapped", bradesco_monthly_native(),
         [["2026-12-01", 500], ["2026-12-01", -150], ["2026-12-02", -150]], bank_code="237")
     add("bradesco_missing_period", bradesco_continuation(undated_opening=True, mutation="missing_period"),
@@ -292,29 +295,49 @@ def main():
         parser.error("--repeat must be positive")
     if args.capture_baseline and args.capture_baseline.exists():
         parser.error("--capture-baseline must name a new file; existing evidence is never overwritten")
-    cases = make_corpus() + extra_cases()
+    import exp066a1_h6 as h6
+
     args.output_dir.mkdir(parents=True, exist_ok=True)
     corpus = args.output_dir / "corpus.json"
-    corpus.write_text(json.dumps(cases), encoding="utf-8")
     candidate_ref = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     candidate_app_tree = subprocess.check_output(["git", "rev-parse", "HEAD:backend/app"], cwd=ROOT, text=True).strip()
     base_app_tree = subprocess.check_output(["git", "rev-parse", ref + ":backend/app"], cwd=ROOT, text=True).strip()
     approvals = json.loads(args.approvals.read_text(encoding="utf-8")) if args.approvals else []
     if approvals and subprocess.check_output(["git", "status", "--porcelain", "--", "backend/app"], cwd=ROOT, text=True).strip():
         parser.error("Approvals require committed application code so the candidate tree is exact")
+    scoped = h6.is_scope(ref, candidate_app_tree)
+    if scoped:
+        try:
+            h6.verify_checkout(ref, base_app_tree, candidate_ref, candidate_app_tree)
+            h6.check_authorizations(approvals)
+            if args.capture_baseline or args.repeat != 1 or args.profile != "offline-local":
+                parser.error("EXP-066A1 H6 requires the qualified single offline comparison without capture")
+        except ValueError as exc:
+            parser.error(str(exc))
+    else:
+        approvals = h6.ordinary_approvals(approvals)
+    cases = make_corpus() + extra_cases(password_pdf=h6.qualified_password_pdf() if scoped else None)
+    if scoped:
+        h6.check_corpus(cases)
+    corpus.write_text(json.dumps(cases), encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="gettdone-pdf-baseline-") as temporary:
-        archive = subprocess.check_output(["git", "archive", "--format=tar", ref, "backend/app"], cwd=ROOT)
+        archive = subprocess.check_output(["git", "--no-replace-objects", "archive", "--format=tar", ref, "backend/app"], cwd=ROOT)
         with tarfile.open(fileobj=BytesIO(archive)) as tar:
             tar.extractall(temporary, filter="data")
         # Both revisions execute from the same local temporary filesystem. This
         # avoids comparing archived sources with OneDrive/network-backed files.
         candidate_backend = Path(temporary) / "candidate" / "backend"
-        copytree(ROOT / "backend" / "app", candidate_backend / "app", ignore=ignore_patterns("__pycache__", "*.pyc"))
-        outputs = []
+        if scoped:
+            with tarfile.open(fileobj=BytesIO(h6.audit.git("archive", "--format=tar", candidate_ref, "backend/app"))) as tar:
+                tar.extractall(candidate_backend.parent, filter="data")
+        else:
+            copytree(ROOT / "backend" / "app", candidate_backend / "app", ignore=ignore_patterns("__pycache__", "*.pyc"))
+        outputs, receipts = [], []
         for name, backend in [("baseline", Path(temporary) / "backend"), ("candidate", candidate_backend)]:
             report = args.output_dir / f"{name}.json"
+            flags = ["-E", "-s", "-B", "-X", "utf8"] if scoped else []
             try:
-                subprocess.run([sys.executable, str(Path(__file__).resolve()), "--worker", str(backend),
+                subprocess.run([sys.executable, *flags, str(Path(__file__).resolve()), "--worker", str(backend),
                                 "--corpus", str(corpus.resolve()), "--report", str(report.resolve()),
                                 "--repeat", str(args.repeat), "--profile", args.profile,
                                 *(["--baseline-tree", base_app_tree] if name == "baseline" else [])], check=True, cwd=ROOT, timeout=180 * args.repeat)
@@ -324,7 +347,9 @@ def main():
                 (args.output_dir / "comparison.json").write_text(json.dumps(failure, indent=2), encoding="utf-8")
                 print(json.dumps(failure))
                 return 1
-            outputs.append(json.loads(report.read_text(encoding="utf-8")))
+            content = report.read_bytes()
+            outputs.append(json.loads(content))
+            receipts.append((report, hashlib.sha256(content).hexdigest()))
     old, new = [output["cases"] for output in outputs]
     summary = {"baseline_commit": ref, "base_app_tree": base_app_tree, "candidate_commit": candidate_ref,
                "candidate_app_tree": candidate_app_tree, "performance_gate_enforced": args.performance_gate,
@@ -372,6 +397,14 @@ def main():
                 reference_commit=frozen["reference_commit"], base_app_tree=base_app_tree,
                 candidate_app_tree=candidate_app_tree,
             )
+            if scoped:
+                try:
+                    if any(hashlib.sha256(path.read_bytes()).hexdigest() != sha for path, sha in receipts):
+                        raise ValueError("Changed worker evidence")
+                    h6.apply(summary, frozen, *outputs, approvals)
+                    summary["worker_sha256"] = {path.name: sha for path, sha in receipts}
+                except ValueError as exc:
+                    summary["errors"].append(f"EXP-066A1 H6: {exc}")
             summary["errors"].extend(summary["frozen"]["errors"])
     summary["platform_geometry_differences"] = len(summary.get("frozen", {}).get("platform_geometry_differences", []))
     (args.output_dir / "comparison.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

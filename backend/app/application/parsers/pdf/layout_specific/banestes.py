@@ -233,6 +233,4 @@ def _resolve_transaction_year(
             return period.start_year
         if month <= period.end_month:
             return period.end_year
-    if context.reference_month_year is not None:
-        return context.reference_month_year[1]
     return None

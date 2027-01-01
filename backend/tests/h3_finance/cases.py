@@ -201,6 +201,10 @@ def build(s: Scenario) -> Document:
         raise ValueError("missing synthetic field")
     if any(type(n) is not int or not 0 < n <= 999999 for n in (s.cents, *s.more)):
         raise ValueError("invalid synthetic movement")
+    if s.kind == "clock" and s.fmt == "pdf" and s.variant in range(5):
+        from .clocks import ledger
+
+        return ledger()
     if s.fmt == "ocr" and s.kind in sicoob.QUOTED:
         return sicoob.ledger(s.kind, s.variant, s.cents, year=2038)
     if s.fmt == "ocr" and s.kind in sicoob.PAIRS + sicoob.HOLDS:
@@ -278,6 +282,7 @@ def build(s: Scenario) -> Document:
 
 # Promote a diagnostic by moving it into the mandatory group, keeping the same contract.
 CASES = (
+    *(Scenario("clock", "pdf", variant=i) for i in range(1, 5)),
     *(Scenario(kind, "ocr", variant=1) for kind in ("fragment", "agenda", "linked_day")),
     *(Scenario(kind, "ocr") for kind in sicoob.HOLDS),
     Scenario("period_order", "ocr"),

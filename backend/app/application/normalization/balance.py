@@ -301,13 +301,13 @@ def annotate_balance_consistency(
     checked_count = 0
     failed_count = 0
     previous_balance_row: CanonicalTransaction | None = None
-    amounts_since_balance = 0.0
+    amounts_since_balance = Decimal(0)
     movements_since_balance: list[float] = []
     tolerance = 0.01
 
     def differs(reported, expected):
-        difference = abs(reported - expected)
-        return round(difference, 2) != 0 if exact_cents else difference > tolerance
+        difference = abs(Decimal(str(reported)) - expected)
+        return difference != 0 if exact_cents else difference > Decimal(str(tolerance))
 
     if descending is None:
         descending = resolve_descending_running_balance(canonical_transactions)
@@ -324,12 +324,12 @@ def annotate_balance_consistency(
                     layout_name=current.layout_name,
                     running_balance=checkpoint,
                 )
-                amounts_since_balance = current.amount
+                amounts_since_balance = Decimal(str(current.amount))
                 movements_since_balance = [current.amount]
                 continue
 
             checked_count += 1
-            expected_current_balance = checkpoint + current.amount
+            expected_current_balance = Decimal(str(checkpoint)) + Decimal(str(current.amount))
             if differs(current.running_balance, expected_current_balance):
                 failed_count += 1
                 if "balance_consistency_failed" not in current.warnings:
@@ -337,7 +337,7 @@ def annotate_balance_consistency(
                 current.balance_check = make_balance_check(reference_balance=checkpoint, movements=[current.amount],
                     expected_balance=expected_current_balance, reported_balance=current.running_balance)
             previous_balance_row = current
-            amounts_since_balance = current.amount if descending else 0.0
+            amounts_since_balance = Decimal(str(current.amount)) if descending else Decimal(0)
             movements_since_balance = [current.amount] if descending else []
             continue
 
@@ -350,7 +350,7 @@ def annotate_balance_consistency(
             # A forward date jump inside a descending layout starts another
             # statement/period, so balances on the two sides are unrelated.
             previous_balance_row = current
-            amounts_since_balance = current.amount
+            amounts_since_balance = Decimal(str(current.amount))
             movements_since_balance = [current.amount]
             continue
 
@@ -365,14 +365,14 @@ def annotate_balance_consistency(
             # inside each day in ascending running-balance order. A backward
             # date jump therefore starts an independent daily balance chain.
             previous_balance_row = current
-            amounts_since_balance = 0.0
+            amounts_since_balance = Decimal(0)
             movements_since_balance = []
             continue
 
         if previous_balance_row is None:
             if current.running_balance is not None:
                 previous_balance_row = current
-                amounts_since_balance = current.amount if descending else 0.0
+                amounts_since_balance = Decimal(str(current.amount)) if descending else Decimal(0)
                 movements_since_balance = [current.amount] if descending else []
             continue
 
@@ -382,7 +382,7 @@ def annotate_balance_consistency(
             # The first credit's fee is on a preceding, absent page. Its gross
             # amount cannot bridge to the next pair's net balance.
             previous_balance_row = current
-            amounts_since_balance = current.amount
+            amounts_since_balance = Decimal(str(current.amount))
             movements_since_balance = [current.amount]
             continue
 
@@ -394,20 +394,20 @@ def annotate_balance_consistency(
                 current,
                 tolerance=tolerance,
             ):
-                amounts_since_balance += current.amount
+                amounts_since_balance += Decimal(str(current.amount))
                 movements_since_balance.append(current.amount)
                 continue
             if current.running_balance is None:
-                amounts_since_balance += current.amount
+                amounts_since_balance += Decimal(str(current.amount))
                 movements_since_balance.append(current.amount)
                 continue
-            expected_current_balance = previous_balance_row.running_balance - amounts_since_balance
+            expected_current_balance = Decimal(str(previous_balance_row.running_balance)) - amounts_since_balance
         else:
-            amounts_since_balance += current.amount
+            amounts_since_balance += Decimal(str(current.amount))
             movements_since_balance.append(current.amount)
             if current.running_balance is None:
                 continue
-            expected_current_balance = previous_balance_row.running_balance + amounts_since_balance
+            expected_current_balance = Decimal(str(previous_balance_row.running_balance)) + amounts_since_balance
 
         checked_count += 1
         if differs(current.running_balance, expected_current_balance):
@@ -418,7 +418,7 @@ def annotate_balance_consistency(
                 movements=movements_since_balance, expected_balance=expected_current_balance,
                 reported_balance=current.running_balance, descending=descending, reference=previous_balance_row)
         previous_balance_row = current
-        amounts_since_balance = current.amount if descending else 0.0
+        amounts_since_balance = Decimal(str(current.amount)) if descending else Decimal(0)
         movements_since_balance = [current.amount] if descending else []
 
     return checked_count, failed_count

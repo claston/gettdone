@@ -55,6 +55,10 @@ def _labelled_units(text, header):
             yield match[1]
 
 
+def declared_currencies(texts):
+    return {unit for text in texts for unit in _labelled_units(text, _statement_header(text))}
+
+
 def _header_facts(texts, layout, *, scoped):
     headers = [_statement_header(text) for text in texts]
     currencies = {code for text, header in zip(texts, headers, strict=True) for code in _labelled_units(text, header)}

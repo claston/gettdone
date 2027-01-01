@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from app.application.normalization.pdf_amount_tokens import (
     AmountToken,
@@ -103,7 +102,7 @@ class SicoobLayoutParser:
         lines: list[_PdfLine],
         context: LayoutSpecificParseContext,
     ) -> LayoutSpecificParseResult | None:
-        fallback_year = _resolve_fallback_year(lines, context=context)
+        fallback_year = infer_default_statement_year_from_lines(lines)
         if layout_name == SICOOB_CREDIT_CARD_LAYOUT:
             rows = _parse_credit_card_rows(lines, fallback_year=fallback_year)
         elif layout_name in {SICOOB_HISTORY_LAYOUT, SICOOB_MONOSPACE_LAYOUT}:
@@ -134,7 +133,7 @@ class SicoobLayoutParser:
         )
 
 
-def _parse_credit_card_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_ParsedTransaction]:
+def _parse_credit_card_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> list[_ParsedTransaction]:
     full_text = " ".join(line.text for line in lines)
     due_match = re.search(r"VENCIMENTO\s*:\s*\d{1,2}/(?P<month>\d{1,2})/(?P<year>\d{4})", full_text, re.I)
     due_month = int(due_match.group("month")) if due_match is not None else None
@@ -169,7 +168,7 @@ def _parse_credit_card_rows(lines: list[_PdfLine], *, fallback_year: int) -> lis
     return rows
 
 
-def _parse_current_account_cd_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_ParsedTransaction]:
+def _parse_current_account_cd_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> list[_ParsedTransaction]:
     rows: list[_ParsedTransaction] = []
     for line, match, amount_tokens in _iter_dated_amount_rows(lines):
         description = _clean_description(match.group("rest"), amount_tokens=amount_tokens)
@@ -180,7 +179,7 @@ def _parse_current_account_cd_rows(lines: list[_PdfLine], *, fallback_year: int)
         amount = _resolve_semantic_amount(description, amount_token=amount_token)
         rows.append(
             _build_row(
-                date=_safe_parse_date(match.group("date"), fallback_year=fallback_year),
+                date=_safe_parse_date(match.group("date"), fallback_year=line.statement_year or fallback_year),
                 description=description,
                 amount=amount,
                 amount_token=amount_token,
@@ -191,7 +190,7 @@ def _parse_current_account_cd_rows(lines: list[_PdfLine], *, fallback_year: int)
     return rows
 
 
-def _parse_vertical_history_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_ParsedTransaction]:
+def _parse_vertical_history_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> list[_ParsedTransaction]:
     blocks: list[tuple[str, _PdfLine, list[_PdfLine]]] = []
     in_transaction_scope = False
     for line in lines:
@@ -236,7 +235,7 @@ def _parse_vertical_history_rows(lines: list[_PdfLine], *, fallback_year: int) -
         )
         rows.append(
             _build_row(
-                date=_safe_parse_date(raw_date, fallback_year=fallback_year),
+                date=_safe_parse_date(raw_date, fallback_year=source.statement_year or fallback_year),
                 description=description,
                 amount=amount,
                 amount_token=amount_token,
@@ -247,7 +246,7 @@ def _parse_vertical_history_rows(lines: list[_PdfLine], *, fallback_year: int) -
     return rows
 
 
-def _parse_future_card_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_ParsedTransaction]:
+def _parse_future_card_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> list[_ParsedTransaction]:
     rows: list[_ParsedTransaction] = []
     for line, match, amount_tokens in _iter_dated_amount_rows(lines):
         amount_token = _find_trailing_amount_token(match.group("rest"))
@@ -256,7 +255,7 @@ def _parse_future_card_rows(lines: list[_PdfLine], *, fallback_year: int) -> lis
         amount_tokens = (amount_token,)
         rows.append(
             _build_row(
-                date=_safe_parse_date(match.group("date"), fallback_year=fallback_year),
+                date=_safe_parse_date(match.group("date"), fallback_year=line.statement_year or fallback_year),
                 description=_clean_description(match.group("rest"), amount_tokens=amount_tokens),
                 amount=-abs(parse_pdf_amount(amount_token.value)),
                 amount_token=amount_token,
@@ -267,7 +266,7 @@ def _parse_future_card_rows(lines: list[_PdfLine], *, fallback_year: int) -> lis
     return rows
 
 
-def _parse_application_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_ParsedTransaction]:
+def _parse_application_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> list[_ParsedTransaction]:
     rows: list[_ParsedTransaction] = []
     for line, match, amount_tokens in _iter_dated_amount_rows(lines):
         description = _clean_description(match.group("rest"), amount_tokens=amount_tokens)
@@ -279,7 +278,7 @@ def _parse_application_rows(lines: list[_PdfLine], *, fallback_year: int) -> lis
         running_balance = parse_pdf_amount(amount_tokens[1].value) if len(amount_tokens) > 1 else None
         rows.append(
             _build_row(
-                date=_safe_parse_date(match.group("date"), fallback_year=fallback_year),
+                date=_safe_parse_date(match.group("date"), fallback_year=line.statement_year or fallback_year),
                 description=description,
                 amount=amount,
                 amount_token=amount_token,
@@ -291,7 +290,7 @@ def _parse_application_rows(lines: list[_PdfLine], *, fallback_year: int) -> lis
     return rows
 
 
-def _parse_pix_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_ParsedTransaction]:
+def _parse_pix_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> list[_ParsedTransaction]:
     rows: list[_ParsedTransaction] = []
     for line in lines:
         match = _PIX_ROW_PATTERN.match(line.text)
@@ -318,7 +317,7 @@ def _parse_pix_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_Parse
     return rows
 
 
-def _parse_modern_current_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_ParsedTransaction]:
+def _parse_modern_current_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> list[_ParsedTransaction]:
     rows: list[_ParsedTransaction] = []
     for line, match, amount_tokens in _iter_dated_amount_rows(lines):
         description = _clean_description(match.group("rest"), amount_tokens=amount_tokens)
@@ -327,7 +326,7 @@ def _parse_modern_current_rows(lines: list[_PdfLine], *, fallback_year: int) -> 
         amount_token = amount_tokens[-1]
         rows.append(
             _build_row(
-                date=_safe_parse_date(match.group("date"), fallback_year=fallback_year),
+                date=_safe_parse_date(match.group("date"), fallback_year=line.statement_year or fallback_year),
                 description=description,
                 amount=_resolve_semantic_amount(description, amount_token=amount_token),
                 amount_token=amount_token,
@@ -338,7 +337,7 @@ def _parse_modern_current_rows(lines: list[_PdfLine], *, fallback_year: int) -> 
     return rows
 
 
-def _parse_modern_columnar_rows(lines: list[_PdfLine], *, fallback_year: int) -> list[_ParsedTransaction]:
+def _parse_modern_columnar_rows(lines: list[_PdfLine], *, fallback_year: int | None) -> list[_ParsedTransaction]:
     date_rows = _extract_modern_columnar_dates(lines)
     descriptions = _extract_modern_columnar_descriptions(lines)
     amounts = _extract_modern_columnar_amounts(lines, limit=len(date_rows))
@@ -357,7 +356,7 @@ def _parse_modern_columnar_rows(lines: list[_PdfLine], *, fallback_year: int) ->
             continue
         rows.append(
             _build_row(
-                date=_safe_parse_date(raw_date, fallback_year=fallback_year),
+                date=_safe_parse_date(raw_date, fallback_year=source.statement_year or fallback_year),
                 description=description,
                 amount=_resolve_vertical_amount(
                     description,
@@ -483,13 +482,6 @@ def _iter_dated_amount_rows(
     return candidates
 
 
-def _resolve_fallback_year(lines: list[_PdfLine], *, context: LayoutSpecificParseContext) -> int:
-    inferred = infer_default_statement_year_from_lines(lines)
-    if inferred is not None:
-        return inferred
-    if context.reference_month_year is not None:
-        return context.reference_month_year[1]
-    return datetime.now(timezone.utc).year
 
 
 def _resolve_semantic_amount(description: str, *, amount_token: AmountToken) -> float:

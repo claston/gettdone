@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from app.application.document_extraction_models import RawDocumentExtraction
+from app.application.parsers.pdf.grid_controls import GridControl
 from app.application.parsers.pdf.models import _ParsedTransaction, _PdfLine
 
 
@@ -22,6 +23,7 @@ class LayoutSpecificParseResult:
     metrics: dict[str, int | float | str] = field(default_factory=dict)
     # Physical rows proved to be controls, never part of a posting's provenance.
     checked_nonpostings: frozenset[tuple[int, int]] = frozenset()
+    ledger_controls: tuple[GridControl, ...] = ()
 
 
 class PdfLayoutParser(Protocol):
