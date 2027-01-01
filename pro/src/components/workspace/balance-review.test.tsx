@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { BalanceCheck, Conversion, Transaction } from "@/domain/workspace";
 import { BalanceReviewNotice, TransactionReviewNote } from "./balance-review";
 
@@ -32,6 +32,25 @@ const transaction: Transaction = {
     balance: "SUSPECTED",
   },
 };
+
+it("revela o detalhe aberto no fim da grade sem deslocar a leitura ao fechar", () => {
+  render(
+    <div className="table-scroll">
+      <TransactionReviewNote transaction={transaction} />
+    </div>,
+  );
+  const note = document.querySelector("details")!;
+  const scroll = vi.fn();
+  note.scrollIntoView = scroll;
+  vi.spyOn(note, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 300, 240));
+  vi.spyOn(note.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 300, 150));
+  note.open = true;
+  fireEvent(note, new Event("toggle"));
+  expect(scroll).toHaveBeenCalledWith({ block: "start" });
+  note.open = false;
+  fireEvent(note, new Event("toggle"));
+  expect(scroll).toHaveBeenCalledTimes(1);
+});
 
 it("mantém um aviso geral quando só há recomendação genérica de revisão", () => {
   const row = {

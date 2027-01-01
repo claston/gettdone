@@ -373,6 +373,14 @@ export function TransactionReviewNote({
     <details
       id={`review-${transaction.id}`}
       className="transaction-review-note"
+      onToggle={({ currentTarget: note }) => {
+        if (!note.open) return;
+        const grid = note.closest(".table-scroll");
+        const bottom = grid?.getBoundingClientRect().bottom ?? window.innerHeight;
+        if (note.getBoundingClientRect().bottom > Math.min(bottom, window.innerHeight)) {
+          note.scrollIntoView?.({ block: "start" });
+        }
+      }}
     >
       <summary>
         {transaction.isDeleted && "Leitura original · "}

@@ -1826,6 +1826,7 @@ button.save-indicator {
   overflow-wrap: break-word;
 }
 .transaction-table .transaction-full-text td {
+  height: auto;
   padding: 6px 10px;
   color: var(--ink-900);
   background: var(--blue-50);
@@ -1844,7 +1845,10 @@ button.save-indicator {
   font-weight: 600;
 }
 .transaction-review-note summary:hover { text-decoration: underline; }
-.transaction-review-note[open] { padding-bottom: 6px; }
+.transaction-review-note[open] {
+  padding-bottom: 6px;
+  scroll-margin-top: 35px;
+}
 .transactions-panel :is(summary, button, input, select):focus-visible {
   outline: 2px solid #1261bc;
   outline-offset: -2px;
