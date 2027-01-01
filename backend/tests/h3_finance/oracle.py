@@ -39,6 +39,7 @@ CATALOG = {
     "PF31": "Continuidade após rodapé e abertura inferida",
     "PF32": "Controle impresso distinto da narrativa do lançamento",
     "PF33": "Ordem contábil e autoridade dos saldos materializados",
+    "PF35": "Independência do relógio da leitura e da identidade OFX",
     "PF34": "Valor, posição e localização das divergências por intervalo",
 }
 
@@ -151,6 +152,7 @@ class Observation:
     day_boxes: tuple = ()
     opening_source: str | None = None
     inactive: tuple[Published, ...] = ()
+    posting_keys: tuple[tuple[str, str], ...] = ()
     balance_alerts: tuple[int, ...] = ()
     scheduled: int = 0
     warnings: tuple[tuple[str, ...], ...] = ()
@@ -238,6 +240,15 @@ def judge(doc: Document, out: Observation, peer: Observation | None = None) -> V
                 continue
             physical = doc.physical_order(actual) if isinstance(doc, TerminalDocument) else actual
             good = signature(out.parsed) == physical
+        elif code == "PF35":
+            if peer is None:
+                unknown.add(code)
+                continue
+            good = (good and peer == out and signature(out.parsed) == signature(want)
+                    and out.advice == "review_recommended" and out.warnings and "partial_statement" in out.warnings[0]
+                    and out.cells == ((1, 9), (1, 10)) and out.posting_keys == (
+                        ("20260901", "80d99c716614ae7d3a98b20cc833d0f7"),
+                        ("20260902", "b963084f2f1692f3bde5d424c0b89165")))
         elif code == "PF04":
             if peer is None:
                 unknown.add(code)

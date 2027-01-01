@@ -1538,3 +1538,33 @@ codigo = [
 testes = [
   "backend/tests/test_statement_closing_evidence.py::test_detached_summary_cannot_fill_a_missing_last_position",
 ]
+
+[[mecanismo]]
+id = "M48"
+titulo = "A data da execução ocupa o lugar do ano do lançamento"
+etapa = "associação"
+documentos = ["extrato", "PDF", "nativo", "OCR"]
+estado = "demonstrada"
+nivel = "não medido"
+protecao = "direta"
+adr = "062-02"
+alcance = "Dias e meses abreviados após recorte de cabeçalho ou sem período atribuível. Ver M22, M43 e M44."
+sintoma = "Ao reabrir o mesmo documento em janeiro, o dia e o valor persistem, mas o exercício e a identidade de importação mudam."
+evidencia = "Sob cinco relógios, o mesmo resumo mensal sintético gerava quatro exercícios distintos para dois PIX. O controle sem título não comprova nenhum deles."
+decisao = "Vincular a célula ao período da seção antes do recorte. Exigir uma única data civil possível. Interromper em caso de ausência ou conflito."
+evitar = "Congelar o relógio no ano do gabarito, eleger o ano mais frequente ou aceitar a data de emissão, o histórico ou o carimbo do arquivo como competência."
+contraprova = "Cruzar a virada de UTC e de Brasília, conservar o aviso de cobertura parcial e verificar datas e FITIDs contra testemunhos fixos. Retirar ou contradizer o título."
+lacuna = "A propriedade cobre a rota do resumo mensal. A leitura de cabeçalhos novos e a associação entre tabelas exigem provas próprias."
+destino = "revisão de cronologia documental antes da conservação"
+fonte = "EXP-066A1 · virada de exercício · b2b329e"
+pf = ["PF13", "PF20", "PF35"]
+cf = ["CF-01", "CF-02", "CF-06", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/statement_year.py::bind_statement_years",
+  "backend/app/application/normalization/date.py::infer_default_statement_year",
+]
+testes = [
+  "backend/tests/test_documentary_year.py::test_month_survives_profile_scope",
+  "backend/tests/test_documentary_year.py::test_year_by_membership_is_independent_of_row_order",
+  "backend/tests/test_h3_finance.py::test_clock_oracle_rejects_shared_and_one_sided_drift",
+]

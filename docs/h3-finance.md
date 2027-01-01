@@ -296,3 +296,9 @@ print(small)
 ```
 
 Sem testemunho dentro do orçamento, a busca pode encerrar com `NoSuchExample`. Confira os dois documentos e o vínculo causal antes de promover o caso reduzido. A [API do Hypothesis](https://hypothesis.readthedocs.io/en/latest/reference/api.html) não garante mínimo global. A redução é dirigida pelo predicado e não roda em cada chamada de `explore`.
+
+## Independência do relógio
+
+Em `backend`, execute `python -m tests.h3_finance quick --mechanism relogio`. PF35 lê a mesma declaração mensal em cinco [relógios locais ao teste](../backend/tests/h3_finance/clocks.py), inclusive quando o UTC já mudou de ano e Brasília ainda está em dezembro. Cada par deve preservar os fatos, as linhas de origem, a recomendação de revisão por cobertura parcial e as identidades do OFX. A concordância entre duas leituras com o mesmo erro também falha. As datas e os FITIDs de referência são fixos e independentes da execução.
+
+Os [casos de seção e virada](../backend/tests/test_documentary_year.py) exercitam títulos fragmentados, calendários bissextos, ordem inversa, conflitos e ausência de autoridade. PF35 não compara horários operacionais de geração de arquivo. Preserve a distinção ao acrescentar novos leitores.
