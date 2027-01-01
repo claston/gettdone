@@ -1888,6 +1888,21 @@ button.save-indicator {
 @media (min-width: 1001px) {
   .workspace:has(.transaction-table) { min-height: 620px; }
 }
+.w-app .embedded-workspace .eyebrow { color: #506078; }
+@media (min-width: 1001px) and (max-height: 700px) {
+  .workspace .transactions-panel .balance-review-notice { max-height: 30%; }
+}
+@media (max-width: 420px) {
+  .w-app .embedded-workspace .e3-export-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .w-app .embedded-workspace .e3-export-options .button {
+    min-height: 44px;
+    padding-inline: 3px;
+    gap: 4px;
+  }
+}
 @media (max-width: 880px) {
   .workspace:has(.transaction-table) .workspace-header {
     display: flex;
@@ -1899,6 +1914,10 @@ button.save-indicator {
   .workspace:has(.transaction-table) .header-actions { flex-wrap: wrap; }
 }
 @media (max-width: 1000px) {
+  /* Let the embedded review grow with the stacked grid and PDF. */
+  .w-app.is-review .w-main:has(.transaction-table) { height: auto; }
+  .w-app.is-review .w-content:has(.transaction-table),
+  .w-app.is-review .embedded-workspace:has(.transaction-table) { flex: none; }
   .workspace:has(.transaction-table) { height: auto; min-height: 100dvh; grid-template-rows: auto auto auto auto; }
   .workspace .workspace-body:has(.transaction-table) { overflow: visible; }
   .workspace .transactions-panel:has(.transaction-table) { overflow: visible; }

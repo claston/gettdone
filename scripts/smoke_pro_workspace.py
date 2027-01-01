@@ -230,6 +230,7 @@ def run(base: str, *, save_receipt_delay_ms: int = 0):
                 page.get_by_role("textbox", name=f"Descrição de {long_description}", exact=True).focus()
                 preview = page.locator(".transaction-full-text td")
                 expect(preview).to_have_text(long_description)
+                assert page.locator(".table-scroll").evaluate("grid => grid.clientHeight >= 200")
                 assert preview.evaluate("""cell => {
                     const next = cell.parentElement.nextElementSibling;
                     return cell.scrollHeight <= cell.clientHeight + 1 &&
