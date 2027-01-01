@@ -2,11 +2,32 @@
 
 import pytest
 
+from app.application.balance_checks import enrich_legacy_conversion_result
 from synthetic_pdf_corpus.native_text_pdf import generate_native_text_pdf
 from tests.ocr_conversion_http_helpers import public_client, worker_case
 from tests.test_postdeploy_recovery_cases import mercado_related_events
 
 pytestmark = pytest.mark.real_http
+
+
+def test_exclusion_survives_conversion_and_reloading_without_reclassifying_the_rows(tmp_path, monkeypatch):
+    monkeypatch.setenv("TEXTRACT_ENABLED", "false")
+    monkeypatch.setenv("PDF_OCR_ENABLED", "false")
+    raw = ("Data;Descrição;Valor;Situação\n"
+           "10/05/2026;PIX ENVIADO;-13,45;Efetivado\n"
+           "10/05/2026;PIX ENVIADO;-13,45;Cancelado\n"
+           "10/05/2026;Estorno de PIX cancelado;+13,45;Efetivado\n").encode()
+    with public_client(tmp_path) as client:
+        owner = {"anonymous_fingerprint": "fp-unposted"}
+        response = client.post("/convert", data=owner, files={"file": ("flow.csv", raw, "text/csv")})
+        assert response.status_code == 200, response.text
+        for result in (response.json(), enrich_legacy_conversion_result(response.json())):
+            analysis = result["analysis"]
+            assert analysis["transactions_total"] == 2
+            assert analysis["unposted_count"] == 1
+            assert analysis["review_guidance"]["category"] == "information"
+            assert "1 operação sem efetivação" in analysis["review_guidance"]["message"]
+        assert client.get("/report/" + analysis["analysis_id"], params=owner).status_code == 200
 
 
 def test_public_guidance_does_not_remove_reference_warnings_or_movements(tmp_path, monkeypatch):

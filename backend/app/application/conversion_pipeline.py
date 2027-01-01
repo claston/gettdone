@@ -609,6 +609,7 @@ class ConversionPipeline:
             layout_inference_name=layout_inference_name,
             layout_inference_confidence=layout_inference_confidence,
             pdf_processing_metrics=pdf_processing_metrics,
+            unposted_count=int((parse_metrics or {}).get("unposted_count", 0)),
             quality_issues=build_line_quality_issues(selected_canonical_transactions),
             ofx_account_type=ofx_account_type,
             opening_balance=opening_balance,

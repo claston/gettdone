@@ -70,6 +70,11 @@ def parse_financial_report_pages(page_texts: list[str]) -> dict | None:
         return (parse_portfolio if evidence == 'portfolio_positions_and_performance' else parse_collection_postings)(page_texts)
     if evidence == "sales_gross_installment_columns":
         raise PdfFinancialValidationError("Envie o PDF original do relatório de vendas para preservar as colunas e parcelas.")
+    if evidence == "sale_and_settlement_columns":
+        raise PdfFinancialValidationError(
+            "O relatório de vendas não confirma quando o valor líquido entrou na conta. "
+            "Confira os depósitos no extrato de liquidação."
+        )
     if evidence in {"agora_custody_monthly_positions", "brb_fcbr76_positions"}:
         from app.application.parsers.pdf.custody_period_reports import parse_agora_custody, parse_fcbr76
 

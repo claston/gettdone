@@ -339,12 +339,14 @@ CASES = (
     *(Scenario(kind, "grid", variant=i) for kind in ("cells", "neighbors") for i in range(3)),
     *(Scenario(kind, "grid", cents=8000) for kind in ("cash", "combined", "conflicting")),
     *(
-        Scenario(kind, fmt, diagnostic=True)
+        Scenario(kind, fmt, variant=variant)
         for fmt in ("csv", "xlsx")
         for kind in ("cancel", "punctuation", "pending", "question", "conflict", "reheader")
+        for variant in (0, 1, 2)
     ),
-    *(Scenario(kind, "ocr", diagnostic=True) for kind in ("section", "early", "owners", "recipient", "notice")),
-    Scenario("sale", "pdf", diagnostic=True),
+    *(Scenario(kind, "ocr", variant=v) for kind in ("section", "early", "owners", "recipient", "notice") for v in (0, 1)),
+    Scenario("sale", "pdf"),
+    *(Scenario(kind, "pdf", variant=v) for kind in ("timed_return", "group_return") for v in (0, 1, 2)),
     Scenario("position", "pdf"),
     Scenario("retype", "pdf", memo="Debit card refund", cents=700, variant=1),
     Scenario("retype", "pdf", memo="Credit reversal"),

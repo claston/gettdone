@@ -42,8 +42,8 @@ def test_mechanism_selects_without_promoting_diagnostics(capsys):
     assert "test_statement_optional_columns.py::test_optional_heading_preserves_type_and_excludes_detached_snapshot" in output
     assert "carry-pdf-1" not in output
     assert main(["list", "--mechanism", "contas"]) == 0
-    assert "diagnose owners-ocr-0" in capsys.readouterr().out
-    for argv in (["quick", "--mechanism", "contas"], ["list", "--mechanism", "sinal", "--pf", "PF07"],
+    assert "quick owners-ocr-0" in capsys.readouterr().out
+    for argv in (["diagnose", "--mechanism", "contas"], ["list", "--mechanism", "sinal", "--pf", "PF07"],
                  ["replay", "--mechanism", "sinal", "--input", "unused"]):
         with pytest.raises(SystemExit) as error:
             main(argv)
@@ -65,6 +65,20 @@ def test_narrative_mutations(kind, pf):
                      dict(pages=()), dict(account="other"), dict(validated=not out.validated)):
         assert pf in judge(doc, replace(out, **mutation), peer).failed
         assert pf in judge(doc, out, replace(peer, **mutation)).failed
+
+
+@pytest.mark.parametrize("kind", ["timed_return", "group_return"])
+def test_resumption_oracle_detects_joint_compensating_omission(kind):
+    doc = build(Scenario(kind, "pdf"))
+    out = Observation(doc.expected, doc.physical_order(doc.expected), cells=doc.cells,
+                      pages=tuple(page for page, _ in doc.cells))
+    assert judge(doc, out).ok
+    prefix = (next(item for item in doc.expected if item.cents == 7320),)
+    missing = replace(out, entries=prefix, parsed=prefix)
+    assert sum(item.cents for item in doc.expected) == prefix[0].cents
+    assert "PF20" in judge(doc, missing).failed
+    assert "PF20" in judge(doc, replace(out, cells=out.cells[::-1])).failed
+    assert "PF13" in judge(doc, replace(out, parsed=out.parsed[::-1])).failed
 
 
 def test_position_alerts_are_occurrence_specific_even_if_the_net_is_unchanged():
@@ -178,8 +192,8 @@ def test_refusal_and_ambiguity_are_distinct():
 def test_selection_and_replay_keep_the_contract():
     selected = select("quick", "PF16", "backend/app/application/parsers/csv.py")
     assert selected and {s.fmt for s in selected} == {"csv"}
-    assert not select("quick", "PF07")
-    assert select("diagnose", "PF07")
+    assert select("quick", "PF07")
+    assert not select("diagnose", "PF07")
     for case in CASES:
         record = dict(case=asdict(case), expected=asdict(build(case)))
         assert restore(encode(record)) == case

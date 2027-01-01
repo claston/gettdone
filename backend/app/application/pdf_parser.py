@@ -144,6 +144,7 @@ from app.application.parsers.pdf.statement_columns import (
     native_column_spacing,
 )
 from app.application.parsers.pdf.verified_statements import identify_verified_statement, parse_verified_statement
+from app.application.parsers.posting_authority import unsettled_posting
 from app.application.pdf_document_segmentation import segment_pdf_pages
 from app.application.pdf_layout_inference import PdfLayoutInference, infer_pdf_layout
 from app.application.pdf_ocr import PDF_OCR_DISABLED_MESSAGE, extract_pdf_page_texts_with_ocr, is_pdf_ocr_enabled
@@ -1876,7 +1877,8 @@ def _build_verified_statement_result(statement, pages):
     if statement.visual_text is not None:
         # Preserve native line numbers for provenance. Downstream account
         # binding must see the printed order and only the selected ledger.
-        result = replace(result, extracted_text=statement.visual_text, document_parts=statement.document_parts)
+        result = replace(result, extracted_text=statement.visual_text, document_parts=statement.document_parts,
+                         cash_page_texts=statement.visual_pages or result.cash_page_texts)
     # VerifiedStatement.rows contains postings only. The independent ledger
     # check can still require review without changing any of their roles.
     for posting in result.transactions:
@@ -1921,6 +1923,7 @@ def _build_verified_statement_result(statement, pages):
         printed_balance_checks=statement.printed_balance_checks,
         non_cash_entries_excluded=statement.non_cash_entries,
         scheduled_entries_excluded=statement.scheduled_entries_excluded,
+        **({"unposted_count": statement.unposted_count} if statement.unposted_count else {}),
         statement_rows_expected=statement.candidate_rows or len(statement.rows), statement_rows_parsed=len(statement.rows),
         statement_row_coverage_rate=len(statement.rows) / (statement.candidate_rows or len(statement.rows)),
         partial_statement=int(statement.partial))
@@ -3555,6 +3558,10 @@ def _bound_table_selection(page_texts, profile, scoped_lines):
         if row is None:
             raise ambiguous(line.page_number)
         if (columns.typed and not columns.opening) or "credit" in columns.roles:
+            if unsettled_posting(row.transaction.description):
+                raise PdfFinancialValidationError(
+                    f"Confira se a operação da página {line.page_number} foi efetivada antes de importar o extrato."
+                )
             # The grid has separated summary controls and checked the
             # direction field. S2 must not classify its memo a second time.
             row.transaction.confirmed_posting = True

@@ -122,6 +122,10 @@ def normalize_header(value: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+POSTING_DATES = {"data", "date", "dt", "data movimento", "data do movimento", "data de movimento", "dt movimento",
+                 "data lancamento", "data do lancamento", "data de lancamento", "dt lancamento", "transaction date", "posted at"}
+
+
 def resolve_sheet_field_map(fieldnames: list[str]) -> dict[str, str]:
     candidates: dict[str, list[tuple[int, str]]] = {}
     for canonical, aliases in FIELD_ALIASES.items():
@@ -141,6 +145,10 @@ def resolve_sheet_field_map(fieldnames: list[str]) -> dict[str, str]:
     for canonical, matches in candidates.items():
         best_score = matches[0][0]
         top_matches = [header for score, header in matches if score == best_score]
+        # The parser checks *all* equivalent date columns by physical index.
+        if canonical == "date" and all(normalize_header(h) in POSTING_DATES for h in top_matches):
+            field_map[canonical] = top_matches[0]
+            continue
         if canonical in DIRECTION_FIELDS:
             bind_directions(field_map, canonical, top_matches)
             continue

@@ -263,6 +263,7 @@ class LegacyAnalysisState:
             original_opening_inferred_from=content.get("original_opening_inferred_from"),
             original_closing_reference=content.get("original_closing_reference"),
             original_closing_calculated=content.get("original_closing_calculated", False),
+            unposted_count=content.get("unposted_count", 0),
             bank_name=str(content.get("bank_name") or "").strip() or None,
             bank_branch=str(content.get("bank_branch") or "").strip() or None,
             account_number=str(content.get("account_number") or "").strip() or None,

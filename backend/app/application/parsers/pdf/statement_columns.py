@@ -18,6 +18,7 @@ from app.application.normalization.pdf_row_match_rules import is_amount_only_row
 from app.application.normalization.pdf_tabular_rules import SelectedTabularAmount
 from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.models import _PdfLine
+from app.application.parsers.posting_authority import section_effect
 
 _BALANCE = r"SALDO(?: ATUAL| DISPONIVEL)?"
 _VALUE = re.compile(
@@ -49,6 +50,9 @@ _UNCERTAIN_RETURN = {"ACCOUNT STATEMENT", "BANK STATEMENT", "CHECKING ACCOUNT", 
 
 
 def pending_section(heading: str) -> bool | None:
+    effect = section_effect(heading)
+    if effect is not None:
+        return not effect
     title = heading.rstrip(":")
     if title in _PENDING:
         return True

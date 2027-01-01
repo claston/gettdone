@@ -12,14 +12,15 @@ from app.application.parsers.column_mapping import (
     resolve_sheet_field_map,
 )
 from app.application.parsers.csv import DATE_FORMATS
+from app.application.parsers.posting_authority import PostingTable
 from app.application.parsers.tabular_amount import TabularAmounts
 from app.application.xlsx_safety import check_xlsx_deadline, iter_bounded_xlsx_rows, open_bounded_xlsx
 
 _HEADER_SCAN_LIMIT = 20
 
 
-def parse_xlsx_transactions(raw_bytes: bytes) -> list[NormalizedTransaction]:
-    transactions, _field_map = parse_xlsx_transactions_with_mapping(raw_bytes=raw_bytes)
+def parse_xlsx_transactions(raw_bytes: bytes, *, metrics=None) -> list[NormalizedTransaction]:
+    transactions, _field_map = parse_xlsx_transactions_with_mapping(raw_bytes=raw_bytes, metrics=metrics)
     return transactions
 
 
@@ -28,6 +29,7 @@ def parse_xlsx_transactions_with_mapping(
     resolver: Callable[[list[str]], dict[str, str]] | None = None,
     required_fields: set[str] | None = None,
     amount_resolver: Callable[[list[object], list[str], dict[str, str]], float] | None = None,
+    *, metrics: dict | None = None,
 ) -> tuple[list[NormalizedTransaction], dict[str, str]]:
     field_resolver = resolver or resolve_sheet_field_map
     required = required_fields or REQUIRED_FIELDS
@@ -38,24 +40,29 @@ def parse_xlsx_transactions_with_mapping(
         preview_cells = list(islice(iterator, _HEADER_SCAN_LIMIT))
         preview = [[cell.value for cell in row] for row in preview_cells]
         header_row_index, fieldnames, field_map = _locate_header_row(preview, field_resolver, required)
+        table = PostingTable(fieldnames, field_map)
         document_column = fieldnames.index(field_map["document_number"]) if "document_number" in field_map else None
         for cells in chain(preview_cells[header_row_index + 1:], iterator):
             check_xlsx_deadline(deadline)
             row_values = [cell.value for cell in cells]
             if not row_values or all(item is None or str(item).strip() == "" for item in row_values):
                 continue
-            date_raw = _require_value(row_values, fieldnames, field_map["date"], "date")
-            description_raw = _require_value(row_values, fieldnames, field_map["description"], "description")
             fields = {key: _extract_value(row_values, fieldnames, header) for key, header in field_map.items()}
+            if not table.includes(row_values):
+                amounts.observe_excluded(fields)
+                continue
+            date = table.posting_date(row_values, _parse_date)
+            description_raw = _require_value(row_values, fieldnames, field_map["description"], "description")
             if amount_resolver:
                 fields["amount"] = amount_resolver(row_values, fieldnames, field_map)
             amount, txn_type = amounts.resolve(fields)
             document = _document_number(cells[document_column]) if document_column is not None and document_column < len(cells) else None
             transactions.append(NormalizedTransaction(
-                date=_parse_date(date_raw), description=str(description_raw).strip(), amount=amount,
+                date=date, description=str(description_raw).strip(), amount=amount,
                 type=txn_type, document_number=document,
             ))
 
+    table.report(transactions, metrics)
     if not transactions:
         raise InvalidFileContentError("XLSX does not contain transaction rows.")
     return transactions, field_map

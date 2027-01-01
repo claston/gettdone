@@ -9,19 +9,21 @@ from app.application.models import NormalizedTransaction
 from app.application.parsers.column_mapping import (
     DIRECTION_FIELDS,
     FIELD_ALIASES,
+    POSTING_DATES,
     REQUIRED_FIELDS,
     bind_amount_qualifier,
     bind_directions,
     financial_role,
     normalize_header,
 )
+from app.application.parsers.posting_authority import PostingTable
 from app.application.parsers.tabular_amount import TabularAmounts
 
 DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y")
 
 
-def parse_csv_transactions(raw_bytes: bytes) -> list[NormalizedTransaction]:
-    transactions, _field_map = parse_csv_transactions_with_mapping(raw_bytes=raw_bytes)
+def parse_csv_transactions(raw_bytes: bytes, *, metrics=None) -> list[NormalizedTransaction]:
+    transactions, _field_map = parse_csv_transactions_with_mapping(raw_bytes=raw_bytes, metrics=metrics)
     return transactions
 
 
@@ -30,43 +32,52 @@ def parse_csv_transactions_with_mapping(
     resolver: Callable[[list[str]], dict[str, str]] | None = None,
     required_fields: set[str] | None = None,
     amount_resolver: Callable[[dict[str, str], dict[str, str]], float] | None = None,
+    *, metrics: dict | None = None,
 ) -> tuple[list[NormalizedTransaction], dict[str, str]]:
     field_resolver = resolver or _resolve_field_map
     required = required_fields or REQUIRED_FIELDS
     text = _decode_csv_bytes(raw_bytes)
     delimiter = _detect_delimiter(text)
-    reader = csv.DictReader(StringIO(text), delimiter=delimiter)
-    if not reader.fieldnames:
+    reader = csv.reader(StringIO(text), delimiter=delimiter)
+    headers = next(reader, None)
+    if not headers:
         raise InvalidFileContentError("CSV does not contain headers.")
 
-    field_map = field_resolver(reader.fieldnames)
+    field_map = field_resolver(headers)
     missing = required - set(field_map)
     if missing:
         raise InvalidFileContentError(f"CSV is missing required columns: {sorted(missing)}.")
 
     transactions: list[NormalizedTransaction] = []
+    table = PostingTable(headers, field_map)
     amounts = TabularAmounts()
     # A stray comma may fit the row exactly by filling a blank Tipo field.
     after_amount = None
     if delimiter == "," and "amount" in field_map:
-        index = reader.fieldnames.index(field_map["amount"]) + 1
-        if index < len(reader.fieldnames) and financial_role(normalize_header(reader.fieldnames[index])) in DIRECTION_FIELDS:
-            after_amount = reader.fieldnames[index]
-    for row in reader:
-        if None in row and any(str(cell).strip() for cell in row[None]):
+        index = headers.index(field_map["amount"]) + 1
+        if index < len(headers) and financial_role(normalize_header(headers[index])) in DIRECTION_FIELDS:
+            after_amount = headers[index]
+    for values in reader:
+        if not values:
+            continue
+        if any(cell.strip() for cell in values[len(headers):]):
             raise InvalidFileContentError("Há valores fora das colunas do CSV. Confira os separadores e as aspas do arquivo.")
+        row = dict(zip(headers, values))
+        fields = {key: row.get(header) for key, header in field_map.items()}
+        if not table.includes(values):
+            amounts.observe_excluded(fields)
+            continue
         if (after_amount and re.fullmatch(r"[0-9]{1,3}(?:\s*[DdCc+-])?", (row.get(after_amount) or "").strip())
                 and re.fullmatch(r"[+-]?[0-9]+", (row.get(field_map["amount"]) or "").strip())):
             raise InvalidFileContentError("Confira a separação entre o valor e o tipo de lançamento no CSV.")
-        date_raw = _require_value(row, field_map["date"], "date")
+        date = table.posting_date(values, _parse_date)
         description_raw = _require_value(row, field_map["description"], "description")
-        fields = {key: row.get(header) for key, header in field_map.items()}
         if amount_resolver:
             fields["amount"] = amount_resolver(row, field_map)
         amount, txn_type = amounts.resolve(fields)
         transactions.append(
             NormalizedTransaction(
-                date=_parse_date(date_raw),
+                date=date,
                 description=description_raw.strip(),
                 amount=amount,
                 type=txn_type,
@@ -74,6 +85,7 @@ def parse_csv_transactions_with_mapping(
             )
         )
 
+    table.report(transactions, metrics)
     if not transactions:
         raise InvalidFileContentError("CSV does not contain transaction rows.")
     return transactions, field_map
@@ -103,7 +115,9 @@ def _resolve_field_map(fieldnames: list[str]) -> dict[str, str]:
     roles = [(header, financial_role(normalize_header(header))) for header in fieldnames]
     for canonical, aliases in FIELD_ALIASES.items():
         # Keep the existing amount vocabulary; valor_bruto must not newly compete with amount.
-        if canonical in DIRECTION_FIELDS or canonical in {"debit", "credit"}:
+        if canonical == "date":
+            candidates = [h for h in fieldnames if normalize_header(h) in POSTING_DATES][:1]
+        elif canonical in DIRECTION_FIELDS or canonical in {"debit", "credit"}:
             candidates = [header for header, role in roles if role == canonical]
             if canonical in DIRECTION_FIELDS:
                 bind_directions(field_map, canonical, candidates)

@@ -25,6 +25,7 @@ from app.application.parsers.pdf.statement_review import document_period_unavail
 from app.application.parsers.pdf.statement_row_context import check_available_daily_intervals, labelled_row_period
 from app.application.parsers.pdf.statement_year import SAVINGS_TITLE, _posting_year, bind_statement_years
 from app.application.parsers.pdf.verified_statements import DATE, VerifiedStatement, _row, day, fail
+from app.application.parsers.posting_authority import PostingScope, unsettled_posting
 
 _COLUMNS = re.compile(r"DATA(?: DO (?:MOVIMENTO|LANCAMENTO))? (?:HISTORICO|DESCRICAO|LANCAMENTO) VALOR(?: \(R\$\))?")
 _POSITION = re.compile(rf"(?:SALDO DO DIA:? ({DATE})|({DATE}) SALDO DO DIA):? (.+)")
@@ -83,7 +84,7 @@ def scheduled_cash_statement(lines, *, inferred_profile):
     footers = page_footer_indexes(lines)
     selected, controls, details = [], defaultdict(list), defaultdict(list)
     pending = closed = False
-    scheduled = 0
+    scope = PostingScope()
     account = anchor = None
     periods, openings, refs = set(), set(), {}
     source = enumerate(zip(lines, labels, strict=True))
@@ -100,6 +101,7 @@ def scheduled_cash_statement(lines, *, inferred_profile):
         section = True if scheduled_title(label) else business_section(label, False, line.page_number)
         if section is not None:
             pending, closed = section, False
+            scope.transition(label, excluded=section)
             continue
         if owner := _ACCOUNT.fullmatch(label):
             if (pending or account) and account != owner.groups():
@@ -132,9 +134,10 @@ def scheduled_cash_statement(lines, *, inferred_profile):
                 fail(_UNCERTAIN)
             line, fragments = _complete_entry(line, match["rest"], source)
             if pending:
-                if not extract_single_trailing_amount_match(match_inline_row(line.text.strip())["rest"]):
+                amount = extract_single_trailing_amount_match(match_inline_row(line.text.strip())["rest"])
+                if not amount:
                     fail(_UNCERTAIN)
-                scheduled += 1
+                scope.omit(amount.description)
             else:
                 selected.append(line)
                 if fragments:
@@ -144,9 +147,9 @@ def scheduled_cash_statement(lines, *, inferred_profile):
         if label in {"EXTRATO BANCARIO", "EXTRATO DE CONTA CORRENTE", "EXTRATO CONTA CORRENTE"} and line.line_number == 1:
             selected.append(line)
             continue
-        if pending or find_amount_tokens(label) or extract_leading_date_candidate(label) or (selected and scheduled):
+        if pending or find_amount_tokens(label) or extract_leading_date_candidate(label) or (selected and scope.metrics()):
             fail(_UNCERTAIN)
-    if not scheduled:
+    if not scope.metrics():
         return None
 
     rows = []
@@ -158,6 +161,9 @@ def scheduled_cash_statement(lines, *, inferred_profile):
                 rows[-1] = replace(rows[-1], source_line_refs=refs[original])
             for detail in details[original]:
                 attach_detail(rows, line, detail)
+            if unsettled_posting(rows[-1].transaction.description):
+                fail(f"Não foi possível confirmar se houve débito ou crédito na página {line.page_number}. "
+                     "Confira a situação da operação no extrato.")
     if not rows:
         fail(_UNCERTAIN)
     period = labelled_row_period("\n".join(periods))
@@ -175,7 +181,7 @@ def scheduled_cash_statement(lines, *, inferred_profile):
         if any(value != expected for value in controls[first]):
             financial_mismatch()
         checks += 1
-    return VerifiedStatement(rows, layout, opening, None, scheduled_entries_excluded=scheduled,
+    return VerifiedStatement(rows, layout, opening, None, **scope.metrics(),
                              printed_balance_checks=checks, balance_bounds_unavailable=opening is None,
                              balances_are_printed=opening is not None,
                              document_period=period if period[0] else None)

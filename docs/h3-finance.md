@@ -42,12 +42,12 @@ Em `backend`, `list` mostra o [índice de riscos](../backend/tests/h3_finance/me
 & $py -m tests.h3_finance list --mechanism coluna-opcional
 & $py -m tests.h3_finance quick --mechanism coluna-opcional
 & $py -m tests.h3_finance list --mechanism efetivacao
-& $py -m tests.h3_finance diagnose --mechanism contas
+& $py -m tests.h3_finance quick --mechanism contas
 ```
 
 Cada linha `quick` corresponde a uma regressão obrigatória em `test_h3_finance.py::test_h3_regression`. Uma linha `pytest` sugere um teste complementar para a seleção por impacto na raiz. O H3 não o executa. Em coluna opcional, por exemplo, o controle compara o cabeçalho sem a coluna e o teste complementar confere a escolha do leitor.
 
-O índice cobre recortes. Em efetivação há proteção do bloco PDF e diagnóstico das tabelas. Para titulares incompatíveis o exemplo OCR é só diagnóstico. Em quebra de página, `daily` compara o mesmo livro em uma página e com cortes antes e depois de um complemento. Confere dia, sinal e vínculo entre movimentos de valor igual. Ausência de caso significa lacuna no índice. Confirme falha conhecida com `diagnose` e a mesma entrada na base. Nada aqui atribui [equivalência causal](../.agents/skills/investigate-financial-document/references/equivalence.md). Para complementar o índice aponte para casos existentes e sua propriedade principal, sem copiar os fatos ou o nível.
+O índice cobre recortes. Em efetivação, a seleção obrigatória inclui PDF, OCR, CSV e XLSX. O OCR também cobre conflito de titulares e a conta de terceiros. Em quebra de página, `daily` compara o mesmo livro em uma página e com cortes antes e depois de um complemento. Confere dia, sinal e vínculo entre movimentos de valor igual. Ausência de caso significa lacuna no índice. Reproduza cada falha conhecida com a mesma entrada na base. Nada aqui atribui [equivalência causal](../.agents/skills/investigate-financial-document/references/equivalence.md). Para complementar o índice aponte para casos existentes e sua propriedade principal, sem copiar os fatos ou o nível.
 
 Em `quick --mechanism associacao`, o par `document-grid` desloca uma referência explícita para mais perto do lançamento de outro dia. O histórico normalizado e a referência de cada operação devem permanecer juntos. PF19 e PF20 detectam uma troca anterior à seleção, mesmo quando PF13 e a soma do período continuam corretas.
 
@@ -201,6 +201,12 @@ Os [casos de extrato](../backend/tests/h3_finance/statements.py) entram em `quic
 
 Use `explore` para variar combinações e `replay` para repetir um caso registrado. Confira as [precondições da leitura](rel-04-5-papeis-monetarios.md) antes de transformar uma sonda em regra. A associação no OFX exige verificar também o arquivo baixado.
 
+### Efetivação e retomada da seção
+
+Na REL-04.24.2 os 18 diagnósticos de tabelas, OCR e venda passaram ao grupo obrigatório com os mesmos gabaritos. A seleção de diagnóstico pode ficar vazia. Para repetir um vermelho anterior use o arquivo de evidências original e o comando de reprodução abaixo.
+
+Os casos `timed_return` e `group_return` restauram o par de valor líquido zero em página posterior. O gabarito fixa tanto a sequência de cada leitor quanto as linhas físicas de origem. Retirar o par preserva o líquido e viola PF20. Inverter a sequência de origem fere a rastreabilidade. O [contraste de efetivação](../backend/tests/test_posting_authority.py) conserva a exclusão quando há só uma grade repetida ou outra seção futura e confronta históricos de totalização com resumos genuínos. Confira [CF-01](financial-contracts.md#cf-01-movimentos-e-sinais) antes de promover variantes.
+
 ## Prova preventiva
 
 Antes de rodar o leitor, congele um gabarito independente (Golden Record) por ocorrência. Inclua origem, ordem, papel, valor assinado e resultado esperado de disponibilidade conforme a [investigação](../.agents/skills/investigate-financial-document/SKILL.md). Gere o documento sintético a partir desses fatos. O resultado da versão atual serve para comparar comportamentos, sem determinar sozinho o que está correto.
@@ -256,7 +262,7 @@ A partir de `backend`, use somente casos sintéticos. O registro JSONL guarda pa
 
 ```powershell
 $proof = Join-Path ([IO.Path]::GetTempPath()) ("h3-" + [guid]::NewGuid() + ".jsonl")
-& $py -m tests.h3_finance diagnose --case cancel-csv-0 --record $proof
+& $py -m tests.h3_finance quick --case cancel-csv-0 --record $proof
 & $py -m tests.h3_finance replay --input $proof
 ```
 

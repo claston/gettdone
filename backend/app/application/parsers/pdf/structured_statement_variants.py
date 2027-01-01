@@ -14,6 +14,9 @@ from app.application.parsers.pdf.document_period import (
 from app.application.parsers.pdf.statement_completeness import validate_statement_completeness
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _lines, _row, day, fail, money, optional_control_day
+from app.application.parsers.posting_authority import POSTED_TITLE as _POSTED
+from app.application.parsers.posting_authority import UNPOSTED_TITLE as _FUTURE
+from app.application.parsers.posting_authority import PostingScope, unsettled_posting
 from app.application.structured_statement_detection import (
     CONTA_AZUL,
     CRESOL_INACTIVE,
@@ -34,11 +37,6 @@ _ISSUE = re.compile(
     r"(?:EMITIDO|IMPRESSO|GERADO) EM *:? (?:\d{1,2} DE [A-Z]+ DE 20\d{2}|\d{1,2}/\d{2}/20\d{2})"
     r"(?: AS(?: \d{1,2}:\d{2}(?::\d{2})?)?)?"
 )
-_FUTURE = re.compile(
-    r"(?:AGENDAMENTOS(?: FUTUROS)?|[A-Z]+S (?:AGENDAD[AO]S|FUTUR[AO]S|PENDENTES|NAO EFETIVAD[AO]S))"
-    r"(?: (?:[-–—] [A-Z0-9 ]+|\([^()$]+\)))?(?:: *\d*)?"
-)
-_POSTED = re.compile(r"[A-Z]+S (?:EFETIVAD[AO]S|REALIZAD[AO]S):?")
 _GROUP_MOVEMENT = re.compile(rf"(?:(.+?)\s+)?(CR[EÉ]DITO|D[EÉ]BITO)\s+R\$\s*({NUMBER})", re.I)
 _OPERATION = re.compile(r"^(?:PIX|TED|DOC|PAGAMENTO|APLICACAO|ESTORNO|TRANSFERENCIA) ")
 _PAGE = r"PAGINA:? *\d+ *(?:/|DE) *\d+"
@@ -93,8 +91,13 @@ def _ledger_lines(pages, *headings):
 
 
 def parse_structured_statement(pages, kind):
-    return {SUMUP_PERIOD: _sumup, SANTANDER_GROUPED: _santander,
-            CRESOL_INACTIVE: _cresol_inactive, CONTA_AZUL: _conta_azul}[kind](pages, kind)
+    statement = {SUMUP_PERIOD: _sumup, SANTANDER_GROUPED: _santander,
+                 CRESOL_INACTIVE: _cresol_inactive, CONTA_AZUL: _conta_azul}[kind](pages, kind)
+    if kind in (SUMUP_PERIOD, SANTANDER_GROUPED):
+        for row in statement.rows:
+            if unsettled_posting(row.transaction.description):
+                fail(f"Confira se a operação da página {row.source_page} foi efetivada. O histórico indica uma dúvida sobre a baixa.")
+    return statement
 
 
 def _signed(value):
@@ -120,20 +123,18 @@ def _sumup(pages, kind):
     rows, timestamps = [], []
     scope = {}
     continuation = False
-    future = False
-    scheduled = 0
+    section = PostingScope()
     for fragments, normalized in lines:
         page, line, raw = fragments[0]
-        if _FUTURE.fullmatch(normalized) or _POSTED.fullmatch(normalized):
-            future = bool(_FUTURE.fullmatch(normalized))
+        if section.transition(normalized):
             continuation = False
             continue
         if re.match(r"^(?:\d{1,2}/\d{1,2}/\d+|\S+/\S+/\S+\s+\S+:\S+)", raw):
             match = re.fullmatch(rf"(\d{{1,2}}/\d{{2}}/\d{{4}})\s+(\d{{2}}:\d{{2}})\s+({SIGNED})\s+(.+)", raw)
             if match is None:
                 fail()
-            if future:
-                scheduled += 1
+            if section.excluded:
+                section.omit(match[4])
                 continue
             date, hour, amount_text, description = match.groups()
             try:
@@ -169,14 +170,14 @@ def _sumup(pages, kind):
         # the opening. The dated header itself is an independent observation.
         return VerifiedStatement(rows, kind, None, closing, partial=True, candidate_rows=len(rows),
                                  balances_are_printed=True, closing_date=closing_date,
-                                 scheduled_entries_excluded=scheduled)
+                                 **section.metrics())
     opening = running = closing - sum((Decimal(str(row.transaction.amount)) for row in rows), Decimal(0))
     for index, row in enumerate(rows):
         running += Decimal(str(row.transaction.amount))
         rows[index] = replace(row, running_balance=float(running))
     rows[0] = replace(rows[0], warnings=["manual_review_recommended"])
     return VerifiedStatement(rows, kind, opening, closing, candidate_rows=len(rows), opening_inferred_from="closing",
-                             closing_date=closing_date, scheduled_entries_excluded=scheduled)
+                             closing_date=closing_date, **section.metrics())
 
 
 def grouped_header_pages(pages):
@@ -193,18 +194,16 @@ def grouped_header_pages(pages):
 def _santander(pages, kind):
     current = None
     rows = []
-    future = False
-    scheduled = 0
+    section = PostingScope()
     pending = []
     scope = {}
     for fragments, normalized in _ledger_lines(pages, GROUP_HEADER, _ISSUE, _FUTURE, _POSTED):
         page, line, raw = fragments[0]
         if _ISSUE.fullmatch(normalized):
             continue
-        if _FUTURE.fullmatch(normalized) or _POSTED.fullmatch(normalized):
+        if section.transition(normalized):
             if pending:
                 fail()
-            future = bool(_FUTURE.fullmatch(normalized))
             current = None
             continue
         date = GROUP_HEADER.fullmatch(normalized)
@@ -231,14 +230,15 @@ def _santander(pages, kind):
                     or re.fullmatch(_PAGE, normalized)
                     or normalized.startswith(("CENTRAL DE ATENDIMENTO", "SAC ", "OUVIDORIA", "EMITIDO EM ", "IMPRESSO EM "))):
                 continue
-            if current and not future and (pending or _OPERATION.match(normalized)):
+            if current and (pending or _OPERATION.match(normalized)):
                 pending.append((page, line, raw))
             continue
         match = _GROUP_MOVEMENT.fullmatch(raw)
         if match is None:
             fail()
-        if future:
-            scheduled += 1
+        if section.excluded:
+            section.omit(" ".join([text for _, _, text in pending] + [match[1] or ""]).strip())
+            pending.clear()
             continue
         if current is None or not (pending or match[1]):
             fail()
@@ -252,7 +252,7 @@ def _santander(pages, kind):
         pending.clear()
     if not rows or pending:
         fail()
-    return VerifiedStatement(rows, kind, None, None, candidate_rows=len(rows), scheduled_entries_excluded=scheduled)
+    return VerifiedStatement(rows, kind, None, None, candidate_rows=len(rows), **section.metrics())
 
 
 def _cresol_inactive(pages, kind):

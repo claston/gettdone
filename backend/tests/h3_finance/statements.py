@@ -1,8 +1,10 @@
 """Small PDF ledgers with independent facts and physical cells."""
 
-from .oracle import Document, Fact
+from .oracle import Document, Fact, ResumedDocument
 
 PROPERTIES = {
+    "timed_return": (1, 3, 6, 9, 10),
+    "group_return": (1, 3, 6, 9, 10),
     "business_type": (5, 9, 10, 16, 17, 19),
     "business_empty": (5, 12),
     "business_conflict": (5, 12, 17),
@@ -42,7 +44,30 @@ def statement(s):
     day, later = "2025-03-03", "2025-03-04"
     first = Fact(day, n, "PIX ALFA")
     account = ("Extrato de conta corrente", "Agência 0010 Conta 90001-1")
-    if s.kind.startswith("business_"):
+    if s.kind in ("timed_return", "group_return"):
+        # The second sheet restores two independent movements with zero net.
+        # A repeated table heading alone has no effect on the section.
+        title = ("Lançamentos efetivados", "Transações efetivadas (2)", "Lançamentos realizados (2):")[s.variant]
+        credit = Fact("2026-09-11", 7320, "PIX RECEBIDO FIGO")
+        pair = (Fact("2026-09-10", -n, "PIX ENVIADO JACARANDA"),
+                Fact("2026-09-10", n, "ESTORNO PIX JACARANDA", reversal=True))
+        owner = "Agência: 0001 Conta: 000000"
+        if s.kind == "group_return":
+            expected = (credit, *pair)
+            pages = (("Santander", "Internet Banking Empresarial", owner, "Sexta, 11 de setembro de 2026",
+                      "PIX RECEBIDO FIGO CREDITO R$ 73,20", "Agendamentos futuros (0)"),
+                     (title, "Quinta, 10 de setembro de 2026", f"PIX ENVIADO JACARANDA DEBITO R$ {amount}",
+                      f"ESTORNO PIX JACARANDA CREDITO R$ {amount}"))
+        else:
+            expected = (*pair, credit)
+            header = "Data e Hora Valor(R$) Tipo Descrição"
+            pages = (("Extrato bancário por período", "Extrato bancário de 01/09/2026 a 11/09/2026", owner,
+                      "Saldo em 11/09/2026 R$ 173,20", header, "11/09/2026 16:30 73,20 PIX RECEBIDO FIGO",
+                      "Agendamentos futuros (0)"),
+                     (title, header, f"10/09/2026 15:21 {amount} ESTORNO PIX JACARANDA",
+                      f"10/09/2026 15:20 - {amount} PIX ENVIADO JACARANDA", "Ainda com dúvidas?",
+                      "4003-6338 0800 023 6510"))
+    elif s.kind.startswith("business_"):
         expected = (Fact(day, n, "ESTORNO TARIFA", "0012"), Fact(later, -n, "PIX RECEBIDO 1234 CRÉDITO"))
         left = ("03/03/2025", "ESTORNO TARIFA", "0012", "Crédito", amount, "" if s.variant else money(10000 + n))
         right = ("04/03/2025", "PIX RECEBIDO 1234 CRÉDITO", "", "", "-" + amount, "100,00")
@@ -182,6 +207,10 @@ def statement(s):
         props |= codes(13, 14, 20)
     if s.variant:
         props |= codes(4)
+    if s.kind in ("timed_return", "group_return"):
+        timed = s.kind == "timed_return"
+        cells = ((2, 4), (2, 3), (1, 6)) if timed else ((1, 5), (2, 3), (2, 4))
+        return ResumedDocument(expected, props, pages, cells=cells, descending=timed)
     return Document(expected, props, pages)
 
 

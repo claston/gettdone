@@ -3,6 +3,7 @@
 import re
 
 from app.application.normalization.text import normalize_upper_text as upper
+from app.application.parsers.posting_authority import section_effect, unsettled_posting
 
 _UNSETTLED_HEADING = re.compile(
     r"^(?:AGENDAMENTOS?|PENDENCIAS|FUTUR[OA]S|PROXIMOS LANCAMENTOS|"
@@ -18,28 +19,11 @@ def unsettled_heading(text):
 
 
 _COMPLETED = r"(?:EFETIVAD|EFETUAD|REALIZAD|LIQUIDAD|CONCLUID|PROCESSAD)[OA]"
-_UNSETTLED_POSTING = re.compile(
-    r"\b(?:(?:CANCELAD|REJEITAD|RECUSAD|PROGRAMAD|BLOQUEAD|PROVISIONAD)[OA]|"
-    rf"NAO {_COMPLETED}|(?:STATUS|SITUACAO)\s*[:\-]?\s*(?:AGENDAD[OA]|PENDENTE)|"
-    r"EM (?:ANALISE|APROVACAO|PROCESSAMENTO)|"
-    r"A (?:CONFIRMAR|COMPENSAR|EFETIVAR|LIQUIDAR|REALIZAR))S?\b"
-)
-
-
-def unsettled_posting(description):
-    """Check the complete posting again after attaching each detail line."""
-    label = re.sub(r"^\d{3}\s+", "", upper(description))
-    # Only an explicitly completed reversal can assign the negative
-    # status to its original payment. Consume the entire description.
-    if re.fullmatch(rf"(?:ESTORNO|DEVOLUCAO) {_COMPLETED} D[OA] (?:PIX|TED|TRANSFERENCIA|PAGAMENTO) "
-                    r"(?:REJEITAD[OA]|RECUSAD[OA]|NAO PROCESSAD[OA])", label):
-        return False
-    return unsettled_heading(label) or bool(_UNSETTLED_POSTING.search(label))
 
 
 def unposted_status(text):
     """Flat BB and BTG memos have no separate narrative detail column."""
-    return unsettled_posting(text) or bool(re.search(r"\b(?:AGENDAD[OA]|PENDENTE)S?\b", upper(text)))
+    return unsettled_posting(text) or section_effect(text) is False or upper(text) in {"AGENDAMENTO", "AGENDAMENTOS"}
 
 
 def explicit_completion(text):
@@ -57,6 +41,8 @@ def counterparty_context(text):
 def scheduled_title(label):
     # A status inside a memo, a singular payment or a summary is not a section.
     title = upper(label or "").strip(" -:•")
+    if section_effect(title) is False:
+        return True
     title = re.sub(r"\s*\(\d+\)$", "", title).rstrip(":")
     if title == "AGENDAMENTOS FUTUROS" or re.match(r"^LANCAMENTOS FUTUROS\b", title):
         return True

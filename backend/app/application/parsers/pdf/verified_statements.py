@@ -51,6 +51,7 @@ class VerifiedStatement:
     balance_period_mismatch: bool = False
     printed_interval_discrepancies: int = 0
     reverse_position_checks: bool = False
+    unposted_count: int = 0
 
 
 def fail(message="Não foi possível conferir todos os lançamentos e saldos impressos. Envie o extrato original completo."):

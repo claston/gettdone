@@ -1332,7 +1332,7 @@ fonte = "EXP-065E1 · reprodução independente de M39 e M40"
 pf = ["PF13", "PF20", "PF27"]
 cf = ["CF-01", "CF-02", "CF-06", "CF-11"]
 codigo = [
-  "backend/app/application/parsers/pdf/cash_section.py::unsettled_posting",
+  "backend/app/application/parsers/posting_authority.py::unsettled_posting",
   "backend/app/application/parsers/pdf/cash_section.py::unposted_status",
   "backend/app/application/parsers/pdf/cash_section.py::explicit_completion",
   "backend/app/application/parsers/pdf/native_posting_columns.py::_continuation",
@@ -1567,4 +1567,92 @@ testes = [
   "backend/tests/test_documentary_year.py::test_month_survives_profile_scope",
   "backend/tests/test_documentary_year.py::test_year_by_membership_is_independent_of_row_order",
   "backend/tests/test_h3_finance.py::test_clock_oracle_rejects_shared_and_one_sided_drift",
+]
+
+[[mecanismo]]
+id = "M49"
+titulo = "A contagem no título mantém indevidamente a seção anterior"
+etapa = "seção"
+documentos = ["extrato", "PDF", "nativo", "OCR"]
+estado = "demonstrada"
+nivel = "E3"
+protecao = "direta"
+adr = "062-03"
+alcance = "Retomada explícita de caixa na grade horária e na lista agrupada por dia. Ver M05 e M18."
+sintoma = "O saldo continua correto depois que um débito e seu estorno desaparecem na página seguinte."
+evidencia = "Acrescentar uma contagem ao título de efetivados manteve a exclusão das duas linhas em ambas as famílias."
+decisao = "Analisar o título inteiro com substantivo, predicado, polaridade e contagem opcional. Conservar a seção na repetição de colunas."
+evitar = "Reiniciar a cada página, procurar só a palavra efetivados, ou interpretar uma nota do histórico como transição."
+contraprova = "Preservar as três ocorrências quando há retomada. Negar a efetivação ou manter o título futuro deve conservar só a primeira."
+lacuna = "A contagem qualifica a sintaxe do título. Por si só não prova cobertura nem autoriza criar linhas ausentes."
+destino = "revisão de fronteiras entre seções"
+fonte = "EXP-066B · contraste da retomada posterior à #781 em 867b990"
+pf = ["PF01", "PF03", "PF06", "PF13", "PF20"]
+cf = ["CF-01", "CF-02", "CF-06"]
+codigo = [
+  "backend/app/application/parsers/posting_authority.py::section_effect",
+  "backend/app/application/parsers/pdf/structured_statement_variants.py::_sumup",
+  "backend/app/application/parsers/pdf/structured_statement_variants.py::_santander",
+]
+testes = [
+  "backend/tests/test_posting_authority.py::test_repeated_columns_and_counts_do_not_post_the_excluded_pair",
+  "backend/tests/test_h3_finance.py::test_h3_regression",
+]
+
+[[mecanismo]]
+id = "M50"
+titulo = "A direção do valor se sobrepõe ao estado da ocorrência"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "CSV", "XLSX", "OCR"]
+estado = "demonstrada"
+nivel = "E3"
+protecao = "direta"
+adr = "062-02"
+alcance = "Histórico assinado, grade com Tipo e situação tabular. Ver M41 para o predicado dividido."
+sintoma = "Uma operação cancelada ocupa o caixa junto de um estorno independente ou uma negativa explícita vira débito."
+evidencia = "Na grade com Tipo, trocar apenas o histórico do PIX por uma negativa manteve a publicação. Em tabelas a coluna de situação não participou da seleção."
+decisao = "Vincular o predicado ao evento atual ou ao evento referido. Comparar colunas por posição antes do mapa e distinguir situação administrativa."
+evitar = "Usar saldo líquido, sinal ou lançamento de valor oposto como prova de execução. Uma tarifa ou um estorno pode citar o pagamento negado."
+contraprova = "Permutar as colunas e repetir o cabeçalho. Preservar débitos gêmeos e o estorno. Questionar ou contradizer a situação deve suspender."
+lacuna = "Texto livre não constitui linguagem fechada. A contestação isolada não informa os efeitos da compra nem a existência de um crédito."
+destino = "revisão de efetivação antes de S2"
+fonte = "EXP-066B · EXP-066 e contrastes da EXP-068 em 867b990"
+pf = ["PF01", "PF03", "PF05", "PF12", "PF14", "PF20"]
+cf = ["CF-01", "CF-02", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/posting_authority.py::unsettled_posting",
+  "backend/app/application/parsers/posting_authority.py::execution",
+  "backend/app/application/parsers/pdf/layout_specific/modern_accounts.py::_parse_bradesco_rows",
+]
+testes = [
+  "backend/tests/test_posting_authority.py::test_reference_to_another_event_is_not_its_status",
+  "backend/tests/test_posting_authority.py::test_status_belongs_to_one_occurrence_only",
+  "backend/tests/test_posting_authority.py::test_cent_precision_in_a_bound_typed_cell",
+]
+
+[[mecanismo]]
+id = "M51"
+titulo = "Um histórico de totalização apaga dois movimentos compensatórios"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "E3"
+protecao = "direta"
+adr = "062-02"
+alcance = "Grade com quantidade declarada, data, histórico livre, documento e valor assinado."
+sintoma = "A prévia reduz os dois fluxos brutos e preserva o líquido e o saldo final."
+evidencia = "Na contraprova de quatro transferências, dois históricos coincidem com os resumos das primeiras linhas. As duas últimas referências desapareciam."
+decisao = "Vincular as quatro células antes de classificar o texto. Confrontar cardinalidade, totais impressos e extremos de forma independente."
+evitar = "Aprovar pelo saldo ou contar todo texto de total como lançamento. O número declarado não autoriza inferir uma referência ausente."
+contraprova = "Retirar data e documento das últimas linhas e reduzir a declaração para dois movimentos. Depois retirar apenas o documento e exigir suspensão."
+lacuna = "A prova exige papéis físicos inequívocos. Um histórico solto sem grade ou declaração exige análise própria."
+destino = "contraste de resumos e descrições de lançamento"
+fonte = "EXP-066B · desafio independente da EXP-068, reaplicado à família de grades com referência"
+pf = ["PF03", "PF09", "PF13", "PF20"]
+cf = ["CF-01", "CF-02", "CF-05", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/native_posting_columns.py::_counted_ledger",
+]
+testes = [
+  "backend/tests/test_posting_authority.py::test_balanced_ledger_cannot_erase_postings_named_after_totals",
 ]

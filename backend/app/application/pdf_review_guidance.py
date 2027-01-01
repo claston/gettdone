@@ -21,6 +21,31 @@ def review_metrics(analysis):
 
 
 def build_pdf_review_guidance(analysis):
+    guidance = _pdf_guidance(analysis)
+    count = _get(analysis, "unposted_count")
+    if _get(analysis, "financial_document") is not None:
+        return guidance
+    notes = []
+    if _positive_int(count):
+        notes.append("1 operação sem efetivação confirmada ficou fora dos totais e dos arquivos." if count == 1 else
+                     f"{count} operações sem efetivação confirmada ficaram fora dos totais e dos arquivos.")
+    scheduled = _get(review_metrics(analysis), "scheduled_entries_excluded")
+    if _positive_int(scheduled) and _get(analysis, "layout_inference_name") in {
+        "bradesco_empresas_negocios_extrato_lancamentos_v1", "infinitepay_movimentacoes_data_hora_ocr_v1",
+        "sumup_extrato_periodo_data_hora_v1", "santander_internet_banking_empresarial_periodo_agrupado_v1",
+    }:
+        notes.append("1 lançamento futuro ou pendente ficou fora dos totais e dos arquivos." if scheduled == 1 else
+                     f"{scheduled} lançamentos futuros ou pendentes ficaram fora dos totais e dos arquivos.")
+    if not notes:
+        return guidance
+    note = " ".join(notes)
+    if guidance:
+        return {**guidance, "message": guidance["message"] + " " + note}
+    return {"category": "information", "title": "Confira as operações efetivadas",
+            "message": note + " Compare as operações com o documento antes de importar o OFX."}
+
+
+def _pdf_guidance(analysis):
     if _get(analysis, "file_type") != "pdf" or _get(analysis, "financial_document") is not None:
         return None
     missing_agency = (_get(analysis, "layout_inference_name") in {
