@@ -216,6 +216,24 @@ def test_detached_summary_cannot_fill_a_missing_last_position(tmp_path, label, a
         assert "<DTASOF>20260331" in ofx
 
 
+def test_opening_alone_does_not_make_a_period_summary(tmp_path):
+    from openpyxl import load_workbook
+
+    from app.application.storage_service import TempAnalysisStorage
+
+    header = "Extrato de conta corrente\nData Histórico Valor Saldo"
+    rows = ("10/07/2025 PIX +254,63 354,63", "21/07/2025 LUZ +44,02 398,65")
+    a = analyze(document(header=header, rows=rows))
+    assert a.closing_balance == 398.65
+    assert a.original_closing_reference["date"] == "2025-07-21"
+    assert a.statement_balance_check is None
+    store = TempAnalysisStorage(tmp_path)
+    store.save_analysis(a)
+    sheet = load_workbook(store.get_convert_report_path(a.analysis_id, "xlsx"))["Resumo"]
+    assert sheet["B3"].value == 398.65
+    assert not any("informado no PDF" in str(row[0]) for row in sheet.values)
+
+
 def test_dated_reader_control_also_precedes_a_present_posting():
     from tests.h3_finance.postings import ledger
     from tests.h3_finance.reader import render

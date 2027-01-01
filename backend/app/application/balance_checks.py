@@ -26,8 +26,9 @@ def make_balance_check(*, reference_balance, movements, expected_balance, report
     expected, reported = Decimal(str(expected_balance)), Decimal(str(reported_balance))
     return BalanceCheck(
         reference_balance=round(reference_balance, 2),
-        credits_total=float(sum(Decimal(str(value)) for value in movements if value > 0)),
-        debits_total=float(-sum(Decimal(str(value)) for value in movements if value < 0)),
+        # Empty sides have always serialized as the integer zero.
+        credits_total=float(sum(Decimal(str(value)) for value in movements if value > 0)) or 0,
+        debits_total=float(-sum(Decimal(str(value)) for value in movements if value < 0)) or 0,
         expected_balance=float(expected), reported_balance=float(reported),
         difference=float(reported - expected), movements_count=len(movements),
         order="descending" if descending else "ascending",

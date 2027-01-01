@@ -148,7 +148,9 @@ def with_grid_controls(result, controls):
     if not ends and not other_close and not (any(c.date for c in starts) and positions) and not interior:
         return result
     period = statement_period_from_text(result.extracted_text)
-    if not controls and not period:
+    # A lone opening without a documented window cannot establish the
+    # scope of a period summary. Keep the existing posting projection.
+    if not period and not any(c.kind == "closing" for c in controls):
         return result
     start, end = _unique(starts), _unique(ends)
     first, last = min(r.date for r in rows), max(r.date for r in rows)

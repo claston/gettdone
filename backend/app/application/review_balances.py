@@ -13,8 +13,15 @@ from app.application.parsers.ofx_statements import ofx_instant
 from app.application.pdf_review_guidance import review_metrics
 
 _REVIEW_METRICS = ("balance_validation_status", "financial_controls_validated", "export_recommendation",
-                   "export_recommendation_reason", "ocr_balance_arithmetic_matches", "printed_interval_discrepancies",
-                   "balance_consistency_checked", "balance_consistency_failed", "printed_balance_checks")
+                   "export_recommendation_reason", "ocr_balance_arithmetic_matches")
+_INTERVAL_METRICS = ("printed_interval_discrepancies", "balance_consistency_checked", "balance_consistency_failed",
+                     "printed_balance_checks")
+
+
+def _projection_keys(part):
+    if part.get("grid_controls") or part.get("printed_position_sequences"):
+        return _REVIEW_METRICS + _INTERVAL_METRICS
+    return _REVIEW_METRICS
 
 
 def movement_signature(rows):
@@ -136,7 +143,7 @@ def _source(content, rows, part):
         "descending": descending,
         **bounds,
         "check": content.get("statement_balance_check"),
-        "metrics": {k: metrics[k] for k in _REVIEW_METRICS if k in metrics},
+        "metrics": {k: metrics[k] for k in _projection_keys(part) if k in metrics},
         "part": {k: part[k] for k in ("requires_review", "calculated_closing_balance", "closing_interval_check") if k in part},
         "positions": {r.transaction_id: [r.running_balance, asdict(r.balance_check) if r.balance_check else None]
                       for r in rows if r.running_balance is not None or r.balance_check},
@@ -164,12 +171,14 @@ def batch_balance_projection(content):
     if content.get("authority") == "postgres_v1" or not (scoped or supports_statement_review(content)):
         return {}
     metrics = review_metrics(content)
-    return {"document_parts": content.get("document_parts", []),
-            "pdf_processing_metrics": {k: metrics[k] for k in _REVIEW_METRICS if k in metrics}}
+    parts = content.get("document_parts") or []
+    part = next((p for p in parts if "opening_origin" in p), {}) if not scoped else {}
+    return {"document_parts": parts,
+            "pdf_processing_metrics": {k: metrics[k] for k in _projection_keys(part) if k in metrics}}
 
 
-def _restore_metrics(metrics, source):
-    for key in _REVIEW_METRICS:
+def _restore_metrics(metrics, source, keys=_REVIEW_METRICS):
+    for key in keys:
         metrics.pop(key, None)
     metrics.update(source["metrics"])
 
@@ -177,7 +186,7 @@ def _restore_metrics(metrics, source):
 def _restore_evidence(content, source, part, preview, report):
     # Restore only fields owned by the balance projection. Keep all unrelated
     # edits, receipts, source regions, annotations and version metadata intact.
-    _restore_metrics(content["pdf_processing_metrics"], source)
+    _restore_metrics(content["pdf_processing_metrics"], source, _projection_keys(part))
     if part:
         part.pop("calculated_closing_balance", None)
         part.pop("closing_interval_check", None)
@@ -247,8 +256,7 @@ def review_statement_balances(content, original, preview, report, overrides):
             scoped = bool(scoped and (not end or not dates or dates[-1] <= end))
             scoped = scoped and bool(rank) and all(r.source_sequence in rank for r in active)
             if not scoped:
-                for key in ("balance_consistency_checked", "balance_consistency_failed", "printed_interval_discrepancies",
-                            "printed_balance_checks"):
+                for key in _INTERVAL_METRICS:
                     metrics.pop(key, None)
                 metrics["export_recommendation_reason"] = "unconfirmed_balance_scope"
         part.pop("closing_interval_check", None)
@@ -288,8 +296,9 @@ def _check_positions(source, part, opening, active, preview, report, metrics, ma
     if terminal:
         part["closing_interval_check"] = asdict(terminal)
     failures = sum(bool(c) for c in checks) + int(bool(terminal))
-    metrics.update(balance_consistency_failed=failures, balance_consistency_checked=checked,
-                   printed_interval_discrepancies=failures)
+    if part.get("grid_controls") or printed:
+        metrics.update(balance_consistency_failed=failures, balance_consistency_checked=checked,
+                       printed_interval_discrepancies=failures)
     if part.get("grid_controls"):
         metrics["printed_balance_checks"] = checked + int(start is not None and closing is not None and manual_open is None)
     anchor = next((c for c in part.get("balance_controls", []) if c["kind"] == "opening" and c["nature"] == "ledger"), None)
