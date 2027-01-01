@@ -481,6 +481,11 @@ class ConversionPipeline:
         if (len(grids) == 1 and parse_metrics and report_rows and not is_payables_report and not any(account_scopes)
                 and not parse_metrics.get("statement_blocks_count") and not parse_metrics.get("balance_bounds_unavailable")):
             parse_metrics = dict(parse_metrics)
+            # A positions-only grid does not own the reader's separate
+            # dated observation. Preserve its authority across review even
+            # if the original comparison happened to balance.
+            if dated_override and "closing_origin" not in grids[0]:
+                grids[0]["dated_reader_control"] = True
             statement_check = project_grid_controls(grids[0], parse_metrics, preview_rows, report_rows,
                                                     selected_canonical_transactions, total_inflows, total_outflows)
         if (parse_metrics and parse_metrics.get("selected_parser") == "grouped" and preview_rows

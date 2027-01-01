@@ -330,7 +330,9 @@ def _check_positions(source, part, opening, active, preview, report, metrics, ma
 def _check_closing(content, source, part, count, manual_open):
     metrics = content["pdf_processing_metrics"]
     closing = source["closing"]
-    if part:
+    if part.get("dated_reader_control"):
+        independent = metrics.get("printed_opening_balance") is not None and original_observed(content, "closing", closing)
+    elif part:
         independent = part.get("opening_origin") == "printed" and part.get("closing_origin") == "printed"
     else:
         independent = (source["check"] is not None

@@ -265,9 +265,11 @@ def test_tabular_positions_do_not_require_a_dated_opening(tmp_path, monkeypatch,
         assert export("ofx") == initial
 
 
-def test_dated_reader_control_also_precedes_a_present_posting():
+def test_dated_reader_control_also_precedes_a_present_posting(tmp_path):
+    from app.application.storage_service import TempAnalysisStorage
     from tests.h3_finance.postings import ledger
     from tests.h3_finance.reader import render
+    from tests.test_balance_provenance import read
 
     pipeline = build_default_conversion_pipeline()
     result = pipeline.run(filename="grid.pdf", raw_bytes=render("pdf", ledger("forward").rows), analysis_id="grid")
@@ -279,6 +281,18 @@ def test_dated_reader_control_also_precedes_a_present_posting():
     assert a.closing_balance == 119.99
     assert a.statement_balance_check.difference == -0.01
     assert a.original_closing_reference["date"] == "2031-05-31"
+
+    store = TempAnalysisStorage(tmp_path)
+    store.save_analysis(a)
+    first = a.preview_transactions[0]
+    edit = dict(row_id=first.transaction_id, date=first.date, description=first.description)
+    for credit, difference in ((31, -101), (30, -1)):
+        store.apply_convert_edits(a.analysis_id, [dict(edit, credit=credit)])
+        values, notes, _, exported, saved = read(store, a.analysis_id)
+        assert values == (100, 119.99) and exported == ["119.99"]
+        assert "diverge" in notes[1]
+        assert cents(saved["statement_balance_check"]["difference"]) == difference
+        assert saved["original_closing_reference"]["date"] == "2031-05-31"
 
 
 @pytest.mark.parametrize("title", ["Investimentos", "Investimentos CDB", "Aplicações - CDB",
