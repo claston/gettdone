@@ -195,6 +195,8 @@ it("explica a dúvida da data sem acusar descrição ou valor", () => {
       }}
     />,
   );
+  expect(screen.getByText(/Data a conferir/)).toBeVisible();
+  fireEvent.click(screen.getByText(/Data a conferir/));
   expect(screen.getByText(/Confira a data no PDF/)).toBeVisible();
   expect(screen.queryByText(/a descrição e o valor/)).not.toBeInTheDocument();
 });
@@ -275,7 +277,9 @@ it("explica avisos antigos sem inventar valores de comparação", () => {
       transaction={{ ...transaction, balanceCheck: undefined }}
     />,
   );
-  expect(screen.getByText(/Saldo não confere/)).toHaveTextContent(/Confira/);
+  expect(screen.getByText(/Saldo não confere/, { selector: "strong" })).toBeVisible();
+  fireEvent.click(screen.getByText(/Saldo não confere/, { selector: "strong" }));
+  expect(screen.getByText(/Confira o valor deste lançamento/)).toBeVisible();
   expect(screen.queryByText(/Saldo calculado/)).not.toBeInTheDocument();
 });
 
@@ -291,10 +295,11 @@ it("mostra a dúvida do histórico junto da conferência do saldo", () => {
       }}
     />,
   );
-  expect(screen.getByText(/Confira o histórico no PDF/)).toBeVisible();
-  expect(screen.getByText(/leitura automática/)).toBeVisible();
+  expect(screen.getByText(/Histórico a conferir/)).toBeVisible();
+  expect(screen.getByText(/Saldo não confere/)).toHaveTextContent("−20,00");
   expect(screen.getByText(/Saldo calculado/)).not.toBeVisible();
   fireEvent.click(screen.getByText(/Saldo não confere/));
+  expect(screen.getByText(/leitura automática/)).toBeVisible();
   expect(screen.getByText(/Saldo calculado/)).toHaveTextContent("900,00");
   expect(screen.getByText(/Confira o histórico no PDF/)).toBeVisible();
   expect(screen.queryByText(/a descrição e o valor/)).not.toBeInTheDocument();

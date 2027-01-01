@@ -78,12 +78,34 @@ it("Free renderiza 42 linhas sem alertas repetidos e conserva uma divergência l
   );
   expect(
     reviewRows.querySelector('[data-label="Histórico"] .row-warning-badge'),
-  ).toHaveTextContent("Histórico a conferir");
+  ).toHaveAccessibleName("Histórico a conferir");
   expect(
     reviewRows.querySelector('[data-label="Saldo"] .row-warning-badge'),
-  ).toHaveTextContent("Saldo inconsistente");
+  ).toHaveAccessibleName("Saldo não confere");
+  const summary = reviewRows.querySelector(".row-warning-detail summary");
+  expect(summary).toHaveTextContent("Saldo não confere");
+  expect(summary).toHaveTextContent("Histórico a conferir");
   expect(reviewRows.querySelector(".row-warning-detail")).toHaveTextContent(
     "Confira o histórico no PDF",
+  );
+  rows[8].warning_types = ["future_code"];
+  render();
+  expect(reviewRows.querySelector(".row-warning-badge")).toBeNull();
+  expect(reviewRows.querySelector(".row-warning-detail")).toHaveTextContent(
+    "Compare esta linha com o original",
+  );
+  rows[8].warning_types = [
+    "ocr_direction_from_printed_shape",
+    "ocr_position_from_printed_shape",
+    "ocr_decimal_separator_recovered",
+  ];
+  render();
+  expect(reviewRows.querySelectorAll(".row-warning-badge")).toHaveLength(2);
+  expect(reviewRows.querySelector('[data-label="Crédito"] button')).toHaveAccessibleName(
+    "Sinal a conferir · Centavos a conferir",
+  );
+  expect(reviewRows.querySelector('[data-label="Saldo"] button')).toHaveAccessibleName(
+    "Saldo a conferir",
   );
 });
 
@@ -201,6 +223,9 @@ it.each([
   ["ocr_reference_confidence_unconfirmed", "referência"],
   ["ocr_date_confidence_unconfirmed", "dia, o mês e o ano"],
   ["ocr_amount_confidence_unconfirmed", "centavos"],
+  ["ocr_decimal_separator_recovered", "centavos"],
+  ["ocr_merged_direction_separated", "sinal do lançamento e o saldo"],
+  ["amount_sign_from_explicit_pix_label", "entrada ou saída"],
   ["position_interval_mismatch", "intervalo"],
   ["daily_position_date_unconfirmed", "saldo diário"],
   ["native_amount_overlap", "sobre o valor"],

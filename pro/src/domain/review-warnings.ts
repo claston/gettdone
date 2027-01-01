@@ -40,6 +40,26 @@ const fieldGuidance = new Map([
     "A variação dos saldos não confere com os lançamentos deste intervalo. Compare os valores e os saldos das linhas marcadas no PDF. Não ajuste um valor só para fechar a diferença.",
   ],
   [
+    "ocr_direction_from_printed_shape",
+    "A leitura do sinal usou o formato dos caracteres. Confira se é entrada ou saída no PDF. Se estiver correto, mantenha o sinal.",
+  ],
+  [
+    "ocr_position_from_printed_shape",
+    "A leitura do saldo usou o formato dos caracteres. Compare o saldo com o PDF. Se estiver correto, mantenha o valor.",
+  ],
+  [
+    "ocr_decimal_separator_recovered",
+    "A leitura automática recuperou o separador decimal. Compare os centavos com o PDF. Se estiverem corretos, mantenha o valor.",
+  ],
+  [
+    "ocr_merged_direction_separated",
+    "A leitura automática separou o sinal do lançamento e o saldo. Compare ambos com o PDF. Se estiverem corretos, mantenha os dados.",
+  ],
+  [
+    "amount_sign_from_explicit_pix_label",
+    "Confira a indicação de entrada ou saída e o sinal do saldo, quando houver, no extrato. Mantenha os dados corretos.",
+  ],
+  [
     "printed_totals_differ_from_extracted_movements",
     "Os totais impressos de créditos e débitos diferem da soma dos movimentos extraídos. Os lançamentos foram preservados; confira o período e os totais no documento original.",
   ],
@@ -243,6 +263,63 @@ export function visibleRowWarnings(codes: readonly string[]) {
   );
 }
 
+// These labels describe the existing evidence. They never mark an item reviewed.
+const reviewLabels = new Map([
+  ["ocr_decimal_separator_recovered", "Centavos a conferir"],
+  ["ocr_merged_direction_separated", "Sinal e saldo a conferir"],
+  ["amount_sign_from_explicit_pix_label", "Entrada ou saída a conferir"],
+  ["ocr_direction_from_printed_shape", "Sinal a conferir"],
+  ["ocr_position_from_printed_shape", "Saldo a conferir"],
+  ["balance_consistency_failed", "Saldo não confere"],
+  ["position_interval_mismatch", "Saldos do intervalo não conferem"],
+  ["posting_outside_period", "Data fora do período"],
+  ["daily_position_date_unconfirmed", "Data do saldo diário a conferir"],
+  ["native_amount_overlap", "Texto sobre o valor no PDF"],
+  ["amount_sign_from_explicit_payment_label", "Saída pelo histórico de pagamento · confira o sinal"],
+  ["date_year_from_statement_period", "Ano completado pelo período"],
+  ["native_amount_recovered_from_balances", "Centavos recuperados pelos saldos"],
+  ["ocr_duplicate_sign_normalized", "Sinal repetido na leitura e corrigido"],
+  ["ocr_sign_stroke_overlap_confirmed", "Caractere junto ao sinal · confira o valor"],
+  ["ocr_trailing_mark_confirmed", "Marca após o valor · confira o sinal"],
+  ["amount_inferred_from_balances", "Valor estimado pelos saldos"],
+  ["amount_sign_from_printed_balances", "Sinal estimado pelos saldos"],
+  ["shared_operation_reference", "Referência repetida não comprova duplicidade"],
+  ["ocr_date_year_completed", "Ano completado pelas demais datas"],
+  ["invoice_due_date_used_for_undated_fee", "Vencimento usado como data da anuidade"],
+  ["partial_statement_unpaired_credit", "Tarifa fora do trecho · crédito bruto preservado"],
+  ["ocr_numeric_separator_normalized", "Separador numérico corrigido na leitura"],
+  ["ocr_direction_normalized", "Entrada ou saída corrigida na leitura"],
+  ["ocr_amount_recovered_from_balances", "Valor da tarifa recuperado pelos saldos"],
+  ["ocr_amount_recovered_from_summary", "Valor recuperado pelo resumo e pelo saldo diário"],
+  ["ocr_balance_recovered_from_context", "Saldo recuperado pelos movimentos e saldos vizinhos"],
+  ["accounts_payable_pending", "Conta em aberto · pagamento não confirmado"],
+  ["accounts_payable_partial", "Conta parcialmente paga · valor em aberto no histórico"],
+  ["ocr_balance_sign_validated_from_ledger", "Sinal do saldo estimado pelos lançamentos"],
+  ["balance_indicator_from_independent_controls", "Sinal do saldo estimado pelos lançamentos"],
+  ["ocr_date_confidence_unconfirmed", "Data a conferir"],
+  ["ocr_amount_confidence_unconfirmed", "Valor e sinal a conferir"],
+  ["ocr_description_confidence_unconfirmed", "Histórico a conferir"],
+  ["ocr_reference_confidence_unconfirmed", "Documento a conferir"],
+]);
+
+export function reviewLabel(code: string) {
+  return reviewLabels.get(code) ?? "Lançamento a conferir";
+}
+
+export function hasBalanceMismatch(codes: readonly string[]) {
+  return codes.includes("balance_consistency_failed") ||
+    codes.includes("position_interval_mismatch");
+}
+
+export function fieldMarker(codes: readonly string[]) {
+  if (hasBalanceMismatch(codes)) return "≠";
+  if (codes.length && codes.every((code) => [
+    "shared_operation_reference", "ocr_duplicate_sign_normalized",
+    "ocr_direction_normalized", "ocr_numeric_separator_normalized",
+  ].includes(code))) return "i";
+  return "?";
+}
+
 // Refine the visible target without changing suspected counts or review status.
 export function warningTargets(
   row: Transaction,
@@ -251,9 +328,16 @@ export function warningTargets(
   const amount = row.credit != null ? "credit" : "debit";
   return visibleRowWarnings(row.warningTypes ?? []).filter((code) => {
     switch (code) {
+      case "amount_sign_from_explicit_pix_label":
+        return false;
+      case "ocr_merged_direction_separated":
+        return field === amount || field === "balance";
+      case "ocr_decimal_separator_recovered":
+        return field === amount;
       case "shared_operation_reference":
         return field === "documentNumber";
       case "position_interval_mismatch":
+      case "ocr_position_from_printed_shape":
         return field === "balance";
       case "daily_position_date_unconfirmed":
         return field === "balance" || field === "date";
@@ -265,6 +349,7 @@ export function warningTargets(
       case "native_amount_overlap":
         return field === amount || field === "description";
       case "ocr_amount_recovered_from_summary":
+      case "ocr_direction_from_printed_shape":
       case "ocr_numeric_separator_normalized":
       case "ocr_duplicate_sign_normalized":
       case "ocr_direction_normalized":
@@ -273,7 +358,7 @@ export function warningTargets(
       case "amount_sign_from_explicit_payment_label":
         return field === amount;
       default:
-        return reviewFields([code], row.credit ?? -(row.debit ?? 0)).includes(
+        return fieldGuidance.has(code) && reviewFields([code], row.credit ?? -(row.debit ?? 0)).includes(
           field,
         );
     }

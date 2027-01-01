@@ -278,3 +278,28 @@ it("mantém resultado parcial e diferença acessíveis em cada formato", () => {
     expect(button).toHaveAccessibleDescription(/totais podem estar incompletos.*divergência/);
   }
 });
+
+it.each(["balance_consistency_failed", "position_interval_mismatch"])(
+  "preserva a divergência de linha %s sem resumo na análise antiga",
+  (warning) => {
+    const mapped = mapDocumentReview(
+      {
+        file_type: "pdf",
+        preview_transactions: [
+          { warning_types: [warning, "ocr_description_confidence_unconfirmed"] },
+        ],
+      },
+      { analysis_id: "a", batch_id: "b", job_id: "j", filename: "teste.pdf" },
+    );
+    render(<DocumentDownload conversion={mapped} disabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Baixar" }));
+    for (const name of ["OFX", "CSV", "Excel"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toBeEnabled();
+      expect(button).toHaveAccessibleDescription(/divergência.*lançamentos sinalizados.*mantenha os dados/);
+    }
+    expect(screen.getByRole("button", { name: "OFX" }))
+      .toHaveAccessibleDescription(/duplicidades/);
+    expect(download).not.toHaveBeenCalled();
+  },
+);

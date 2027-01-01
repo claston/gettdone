@@ -2,8 +2,8 @@
 
 import { useRef, useState } from "react";
 import { Download } from "lucide-react";
-import { ofxReviewNotices } from "@/domain/review-warnings";
-import type { Conversion } from "@/domain/workspace";
+import { hasBalanceMismatch, ofxReviewNotices, visibleRowWarnings } from "@/domain/review-warnings";
+import { hasFieldNotice, type Conversion } from "@/domain/workspace";
 import { download } from "../e3/api";
 import { DocumentExportDialog } from "../e3/document-export-dialog";
 
@@ -44,8 +44,17 @@ export function DocumentDownload({
       ? "Resultado parcial. Os totais podem estar incompletos."
       : "",
     conversion.statementBalanceCheck?.difference ||
-    conversion.reviewGuidance?.category === "financial_discrepancy"
+    conversion.reviewGuidance?.category === "financial_discrepancy" ||
+    conversion.transactions?.some((row) =>
+      !row.isDeleted && hasBalanceMismatch(row.warningTypes ?? []))
       ? "Confira a divergência indicada na revisão antes de usar os valores."
+      : "",
+    conversion.transactions?.some((row) =>
+      hasFieldNotice(row) && (
+        !row.warningTypes?.length ||
+        visibleRowWarnings(row.warningTypes).some((code) => !hasBalanceMismatch([code]))
+      ))
+      ? "Compare os lançamentos sinalizados com o original. Se estiverem corretos, mantenha os dados."
       : "",
   ]
     .filter(Boolean)

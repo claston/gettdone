@@ -1,6 +1,8 @@
 import type { BalanceCheck, Conversion, Transaction } from "@/domain/workspace";
 import { formatCurrency, hasFieldNotice } from "@/domain/workspace";
 import {
+  hasBalanceMismatch,
+  reviewLabel,
   visibleRowWarnings,
   statementNotices,
   reviewWarningText,
@@ -113,8 +115,11 @@ export function BalanceReviewNotice({
   const controlsUnavailable = warnings.includes("ocr_controls_unavailable");
   const structureWarning = warnings.includes("ocr_structure_review_required");
   const manualReview = warnings.includes("manual_review_recommended");
+  const intervalWarning = conversion.transactions.some((row) =>
+    !row.isDeleted && row.warningTypes?.includes("position_interval_mismatch"));
   const balanceWarning = Boolean(
     rows.length ||
+    intervalWarning ||
     warnings.includes("printed_totals_differ_from_extracted_movements") ||
     summaryWarning ||
     financialWarning ||
@@ -161,6 +166,7 @@ export function BalanceReviewNotice({
     !original &&
     !reviewGuidance &&
     !rows.length &&
+    !intervalWarning &&
     !summaryWarning &&
     !financialWarning &&
     !periodWarning &&
@@ -177,13 +183,13 @@ export function BalanceReviewNotice({
     <p>
       {changedAmounts &&
         "A comparação usa os valores da última conferência registrada. Confira o resultado após salvar. "}
-      Confira os lançamentos e os saldos no PDF. Não ajuste um valor só para
-      fechar a diferença.
+      Compare os lançamentos e os saldos com o PDF. Se os dados coincidirem,
+      mantenha os valores originais. Não ajuste um valor só para fechar a diferença.
     </p>
   );
   return (
     <div
-      className={`page-sync-notice balance-review-notice${balanceWarning || reviewGuidance?.category === "financial_discrepancy" ? " has-financial-error" : ""}`}
+      className={`page-sync-notice balance-review-notice${balanceWarning || reviewGuidance?.category === "financial_discrepancy" ? " has-financial-error" : reviewGuidance?.category === "information" ? " is-information" : ""}`}
       role="status"
       aria-label="Conferência do documento"
     >
@@ -334,6 +340,10 @@ export function BalanceReviewNotice({
             convertidos.
           </p>
         )}
+      {intervalWarning && !reviewGuidance && (
+        <p>A variação dos saldos não confere com os lançamentos do intervalo marcado.
+          Confira o trecho completo no PDF.</p>
+      )}
       {balanceWarning &&
         !conversion.statementBalanceCheck &&
         (!reviewGuidance || changedAmounts) &&
@@ -344,60 +354,60 @@ export function BalanceReviewNotice({
 
 export function TransactionReviewNote({
   transaction,
-  compact,
   onShowReference,
 }: {
   transaction: Transaction;
-  compact?: boolean;
   onShowReference?(): void;
 }) {
   const warnings = visibleRowWarnings(transaction.warningTypes ?? []);
-  if (!warnings.length) return null;
-  const id = `review-${transaction.id}`;
-  const location =
-    transaction.sourcePage && transaction.sourcePage > 0 ? (
-      <small>Página {transaction.sourcePage} · </small>
-    ) : null;
-  if (
-    compact &&
-    warnings.length === 1 &&
-    warnings[0] === "ocr_description_confidence_unconfirmed"
-  )
-    return (
-      <details id={id} className="transaction-review-note">
-        <summary>{location}Histórico a conferir</summary>
-        {reviewWarningText(warnings)}
-      </details>
-    );
-  if (
-    !transaction.balanceCheck ||
-    !warnings.includes("balance_consistency_failed")
-  )
-    return (
-      <p id={id} className="transaction-review-note">
-        {location}
-        {reviewWarningText(warnings)}
-      </p>
-    );
-  const remaining = warnings.filter(
-    (code) => code !== "balance_consistency_failed",
-  );
+  if (!warnings.length && !hasFieldNotice(transaction)) return null;
+  const mismatch = hasBalanceMismatch(warnings);
+  const check = warnings.includes("balance_consistency_failed")
+    ? transaction.balanceCheck
+    : undefined;
+  const remaining = warnings.filter((code) =>
+    !check || code !== "balance_consistency_failed");
+  const labels = [...new Set(warnings.filter((code) =>
+    !hasBalanceMismatch([code])).map(reviewLabel))];
   return (
-    <div id={id} className="transaction-review-note">
-      <details>
-        <summary>
-          {location}Saldo não confere · diferença{" "}
-          {difference(transaction.balanceCheck.difference)}
-        </summary>
-        <BalanceEquation check={transaction.balanceCheck} />
-        {onShowReference && (
-          <button type="button" onClick={onShowReference}>
-            Ver lançamento de referência
-          </button>
+    <details
+      id={`review-${transaction.id}`}
+      className="transaction-review-note"
+    >
+      <summary>
+        {transaction.isDeleted && "Leitura original · "}
+        {mismatch && (
+          <strong>
+            {warnings.includes("balance_consistency_failed") &&
+              "Saldo não confere"}
+            {check && <> · diferença <span>{difference(check.difference)}</span></>}
+            {warnings.includes("position_interval_mismatch") &&
+              (warnings.includes("balance_consistency_failed") ? " · " : "") +
+                reviewLabel("position_interval_mismatch")}
+          </strong>
         )}
-      </details>
-      <p>Confira o lançamento e os saldos de referência no PDF.</p>
-      {remaining.length > 0 && <p>{reviewWarningText(remaining)}</p>}
-    </div>
+        {mismatch && labels.length > 0 && " · "}
+        {labels.join(" · ")}
+        {!warnings.length && "Lançamento a conferir"}
+        {transaction.sourcePage != null && transaction.sourcePage > 0 && (
+          <small> · Pág. {transaction.sourcePage}</small>
+        )}
+      </summary>
+      {check && (
+        <>
+          <BalanceEquation check={check} />
+          <p>Confira o lançamento e os saldos de referência no PDF. Se coincidirem,
+            mantenha os dados originais. Não ajuste um valor só para fechar a diferença.</p>
+          {onShowReference && (
+            <button type="button" onClick={onShowReference}>
+              Ver lançamento de referência
+            </button>
+          )}
+        </>
+      )}
+      {(remaining.length > 0 || !warnings.length) && (
+        <p>{reviewWarningText(remaining)}</p>
+      )}
+    </details>
   );
 }

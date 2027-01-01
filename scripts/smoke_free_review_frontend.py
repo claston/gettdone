@@ -118,6 +118,7 @@ def check_selection_and_risks(page, analysis, runtime):
     convert()
     expect(page.locator(".review-warning-list li")).to_have_text([analysis["review_guidance"]["message"]])
     expect(page.locator("#download-risk")).to_contain_text(analysis["review_guidance"]["title"])
+    expect(page.locator("#download-risk")).to_contain_text("divergência")
     expect(page.locator("#ofx-balance-notice")).to_contain_text("duplicidades")
     analysis.pop("review_guidance")
     convert()
@@ -136,6 +137,33 @@ def check_selection_and_risks(page, analysis, runtime):
     expect(page.locator(".row-warning-badge")).to_have_count(1)
     expect(page.locator("#review-rows tr").nth(1)).to_contain_text("Confira o valor")
     expect(page.locator("#jump-download")).to_be_hidden()
+    rows[0]["warning_types"] = ["ocr_description_confidence_unconfirmed"]
+    rows[1]["warning_types"] += ["balance_consistency_failed"]
+    rows[1]["balance_check"] = {"expected_balance": 9800, "reported_balance": 9799.99, "difference": -0.01}
+    convert()
+    page.locator("#jump-warning").press("Enter")
+    flagged = page.locator("tr[data-discrepancy]")
+    expect(flagged).to_be_focused()
+    summary = flagged.locator(".row-warning-detail summary")
+    expect(summary).to_contain_text("Valor a conferir")
+    expect(summary).to_contain_text("Diferença de -0,01")
+    marker = flagged.locator('[data-label="Saldo"] button')
+    expect(marker).to_have_accessible_name("Saldo não confere")
+    assert marker.bounding_box()["height"] <= 44
+    assert marker.evaluate("e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight")
+    if page.viewport_size["width"] >= 1366:
+        assert flagged.bounding_box()["height"] <= 115
+    marker.press("Enter")
+    expect(flagged.locator(".row-warning-detail")).to_contain_text("Não ajuste")
+    expect(flagged.locator(".row-warning-detail[open]")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(summary).to_be_focused()
+    flagged.get_by_role("button", name="Sinalização anterior").click()
+    expect(page.locator("#review-rows tr").first).to_be_focused()
+    page.locator("#review-rows tr").first.get_by_role("button", name="Próxima sinalização").press("Enter")
+    expect(flagged).to_be_focused()
+    rows[0]["warning_types"] = []
+    del rows[1]["balance_check"]
     analysis.pop("review_guidance")
     rows[1]["warning_types"] = ["date_year_from_statement_period"]
     convert()
@@ -369,7 +397,7 @@ def main():
                             expect(card).to_have_attribute("data-review-category", category)
                             expect(page.locator("#ofx-balance-notice")).to_be_hidden()
                             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Horizontal overflow"
-                    if width == 320 and filename == "converter-pdf-para-ofx.html":
+                    if width in (320, 1366) and filename == "converter-pdf-para-ofx.html":
                         page.locator("#clear-file-btn").click()
                         analysis.pop("review_guidance")
                         analysis["pdf_processing_metrics"] = {}

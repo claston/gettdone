@@ -1885,7 +1885,19 @@
     const list = (notes) => notes.length
       ? `<ul class="review-warning-list">${notes.map((item) => `<li>${escapeAttr(item)}</li>`).join("")}</ul>` : "";
     const items = list(warnings.filter((item) => !fieldNotes.has(item)));
-    const fields = list(warnings.filter((item) => fieldNotes.has(item)));
+    const fieldMessages = warnings.filter((item) => fieldNotes.has(item));
+    const fieldNames = {
+      ocr_date_confidence_unconfirmed: "data",
+      ocr_amount_confidence_unconfirmed: "valor, centavos e sinal",
+      ocr_description_confidence_unconfirmed: "histórico",
+      ocr_reference_confidence_unconfirmed: "número do documento",
+    };
+    const fields = fieldMessages.length > 1
+      ? `<p>Há dúvidas na leitura automática de ${new Intl.ListFormat("pt-BR").format(
+        Object.entries(fieldNames).filter(([code]) => codes.includes(code)).map(([, name]) => name)
+      )}. Compare com o original e mantenha os dados corretos.</p>
+      <details><summary>Como conferir cada campo</summary>${list(fieldMessages)}</details>`
+      : list(fieldMessages);
     const specific = guidance && warnings.length === 1 && warnings[0] === guidance.message;
     const partial = !isPayablesReport(analysis) && unresolvedRowCount(analysis) > 0;
     const metrics = analysis.pdf_processing_metrics || {};
@@ -1910,7 +1922,7 @@
       title = "Dados completados na leitura";
     }
     if (fields && !partial && !mismatch && category === "validation_incomplete") {
-      if (!items) title = "Confira os campos sinalizados";
+      if (!items || fieldMessages.length > 1) title = "Confira os campos sinalizados";
       else if (guidance?.category === category && warnings.every((item) => item === guidance.message || fieldNotes.has(item))) title = guidance.title;
     }
     const check = analysis.statement_balance_check;
@@ -1924,7 +1936,7 @@
         <h3 class="review-warning-title">${escapeAttr(title)}</h3>
         ${comparison}
         ${items}
-        ${fields ? `<div class="review-reading">${items ? "<strong>Campos a comparar com o PDF</strong>" : ""}${fields}</div>` : ""}
+        ${fields ? `<div class="review-reading">${items && fieldMessages.length === 1 ? "<strong>Campos a comparar com o PDF</strong>" : ""}${fields}</div>` : ""}
         ${original}
       </section>
     `;
@@ -2570,11 +2582,17 @@
     const partial = !report && !isPayablesReport(analysis) && (unresolvedRowCount(analysis) > 0 ||
       (!statementScope(analysis) && (Number(analysis.pdf_processing_metrics?.partial_statement) > 0 ||
         reviewCodes(analysis).includes("partial_statement"))));
-    const discrepancy = card?.dataset.reviewCategory === "financial_discrepancy";
+    const balanceRow = reviewRows.querySelector(".row-has-warning[data-discrepancy]:not(.row-deleted)");
+    const discrepancy = card?.dataset.reviewCategory === "financial_discrepancy" || Boolean(balanceRow);
     const reminders = [];
     if (partial) reminders.push("Resultado parcial. Os totais podem estar incompletos.");
-    if (discrepancy) reminders.push(card.querySelector("h3").textContent);
-    if (field && !partial && !discrepancy) reminders.push("Confira os lançamentos sinalizados antes de baixar. Se os campos estiverem corretos, pode mantê-los como estão.");
+    if (discrepancy) {
+      const title = card?.dataset.reviewCategory === "financial_discrepancy" ? card.querySelector("h3").textContent : "";
+      const fact = balanceRow ? "Há uma divergência de saldo." : "Há uma divergência financeira.";
+      const heading = title && !/[.!?]$/.test(title) ? `${title}.` : title;
+      reminders.push(/diverg|não confer|diferença/i.test(heading) ? heading : [fact, heading].filter(Boolean).join(" "));
+    }
+    if (field) reminders.push("Compare os lançamentos sinalizados com o original. Mantenha os dados que estiverem corretos.");
     const scope = statementScope(analysis);
     if (scope) reminders.push(scope);
     downloadRisk.hidden = !reminders.length;
@@ -2583,8 +2601,8 @@
     downloadStatus.textContent = "";
     jumpWarning.hidden = !field;
     const flagged = reviewRows.querySelectorAll(".row-has-warning:not(.row-deleted)").length;
-    jumpWarning.textContent = reviewRows.querySelector(".row-has-warning[data-discrepancy]:not(.row-deleted)")
-      ? "Ir à primeira divergência de saldo"
+    jumpWarning.textContent = balanceRow
+      ? (flagged > 1 ? `${flagged} lançamentos sinalizados · Ir à primeira divergência de saldo` : "Ir à primeira divergência de saldo")
       : flagged > 1 ? `Ir ao primeiro de ${flagged} lançamentos sinalizados` : "Conferir lançamento sinalizado";
 
     jumpDownload.hidden = Boolean(card || field || hasStatementAccounts(analysis) || state.batchResults.length > 1);
@@ -2676,10 +2694,18 @@
     const displayRows = rows.every((row) => row.source_sequence != null)
       ? [...rows].sort((a, b) => a.source_sequence - b.source_sequence || (a.source_subsequence || 0) - (b.source_subsequence || 0))
       : rows;
-    const repeatedHistory = displayRows.filter((row) => !row.is_deleted &&
-      row.warning_types?.includes("ocr_description_confidence_unconfirmed")).length > 1;
-    reviewRows.innerHTML = displayRows
-      .map((row) => {
+    const rowsWithWarnings = displayRows.map((row) => {
+      const codes = fieldReviewWarnings(Array.isArray(row.warning_types) ? row.warning_types : [])
+        .filter((code) => String(code || "").trim().toLowerCase() !== "layout_fallback" &&
+          !((row.statement_account?.ofx_review || row.statement_account?.account_review) && code === "statement_account_edited") &&
+          !["opening_balance_ambiguous", "combined_cash_investment_balance_not_comparable",
+            "scheduled_transactions_excluded", "pending_deposits_excluded", "printed_totals_differ_from_extracted_movements"].includes(code));
+      return { row, codes: [...new Set(codes)] };
+    });
+    const count = rowsWithWarnings.filter(({ row, codes }) => !row.is_deleted && codes.length).length;
+    let position = 0;
+    reviewRows.innerHTML = rowsWithWarnings
+      .map(({ row, codes }, index) => {
         const rowClass =
           row.rowId === state.lastChangedRowId
             ? state.lastChangedRowKind === "new"
@@ -2688,13 +2714,9 @@
             : "";
         const rowDeleted = Boolean(row.is_deleted);
         const rowChanged = isRowChanged(row);
-        const warningTypes = fieldReviewWarnings(Array.isArray(row.warning_types)
-          ? row.warning_types.filter((value) => String(value || "").trim().toLowerCase() !== "layout_fallback" &&
-              !((row.statement_account?.ofx_review || row.statement_account?.account_review) && value === "statement_account_edited"))
-          : []).filter((code) => !["opening_balance_ambiguous", "combined_cash_investment_balance_not_comparable",
-            "scheduled_transactions_excluded", "pending_deposits_excluded", "printed_totals_differ_from_extracted_movements"].includes(code));
-        const discrepancy = warningTypes.some((code) => ["balance_consistency_failed", "position_interval_mismatch"].includes(code));
-        const hasWarning = warningTypes.length > 0;
+        const discrepancy = codes.some(isBalanceDiscrepancy);
+        const hasWarning = codes.length > 0;
+        if (hasWarning && !rowDeleted) position++;
         const creditAmount = getCreditAmount(row);
         const debitAmount = getDebitAmount(row);
         const creditMarkup = creditAmount !== null
@@ -2704,6 +2726,8 @@
           ? `<span class="amount-debit">${formatCurrency(debitAmount)}</span>`
           : '<span class="amount-empty">—</span>';
         const runningBalanceAmount = balancesById.get(row.rowId);
+        const wideAmount = [creditAmount, debitAmount, runningBalanceAmount]
+          .some((value) => value !== null && formatCurrency(value).length > 11);
         const runningBalanceMarkup = runningBalanceAmount !== null
           ? `<span class="amount-balance">${formatCurrency(runningBalanceAmount)}</span>`
           : '<span class="amount-empty">—</span>';
@@ -2714,14 +2738,15 @@
         const accountMarkup = accountScope
           ? `<br><small>${escapeAttr(accountLabel(accountScope))}</small>`
           : "";
-        const supported = Boolean(state.analysisSnapshot && hasWarning && warningTypes.every(supportedInference));
-        const codes = [...new Set(warningTypes)];
+        const supported = Boolean(state.analysisSnapshot && hasWarning && codes.every(supportedInference));
         const amountField = creditAmount !== null ? "credit" : "debit";
         const labels = {
           ocr_date_confidence_unconfirmed: "date", posting_outside_period: "date", date_year_from_statement_period: "date",
           daily_position_date_unconfirmed: "balance", balance_consistency_failed: "balance", position_interval_mismatch: "balance",
           ocr_description_confidence_unconfirmed: "description", ocr_reference_confidence_unconfirmed: "document",
           shared_operation_reference: "document",
+          ocr_direction_from_printed_shape: amountField, ocr_position_from_printed_shape: "balance",
+          ocr_decimal_separator_recovered: amountField, ocr_merged_direction_separated: "balance",
           ocr_amount_confidence_unconfirmed: amountField, native_amount_overlap: amountField,
           amount_sign_from_printed_balances: amountField, amount_inferred_from_balances: amountField,
           native_amount_recovered_from_balances: amountField, ocr_amount_recovered_from_balances: amountField,
@@ -2732,21 +2757,18 @@
           ocr_balance_recovered_from_context: "balance", balance_indicator_from_independent_controls: "balance",
           ocr_balance_sign_validated_from_ledger: "balance",
         };
-        const badge = (field) => codes.filter((code) => (labels[code] || "description") === field ||
-          (code === "native_amount_overlap" && field === "description") ||
-          (code === "daily_position_date_unconfirmed" && field === "date"))
-          .map((code) => `<span class="row-warning-badge">${escapeAttr(mapWarningTypeLabel(code))}</span>`).join("");
-        const page = Number.isInteger(row.source_page) && row.source_page > 0 ? `Página ${row.source_page}` : "";
-        const check = row.balance_check;
-        const comparison = discrepancy && check?.difference && [check.expected_balance, check.reported_balance, check.difference].every(Number.isFinite)
-          ? `<strong>Calculado ${formatCurrency(check.expected_balance)} · Informado ${formatCurrency(check.reported_balance)} · Diferença (informado − calculado) ${formatCurrency(check.difference)}</strong> ` : "";
-        const details = codes.sort((a, b) => Number(/^(balance_consistency_failed|position_interval_mismatch)$/.test(b)) -
-          Number(/^(balance_consistency_failed|position_interval_mismatch)$/.test(a)))
-          .map(mapWarningTypeExplanation).map((note) => `<span>${escapeAttr(note)}</span>`).join(" ");
-        const compact = repeatedHistory && codes.length === 1 && codes[0] === "ocr_description_confidence_unconfirmed";
-        const warningDetail = hasWarning
-          ? `<div class="row-warning-detail">${page ? `<small>${page}</small> ` : ""}${comparison}${compact
-            ? `<details><summary>Como conferir o histórico</summary>${details}</details>` : details}</div>` : "";
+        const detailId = `review-note-${index}`;
+        const badge = (field) => {
+          const topics = codes.filter((code) => labels[code] === field ||
+            (code === "ocr_merged_direction_separated" && field === amountField) ||
+            (code === "native_amount_overlap" && field === "description") ||
+            (code === "daily_position_date_unconfirmed" && field === "date"));
+          if (!topics.length) return "";
+          const symbol = topics.some(isBalanceDiscrepancy) ? "≠" : supported ? "i" : "?";
+          return `<button class="row-warning-badge" type="button" data-action="explain" aria-controls="${detailId}"
+            aria-label="${escapeAttr(topics.map(mapWarningTypeLabel).join(" · "))}">${symbol}</button>`;
+        };
+        const warningDetail = hasWarning ? rowWarningDetail(row, codes, detailId, position, count, index) : "";
         const secondaryActions = !isDraftRowId(row.rowId) && !rowDeleted
           ? `<details class="row-actions-menu">
               <summary aria-label="Mais opções do lançamento" title="Mais opções">&#8943;</summary>
@@ -2756,13 +2778,13 @@
               </div>
             </details>` : "";
         return `
-          <tr class="${rowClass} ${rowDeleted ? "row-deleted" : ""} ${hasWarning ? "row-has-warning" : ""}" ${hasWarning ? `tabindex="-1" data-supported="${supported}"` : ""} ${discrepancy ? "data-discrepancy" : ""}>
+          <tr class="${rowClass} ${rowDeleted ? "row-deleted" : ""} ${hasWarning ? "row-has-warning" : ""}" ${hasWarning ? `tabindex="-1" data-supported="${supported}"` : ""} ${discrepancy ? "data-discrepancy" : ""} ${wideAmount ? "data-wide-amount" : ""}>
             <td data-label="Data">${formatDate(row.date)}${badge("date")}</td>
             <td data-label="Histórico"${descriptionTitleAttr}><span class="review-history-text">${escapeAttr(descriptionCellText)}</span>${badge("description")}${warningDetail}${accountMarkup}</td>
             <td data-label="Documento"><span class="review-document-text" title="${escapeAttr(row.document_number || "")}">${escapeAttr(row.document_number || "—")}</span>${badge("document")}</td>
-            <td data-label="Crédito">${creditMarkup}${badge("credit")}</td>
-            <td data-label="Débito">${debitMarkup}${badge("debit")}</td>
-            <td data-label="Saldo">${runningBalanceMarkup}${badge("balance")}</td>
+            <td data-label="Crédito">${badge("credit")}${creditMarkup}</td>
+            <td data-label="Débito">${badge("debit")}${debitMarkup}</td>
+            <td data-label="Saldo">${badge("balance")}${runningBalanceMarkup}</td>
             <td class="actions-cell" data-label="Ações">
               ${
                 !rowDeleted && !isDraftRowId(row.rowId)
@@ -2786,6 +2808,36 @@
       .join("");
   }
 
+  function isBalanceDiscrepancy(code) {
+    return code === "balance_consistency_failed" || code === "position_interval_mismatch";
+  }
+
+  function rowWarningDetail(row, codes, id, position, count, index) {
+    const ordered = [...codes].sort((a, b) => Number(isBalanceDiscrepancy(b)) - Number(isBalanceDiscrepancy(a)));
+    // OCR line indices can identify blocks rather than printed lines.
+    const location = (page) => Number.isInteger(page) && page > 0 ? `Pág. ${page}` : "";
+    const page = location(row.source_page);
+    const check = row.balance_check;
+    const compare = ordered.some(isBalanceDiscrepancy) && check?.difference &&
+      [check.expected_balance, check.reported_balance, check.difference].every(Number.isFinite);
+    const reference = compare && location(check.reference_page);
+    const comparison = compare ? `<strong>${reference ? `Referência · ${reference}. ` : ""}
+      Calculado ${formatCurrency(check.expected_balance)} · Informado ${formatCurrency(check.reported_balance)} ·
+      Diferença (informado − calculado) ${formatCurrency(check.difference)}</strong>` : "";
+    const topics = ordered.map((code) => escapeAttr(mapWarningTypeLabel(code)));
+    if (compare) topics.splice(1, 0, `Diferença de <bdi>${formatCurrency(check.difference)}</bdi>`);
+    const navigation = count > 1 && !row.is_deleted ? `<span class="signal-navigation">
+      <button type="button" data-action="previous-signal" aria-label="Sinalização anterior">‹</button>
+      <span>${position} de ${count}</span>
+      <button type="button" data-action="next-signal" aria-label="Próxima sinalização">›</button>
+    </span>` : "";
+    return `<div class="row-guidance"><details id="${id}" class="row-warning-detail">
+      <summary>${topics.join(" · ")}${page ? ` <small>· ${page}</small>` : ""}</summary>
+      <small>Linha ${index + 1} da prévia${row.is_deleted ? " · Excluída" : ""}</small>
+      ${comparison}${ordered.map((code) => `<span>${escapeAttr(mapWarningTypeExplanation(code))}</span>`).join("")}
+    </details>${navigation}</div>`;
+  }
+
   // Document-level uncertainty must not imply that each field is incorrect.
   // Parity with the PRO policy is exercised in review-warnings.test.ts.
   function fieldReviewWarnings(warnings) {
@@ -2799,10 +2851,15 @@
   }
 
   function mapWarningTypeLabel(value) {
+    if (value === "ocr_decimal_separator_recovered") return "Centavos a conferir";
+    if (value === "ocr_merged_direction_separated") return "Sinal e saldo a conferir";
+    if (value === "amount_sign_from_explicit_pix_label") return "Entrada ou saída a conferir";
+    if (value === "ocr_direction_from_printed_shape") return "Sinal a conferir";
+    if (value === "ocr_position_from_printed_shape") return "Saldo a conferir";
     if (value === "posting_outside_period") return "Data fora do período";
     if (value === "daily_position_date_unconfirmed") return "Data do saldo a conferir";
     if (value === "native_amount_overlap") return "Valor e histórico a conferir";
-    if (value === "position_interval_mismatch") return "Saldos do intervalo";
+    if (value === "position_interval_mismatch") return "Saldos do intervalo não conferem";
     if (value === "ocr_amount_confidence_unconfirmed") return "Valor a conferir";
     if (value === "ocr_date_confidence_unconfirmed") return "Data a conferir";
     if (value === "ocr_description_confidence_unconfirmed") return "Histórico a conferir";
@@ -2839,7 +2896,7 @@
     if (key === "ocr_numeric_separator_normalized") return "Separador conferido";
     if (key === "ocr_balance_sign_validated_from_ledger" || key === "balance_indicator_from_independent_controls") return "Sinal do saldo estimado";
     if (key === "ocr_direction_normalized") return "Tipo conferido";
-    if (value === "balance_consistency_failed") return "Saldo inconsistente";
+    if (value === "balance_consistency_failed") return "Saldo não confere";
     if (key === "layout_fallback") {
       return "Modelo genérico";
     }
@@ -2856,6 +2913,11 @@
   }
 
   function mapWarningTypeExplanation(value) {
+    if (value === "ocr_decimal_separator_recovered") return "A leitura automática recuperou o separador decimal. Compare os centavos com o PDF. Se estiverem corretos, mantenha o valor.";
+    if (value === "ocr_merged_direction_separated") return "A leitura automática separou o sinal do lançamento e o saldo. Compare ambos com o PDF. Se estiverem corretos, mantenha os dados.";
+    if (value === "amount_sign_from_explicit_pix_label") return "Confira a indicação de entrada ou saída e o sinal do saldo, quando houver, no extrato. Mantenha os dados corretos.";
+    if (value === "ocr_direction_from_printed_shape") return "A leitura do sinal usou o formato dos caracteres. Confira se é entrada ou saída no PDF. Se estiver correto, mantenha o sinal.";
+    if (value === "ocr_position_from_printed_shape") return "A leitura do saldo usou o formato dos caracteres. Compare o saldo com o PDF. Se estiver correto, mantenha o valor.";
     if (value === "posting_outside_period") return "A data impressa está fora do período indicado. Compare a data deste lançamento com o período do extrato antes de exportar.";
     if (value === "daily_position_date_unconfirmed") return "Não foi possível confirmar a data do saldo diário. Compare a data e a posição da conta no PDF.";
     if (value === "native_amount_overlap") return "Há texto sobre o valor no PDF. Compare o valor, os centavos e o histórico com o original antes de exportar.";
@@ -4301,6 +4363,20 @@
     if (!action) {
       return;
     }
+    if (action === "explain") {
+      const detail = document.getElementById(actionTarget.getAttribute("aria-controls"));
+      detail.open = !detail.open;
+      detail.querySelector("summary").focus();
+      return;
+    }
+    if (action === "previous-signal" || action === "next-signal") {
+      const rows = [...reviewRows.querySelectorAll(".row-has-warning:not(.row-deleted)")];
+      const current = rows.indexOf(actionTarget.closest("tr"));
+      const step = action === "next-signal" ? 1 : -1;
+      const row = rows[(current + step + rows.length) % rows.length];
+      focusSection(row, row);
+      return;
+    }
     if (action === "edit-row") {
       const rowId = actionTarget.dataset.rowId || "";
       const row = state.previewRows.find((item) => item.rowId === rowId);
@@ -4376,6 +4452,8 @@
     if (event.key === "Escape") {
       const menu = event.target.closest(".row-actions-menu[open]");
       if (menu) { menu.open = false; menu.querySelector("summary").focus(); }
+      const detail = event.target.closest(".row-warning-detail[open]");
+      if (detail) { detail.open = false; detail.querySelector("summary").focus(); }
     }
   });
   kpis.addEventListener("input", function (event) {
