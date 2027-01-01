@@ -259,7 +259,8 @@ class ConversionPipeline:
         normalized_transactions = self.normalize_transactions(parsed_transactions)
         if len(normalized_transactions) != len(candidates) or len(parsed_transactions) != len(candidates):
             violation("normalization", len(candidates), len(normalized_transactions))
-        if is_payables_report or layout_inference_name == "bradesco_extrato_cartao_web_usd_brl_v1":
+        if (is_payables_report or layout_inference_name == "bradesco_extrato_cartao_web_usd_brl_v1"
+                or (parse_metrics or {}).get("verbatim_history")):
             normalized_transactions = [replace(normalized, description=original.description)
                                        for normalized, original in zip(normalized_transactions, parsed_transactions, strict=True)]
         normalize_ms = round((perf_counter() - normalize_start) * 1000, 3)
