@@ -61,7 +61,8 @@ def corroborate_local(texts, extraction):
         if start and start < len(lines) and re.fullmatch(r"\d\d[/\d]\d\d", lines[start]):
             bands = list(_bands(page))
             heading = _heading(bands)
-            dates = [parts[0].text for _, parts in bands[heading.index+1:] if upper(parts[0].text) != "DATA"]
+            dates = [parts[0].text for _, parts in bands[heading.index+1:]
+                     if upper(parts[0].text) != "DATA" and not _ISSUE.fullmatch(upper(_text(parts)))]
             require(start + len(dates) <= len(lines))
             for i, date in enumerate(dates, start):
                 require(lines[i] == date or (re.fullmatch(r"\d{5}", lines[i]) and
@@ -233,9 +234,11 @@ def parse_history_grid(extraction):
         require(document is None or (blocks[0].layout == header.layout and header.document == document))
         document = header.document
         visual.append(f"Agência: {account[0]} Conta: {account[1]}\n" + "\n".join(_text(parts) for _, parts in bands))
+        # A prior page's closing cannot certify an empty continuation.
+        page_has_cash = False
         for row_index, (band, parts) in enumerate(bands[index+1:], index+1):
             if _ISSUE.fullmatch(upper(_text(parts))):
-                require(blocks and blocks[-1].closing is not None and row_index == len(bands)-1)
+                require(page_has_cash and blocks[-1].closing is not None and row_index == len(bands)-1)
                 continue
             if upper(_text(parts)) == upper(_text(bands[index][1])):
                 require([left(p) for p in parts] == [left(p) for p in bands[index][1]])
@@ -254,7 +257,7 @@ def parse_history_grid(extraction):
                 require(blocks and blocks[-1].document_period == tuple(map(str, period)))
                 block = blocks[-1]
                 position = re.fullmatch(r"SALDO APLIC\.? AUT\.?(?: MAIS)?", label)
-                require(block.closing is None or (position and date == last_date))
+                require(block.closing is None or (page_has_cash and position and date == last_date))
                 require(last_date <= date)
                 last_date = date
                 if label in ("SALDO FINAL", "SALDO DO DIA") or position:
@@ -281,7 +284,8 @@ def parse_history_grid(extraction):
                         block.validation_failed = True
                     if block.validation_failed:
                         block.closing_date = None
-        require(blocks and len(bands) > index + 1)
+            page_has_cash = True
+        require(page_has_cash)
     require(blocks and blocks[-1].closing is not None and all(b.rows for b in blocks))
     result = blocks[0] if len(blocks) == 1 else VerifiedStatement(
         [], blocks[0].layout, None, None, blocks=[(b, b.document_period) for b in blocks])

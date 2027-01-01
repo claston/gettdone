@@ -324,3 +324,31 @@ def test_split_history_heading_in_reverse_order():
     lines = [replace(line, line_index=i) for i, line in enumerate(lines, 1)]
     result = read(replace(data, pages=[replace(page, lines=lines)]))
     assert [r.amount for r in result.canonical_transactions] == [-17.5, -17.5, 35]
+
+
+@pytest.mark.parametrize("month", ["FEVEREIRO/2032", "MARÇO/2032"])
+@pytest.mark.parametrize("only", ["footer", "heading", "position"])
+def test_later_page_must_not_borrow_prior_closure(month, only):
+    second = grid(month, "01/03" if month.startswith("MAR") else "29/02")
+    tail = {"footer": ("Emissão 07/04/2032 15:30",), "heading": second[2], "position": second[4]}[only]
+    with pytest.raises(InvalidFileContentError):
+        read(source(grid(), [*second[:3], tail]))
+
+
+def test_same_account_may_finish_on_continuation_page_with_issue_footer():
+    rows = grid()
+    result = read(source(rows[:-1], [*rows[:3], rows[-1], ("Emissão 01/03/2032",)]))
+    assert len(result.canonical_transactions) == 3
+    assert result.parse_metrics["verified_closing_balance"] == 80
+
+
+def test_local_date_column_excludes_only_the_issue_footer():
+    from app.application.parsers.pdf.history_grid import corroborate_local, parse_history_grid
+
+    data = source([*grid(), ("Emitido em 15/03/2032 14:30",)])
+    lines = sorted(data.pages[0].lines, key=lambda line: min(.68, line.bbox["left"]))
+    text = "\n".join(line.text for line in lines)
+    corroborate_local([text], data)
+    assert len(parse_history_grid(data).rows) == 3
+    with pytest.raises(InvalidFileContentError):
+        corroborate_local([text.replace("29/02", "28/02", 1)], data)
