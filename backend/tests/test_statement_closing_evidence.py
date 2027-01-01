@@ -183,6 +183,39 @@ def test_no_endpoints_are_needed_to_compare_two_printed_positions():
     assert a.pdf_processing_metrics["export_recommendation"] == "review_recommended"
 
 
+@pytest.mark.parametrize("label,amount,declared", [
+    ("SALDO FINAL", "138,50", 138.50), ("SALDO FINAL", "138,49", 138.49),
+    ("SALDO FINAL DISPONÍVEL", "138,47", None), ("SALDO FINAL BLOQUEADO", "4,00", None),
+    ("SALDO FINAL APLICADO", "550,00", None),
+])
+def test_detached_summary_cannot_fill_a_missing_last_position(tmp_path, label, amount, declared):
+    from app.application.storage_service import TempAnalysisStorage
+
+    cells = ["BANCO SIMULADO", "Extrato de conta corrente", "Período de 01/03/2026 a 31/03/2026",
+             "Titular", "Empresa Fictícia", "Agência", "8439", "Conta corrente", "00062913-4", "Moeda",
+             "BRL", "Data", "Histórico", "Valor (R$)", "Saldo (R$)", "01/03/2026", "SALDO ANTERIOR", "110,00",
+             "02/03/2026", "PIX TESTE", "40,50", "05/03/2026", "TARIFA TESTE", "-2,00",
+             "05/03/2026", "TARIFA TESTE", "-2,00", "27/03/2026", "PAGAMENTO TESTE", "-8,00",
+             "31/03/2026", label, amount]
+    a = analyze(native_pdf(["\n".join(cells)]))
+    assert a.pdf_processing_metrics["selected_parser"] == "tabular"
+    assert [r.amount for r in a.report_transactions] == [40.50, -2, -2, -8]
+    assert all(r.running_balance is None and r.balance_check is None for r in a.report_transactions)
+    assert not a.document_parts[0]["printed_position_sequences"]
+    assert a.document_parts[0]["calculated_closing_balance"] == 138.50
+    assert a.closing_balance == declared
+    if declared == 138.49:
+        assert a.statement_balance_check.difference == -0.01
+    else:
+        assert a.statement_balance_check is None
+    store = TempAnalysisStorage(tmp_path)
+    store.save_analysis(a)
+    ofx = store.get_convert_report_path(a.analysis_id, "ofx").read_text("cp1252")
+    assert ("<LEDGERBAL>" in ofx) == (declared is not None)
+    if declared is not None:
+        assert "<DTASOF>20260331" in ofx
+
+
 def test_dated_reader_control_also_precedes_a_present_posting():
     from tests.h3_finance.postings import ledger
     from tests.h3_finance.reader import render

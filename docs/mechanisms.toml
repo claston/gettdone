@@ -1510,3 +1510,31 @@ testes = [
   "backend/tests/test_statement_closing_evidence.py::test_edit_without_opening_preserves_each_comparable_interval",
   "backend/tests/test_statement_closing_evidence.py::test_date_edit_outside_control_window_suspends_and_restores_checks",
 ]
+
+[[mecanismo]]
+id = "M47"
+titulo = "A célula de um controle destacado preenche o saldo vazio da operação anterior"
+etapa = "associação"
+documentos = ["extrato", "PDF", "nativo"]
+estado = "demonstrada"
+nivel = "não medido"
+protecao = "direta"
+adr = "062-02"
+alcance = "Seleção tabular com data, rótulo de resumo e quantia em linhas físicas separadas. Ver M27 e M45."
+sintoma = "Surge uma posição na última linha, com a data da operação. Uma única diferença do período também pode aparecer como uma segunda divergência local."
+evidencia = "Em quatro variações sintéticas, a última operação sem posição recebe o valor do rodapé. Alternar apenas a natureza para disponível ainda produzia saldo contábil no OFX."
+decisao = "Identificar a propriedade da célula antes de associar uma quantia avulsa por proximidade. Manter os campos de data, rótulo e valor, inclusive para um controle sem autoridade contábil."
+evitar = "Remover a posição apenas no escritor deixa o controle disponível para reconciliar o sinal antes de S2 e para gerar um alerta local durante a revisão."
+contraprova = "Separar as células do rodapé. Alternar igualdade, diferença de um centavo, saldo disponível, bloqueado e aplicado. Verificar o vazio na operação, a multiplicidade e a presença do saldo contábil no arquivo."
+lacuna = "A prova cobre células adjacentes na mesma página. Proximidade entre páginas não define o dono de uma cifra."
+destino = "revisão da associação entre operação, posição e controle"
+fonte = "EXP-066A · primeira reserva · b826ada"
+pf = ["PF13", "PF23", "PF33", "PF34"]
+cf = ["CF-03", "CF-05", "CF-06", "CF-10"]
+codigo = [
+  "backend/app/application/pdf_parser.py::_maybe_attach_tabular_running_balance_line",
+  "backend/app/application/parsers/pdf/grid_controls.py::grid_control",
+]
+testes = [
+  "backend/tests/test_statement_closing_evidence.py::test_detached_summary_cannot_fill_a_missing_last_position",
+]

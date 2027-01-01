@@ -11,11 +11,13 @@ from app.application.normalization.canonical_metrics import build_canonical_qual
 from app.application.normalization.date import parse_statement_date
 from app.application.normalization.pdf_amount_tokens import is_amount_like, parse_pdf_amount
 from app.application.normalization.text import normalize_upper_text
+from app.application.parsers.pdf.grouped_controls import CONTROL_NATURE
 from app.application.parsers.pdf.statement_columns import single_sign
 from app.application.statement_period_history import statement_period_from_text
 
 _DAY = r"\d{1,2}/\d{1,2}(?:/\d{2}(?:\d{2})?)?"
 _CONTROL = re.compile(rf"(?:({_DAY}) )?(SALDO (?:INICIAL|ANTERIOR|FINAL)(?: DO PERIODO)?"
+                      r"(?: DISPONIVEL| BLOQUEADO| APLICADO| TOTAL)?"
                       rf"|(?:OPENING|BEGINNING|CLOSING|ENDING) BALANCE)(?: EM ({_DAY}))?\s*:?(?:\s+(.+))?")
 
 
@@ -49,7 +51,7 @@ def grid_control(lines, index):
     if day and after:
         return None
     day = day or after
-    if not token and day and index + 1 < len(lines):
+    if not token and index + 1 < len(lines):
         value_cell = lines[index + 1]
         token = normalize_upper_text(value_cell.text)
     if not token or value_cell.page_number != first.page_number or not is_amount_like(token):
@@ -60,8 +62,9 @@ def grid_control(lines, index):
         observed = None
     side = "closing" if label.startswith(("SALDO FINAL", "CLOSING", "ENDING")) else "opening"
     amount = f"{parse_pdf_amount(token):.2f}" if single_sign(token) else None
+    nature = CONTROL_NATURE.get(label.split()[-1], "ledger")
     return GridControl(side, observed, amount, first.page_number, value_cell.line_number, label, token,
-                       nature="ledger" if amount is not None else "unresolved",
+                       nature=nature if amount is not None else "unresolved",
                        label_line=label_cell.line_number, date_line=first.line_number if day else None)
 
 
@@ -132,18 +135,20 @@ def with_grid_controls(result, controls):
         return result
     if controls:
         controls = list(_scoped_controls(result, controls, rows))
-    ends = [c for c in controls if c.kind == "closing" and c.nature != "investment"]
-    starts = [c for c in controls if c.kind == "opening" and c.nature != "investment"]
+    cash = [c for c in controls if c.nature in {"ledger", "unresolved"}]
+    ends = [c for c in cash if c.kind == "closing"]
+    starts = [c for c in cash if c.kind == "opening"]
+    other_close = any(c.kind == "closing" for c in controls) and not ends
     metrics = dict(result.parse_metrics)
     positions = sum(r.running_balance is not None for r in rows)
     # A labelled cash grid can have comparable interior positions even
     # without either endpoint. Leave other readers' own checkpoints intact.
     interior = positions >= 2 and (metrics.get("selected_parser") == "layout_specific_modern_accounts"
                                    or metrics.get("parser_selection_reason") == "printed_statement_columns")
-    if not ends and not (any(c.date for c in starts) and positions) and not interior:
+    if not ends and not other_close and not (any(c.date for c in starts) and positions) and not interior:
         return result
     period = statement_period_from_text(result.extracted_text)
-    if not ends and not starts and not period:
+    if not controls and not period:
         return result
     start, end = _unique(starts), _unique(ends)
     first, last = min(r.date for r in rows), max(r.date for r in rows)
@@ -174,7 +179,7 @@ def with_grid_controls(result, controls):
     if end:
         part["closing_origin"] = "printed"
         metrics.update(printed_closing_balance=float(end.amount), ledger_date=end.date, ledger_amount=end.amount)
-    elif ends:
+    elif ends or (other_close and not positions):
         part["closing_origin"] = None
         metrics["closing_balance_unavailable"] = 1
 

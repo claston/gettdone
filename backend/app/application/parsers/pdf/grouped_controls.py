@@ -11,7 +11,7 @@ from app.application.normalization.text import normalize_upper_text
 from app.application.statement_period_history import statement_period_from_text
 
 _LABEL = re.compile(r"SALDO (ANTERIOR|INICIAL|FINAL)(?: (DISPONIVEL|BLOQUEADO|APLICADO|TOTAL))?")
-_NATURE = {"DISPONIVEL": "available", "BLOQUEADO": "blocked", "APLICADO": "investment", "TOTAL": "aggregate"}
+CONTROL_NATURE = {"DISPONIVEL": "available", "BLOQUEADO": "blocked", "APLICADO": "investment", "TOTAL": "aggregate"}
 
 
 def detached_control(lines, index, label, current_date):
@@ -28,7 +28,7 @@ def detached_control(lines, index, label, current_date):
              and re.fullmatch(r"\d{1,2}/\d{1,2}/(?:\d{2}|\d{4})", previous.text.strip()))
     return {
         "kind": "closing" if match[1] == "FINAL" else "opening",
-        "nature": _NATURE.get(match[2], "ledger"), "origin": "printed",
+        "nature": CONTROL_NATURE.get(match[2], "ledger"), "origin": "printed",
         "date": current_date if dated else None, "date_line": previous.line_number if dated else None,
         "label": source.text, "label_line": source.line_number, "page": value.page_number,
         "line": value.line_number, "token": value.text, "amount": f"{parse_pdf_amount(value.text):.2f}",

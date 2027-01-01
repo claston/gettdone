@@ -80,7 +80,7 @@ from app.application.parsers.pdf.caixa_manager_ocr import is_caixa_manager
 from app.application.parsers.pdf.empty_statement import has_complete_santander_inactive_summary, has_explicit_no_activity
 from app.application.parsers.pdf.generic_title_reports import MESSAGE as TITLE_REPORT_VALIDATION_MESSAGE
 from app.application.parsers.pdf.generic_title_reports import parse_native_title_report, parse_ocr_title_report
-from app.application.parsers.pdf.grid_controls import table_controls, with_grid_controls
+from app.application.parsers.pdf.grid_controls import grid_control, table_controls, with_grid_controls
 from app.application.parsers.pdf.grouped_controls import (
     detached_control,
     grouped_checkpoints,
@@ -4021,6 +4021,10 @@ def _maybe_attach_tabular_running_balance_line(
         return False
     if not is_amount_only_row(line.text):
         return False
+    # A detached control owns its value cell even if the previous movement
+    # has an empty balance column. It cannot corroborate that movement's sign.
+    if index and (owner := grid_control(lines, index - 1)) and owner.line == line.line_number:
+        return True
     if _is_itau_available_balance_amount(lines=lines, index=index, layout_profile=layout_profile):
         return True
 
