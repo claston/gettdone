@@ -220,3 +220,51 @@ def test_origin_cannot_replace_header_agency():
     rows[1] = ("71", *rows[1][1:])
     with pytest.raises(InvalidFileContentError):
         read(source(rows))
+
+
+@pytest.mark.parametrize("title", ["Extrato de conta corrente", "Extrato mensal de conta corrente"])
+def test_account_title_keeps_its_own_period_and_negative_closing(title):
+    rows = grid("ABRIL/2034", "11/04")
+    rows[3:] = [
+        ("01/04", "SALDO INICIAL", "", "", "10,00"),
+        ("11/04", "COMPRA REF 02/10/2022", "0837", "16,25-", ""),
+        ("30/04", "SALDO FINAL", "", "", "6,25-"),
+    ]
+    result = read(source([(title,), *rows], order="columns"))
+    assert [(t.date, t.description, t.amount) for t in result.canonical_transactions] == [
+        ("2034-04-11", "COMPRA REF 02/10/2022", -16.25)]
+    assert result.parse_metrics["verified_closing_balance"] == -6.25
+
+
+@pytest.mark.parametrize("title", ["Extrato de aplicações", "Extrato de conta poupança", "Emissão do extrato"])
+def test_unrelated_title_cannot_authorize_a_current_account(title):
+    with pytest.raises(InvalidFileContentError):
+        read(source([(title,), *grid()]))
+
+
+@pytest.mark.parametrize("x, valid", [(.767, True), (.770, False), (.772, False), (.779, False)])
+def test_sign_crossing_a_divider_requires_unique_attachment(x, valid):
+    data = source(grid())
+    page = data.pages[0]
+    # The middle between the two monetary labels is .775. The minus is .010 wide.
+    moved = [replace(line, bbox={**line.bbox, "left": .719 if line.text == "17,50" else x})
+             if line.text in ("17,50", "-") else line for line in page.lines]
+    data = replace(data, pages=[replace(page, lines=moved)])
+    if valid:
+        assert [r.amount for r in read(data).canonical_transactions] == [-17.5, -17.5, 35]
+    else:
+        with pytest.raises(InvalidFileContentError):
+            read(data)
+
+
+@pytest.mark.parametrize("neighbor", ["amount", "balance"])
+def test_protruding_sign_needs_a_close_amount_and_a_distant_balance(neighbor):
+    data = source(grid())
+    page = data.pages[0]
+    positions = {"17,50": .703 if neighbor == "amount" else .719, "-": .767}
+    if neighbor == "balance":
+        positions["45,00"] = .789
+    lines = [replace(line, bbox={**line.bbox, "left": positions[line.text]})
+             if line.text in positions else line for line in page.lines]
+    with pytest.raises(InvalidFileContentError):
+        read(replace(data, pages=[replace(page, lines=lines)]))

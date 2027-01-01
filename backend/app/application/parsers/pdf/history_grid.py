@@ -95,7 +95,8 @@ class Heading:
 def _account_fields(bands, heads):
     labels, values = (b[1] for b in bands[-2:])
     require(upper(_text(labels)).replace(":", "") == "AGENCIA CONTA NOME")
-    require(all(upper(_text(parts)) in {"ITAU", "EXTRATO", "EXTRATO MENSAL"} for _, parts in bands[:-2]))
+    require(all(re.fullmatch(r"ITAU|EXTRATO(?: MENSAL)?(?: DE CONTA CORRENTE)?", upper(_text(parts)))
+                for _, parts in bands[:-2]))
     require(len(values) >= 4 and re.fullmatch(r"\d{3,6}", values[0].text)
             and re.fullmatch(r"\d{3,12}(?:-\d)?", values[1].text))
     require(len(labels) == 3 and all(abs(left(tag) - left(value)) < .04
@@ -174,7 +175,15 @@ def _cells(parts, edges):
                 if bisect_right(edges, left(neighbor)) != j:
                     a, b = sorted([part, neighbor], key=left)
                     require(left(b) - left(a) - a.bbox["width"] > .035)
-        require(j == 4 or left(part) + part.bbox["width"] <= edges[j])
+        if j < 4 and left(part) + part.bbox["width"] > edges[j]:
+            # Only a trailing sign may straddle the divider. Its center must
+            # still be on the amount side, within one glyph of that amount.
+            # The neighbor check above also excludes a nearby balance.
+            width = part.bbox["width"]
+            require(j == 3 and part.text in ("+", "-", "−") and len(cells[j]) == 1
+                    and left(part) + width / 2 < edges[j])
+            amount = cells[j][0]
+            require(0 <= left(part) - left(amount) - amount.bbox["width"] <= min(width, .035))
         require(getattr(part, "text_type", None) != "HANDWRITING")
         cells[j].append(part)
     day, memo, origin, value, balance = cells
