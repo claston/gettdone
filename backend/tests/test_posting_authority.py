@@ -69,6 +69,18 @@ def test_heading_with_conflicting_qualifier_is_not_a_return(kind):
     assert observe("pdf", (first, ("Lançamentos efetivados - 2 pendentes", *second[1:]))).blocked
 
 
+@pytest.mark.parametrize("kind", ["timed_return", "group_return"])
+def test_negative_qualifier_preserves_explicit_schedule_only(kind):
+    first, second = build(Scenario(kind, "pdf")).rows
+    for title, planned in (("Agendamentos futuros - ainda não debitados", 2), ("Lançamentos não efetivados", 0)):
+        raw = render("pdf", (first[:-1], (title, *second[1:])))
+        analysis = _analysis(raw)
+        assert [row.amount for row in analysis.report_transactions] == [73.20]
+        assert analysis.pdf_processing_metrics["scheduled_entries_excluded"] == planned
+        assert analysis.unposted_count == 2 - planned
+        assert ("futuros ou pendentes" in build_pdf_review_guidance(analysis)["message"]) == bool(planned)
+
+
 @pytest.mark.parametrize("fmt", ["csv", "xlsx"])
 @pytest.mark.parametrize("status", ["Status da transação", "Situação", "Estado da operação"])
 def test_status_belongs_to_one_occurrence_only(fmt, status):

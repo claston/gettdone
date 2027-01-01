@@ -90,8 +90,10 @@ class PostingScope:
             excluded = not effect
         # A negative qualifier can continue a previously identified schedule.
         # Outside that context, lack of execution alone proves no schedule.
-        schedule = self.excluded and not self.negative
         label = upper(title)
+        schedule = (self.excluded and not self.negative) or bool(
+            re.match(rf"(?:AGENDAMENTOS|{_SUBJECT} (?:FUTUR[OA]S|AGENDAD[OA]S))\b", label)
+        )
         self.excluded = excluded
         self.negative = bool(re.search(r"\b(?:CANCELAD|REJEITAD|RECUSAD|SIMULAD)[OA]S\b", label)
                              or (not schedule and re.search(rf"\b{_DENIED}S\b", label)))
