@@ -742,7 +742,17 @@ describe("WorkspaceScreen", () => {
     await screen.findAllByText("Santander_092026.pdf");
     fireEvent.click(screen.getByRole("button", { name: /A conferir/ }));
 
-    expect(screen.getAllByRole("row")).toHaveLength(4);
+    const movements = screen.getAllByRole("row").filter((row) => row.dataset.transactionId);
+    expect(movements.map((row) => row.dataset.transactionId)).toEqual([
+      "conv-santander-tx-2",
+      "conv-santander-tx-5",
+      "conv-santander-tx-10",
+    ]);
+    for (const row of movements) {
+      expect(row.nextElementSibling?.querySelector("summary")).toHaveTextContent(
+        "Lançamento a conferir",
+      );
+    }
   });
 
   it("preserva a edição ao alternar entre conversões", async () => {
