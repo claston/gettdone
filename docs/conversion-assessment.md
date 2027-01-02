@@ -38,3 +38,9 @@ O controle com abertura impressa de 1.000,00, líquido de 335,00 e fechamento im
 A avaliação depende dos fatos retidos pelos leitores. A indicação de valor observado pode também abranger uma abertura verificada por cálculo. Na falta de fonte impressa inequívoca, a origem dessa abertura fica indeterminada. Alterações compensadas podem preservar o líquido e a coerência dos extremos sem preservar cada ocorrência. As evidências atuais não permitem rastrear toda dependência transitiva, certificar a leitura visual ou inferir o uso em um importador externo. O laboratório cobre extratos com evidências PDF, escopos OFX e relatórios financeiros tipados. Outros formatos e análises antigas podem permanecer inconclusivos.
 
 Veja os [testes sintéticos](../backend/tests/test_conversion_assessment.py) e os [contratos financeiros](financial-contracts.md), especialmente CF-03 a CF-06 e CF-09 a CF-11.
+
+## Comparação sintética
+
+No laboratório, use [compare](../backend/tests/assessment_comparison.py) com a análise completa fictícia, produto `free` ou `pro` e fase `initial`, `edit` ou `restore`. O resultado confronta v3 com os controles por bloco, dependência das inferências, cobertura e revisão. Veja os [contrastes executáveis](../backend/tests/test_assessment_comparison.py). Uma divergência orienta investigação e não aprova uma exportação.
+
+Cada chamada devolve uma projeção categórica de uma única versão. Repetir a entrada não acumula contagens. O chamador deve comparar cada versão uma vez. Não há coleta, log, retenção nem alteração do worker ou das rotas. Relatórios acima de 5.000 linhas ou partes ficam fora da comparação antes da cópia. A memória depende do tamanho da análise copiada. Uma falha resulta em `failed`, sem a exceção original. Use apenas dados sintéticos.
