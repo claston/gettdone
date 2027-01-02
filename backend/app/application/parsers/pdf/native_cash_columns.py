@@ -66,7 +66,9 @@ def _columns(tp, text, santander):
                 r"Documento" if santander else r"(?:Do?cto|Doc(?:umento)?)\.?",
                 r"Cr[eé]ditos?", r"D[eé]bitos?", r"Saldo(?: \(R\$\))?"]
     choices = [_boxes(tp, text, re.compile(pattern, re.IGNORECASE)) for pattern in patterns]
-    for anchor in choices[0]:
+    # PDF stream order can put a later, supplemental grid first. Only the
+    # highest complete printed heading identifies the start of this table.
+    for anchor in sorted(choices[0], key=lambda box: -box.bottom):
         found = [anchor]
         for index, candidates in enumerate(choices[1:], 1):
             tolerance = 20 if santander and index in (3, 4) else 4
