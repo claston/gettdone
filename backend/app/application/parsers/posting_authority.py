@@ -339,6 +339,7 @@ class PostingTable:
     """Bind all execution columns by index, before a mapping can collapse duplicates."""
 
     def __init__(self, headers: list[str], mapping: dict[str, str]):
+        self.header = tuple(upper(h) for h in headers)
         self.labels = [normalize_header(h) for h in headers]
         self.roles = _roles(self.labels)
         self.excluded = 0
@@ -375,8 +376,12 @@ class PostingTable:
 
     def includes(self, values):
         if len(values) == len(self.roles) and not str(values[self.days[0]]).strip()[:1].isdigit():
+            if tuple(upper(v if v is not None else "") for v in values) == self.header:
+                return False
+            # Only a repeated status-bearing grid can abbreviate its labels.
+            # Keep the original strict mapping for ordinary amount tables.
             labels = [normalize_header(str(v or "")) for v in values]
-            if _roles(labels) == self.roles:
+            if self.columns and _roles(labels) == self.roles:
                 self._check_basis(labels)
                 return False
         description = values[self.description] if self.description < len(values) else ""
