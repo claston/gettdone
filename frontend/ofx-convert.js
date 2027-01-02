@@ -1885,7 +1885,7 @@
     const list = (notes) => notes.length
       ? `<ul class="review-warning-list">${notes.map((item) => `<li>${escapeAttr(item)}</li>`).join("")}</ul>` : "";
     const documentMessages = warnings.filter((item) => !fieldNotes.has(item));
-    const items = list(documentMessages);
+    let items = list(documentMessages);
     const fieldMessages = warnings.filter((item) => fieldNotes.has(item));
     const fieldNames = {
       ocr_date_confidence_unconfirmed: "data",
@@ -1932,6 +1932,31 @@
       fieldMessages.length > 0 && codes.every((code) => /^ocr_(description|reference)_confidence_unconfirmed$/.test(code)) &&
       (!documentMessages.length || (documentMessages.length === 1 && guidance?.title === "Confira os textos marcados" &&
         documentMessages[0] === guidance.message));
+    const historyOnly = textOnly && codes.length === 1 && codes[0] === "ocr_description_confidence_unconfirmed" &&
+      guidance?.message === "A leitura de alguns históricos ou números de documento ficou incerta. Compare os campos marcados com o extrato antes de exportar.";
+    if (historyOnly) {
+      const single = analysis.preview_transactions?.filter((row) =>
+        row && !row.is_deleted && row.warning_types?.includes(codes[0])).length === 1;
+      title = single ? "Confira o histórico marcado" : "Confira os históricos marcados";
+      items = "<p>A leitura automática pode confundir letras e números. Compare com o extrato antes de exportar.</p>";
+    }
+    if (partial && documentMessages.includes(mapWarningTypeExplanation("partial_statement")) &&
+        documentMessages.includes(mapWarningTypeExplanation("document_period_unavailable"))) {
+      // Combine only the known coverage reminders. Preserve additional document evidence.
+      const coverage = new Set([mapWarningTypeExplanation("partial_statement"), mapWarningTypeExplanation("document_period_unavailable")]);
+      const generic = "A cobertura do documento está incompleta ou não foi confirmada. Confira as páginas e os períodos incluídos. " +
+        "O período completo não foi confirmado no documento; confira as datas inicial e final. " +
+        "A validação automática não dispõe de controles suficientes para confirmar todos os dados. " +
+        "Confira os lançamentos e a cobertura do período no PDF; confiança técnica reduzida, por si só, não indica erro financeiro.";
+      items = list([
+        ...documentMessages.filter((message) => !coverage.has(message) && message !== generic),
+        "O período completo não foi confirmado. Confira as datas inicial e final, as páginas, os lançamentos e os saldos no PDF. " +
+          "Se houver limite de consulta no banco, baixe o extrato consolidado completo.",
+        ...(documentMessages.includes(generic)
+          ? ["A leitura automática não confirmou todos os dados. Isso, por si só, não indica erro financeiro."]
+          : []),
+      ]);
+    }
     const reading = textOnly && items ? "<p>Se os dados estiverem corretos, mantenha os originais.</p>" : fields;
     const comparison = check?.difference && [check.expected_balance, check.reported_balance, check.difference].every(Number.isFinite)
       ? `<dl class="review-comparison">${[

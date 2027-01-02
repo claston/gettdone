@@ -104,6 +104,13 @@ def check_selection_and_risks(page, analysis, runtime):
         expect(page.locator("#kpis")).not_to_contain_text("valor é incerto")
         expect(page.locator("#download-risk")).to_contain_text("totais podem estar incompletos")
         expect(page.locator("#ofx-balance-notice")).to_contain_text("duplicidades")
+    metrics.update(partial_statement=1, document_period_unavailable=1)
+    convert()
+    expect(page.locator("#kpis")).to_contain_text("O período completo não foi confirmado")
+    expect(page.locator("#kpis")).to_contain_text("2 linhas ficaram de fora")
+    expect(page.locator("#kpis")).to_contain_text("extrato consolidado")
+    metrics.pop("partial_statement")
+    metrics.pop("document_period_unavailable")
     analysis["review_guidance"] = {"category": "financial_discrepancy", "title": "O saldo final não confere",
                                    "message": "Saldo impresso R$ 867,00. Calculado R$ 857,00. Diferença de R$ 10,00. "
                                               "Ficou de fora 1 lançamento futuro. Confira também a agência antes de importar o OFX."}
@@ -141,6 +148,17 @@ def check_selection_and_risks(page, analysis, runtime):
     expect(page.locator("#review-rows tr").nth(1)).to_contain_text("Confira o valor")
     expect(page.locator("#jump-download")).to_be_hidden()
     rows[0]["warning_types"] = ["ocr_description_confidence_unconfirmed"]
+    rows[1]["warning_types"] = []
+    analysis["review_guidance"] = {
+        "category": "validation_incomplete", "title": "Confira os textos marcados",
+        "message": "A leitura de alguns históricos ou números de documento ficou incerta. "
+                   "Compare os campos marcados com o extrato antes de exportar.",
+    }
+    convert()
+    expect(page.locator("#kpis")).to_contain_text("Confira o histórico marcado")
+    expect(page.locator("#kpis")).not_to_contain_text("números de documento")
+    analysis.pop("review_guidance")
+    rows[1]["warning_types"] = ["ocr_amount_confidence_unconfirmed"]
     rows[1]["warning_types"] += ["balance_consistency_failed"]
     rows[1]["balance_check"] = {"expected_balance": 9800, "reported_balance": 9799.99, "difference": -0.01}
     convert()
