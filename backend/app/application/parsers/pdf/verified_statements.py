@@ -11,6 +11,7 @@ from app.application.normalization.text import normalize_upper_text
 from app.application.parsers.pdf.bb_cash_controls import is_ledger_header, is_pending_deposit, signed_balance_role
 from app.application.parsers.pdf.document_period import optional_document_period, period_contains
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction
+from app.application.parsers.pdf.statement_owner import StatementOwner
 from app.application.parsers.pdf.statement_review import financial_mismatch
 
 NUMBER = r"(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}"
@@ -43,6 +44,7 @@ class VerifiedStatement:
     posting_currency: str | None = None
     visual_text: str | None = None
     visual_pages: tuple[str, ...] = ()
+    statement_owner: StatementOwner | None = None
     excluded_grid_pages: tuple[int, ...] = ()
     # Full postings retained only in the reader, outside the publication set.
     excluded_rows: tuple = ()
@@ -51,6 +53,7 @@ class VerifiedStatement:
     balance_period_mismatch: bool = False
     printed_interval_discrepancies: int = 0
     reverse_position_checks: bool = False
+    unsettled_dates: tuple[str, ...] = ()
     unposted_count: int = 0
     positions: list = field(default_factory=list)
     printed_terminal_debits: int = 0

@@ -57,10 +57,16 @@ def parse_csv_transactions_with_mapping(
         index = headers.index(field_map["amount"]) + 1
         if index < len(headers) and financial_role(normalize_header(headers[index])) in DIRECTION_FIELDS:
             after_amount = headers[index]
+    next_line = reader.line_num + 1
     for values in reader:
-        if not values:
+        line, next_line = next_line, reader.line_num + 1
+        if not any(v.strip() for v in values):
             continue
         if any(cell.strip() for cell in values[len(headers):]):
+            if table.columns:
+                raise InvalidFileContentError(
+                    "Há valores fora das colunas do CSV. Confira os separadores e a situação de cada operação."
+                )
             raise InvalidFileContentError("Há valores fora das colunas do CSV. Confira os separadores e as aspas do arquivo.")
         row = dict(zip(headers, values))
         fields = {key: row.get(header) for key, header in field_map.items()}
@@ -81,6 +87,7 @@ def parse_csv_transactions_with_mapping(
                 description=description_raw.strip(),
                 amount=amount,
                 type=txn_type,
+                source_line=line if table.columns else None,
                 document_number=(fields.get("document_number") or "").strip() or None,
             )
         )

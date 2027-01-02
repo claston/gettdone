@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from app.application.normalization.date import MONTH_PATTERN, build_iso_date, parse_statement_date
 from app.application.normalization.text import normalize_upper_text
 
-DATE_HEADER_PATTERN = re.compile(rf"^(?P<day>\d{{2}})\s+(?P<month>{MONTH_PATTERN})\s+(?P<year>\d{{4}})(?P<rest>.*)$")
+DATE_HEADER_PATTERN = re.compile(rf"^(?P<day>\d{{2}})\s+(?P<month>{MONTH_PATTERN}),?\s+(?P<year>\d{{4}})(?P<rest>.*)$")
 MONTH_ONLY_DATE_PATTERN = re.compile(
     rf"^(?P<day>\d{{1,2}})\s+(?P<month>{MONTH_PATTERN})(?:\s+(?P<year>\d{{4}}))?(?P<rest>.*)$"
 )
