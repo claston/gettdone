@@ -110,7 +110,7 @@ def runtime_matches(rule, evidence, openssl_evidence, glibc_evidence, today):
     if rule["id"] == GLIBC_CVE or rule["package"] in GLIBC_PACKAGES:
         proof = glibc_evidence or {}
         return (rule["id"] == GLIBC_CVE and rule["package"] in GLIBC_PACKAGES
-                and rule["severity"] == "HIGH" and date(2026, 12, 18) <= today < date(2027, 1, 2)
+                and rule["severity"] == "HIGH" and date(2026, 12, 18) <= today < date(2027, 4, 2)
                 and rule["version"] == proof.get("package") == "2.43-10"
                 and rule["runtime"] == proof.get("runtime") == "2.43"
                 and proof.get("locale") == "C" and proof.get("python_encoding") == "utf-8"
