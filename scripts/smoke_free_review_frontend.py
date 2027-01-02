@@ -104,11 +104,21 @@ def check_selection_and_risks(page, analysis, runtime):
         expect(page.locator("#kpis")).not_to_contain_text("valor é incerto")
         expect(page.locator("#download-risk")).to_contain_text("totais podem estar incompletos")
         expect(page.locator("#ofx-balance-notice")).to_contain_text("duplicidades")
+    metrics.update(partial_statement=1, document_period_unavailable=1)
+    convert()
+    expect(page.locator("#kpis")).to_contain_text("O período completo não foi confirmado")
+    expect(page.locator("#kpis")).to_contain_text("2 linhas ficaram de fora")
+    expect(page.locator("#kpis")).to_contain_text("extrato consolidado")
+    metrics.pop("partial_statement")
+    metrics.pop("document_period_unavailable")
     analysis["review_guidance"] = {"category": "financial_discrepancy", "title": "O saldo final não confere",
-                                   "message": "Saldo impresso R$ 867,00. Calculado R$ 857,00. Diferença de R$ 10,00."}
+                                   "message": "Saldo impresso R$ 867,00. Calculado R$ 857,00. Diferença de R$ 10,00. "
+                                              "Ficou de fora 1 lançamento futuro. Confira também a agência antes de importar o OFX."}
     convert()
     expect(page.locator("#jump-download")).to_be_hidden()
     expect(page.locator("#download-risk")).to_contain_text("O saldo final não confere")
+    expect(page.locator("#download-risk")).to_contain_text("Ficou de fora 1 lançamento futuro.")
+    expect(page.locator("#download-risk")).to_contain_text("Confira também a agência antes de importar o OFX.")
     expect(page.locator("#download-risk")).to_contain_text("totais podem estar incompletos")
     expect(page.locator("#kpis")).to_contain_text(analysis["review_guidance"]["message"])
     metrics.clear()
@@ -118,6 +128,7 @@ def check_selection_and_risks(page, analysis, runtime):
     convert()
     expect(page.locator(".review-warning-list li")).to_have_text([analysis["review_guidance"]["message"]])
     expect(page.locator("#download-risk")).to_contain_text(analysis["review_guidance"]["title"])
+    expect(page.locator("#download-risk")).to_contain_text("divergência")
     expect(page.locator("#ofx-balance-notice")).to_contain_text("duplicidades")
     analysis.pop("review_guidance")
     convert()
@@ -136,7 +147,64 @@ def check_selection_and_risks(page, analysis, runtime):
     expect(page.locator(".row-warning-badge")).to_have_count(1)
     expect(page.locator("#review-rows tr").nth(1)).to_contain_text("Confira o valor")
     expect(page.locator("#jump-download")).to_be_hidden()
+    rows[0]["warning_types"] = ["ocr_description_confidence_unconfirmed"]
+    previous_guidance = analysis["review_guidance"]
+    rows[1]["warning_types"] = []
+    analysis["review_guidance"] = {
+        "category": "validation_incomplete", "title": "Confira os textos marcados",
+        "message": "A leitura de alguns históricos ou números de documento ficou incerta. "
+                   "Compare os campos marcados com o extrato antes de exportar.",
+    }
+    convert()
+    expect(page.locator("#kpis")).to_contain_text("Confira o histórico marcado")
+    expect(page.locator("#kpis")).not_to_contain_text("números de documento")
+    analysis["review_guidance"] = previous_guidance
+    rows[1]["warning_types"] = ["ocr_amount_confidence_unconfirmed"]
+    rows[1]["warning_types"] += ["balance_consistency_failed"]
+    rows[1]["balance_check"] = {"expected_balance": 9800, "reported_balance": 9799.99, "difference": -0.01}
+    convert()
+    page.locator("#jump-warning").press("Enter")
+    flagged = page.locator("tr[data-discrepancy]")
+    expect(flagged).to_be_focused()
+    expect(flagged).to_have_attribute("data-review-tone", "discrepancy")
+    expect(page.locator("#review-hint")).to_contain_text("2 lançamentos na prévia")
+    expect(page.locator("#review-hint")).to_contain_text("2 sinalizados")
+    summary = flagged.locator(".row-warning-detail summary")
+    expect(summary).to_contain_text("Valor a conferir")
+    expect(summary).to_contain_text("Diferença de -0,01")
+    marker = flagged.locator('[data-label="Saldo"] button')
+    expect(marker).to_have_accessible_name("Saldo não confere")
+    assert marker.bounding_box()["height"] <= 44
+    assert marker.evaluate("e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight")
+    if page.viewport_size["width"] >= 1366:
+        assert flagged.bounding_box()["height"] <= 115
+    marker.press("Enter")
+    expect(flagged.locator(".row-warning-detail")).to_contain_text("Não ajuste")
+    expect(flagged.locator(".row-warning-detail[open]")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(summary).to_be_focused()
+    flagged.get_by_role("button", name="Sinalização anterior").click()
+    expect(page.locator("#review-rows tr").first).to_be_focused()
+    page.locator("#review-rows tr").first.get_by_role("button", name="Próxima sinalização").press("Enter")
+    expect(flagged).to_be_focused()
+    first = page.locator("#review-rows tr").first
+    expect(first).to_have_attribute("data-review-tone", "suggestion")
+    expect(first.locator(".row-warning-badge")).to_have_count(0)
+    expect(first.locator(".row-warning-detail summary")).to_contain_text("Histórico a conferir")
+    expect(first.locator(".signal-navigation")).to_be_hidden()
+    expect(flagged.locator(".signal-navigation")).to_be_visible()
+    assert marker.evaluate(r"""el => {
+        const [red, green, blue] = getComputedStyle(el).color.match(/\d+/g).map(Number);
+        return red > green && green > blue * 2;
+    }""")
+    rows[0]["warning_types"] = []
+    del rows[1]["balance_check"]
     analysis.pop("review_guidance")
+    rows[1]["warning_types"] = ["ocr_description_confidence_unconfirmed"]
+    convert()
+    expect(page.locator("#review-hint")).to_contain_text("1 histórico a conferir")
+    expect(page.locator(".review-warning-card[data-review-tone='suggestion']")).to_have_count(1)
+    expect(page.locator("#download-risk")).to_contain_text("Mantenha os dados")
     rows[1]["warning_types"] = ["date_year_from_statement_period"]
     convert()
     expect(page.locator(".row-has-warning")).to_have_attribute("data-supported", "true")
@@ -369,7 +437,7 @@ def main():
                             expect(card).to_have_attribute("data-review-category", category)
                             expect(page.locator("#ofx-balance-notice")).to_be_hidden()
                             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Horizontal overflow"
-                    if width == 320 and filename == "converter-pdf-para-ofx.html":
+                    if width in (320, 1366) and filename == "converter-pdf-para-ofx.html":
                         page.locator("#clear-file-btn").click()
                         analysis.pop("review_guidance")
                         analysis["pdf_processing_metrics"] = {}

@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { reviewReturnTo } from "@/domain/review-return";
-import { ofxReimportNotice } from "@/domain/review-warnings";
+import { historyReview, ofxReimportNotice } from "@/domain/review-warnings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOptionalProSession } from "@/components/pro-session-gate";
 import { emitWorkspaceEvent } from "@/domain/workspace-events";
@@ -289,7 +289,9 @@ function ConversionNavigator({
                   : `${conversion.period} · ${conversion.transactionCount} lanç.`}
               </span>
             </span>
-            <span className="conversion-state">
+            <span className="conversion-state" data-reading={
+              conversion.status === "NEEDS_REVIEW" && historyReview(conversion).onlyText || undefined
+            }>
               <StatusBadge status={conversion.status} />
               {conversion.suspectedCount > 0 && (
                 <span className="suspect-count">
@@ -603,7 +605,13 @@ export function WorkspaceScreen({
           </Link>
           <div>
             <span className="eyebrow">{batch.clientName}</span>
-            <h1>{batch.name}</h1>
+            <h1>
+              {batch.name === "Lote em processamento" &&
+              activeConversion?.status === "FAILED" &&
+              batch.conversions.every((item) => item.status === "FAILED")
+                ? "Resultado do lote"
+                : batch.name}
+            </h1>
           </div>
           {dataMode === "demo" && (
             <span className="demo-badge">Dados de demonstração</span>
@@ -630,11 +638,14 @@ export function WorkspaceScreen({
               </strong>
             </span>
           )}
-          <SaveIndicator
-            status={controller.saveStatus}
-            error={controller.saveError}
-            onRetry={controller.retrySave}
-          />
+          {(activeConversion?.status !== "FAILED" ||
+            (controller.saveStatus !== "IDLE" && controller.saveStatus !== "SAVED")) && (
+            <SaveIndicator
+              status={controller.saveStatus}
+              error={controller.saveError}
+              onRetry={controller.retrySave}
+            />
+          )}
           {(controller.saveStatus === "ERROR" ||
             controller.actionError?.includes("outra sessão")) && (
             <ConflictRecovery
@@ -849,7 +860,7 @@ export function WorkspaceScreen({
                       {activeConversion.errorMessage ??
                         (financialRefusalTitle
                           ? "Confira as datas, os valores e os sinais no documento original. Este arquivo não foi convertido."
-                          : "Tente processar este arquivo novamente sem bloquear o restante do lote.")}
+                          : "Tente processar este arquivo novamente.")}
                     </p>
                     <button
                       className="primary-button"

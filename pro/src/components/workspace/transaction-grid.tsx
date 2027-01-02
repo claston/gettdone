@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Search, Plus, ExternalLink, RotateCcw, Trash2 } from "lucide-react";
+import { Search, Plus, ExternalLink, RotateCcw, Trash2, ChevronUp, ChevronDown } from "lucide-react";
 import {
   filterTransactions,
   hasFieldNotice,
@@ -27,7 +27,11 @@ import { TransactionDialog } from "./transaction-dialog";
 import { BalanceReviewNotice, TransactionReviewNote } from "./balance-review";
 import {
   accountLabel,
+  fieldMarker,
   ofxReviewNotices,
+  onlyHistoryUncertain,
+  onlyTextUncertain,
+  visibleRowWarnings,
   warningTargets,
   reviewWarningText,
 } from "@/domain/review-warnings";
@@ -56,8 +60,10 @@ const EditableCell = memo(function EditableCell({
   const targets = warningTargets(transaction, field);
   const highlighted = transaction.warningTypes?.length
     ? targets.length > 0 && transactionHasState(transaction, "SUSPECTED") && transaction.fieldStates[field] !== "EDITED"
-    : transaction.fieldStates[field] === "SUSPECTED";
+    : !transaction.isDeleted && transaction.fieldStates[field] === "SUSPECTED";
   const hint = targets.length ? reviewWarningText(targets) : undefined;
+  const marker = highlighted && !(field === "description" && onlyHistoryUncertain(transaction))
+    ? fieldMarker(targets) : null;
   const rawValue = transaction[field];
   const formatted =
     typeof rawValue === "number" ? formatCurrency(rawValue) : (rawValue ?? "");
@@ -76,8 +82,11 @@ const EditableCell = memo(function EditableCell({
   };
 
   return (
-    <div className="editable-wrap">
+    <div className="editable-wrap" data-wide={
+      typeof rawValue === "number" && (formatted.length > (highlighted ? 9 : 11)) || undefined
+    }>
       <input
+        data-reading={highlighted && onlyTextUncertain(targets) || undefined}
         aria-label={`${{ date: "Data", description: "Descrição", documentNumber: "Documento", credit: "Crédito", debit: "Débito", balance: "Saldo" }[field]} de ${transaction.description}`}
         maxLength={field === "documentNumber" ? 1024 : undefined}
         readOnly={field === "balance" || transaction.isDeleted}
@@ -92,10 +101,14 @@ const EditableCell = memo(function EditableCell({
           field !== "description" && field !== "balance" && commit(value)
         }
         aria-invalid={Boolean(error)}
-        aria-describedby={targets.length ? `review-${transaction.id}` : undefined}
+        aria-describedby={targets.length || highlighted ? `review-${transaction.id}` : undefined}
         title={error ?? hint}
       />
-      {highlighted && <span className="field-dot" title={hint} />}
+      {marker && (
+        <span className="field-marker" aria-hidden="true" data-marker={marker}>
+          {marker}
+        </span>
+      )}
     </div>
   );
 });
@@ -112,7 +125,7 @@ export function TransactionGrid({
   onLocateTransaction,
   locatedTransactionId,
   readingPosition,
-  followPdf = true,
+  followPdf: followPdfRequested = true,
   onClearSource,
   filterValue,
   onFilterChange,
@@ -212,6 +225,17 @@ export function TransactionGrid({
     observer.observe(scroll.current);
     return () => observer.disconnect();
   }, [cancelHover]);
+  // Clearing a highlight can re-enable PDF following. Ignore the last reading
+  // position until the viewer moves again instead of jumping back to that row.
+  const [clearedSource, setClearedSource] = useState<{
+    page: number;
+    position?: PdfReadingPosition;
+  }>();
+  const followPdf = followPdfRequested && !(
+    !locatedTransactionId &&
+    clearedSource && clearedSource.page === activePage &&
+    clearedSource.position === readingPosition
+  );
   const belongsToPage = (row: Transaction) =>
     row.sourcePage === activePage ||
     transactionRegions(row).some((region) => region.page === activePage);
@@ -367,10 +391,46 @@ export function TransactionGrid({
     }
     return rows;
   }, [conversion.transactions]);
-  const repeatedHistory = conversion.transactions.filter((item) =>
-    !item.isDeleted && item.warningTypes?.includes("ocr_description_confidence_unconfirmed"),
-  ).length > 1;
+  const [currentNotice, setCurrentNotice] = useState<string>();
+  const [fullText, setFullText] = useState<{ id: string; value: string }>();
+  const notices = groups.flatMap((group) => group.rows.filter(hasFieldNotice));
+  const noticeOrder = new Map(notices.map((row, index) => [row.id, index]));
+  const noticeIndex = currentNotice ? noticeOrder.get(currentNotice) ?? -1 : -1;
+  const jump = (step: number, from = noticeIndex) => {
+    const index = from < 0 ? (step > 0 ? 0 : notices.length - 1)
+      : (from + step + notices.length) % notices.length;
+    const row = notices[index];
+    const element = rowElements.current.get(row.id);
+    const summary = element?.querySelector<HTMLElement>(".history-inline summary")
+      ?? element?.nextElementSibling?.querySelector("summary");
+    if (!summary) return;
+    cancelHover();
+    userScrolling.current = false;
+    setCurrentNotice(row.id);
+    if (!syncPaused && activePage !== null) {
+      if (sourceLocation(row)) {
+        setClearedSource(undefined);
+        onLocateTransaction(row.id, { origin: "grid", scroll: true });
+      } else {
+        setClearedSource({ page: activePage, position: readingPosition });
+        onClearSource?.();
+      }
+    }
+    summary.focus({ preventScroll: true });
+    summary.scrollIntoView?.({ block: "center" });
+  };
+  const showFullText = (target: EventTarget) => {
+    if (!(target instanceof HTMLInputElement)) return;
+    const id = target.closest("tr")?.dataset.transactionId;
+    setFullText(id && target.scrollWidth > target.clientWidth + 1
+      ? { id, value: target.value } : undefined);
+  };
   const suspected = conversion.transactions.filter(hasFieldNotice).length;
+  const markers = new Set(notices.flatMap((row) =>
+    row.warningTypes?.length
+      ? visibleRowWarnings(row.warningTypes).map((code) => fieldMarker([code]))
+      : ["?"],
+  ));
   const edited = conversion.transactions.filter((item) =>
     transactionHasState(item, "EDITED"),
   ).length;
@@ -445,22 +505,41 @@ export function TransactionGrid({
       <div className="transaction-filters" aria-label="Filtros de lançamentos">
         <button
           className={filter === "ALL" ? "active" : ""}
+          aria-pressed={filter === "ALL"}
           onClick={() => setFilter("ALL")}
         >
           Todos <span>{conversion.transactions.length}</span>
         </button>
         <button
           className={filter === "SUSPECTED" ? "active" : ""}
+          aria-pressed={filter === "SUSPECTED"}
           onClick={() => setFilter("SUSPECTED")}
         >
           A conferir <span>{suspected}</span>
         </button>
         <button
           className={filter === "EDITED" ? "active" : ""}
+          aria-pressed={filter === "EDITED"}
           onClick={() => setFilter("EDITED")}
         >
           Alterados <span>{edited}</span>
         </button>
+        {notices.length > 0 && (
+          <div className="notice-navigation" role="group" aria-label="Lançamentos a conferir neste filtro">
+            {notices.length > 1 && (
+              <button type="button" aria-label="Lançamento anterior a conferir" onClick={() => jump(-1)}>
+                <ChevronUp size={16} aria-hidden />
+              </button>
+            )}
+            {noticeIndex >= 0 && notices.length > 1 && (
+              <span role="status">{noticeIndex + 1} de {notices.length}</span>
+            )}
+            <button type="button" aria-label={notices.length > 1 ? "Próximo lançamento a conferir" : "Localizar lançamento a conferir"} onClick={() => jump(1)}>
+              {notices.length === 1 ? "Localizar" : noticeIndex < 0 && "Próximo"}
+              <ChevronDown size={16} aria-hidden />
+            </button>
+          </div>
+        )}
       </div>
       <div
         className="table-scroll"
@@ -522,7 +601,9 @@ export function TransactionGrid({
           )
             startUserScroll();
         }}
+        onInputCapture={(event) => showFullText(event.target)}
         onFocusCapture={(event) => {
+          showFullText(event.target);
           const id = (event.target as HTMLElement).closest<HTMLTableRowElement>(
             "tr[data-transaction-id]",
           )?.dataset.transactionId;
@@ -545,6 +626,7 @@ export function TransactionGrid({
           }
         }}
         onBlurCapture={(event) => {
+          setFullText(undefined);
           const next = event.relatedTarget as HTMLElement | null;
           if (
             !next ||
@@ -598,7 +680,21 @@ export function TransactionGrid({
                   const reference = referenceRows.get(
                     `${transaction.balanceCheck?.referencePage}:${transaction.balanceCheck?.referenceLine}`,
                   );
-                  return (
+                  const hasNote = hasFieldNotice(transaction) ||
+                    visibleRowWarnings(transaction.warningTypes ?? []).length > 0;
+                  const position = noticeOrder.get(transaction.id);
+                  const inlineHistory = onlyHistoryUncertain(transaction);
+                  const nextNotice = position != null && notices.length > 1 && (
+                    <button
+                      type="button"
+                      className="notice-next"
+                      aria-label={`Próximo aviso após o lançamento ${position + 1} de ${notices.length}`}
+                      onClick={() => jump(1, position)}
+                    >
+                      <ChevronDown size={16} aria-hidden />
+                    </button>
+                  );
+                  const movement = (
                     <tr
                       data-transaction-id={transaction.id}
                       data-source-page={transaction.sourcePage ?? undefined}
@@ -615,7 +711,9 @@ export function TransactionGrid({
                           ? "true"
                           : undefined
                       }
-                      key={transaction.id}
+                      data-has-note={hasNote || undefined}
+                      data-history={inlineHistory || undefined}
+                      data-reading={onlyTextUncertain(transaction.warningTypes ?? []) || undefined}
                       ref={(node) => {
                         if (node) rowElements.current.set(transaction.id, node);
                         else rowElements.current.delete(transaction.id);
@@ -670,29 +768,31 @@ export function TransactionGrid({
                         />
                       </td>
                       <td data-label="Histórico">
-                        <EditableCell
-                          transaction={transaction}
-                          field="description"
-                          onCommit={commitField}
-                        />
+                        <div
+                          className={inlineHistory ? "history-edit" : undefined}
+                          onFocus={(event) => {
+                            if (inlineHistory && event.target.tagName === "SUMMARY")
+                              setCurrentNotice(transaction.id);
+                          }}
+                        >
+                          <EditableCell
+                            transaction={transaction}
+                            field="description"
+                            onCommit={commitField}
+                          />
+                          {inlineHistory && (
+                            <TransactionReviewNote
+                              inlineHistory
+                              transaction={transaction}
+                              nextNotice={nextNotice}
+                            />
+                          )}
+                        </div>
                         {transaction.statementAccount && (
                           <small>
                             {accountLabel(transaction.statementAccount)}
                           </small>
                         )}
-                        <TransactionReviewNote
-                          compact={repeatedHistory}
-                          transaction={transaction}
-                          onShowReference={
-                            reference
-                              ? () =>
-                                  onLocateTransaction(reference.id, {
-                                    origin: "grid",
-                                    scroll: true,
-                                  })
-                              : undefined
-                          }
-                        />
                         {transaction.isDeleted && (
                           <span className="deleted-badge">Excluído</span>
                         )}
@@ -751,6 +851,38 @@ export function TransactionGrid({
                       </td>
                     </tr>
                   );
+                  return (
+                    <Fragment key={transaction.id}>
+                      {movement}
+                      {hasNote && !inlineHistory && (
+                        <tr
+                          className="transaction-notice-row"
+                          onFocus={() => {
+                            if (position != null) setCurrentNotice(transaction.id);
+                          }}
+                        >
+                          <td colSpan={7}>
+                            <div className="transaction-notice-content">
+                              <TransactionReviewNote
+                                transaction={transaction}
+                                onShowReference={reference ? () =>
+                                  onLocateTransaction(reference.id, {
+                                    origin: "grid",
+                                    scroll: true,
+                                  }) : undefined}
+                              />
+                              {nextNotice}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      {fullText?.id === transaction.id && (
+                        <tr className="transaction-full-text" aria-hidden="true">
+                          <td colSpan={7}>{fullText.value}</td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
                 })}
               </Fragment>
             ))}
@@ -773,18 +905,18 @@ export function TransactionGrid({
         )}
       </div>
       <footer className="grid-legend">
-        <span>
-          <i className="legend-suspect" /> Campo a conferir
-        </span>
-        <span>
-          <i className="legend-edited" /> Campo alterado
-        </span>
+        {markers.has("?") && <span><b>?</b> Conferir</span>}
+        {markers.has("≠") && <span><b>≠</b> Divergência</span>}
+        {markers.has("i") && <span><b>i</b> Informação</span>}
+        {visible.some((row) => !row.isDeleted && transactionHasState(row, "EDITED")) && (
+          <span><i className="legend-edited" /> Campo alterado</span>
+        )}
         <span>
           {search
             ? matchId
               ? "Primeira ocorrência"
               : "Nenhuma ocorrência neste filtro"
-            : "Edite diretamente nas células"}
+            : "Edite nas células"}
         </span>
       </footer>
       {adding && (

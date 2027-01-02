@@ -39,6 +39,8 @@ def run(base: str, *, save_receipt_delay_ms: int = 0):
     rows.append({"transaction_id": "manual", "date": "2026-10-18", "description": "Synthetic manual", "amount": 1})
     large_pdf, small_pdf = synthetic_pdf(30), synthetic_pdf(2)
     bind_fixture_regions(large_pdf, rows)
+    long_description = "Page 2 transaction 4 " + "TRANSFERENCIA " * 16 + "FINAL"
+    rows[4]["description"] = long_description
 
     def result(index):
         items = copy.deepcopy(rows if index == 0 else [rows[1]])
@@ -186,7 +188,14 @@ def run(base: str, *, save_receipt_delay_ms: int = 0):
             page.get_by_role("option").filter(has_text="synthetic-00.pdf").click()
             expect(cell).to_have_value("Synthetic corrected description")
             save_outage = False
-            page.get_by_role("button", name="Falha ao salvar · tentar novamente").click()
+            # Separate the retry round trip from the UI acknowledgement. A stale
+            # "Salvo" state must not satisfy either check before the write.
+            def is_write(response):
+                return response.request.method == "POST" and "/convert-edits/" in urlsplit(response.url).path
+
+            with page.expect_response(is_write, timeout=15000) as saved:
+                page.get_by_role("button", name="Falha ao salvar · tentar novamente").click()
+            assert saved.value.ok
             expect(page.get_by_text("Salvo", exact=True)).to_be_visible()
             assert jobs[0]["result"]["analysis"]["preview_transactions"][1]["description"] == "Synthetic corrected description"
             expect(page.get_by_role("table", name="Lançamentos extraídos").get_by_role("columnheader")).to_have_text([
@@ -195,8 +204,10 @@ def run(base: str, *, save_receipt_delay_ms: int = 0):
             assert document_cell.evaluate("node => getComputedStyle(node).fontSize") == cell.evaluate(
                 "node => getComputedStyle(node).fontSize")
             for document in ("000ABC-01/2", "", "000FINAL"):
-                document_cell.fill(document)
-                document_cell.press("Tab")
+                with page.expect_response(is_write, timeout=15000) as saved:
+                    document_cell.fill(document)
+                    document_cell.press("Tab")
+                assert saved.value.ok
                 expect(page.get_by_text("Salvo", exact=True)).to_be_visible()
                 assert jobs[0]["result"]["analysis"]["preview_transactions"][1]["document_number"] == (document or None)
 
@@ -219,8 +230,25 @@ def run(base: str, *, save_receipt_delay_ms: int = 0):
             cell.focus()
             cell.press("Alt+ArrowDown")
             assert page.evaluate("document.activeElement.closest('tr').dataset.transactionId") == "tx-2-2"
-            page.get_by_role("button", name="A conferir", exact=False).click()
-            page.get_by_role("button", name="Todos", exact=False).last.click()
+            page.get_by_role("button", name="A conferir 20", exact=True).click()
+            expect(page.locator("tr[data-transaction-id]")).to_have_count(20)
+            page.get_by_role("button", name=f"Todos {len(rows)}", exact=True).click()
+            expect(page.locator("tr[data-transaction-id]")).to_have_count(len(rows))
+
+            for width in (390, 320):
+                page.set_viewport_size({"width": width, "height": 800})
+                page.wait_for_function("document.querySelector('.conversion-panel').getBoundingClientRect().width <= 64")
+                page.get_by_role("textbox", name=f"Descrição de {long_description}", exact=True).focus()
+                preview = page.locator(".transaction-full-text td")
+                expect(preview).to_have_text(long_description)
+                assert page.locator(".table-scroll").evaluate("grid => grid.clientHeight >= 200")
+                assert preview.evaluate("""cell => {
+                    const next = cell.parentElement.nextElementSibling;
+                    return cell.scrollHeight <= cell.clientHeight + 1 &&
+                        cell.getBoundingClientRect().bottom <= next.getBoundingClientRect().top + 1;
+                }""")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.set_viewport_size({"width": 1600, "height": 1000})
 
             page.get_by_role("option").filter(has_text="synthetic-02.pdf").click()
             page.get_by_role("button", name="Tentar novamente", exact=True).click()

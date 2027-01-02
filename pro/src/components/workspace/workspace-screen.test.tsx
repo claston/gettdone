@@ -114,6 +114,31 @@ describe("WorkspaceScreen", () => {
     expect(await screen.findByText(statementScope)).toHaveAttribute("role", "note");
   });
 
+  it("shows a single financial refusal without promising other files or a saved result", async () => {
+    const fixture: Batch = {
+      ...completedBatch,
+      name: "Lote em processamento",
+      conversions: [{
+        ...completedBatch.conversions[0],
+        status: "FAILED",
+        errorCode: "PdfFinancialValidationError",
+        errorMessage: "Confira o sinal do valor na página 1.",
+      }],
+    };
+    render(
+      <WorkspaceScreen
+        embedded
+        batchId={fixture.id}
+        repository={createMockWorkspaceRepository({ fixture, latencyMs: 0 })}
+      />,
+    );
+    expect(await screen.findByText("Confira o sinal do valor na página 1.")).toBeVisible();
+    expect(screen.getByText("Não foi possível confirmar os dados financeiros")).toBeVisible();
+    expect(screen.getByText("Prévia indisponível")).toBeVisible();
+    expect(screen.queryByText(/restante do lote|^Salvo$|Lote em processamento/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Baixar" })).toBeNull();
+  });
+
   it("keeps failed fiscal conversions out of the old financial import flow", async () => {
     const fixture: Batch = {
       ...completedBatch,
@@ -597,7 +622,7 @@ describe("WorkspaceScreen", () => {
       ).toBeInTheDocument();
       expect(screen.getByDisplayValue("PIX concluído")).toBeInTheDocument();
       expect(
-        screen.queryByText("Não foi possível processar o arquivo"),
+        screen.queryByText("Prévia indisponível"),
       ).not.toBeInTheDocument();
       expect(document.querySelector("iframe")).toBeNull();
     },
@@ -742,7 +767,17 @@ describe("WorkspaceScreen", () => {
     await screen.findAllByText("Santander_092026.pdf");
     fireEvent.click(screen.getByRole("button", { name: /A conferir/ }));
 
-    expect(screen.getAllByRole("row")).toHaveLength(4);
+    const movements = screen.getAllByRole("row").filter((row) => row.dataset.transactionId);
+    expect(movements.map((row) => row.dataset.transactionId)).toEqual([
+      "conv-santander-tx-2",
+      "conv-santander-tx-5",
+      "conv-santander-tx-10",
+    ]);
+    for (const row of movements) {
+      expect(row.nextElementSibling?.querySelector("summary")).toHaveTextContent(
+        "Lançamento a conferir",
+      );
+    }
   });
 
   it("preserva a edição ao alternar entre conversões", async () => {

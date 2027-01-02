@@ -487,7 +487,13 @@ it.each([
   ["daily_position_date_unconfirmed", ["Data","Saldo"]],
   ["native_amount_overlap", ["Descrição","Crédito"]],
   ["position_interval_mismatch", ["Saldo"]],
+  ["ocr_direction_from_printed_shape", ["Crédito"]],
+  ["ocr_position_from_printed_shape", ["Saldo"]],
+  ["ocr_merged_direction_separated", ["Crédito", "Saldo"]],
+  ["ocr_decimal_separator_recovered", ["Crédito"]],
+  ["amount_sign_from_explicit_pix_label", []],
   ["scheduled_transactions_excluded", []],
+  ["future_warning_without_a_field", []],
 ] as const)("localiza %s sem alterar a decisão original", (code, labels) => {
   const entry = row("1", 1);
   entry.warningTypes = [code];
@@ -506,3 +512,146 @@ it.each([
   expect(document.querySelectorAll(".is-suspected")).toHaveLength(labels.length);
   expect(entry.fieldStates.description).toBe("SUSPECTED");
 });
+
+it("separa o aviso de linha desconhecido da dúvida localizada, sem fabricar alvos", () => {
+  const entry = row("1", 1);
+  entry.warningTypes = ["future_warning_without_a_field", "ocr_date_confidence_unconfirmed"];
+  entry.fieldStates.date = "SUSPECTED";
+  entry.fieldStates.credit = "SUSPECTED";
+  render(<TransactionGrid activePage={null} groupByPage={false} onSourcePage={vi.fn()}
+    onLocateTransaction={vi.fn()} onUpdate={vi.fn()} onGroupChange={vi.fn()}
+    onAdd={vi.fn()} onRemove={vi.fn()} onRestore={vi.fn()}
+    conversion={{...conversion, transactions: [entry]}} />);
+  expect(screen.getByLabelText("Data de Linha 1")).toHaveClass("is-suspected");
+  expect(screen.getByLabelText("Crédito de Linha 1")).not.toHaveClass("is-suspected");
+  expect(screen.getByLabelText("Descrição de Linha 1")).not.toHaveClass("is-suspected");
+  expect(screen.getByRole("button", { name: /A conferir 1/ })).toBeVisible();
+  expect(document.querySelector(".transaction-review-note"))
+    .toHaveTextContent(/Confira a data, a descrição e o valor/);
+});
+
+it("percorre lançamentos ativos na ordem da grade sem editar ou repetir a mesma linha", () => {
+  const first = row("1", 3);
+  first.fieldStates.balance = "SUSPECTED";
+  first.warningTypes = ["balance_consistency_failed", "ocr_reference_confidence_unconfirmed"];
+  const last = row("4", 1);
+  last.fieldStates.description = "SUSPECTED";
+  last.warningTypes = ["ocr_description_confidence_unconfirmed"];
+  const rows = [
+    first,
+    { ...first, id: "2", description: "Linha 2", isDeleted: true },
+    { ...first, id: "3", description: "Linha 3", warningTypes: ["scheduled_transactions_excluded"] },
+    last,
+  ];
+  const onUpdate = vi.fn();
+  const props = {
+    activePage: null, groupByPage: false, onSourcePage: vi.fn(),
+    onLocateTransaction: vi.fn(), onUpdate, onGroupChange: vi.fn(),
+    onAdd: vi.fn(), onRemove: vi.fn(), onRestore: vi.fn(),
+    conversion: { ...conversion, transactions: rows },
+  };
+  const view = render(<TransactionGrid {...props} />);
+  const next = screen.getByRole("button", { name: "Próximo lançamento a conferir" });
+  const previous = screen.getByRole("button", { name: "Lançamento anterior a conferir" });
+  expect(screen.getByRole("button", { name: /A conferir 2/ })).toBeVisible();
+  const legend = document.querySelector(".grid-legend")!;
+  expect(legend).toHaveTextContent(/\? Conferir.*≠ Divergência/);
+  expect(legend.querySelector(".legend-suspect")).toBeNull();
+  fireEvent.click(next);
+  const summary = document.querySelector("#review-1 summary");
+  expect(summary).toHaveFocus();
+  expect(summary).toHaveTextContent(/Saldo não confere.*Documento/);
+  expect(summary?.closest("td")).toHaveAttribute("colspan", "7");
+  expect(screen.getByLabelText("Saldo de Linha 1")).toHaveAttribute("aria-describedby", "review-1");
+  fireEvent.click(screen.getByRole("button", { name: /Próximo aviso após o lançamento 1 de 2/ }));
+  expect(document.querySelector("#review-4 summary")).toHaveFocus();
+  fireEvent.click(previous);
+  expect(summary).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: /A conferir 2/ }));
+  expect(document.querySelectorAll("tr[data-transaction-id]")).toHaveLength(2);
+  view.rerender(<TransactionGrid {...props} groupByPage />);
+  expect(document.querySelector("tr[data-transaction-id]")).toHaveAttribute("data-transaction-id", "4");
+  expect(onUpdate).not.toHaveBeenCalled();
+});
+
+it("sincroniza o aviso com a página certa e não reaplica um destaque sem origem", () => {
+  const entries = [row("1", 1), row("2", 3), row("3")];
+  for (const entry of entries) {
+    entry.fieldStates.description = "SUSPECTED";
+    entry.warningTypes = ["ocr_description_confidence_unconfirmed"];
+  }
+  const props = {
+    conversion: { ...conversion, transactions: entries },
+    activePage: 1, groupByPage: false, onSourcePage: vi.fn(),
+    onUpdate: vi.fn(), onGroupChange: vi.fn(), onLocateTransaction: vi.fn(),
+    onClearSource: vi.fn(), onAdd: vi.fn(), onRemove: vi.fn(), onRestore: vi.fn(),
+  };
+  const view = render(<TransactionGrid {...props} />);
+  const next = screen.getByRole("button", { name: "Próximo lançamento a conferir" });
+  fireEvent.click(next);
+  expect(props.onLocateTransaction).toHaveBeenLastCalledWith("1", { origin: "grid", scroll: true });
+  view.rerender(<TransactionGrid {...props} locatedTransactionId="1" followPdf={false} />);
+  fireEvent.click(document.querySelector("#review-1 summary")!);
+  fireEvent.click(screen.getByRole("button", { name: /Próximo aviso após o lançamento 1 de 3/ }));
+  expect(props.onLocateTransaction).toHaveBeenLastCalledWith("2", { origin: "grid", scroll: true });
+  expect(document.querySelector("#review-2 summary")).toHaveFocus();
+
+  const pageThree = { ...props, activePage: 3, readingPosition: { page: 3, fraction: 0.5 } };
+  view.rerender(<TransactionGrid {...pageThree} locatedTransactionId="2" />);
+  fireEvent.click(next);
+  expect(props.onClearSource).toHaveBeenCalledOnce();
+  view.rerender(<TransactionGrid {...pageThree} />);
+  expect(document.querySelector("#review-3 summary")).toHaveFocus();
+  expect(props.onLocateTransaction).toHaveBeenCalledTimes(2);
+  view.rerender(<TransactionGrid {...pageThree} syncPaused />);
+  fireEvent.click(next);
+  expect(props.onLocateTransaction).toHaveBeenCalledTimes(2);
+  expect(props.onClearSource).toHaveBeenCalledOnce();
+  expect(props.onUpdate).not.toHaveBeenCalled();
+});
+
+it.each([1, 5, 20, 50, 100])(
+  "resume %i históricos incertos sem acrescentar linhas à grade",
+  (count) => {
+    const entries = Array.from({ length: count }, (_, i) => {
+      const entry = row(String(i + 1), 1);
+      entry.fieldStates.description = "SUSPECTED";
+      entry.warningTypes = ["ocr_description_confidence_unconfirmed"];
+      return entry;
+    });
+    const onUpdate = vi.fn();
+    render(
+      <TransactionGrid
+        conversion={{
+          ...conversion,
+          transactionCount: count,
+          transactions: entries,
+          reviewGuidance: {
+            category: "validation_incomplete",
+            title: "Confira os textos marcados",
+            message: "A leitura de alguns históricos ou números de documento ficou incerta. Compare os campos marcados com o extrato antes de exportar.",
+          },
+        }}
+        activePage={1} groupByPage={false} onSourcePage={vi.fn()}
+        onUpdate={onUpdate} onGroupChange={vi.fn()} onLocateTransaction={vi.fn()}
+        onAdd={vi.fn()} onRemove={vi.fn()} onRestore={vi.fn()}
+      />,
+    );
+    const notice = screen.getByRole("status", { name: "Conferência do documento" });
+    expect(notice).toHaveClass("is-information");
+    expect(notice).toHaveTextContent(`${count} ${count === 1 ? "lançamento" : "lançamentos"}`);
+    expect(notice).toHaveTextContent(/histórico.*leitura automática.*mantenha/i);
+    expect(notice).not.toHaveTextContent(/números de documento|validado/i);
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(count);
+    expect(document.querySelectorAll("td[data-label='Histórico'] summary")).toHaveLength(count);
+    expect(document.querySelector(".field-marker")).toBeNull();
+    const legend = document.querySelector(".grid-legend")!;
+    expect(legend).toHaveTextContent("? Conferir");
+    expect(legend).not.toHaveTextContent(/Divergência|Campo alterado/);
+    const summary = document.querySelector("#review-1 summary")!;
+    expect(summary).toHaveAccessibleName(/Histórico a conferir.*Pág. 1/);
+    fireEvent.click(summary);
+    expect(document.querySelector("#review-1 p")).toBeVisible();
+    expect(onUpdate).not.toHaveBeenCalled();
+  },
+);

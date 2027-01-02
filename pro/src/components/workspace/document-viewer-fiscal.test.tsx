@@ -32,7 +32,7 @@ it.each(["fiscal_invoice", "UnsupportedDocumentContentError", "InternalError"])(
     );
     if (code === "InternalError")
       expect(
-        screen.getByText("Não foi possível processar o arquivo"),
+        screen.getByText("Prévia indisponível"),
       ).toBeVisible();
     else expect(screen.getByRole("document")).toHaveTextContent("PDF original");
   },
