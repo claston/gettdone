@@ -1215,7 +1215,10 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
             or detect_financial_report("\n".join(segmentation.page_texts))):
         try:
             try:
-                text_mode_result = _parse_scanned_pdf_with_textract_text_pages(statement_extraction)
+                if history_grid:
+                    text_mode_result = _parse_scanned_pdf_with_textract_text_pages(statement_extraction, history_pdf=raw_bytes)
+                else:
+                    text_mode_result = _parse_scanned_pdf_with_textract_text_pages(statement_extraction)
             except PdfFinancialValidationError as missing:
                 if not getattr(missing, "bb_missing_printed_direction", False) or segmentation.parts:
                     raise
@@ -1396,10 +1399,14 @@ def _validate_ocr_statement_source(extraction):
             layout_inference_confidence=layout.confidence) from exc
 
 
-def _parse_scanned_pdf_with_textract_text_pages(extraction) -> PdfParseResult:
+def _parse_scanned_pdf_with_textract_text_pages(extraction, *, history_pdf=None) -> PdfParseResult:
     from app.application.parsers.pdf.statement_review import statement_review_scope
 
     with statement_review_scope():
+        if history_pdf is not None:
+            from app.application.parsers.pdf.statement_review import apply_statement_review
+
+            return apply_statement_review(_history_result(extraction, pdf_bytes=history_pdf))
         return _parse_scanned_pdf_with_textract_text_pages_review(extraction)
 
 
@@ -1749,11 +1756,18 @@ def _parse_scanned_pdf_with_local_ocr_adapter(
     return _parse_ocr_text_pages(ocr_pages)
 
 
-def _history_result(extraction):
-    statement = parse_history_grid(extraction)
+def _history_result(extraction, *, pdf_bytes=None):
+    from app.application.parsers.pdf.history_positions import position_metrics
+
+    statement = parse_history_grid(extraction, pdf_bytes=pdf_bytes)
     result = _build_verified_statement_result(statement, _textract_page_texts(extraction))
+    metrics = {**result.parse_metrics, **position_metrics(statement), "physical_row_order": 1, "verbatim_history": 1}
+    if statement.validation_failed:
+        # Preserve printed observations for review without certifying a conflicting pair.
+        metrics.pop("verified_opening_balance", None)
+        metrics.pop("verified_closing_balance", None)
     return replace(result, source_extraction=extraction, cash_page_texts=statement.visual_pages,
-                   parse_metrics={**result.parse_metrics, "physical_row_order": 1, "verbatim_history": 1},
+                   parse_metrics=metrics,
                    source_layout_lines=tuple(tuple(page.lines) for page in extraction.pages))
 
 
