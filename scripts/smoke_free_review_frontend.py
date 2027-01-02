@@ -148,6 +148,7 @@ def check_selection_and_risks(page, analysis, runtime):
     expect(page.locator("#review-rows tr").nth(1)).to_contain_text("Confira o valor")
     expect(page.locator("#jump-download")).to_be_hidden()
     rows[0]["warning_types"] = ["ocr_description_confidence_unconfirmed"]
+    previous_guidance = analysis["review_guidance"]
     rows[1]["warning_types"] = []
     analysis["review_guidance"] = {
         "category": "validation_incomplete", "title": "Confira os textos marcados",
@@ -157,7 +158,7 @@ def check_selection_and_risks(page, analysis, runtime):
     convert()
     expect(page.locator("#kpis")).to_contain_text("Confira o histórico marcado")
     expect(page.locator("#kpis")).not_to_contain_text("números de documento")
-    analysis.pop("review_guidance")
+    analysis["review_guidance"] = previous_guidance
     rows[1]["warning_types"] = ["ocr_amount_confidence_unconfirmed"]
     rows[1]["warning_types"] += ["balance_consistency_failed"]
     rows[1]["balance_check"] = {"expected_balance": 9800, "reported_balance": 9799.99, "difference": -0.01}
