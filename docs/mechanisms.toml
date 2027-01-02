@@ -1687,3 +1687,99 @@ testes = [
   "backend/tests/test_posting_predicate.py::test_eligibility_view_does_not_rewrite_code_reference_memo_or_repeated_occurrences",
   "backend/tests/test_posting_predicate.py::test_ocr_uses_event_and_detail_but_never_counterparty_to_resolve_a_conflict",
 ]
+
+[[mecanismo]]
+id = "M53"
+titulo = "A leitura por colunas separa a competência das datas curtas e o sinal da quantia"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "Grade mensal de histórico, origem ou documento, valor e saldo, com identificação e controles impressos. A prova permanente usa caixas fictícias."
+sintoma = "A competência visível não chega à data curta. Uma mudança só de ano pode liberar débito como crédito ou incorporar a origem ao histórico."
+evidencia = "Na base 4b658cd, campos separados chegam ao agrupador sem ano. Reunir a linha sem ligar o cabeçalho mantém a recusa no leitor especializado. O título contínuo de controle já tinha autoridade."
+decisao = "Conferir o período no cabeçalho da grade e vincular por posição cada data, sinal, valor e saldo. Separar a posição de aplicação do caixa. Preservar a pontuação do histórico e distinguir Origem de Documento até a prévia."
+evitar = "Promover mês administrativo ou ano do relógio. Associar por índice de OCR, unir dígitos livres ou usar saldo para escolher entre sinais. Uma soma pode esconder duas omissões."
+contraprova = "Inverter a ordem de extração, repetir duas remessas idênticas, deslocar o sinal, trocar origem e agência ou retirar um par de soma zero de uma das leituras. Conferir a ordem, a conta e os centavos desde a fonte."
+lacuna = "Uma geometria incompleta, um dia sem dono e colunas sobrepostas exigem evidência adicional. Duas segmentações podem compartilhar o mesmo erro de reconhecimento."
+destino = "revisão de vigência da competência, vínculo físico e cobertura por ocorrência"
+fonte = "EXP-065F · contraste fictício de ordem das caixas e coluna de origem"
+pf = ["PF04", "PF12", "PF13", "PF19", "PF20", "PF35"]
+cf = ["CF-01", "CF-02", "CF-03", "CF-05", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/history_grid.py::parse_history_grid",
+  "backend/app/application/parsers/pdf/history_grid.py::corroborate_local",
+  "backend/app/application/parsers/pdf/statement_year.py::posting_date",
+]
+testes = [
+  "backend/tests/test_history_grid.py::test_monthly_grid_preserves_each_occurrence",
+  "backend/tests/test_history_grid.py::test_monthly_title_to_preview_by_occurrence",
+  "backend/tests/test_history_grid.py::test_local_resegmentation_cannot_drop_offsetting_rows",
+  "backend/tests/test_history_grid.py::test_origin_cannot_replace_header_agency",
+]
+
+[[mecanismo]]
+id = "M54"
+titulo = "O OCR omite o sinal terminal que continua visível no contorno da quantia"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "Grade mensal de histórico, origem ou documento, valor e saldo. A recuperação depende de um caminho vetorial visível e da palavra impressa no mesmo PDF."
+sintoma = "Texto e palavras do OCR concordam, mas o débito vira crédito. Um saldo posterior pode expor o erro sem indicar qual lançamento perdeu o sinal."
+evidencia = "Em 5c83cb1 a grade fictícia não vê o menos omitido nas duas representações do OCR. O mesmo desenho sem traço e um sinal prefixado à posição vizinha impedem atribuição por mera proximidade."
+decisao = "Conferir contorno, célula, visibilidade, prefixos concorrentes e proveniência antes dos cálculos. Separar carteira e caixa por bloco. Vincular somente transferências expressas com variação compatível e recursos a cada resgate."
+evitar = "Inverter pela diferença de saldo, fixar um residual, somar a carteira ao disponível ou criar rendimento. A posição só informa um estoque. O resgate explícito permanece no caixa."
+contraprova = "Mascarar o traço, pintar um mais ou deslocar a fronteira do saldo. Inverter a ordem de duas transferências com a mesma variação líquida. Um resgate anterior à aplicação pode exceder os recursos."
+lacuna = "Um bitmap sem caminho vetorial ou uma linha inteira sem colunas não comprova o sinal por este mecanismo. Uma posição isolada não prova a natureza de uma variação."
+destino = "conferência das células impressas e da autoridade dos saldos"
+fonte = "EXP-065F1 · caminhos e posições sintéticos"
+pf = ["PF12", "PF19", "PF20", "PF27", "PF28", "PF33", "PF34", "PF35"]
+cf = ["CF-01", "CF-02", "CF-03", "CF-05", "CF-06", "CF-10", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/printed_minus.py::terminal_debits",
+  "backend/app/application/parsers/pdf/history_positions.py::observe",
+  "backend/app/application/parsers/pdf/history_grid.py::parse_history_grid",
+]
+testes = [
+  "backend/tests/test_history_positions.py::test_missing_minus_is_read_from_the_same_visible_path_not_the_equation",
+  "backend/tests/test_history_positions.py::test_balance_does_not_choose_a_sign",
+  "backend/tests/test_history_positions.py::test_intermediate_funding_matters_even_if_net_change_matches",
+  "backend/tests/test_history_positions.py::test_conflicting_closing_remains_printed_only",
+]
+
+[[mecanismo]]
+id = "M55"
+titulo = "A primeira recusa encobre outra decisão após a recuperação do sinal"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "Grade com sinal ausente no texto, marca impressa recuperável e instrução sem confirmação na releitura. M11 trata a marca."
+sintoma = "A mensagem menciona a direção mesmo quando a nova leitura recupera o sinal e para na efetivação."
+evidencia = "Na base 5c83cb1, mudar apenas a descrição de outra linha para uma instrução agendada impede o retorno da releitura. Repor o sinal expõe a segunda recusa."
+decisao = "Inventariar a representação antes da seleção. Preservar os dois motivos na ordem das tentativas e distinguir as linhas do bloco da instrução pendente."
+evitar = "Usar o fechamento, a quantidade reconstruída ou a presença de uma referência como prova de execução. A observação não confere autorização de exportação."
+contraprova = "Alternar marca e execução separadamente. Repetir o cabeçalho antes de uma continuação, deslocar a confirmação para uma operação citada e conservar pares que se anulam."
+lacuna = "O rastreio é local. Uma região compatível não demonstra identidade do titular, completude da página ou legibilidade de cada glifo."
+destino = "revisão da sequência de tentativas e do estado da instrução"
+fonte = "EXP-068D4 · contraprovas sintéticas de direção e efetivação"
+pf = ["PF13", "PF19", "PF20", "PF27"]
+cf = ["CF-01", "CF-02", "CF-05", "CF-11"]
+codigo = [
+  "backend/app/application/monetary_inventory.py::inventory",
+  "backend/app/application/monetary_trace.py::shadow",
+  "backend/app/application/parsers/pdf/bb_cash_ocr.py::parse_bb_cash_ocr",
+  "backend/app/application/parsers/posting_authority.py::_unsettled",
+]
+testes = [
+  "backend/tests/test_monetary_inventory.py::test_real_gateway_preserves_causal_chain_with_and_without_repair",
+  "backend/tests/test_monetary_inventory.py::test_missing_direction_compensation_and_equal_repetitions_are_distinct",
+  "backend/tests/test_posting_observations.py::test_continuation_is_not_confirmation_when_execution_is_disputed",
+]

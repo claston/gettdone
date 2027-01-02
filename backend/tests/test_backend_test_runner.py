@@ -265,8 +265,9 @@ def test_preflight_selects_by_change_and_dry_run_never_executes(checkout, monkey
     assert runner.run(["--impacted", "--dry-run"], execute=never_execute) == 0
     assert not calls
     assert runner.run(["--preflight"], execute=never_execute) == 0
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert "ruff" in calls[0] and "scripts/worker_sources.py" in calls[1]
+    assert calls[2] == ("scripts/worker_exception_deadlines.py",)
 
 
 def test_failed_preflight_stops_before_tests(checkout, monkeypatch):

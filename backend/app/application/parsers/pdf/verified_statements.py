@@ -1,7 +1,7 @@
 """Explicit statement variants with printed ledger controls, before generic parsing."""
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
@@ -52,6 +52,8 @@ class VerifiedStatement:
     printed_interval_discrepancies: int = 0
     reverse_position_checks: bool = False
     unposted_count: int = 0
+    positions: list = field(default_factory=list)
+    printed_terminal_debits: int = 0
 
 
 def fail(message="Não foi possível conferir todos os lançamentos e saldos impressos. Envie o extrato original completo."):

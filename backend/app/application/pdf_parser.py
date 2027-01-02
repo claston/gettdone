@@ -22,6 +22,7 @@ from app.application.financial_event_projection import parse_financial_pdf_pages
 from app.application.layout_profiles.registry import DeclarativeLayoutProfile, get_layout_profile
 from app.application.models import CanonicalTransaction as CanonicalTransaction
 from app.application.models import NormalizedTransaction
+from app.application.monetary_trace import observe
 from app.application.native_text_quality import assess_native_text_quality, prepare_visual_ocr_pdf
 from app.application.normalization.balance import (
     annotate_balance_consistency,
@@ -93,6 +94,7 @@ from app.application.parsers.pdf.grouped_description import (
     repeated_column_indexes,
 )
 from app.application.parsers.pdf.grouped_pagination import DailyGroups, attach_detail, daily_groups
+from app.application.parsers.pdf.history_grid import has_history_grid, parse_history_grid
 from app.application.parsers.pdf.late_statement_variants import (
     UNICRED_CARD,
     identify_late_statement,
@@ -1025,6 +1027,11 @@ def _retry_insufficient_native_text_with_ocr(
         )
     parse_metrics = dict(ocr_result.parse_metrics)
     parse_metrics["ocr_retry_reason"] = "insufficient_native_text"
+    if ocr_result.source_extraction is not None:
+        return _with_parse_observability(
+            replace(ocr_result, parse_metrics=parse_metrics), extraction_provider=ocr_result.source_extraction.provider,
+            textract_attempted=textract_attempted, native_text_detected=native_text_detected,
+        )
     return _with_parse_observability(
         PdfParseResult(
             transactions=ocr_result.transactions,
@@ -1148,6 +1155,7 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
         page_count=int(gateway_result.get("page_count") or 0),
         operation_id=str(gateway_result.get("job_id") or "") or None,
     )
+    observe("source", source=extraction)
     gateway_metrics = dict(gateway_result.get("metrics") or {})
     textract_mode = str(gateway_metrics.get("textract_mode") or "").strip().lower()
     _validate_ocr_statement_source(extraction)
@@ -1178,7 +1186,8 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
         ("investment_statement", "btg_investment_cash_ledger"), ("investment_statement", "btg_cdb_positions_and_details"),
         ("cash_flow_report", "management_ledger_status_category_columns")}
     two_dates = is_two_date_statement("\n".join(_textract_page_texts(extraction)))
-    if daily_fragment or cash_report or two_dates:
+    history_grid = has_history_grid("\n".join(source_pages))
+    if daily_fragment or cash_report or two_dates or history_grid:
         segmentation = replace(segmentation, page_texts=_textract_page_texts(extraction), parts=[])
     statement_extraction = extraction
     if segmentation.parts:
@@ -1189,7 +1198,7 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
             page for page in extraction.pages if segmentation.page_texts[page.page_number - 1]
         ])
     is_monthly = infer_pdf_layout("\n".join(segmentation.page_texts)).layout_name == _ITAU_MONTHLY_AUTOMATIC_INVESTMENTS_LAYOUT
-    if (textract_mode == "text" or two_dates or daily_fragment or is_monthly
+    if (textract_mode == "text" or two_dates or daily_fragment or is_monthly or history_grid
             or is_bradesco_monthly_ocr("\n".join(_textract_page_texts(extraction)))
             or identify_final_ocr("\n".join(_textract_page_texts(extraction)))
             or is_sicredi_combined("\n".join(_textract_page_texts(extraction)))
@@ -1208,7 +1217,10 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
             or detect_financial_report("\n".join(segmentation.page_texts))):
         try:
             try:
-                text_mode_result = _parse_scanned_pdf_with_textract_text_pages(statement_extraction)
+                if history_grid:
+                    text_mode_result = _parse_scanned_pdf_with_textract_text_pages(statement_extraction, history_pdf=raw_bytes)
+                else:
+                    text_mode_result = _parse_scanned_pdf_with_textract_text_pages(statement_extraction)
             except PdfFinancialValidationError as missing:
                 if not getattr(missing, "bb_missing_printed_direction", False) or segmentation.parts:
                     raise
@@ -1216,7 +1228,9 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
 
                 verified = recover_printed_marks(raw_bytes, statement_extraction)
                 if verified is None:
+                    observe("original_error_propagated")
                     raise
+                observe("printed_recovered", block=verified.rows)
                 text_mode_result = _build_verified_statement_result(verified, _textract_page_texts(statement_extraction))
                 text_mode_result = _with_parse_observability(
                     text_mode_result, export_recommendation="review_recommended",
@@ -1389,10 +1403,14 @@ def _validate_ocr_statement_source(extraction):
             layout_inference_confidence=layout.confidence) from exc
 
 
-def _parse_scanned_pdf_with_textract_text_pages(extraction) -> PdfParseResult:
+def _parse_scanned_pdf_with_textract_text_pages(extraction, *, history_pdf=None) -> PdfParseResult:
     from app.application.parsers.pdf.statement_review import statement_review_scope
 
     with statement_review_scope():
+        if history_pdf is not None:
+            from app.application.parsers.pdf.statement_review import apply_statement_review
+
+            return apply_statement_review(_history_result(extraction, pdf_bytes=history_pdf))
         return _parse_scanned_pdf_with_textract_text_pages_review(extraction)
 
 
@@ -1407,6 +1425,8 @@ def _parse_scanned_pdf_with_textract_text_pages_strict(extraction) -> PdfParseRe
     from app.application.structured_statement_detection import is_bradesco_monthly_ocr
 
     _validate_ocr_statement_source(extraction)
+    if has_history_grid("\n".join(_textract_page_texts(extraction))):
+        return _history_result(extraction)
     if detect_financial_report('\n'.join(_textract_page_texts(extraction))) == (
             'cash_flow_report', 'management_ledger_status_category_columns'):
         from app.application.parsers.pdf.management_ledger import parse_management_ledger_result
@@ -1740,7 +1760,27 @@ def _parse_scanned_pdf_with_local_ocr_adapter(
     return _parse_ocr_text_pages(ocr_pages)
 
 
+def _history_result(extraction, *, pdf_bytes=None):
+    from app.application.parsers.pdf.history_positions import position_metrics
+
+    statement = parse_history_grid(extraction, pdf_bytes=pdf_bytes)
+    result = _build_verified_statement_result(statement, _textract_page_texts(extraction))
+    metrics = {**result.parse_metrics, **position_metrics(statement), "physical_row_order": 1, "verbatim_history": 1}
+    if statement.validation_failed:
+        # Preserve printed observations for review without certifying a conflicting pair.
+        metrics.pop("verified_opening_balance", None)
+        metrics.pop("verified_closing_balance", None)
+    return replace(result, source_extraction=extraction, cash_page_texts=statement.visual_pages,
+                   parse_metrics=metrics,
+                   source_layout_lines=tuple(tuple(page.lines) for page in extraction.pages))
+
+
 def _parse_ocr_text_pages(page_texts, *, context=None):
+    if getattr(page_texts, "source_extraction", None) is not None:
+        from app.application.parsers.pdf.history_grid import corroborate_local
+
+        corroborate_local(page_texts, page_texts.source_extraction)
+        return _history_result(page_texts.source_extraction)
     return parse_with_ocr_separator_recovery(page_texts, lambda pages: _parse_pdf_transactions_from_page_texts(pages, context=context))
 
 
