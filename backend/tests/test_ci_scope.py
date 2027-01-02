@@ -26,6 +26,7 @@ def scope():
     (".github/workflows/deploy-worker-ecr.yml", {"worker"}),
     ("scripts/check_api_image.py", {"worker", "api"}),
     ("scripts/check_worker_openssl.py", {"worker"}),
+    ("scripts/worker_exception_deadlines.py", {"worker"}),
     ("scripts/verify_worker_release_gates.py", {"worker"}),
     ("scripts/smoke_api_http.py", {"api"}),
     ("scripts/build_receita_worker.py", {"shadow"}),
