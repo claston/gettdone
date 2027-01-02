@@ -173,10 +173,15 @@ def observe_outline(region, line, text, control):
         from app.application.monetary_inventory import inventory
 
         box = dict(left=region.left, top=region.top, width=region.width, height=region.height)
-        item = ExtractedLine(f"outline-{region.page}-{line}", region.page, line, text, bbox=box)
+        # The decoder has validated the date and the single final money cell.
+        # Its numeric neighbour is a separate identifier, never a thousands group.
+        amount = text.rsplit(" ", 1)[-1]
+        item = ExtractedLine(f"outline-{region.page}-{line}", region.page, line, amount, bbox=box)
         page = ExtractedPage(region.page, [item])
-        # The decoder has already isolated the last (and only financial) column.
-        evidence = inventory(RawDocumentExtraction("outline", "", [page], {}))[-1]
-        trace.outlines.append(replace(evidence, line=line, role="position" if control else "posting"))
+        evidence, = inventory(RawDocumentExtraction("outline", "", [page], {}))
+        trace.outlines.append(replace(
+            evidence, line=line, text=text, span=(len(text) - len(amount), len(text)),
+            dates=(text.split(" ", 1)[0],), role="position" if control else "posting",
+        ))
     except Exception:
         trace.errors += 1

@@ -188,6 +188,21 @@ def test_failed_attempts_cannot_supply_duplicate_provenance_for_a_later_reader()
     assert pinned.evidence == pinned.items and len(pinned.representations) == 2
 
 
+@pytest.mark.parametrize("printed,cents,direction", [
+    ("123,45", 12345, None), ("-123,45", 12345, -1), ("1.234,56", 123456, None),
+])
+def test_decoded_column_keeps_its_boundary_after_a_numeric_identifier(printed, cents, direction):
+    from app.application.monetary_trace import observe_outline
+
+    text = "03/12/2027 TESTE 000.000.000-00 " + printed
+    with shadow() as trace:
+        observe_outline(SourceRegion(1, .1, .2, .8, .02), 3, text, False)
+    (item,) = trace.evidence
+    assert item.text == text and item.raw == printed and item.cents == cents
+    assert item.direction == direction and not item.conflict
+    assert item.dates == ("03/12/2027",) and item.line == 3 and item.role == "posting"
+
+
 def test_overlap_veto_identifies_both_cells_and_no_other():
     from app.application.errors import PdfFinancialValidationError
     from app.application.parsers.pdf.layout_specific.bradesco_net_empresa import validate_cash_visibility
