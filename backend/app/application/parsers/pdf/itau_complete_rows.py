@@ -6,6 +6,7 @@ from decimal import Decimal
 from statistics import median
 
 from app.application.document_extraction_models import ExtractedWord
+from app.application.monetary_trace import observe
 from app.application.normalization.canonical_metrics import build_canonical_quality_metrics
 from app.application.normalization.pdf_text_rules import should_ignore_line
 from app.application.normalization.text import normalize_description_text
@@ -288,6 +289,7 @@ def complete_posting_histories(raw, result):
             selected = [(rows[i].date, Decimal(str(rows[i].amount))) for i in indices if rows[i].date in balance_dates]
             printed = [(p.date, p.amount) for p in postings if p.date in balance_dates]
             if selected != printed:
+                observe("position_or_posting", veto=True, page=page.page_number)
                 fail("Não foi possível distinguir o saldo da conta de um lançamento. Confira as colunas Valor e Saldo no extrato.")
         # No lookup by value. Repeated entries must match in physical order.
         if [(rows[i].date, Decimal(str(rows[i].amount))) for i in indices] == [(p.date, p.amount) for p in postings]:

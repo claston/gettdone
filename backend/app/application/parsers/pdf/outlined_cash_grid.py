@@ -7,6 +7,7 @@ from contextlib import closing
 from dataclasses import asdict, dataclass, field, replace
 from statistics import median
 
+from app.application.monetary_trace import observe_outline
 from app.application.normalization.money import money_float
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.cash_section import unsettled_heading
@@ -213,6 +214,7 @@ def _records(document, lib):
                 last_date = date
                 lines.append(line)
                 region = SourceRegion(number, *box)
+                observe_outline(region, len(lines), line, control)
                 if control:
                     controls.append((date, value, len(rows), number, len(lines), region))
                     continue

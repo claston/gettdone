@@ -6,6 +6,7 @@ from dataclasses import replace
 from decimal import Decimal
 from statistics import median
 
+from app.application.monetary_trace import observe
 from app.application.normalization.ocr_numeric_separators import normalize_ocr_numeric_separators
 from app.application.normalization.text import normalize_upper_text as upper
 from app.application.parsers.pdf.bb_cash_controls import is_pending_deposit
@@ -286,6 +287,17 @@ def _limit_summary(lines):
                         or "SALDO ANTERIOR" in label or "BALANCETE" in label for label in labels))
 
 
+def _repeated_history_heading(item, lines, columns):
+    # A lone "Histórico" can be a real continuation. Require the complete
+    # heading on the same baseline, aligned with the previously bound grid.
+    if upper(item.text) != "HISTORICO" or abs(item.bbox["left"] - columns["HISTORICO"]) > .015:
+        return False
+    return all(any(upper(other.text) == key
+                   and abs(other.bbox["top"] - item.bbox["top"]) < .005
+                   and abs(other.bbox["left"] - columns[key]) < .015 for other in lines)
+               for key in ("DOCUMENTO", "VALOR R$", "SALDO"))
+
+
 def _browser_title(line, lines, first):
     if upper(line.text) != "BANCO DO BRASIL" or not .4 < line.bbox["left"] < .65:
         return False
@@ -473,6 +485,7 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
     def finish_block():
         # The execution status belongs to this block even without an appendix.
         if any(unposted_status(row.transaction.description) for row in rows):
+            observe("execution_unconfirmed", veto=True, block=rows)
             fail("Não foi possível confirmar quais lançamentos foram efetivados. Confira o status no extrato.")
         if grouped_decimals and (mismatch or closing is None or opening is None or partial):
             fail()
@@ -508,6 +521,9 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
             continuation = [line for line in lines if columns["HISTORICO"]-.02 <= line.bbox["left"] < columns["DOCUMENTO"]-.07
                             and first_y-.05 <= line.bbox["top"] < first_y-.006
                             and not _browser_title(line, lines, extraction.pages[0])]
+            if any(_repeated_history_heading(line, lines, columns) for line in continuation):
+                continuation = sorted((line for line in continuation if not _repeated_history_heading(line, lines, columns)),
+                                      key=lambda line: (line.bbox["top"], line.bbox["left"]))
             if continuation:
                 previous = rows[-1]
                 extra = _source(previous, page, continuation)
@@ -600,6 +616,7 @@ def parse_bb_cash_ocr(extraction, *, printed=None):
                             "Um valor Banco do Brasil está sem indicador C/D legível. Envie uma digitalização mais nítida.")
                         if cell in amounts and extraction.provider == "aws_textract":
                             error.bb_missing_printed_direction = True
+                        observe("direction_missing", veto=True, page=page.page_number, cell=cell)
                         raise error
                     inferred_signs.add(cell.id)
                     if label.startswith("109 PAGAMENTO DE BOLETO"):

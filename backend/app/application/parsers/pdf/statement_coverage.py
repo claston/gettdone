@@ -3,6 +3,7 @@ import re
 from collections import Counter
 
 from app.application.errors import PdfFinancialValidationError
+from app.application.monetary_trace import observe
 from app.application.normalization.pdf_amount_tokens import find_amount_tokens, has_explicit_amount_sign
 from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.normalization.pdf_row_match_rules import is_date_only_row, match_tabular_date_prefix
@@ -34,6 +35,7 @@ _RECEIPT = re.compile(r"(?:PIX|TED|TRANSFERENCIA) RECEBID[OA]\b")
 
 
 def _missing(page: int) -> PdfFinancialValidationError:
+    observe("incomplete_coverage", veto=True, page=page)
     return PdfFinancialValidationError(
         f"Não foi possível confirmar todas as movimentações da página {page}. "
         "A conversão foi interrompida para evitar valores incorretos. "

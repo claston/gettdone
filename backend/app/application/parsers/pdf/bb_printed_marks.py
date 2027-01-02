@@ -5,6 +5,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
 from app.application.errors import PdfFinancialValidationError
+from app.application.monetary_trace import observe
 from app.application.parsers.pdf.bb_cash_ocr import _column_lines, _columns, is_bb_cash_ocr, labelled_header, parse_bb_cash_ocr
 from app.application.parsers.pdf.printed_outlines import OutlineBudget, printed_cells
 from app.application.parsers.pdf.verified_statements import DATE, NUMBER
@@ -204,6 +205,7 @@ def recover_printed_marks(raw, source):
             repairs = _read_grid(document, source, columns)
         if not repairs:
             return None
+        observe("printed_retry")
         statement = parse_bb_cash_ocr(source, printed=repairs)
     except (pdfium.PdfiumError, PdfFinancialValidationError, ValueError, OverflowError):
         return None

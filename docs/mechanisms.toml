@@ -1719,3 +1719,35 @@ testes = [
   "backend/tests/test_history_grid.py::test_local_resegmentation_cannot_drop_offsetting_rows",
   "backend/tests/test_history_grid.py::test_origin_cannot_replace_header_agency",
 ]
+
+[[mecanismo]]
+id = "M54"
+titulo = "A primeira recusa encobre outra decisão após a recuperação do sinal"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "Grade com sinal ausente no texto, marca impressa recuperável e instrução sem confirmação na releitura. M11 trata a marca."
+sintoma = "A mensagem menciona a direção mesmo quando a nova leitura recupera o sinal e para na efetivação."
+evidencia = "Na base 5c83cb1, mudar apenas a descrição de outra linha para uma instrução agendada impede o retorno da releitura. Repor o sinal expõe a segunda recusa."
+decisao = "Inventariar a representação antes da seleção. Preservar os dois motivos na ordem das tentativas e distinguir as linhas do bloco da instrução pendente."
+evitar = "Usar o fechamento, a quantidade reconstruída ou a presença de uma referência como prova de execução. A observação não confere autorização de exportação."
+contraprova = "Alternar marca e execução separadamente. Repetir o cabeçalho antes de uma continuação, deslocar a confirmação para uma operação citada e conservar pares que se anulam."
+lacuna = "O rastreio é local. Uma região compatível não demonstra identidade do titular, completude da página ou legibilidade de cada glifo."
+destino = "revisão da sequência de tentativas e do estado da instrução"
+fonte = "EXP-068D4 · contraprovas sintéticas de direção e efetivação"
+pf = ["PF13", "PF19", "PF20", "PF27"]
+cf = ["CF-01", "CF-02", "CF-05", "CF-11"]
+codigo = [
+  "backend/app/application/monetary_inventory.py::inventory",
+  "backend/app/application/monetary_trace.py::shadow",
+  "backend/app/application/parsers/pdf/bb_cash_ocr.py::parse_bb_cash_ocr",
+  "backend/app/application/parsers/posting_authority.py::_unsettled",
+]
+testes = [
+  "backend/tests/test_monetary_inventory.py::test_real_gateway_preserves_causal_chain_with_and_without_repair",
+  "backend/tests/test_monetary_inventory.py::test_missing_direction_compensation_and_equal_repetitions_are_distinct",
+  "backend/tests/test_posting_observations.py::test_continuation_is_not_confirmation_when_execution_is_disputed",
+]

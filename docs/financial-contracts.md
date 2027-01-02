@@ -22,6 +22,8 @@ Para relacionar um sintoma aos testes, [localize o mecanismo no H3](h3-finance.m
 
 ## Extratos em blocos
 
+Para observar uma interrupção antes de S2, consulte o [inventário monetário e os limites dos vínculos](monetary-inventory.md). A trilha é local e passiva. Cada nova tentativa precisa demonstrar a autoridade de seus próprios campos.
+
 Aplique a mesma política em PDF nativo, OCR e demais leitores. Cabeçalho ausente, vários meses, aberturas mensais repetidas ou paginação reiniciada, isoladamente, não justificam recusar movimentos legíveis. Distinga informação opcional de cobertura dos dados indispensáveis para atribuir ano, mês, valor, sinal ou conta. Nunca os invente.
 
 Identifique blocos independentes, extraia todos os movimentos, tente conciliar cada bloco e reúna os resultados preservando datas, valores, sinais, repetições legítimas e páginas de origem. Confira a continuidade entre blocos da mesma conta. Lacuna, sobreposição, cobertura incerta ou saldos divergentes exigem revisão explícita. Não ajuste valores, crie ou remova movimentos para fechar a conta, valide indevidamente o saldo global ou omita um bloco posterior ilegível.

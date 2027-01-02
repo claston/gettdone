@@ -6,6 +6,7 @@ from io import BytesIO
 from statistics import median
 
 from app.application.document_extraction_models import ExtractedLine, ExtractedPage, ExtractedWord, RawDocumentExtraction
+from app.application.monetary_trace import observe
 from app.application.parsers.pdf.native_unicred_grid import _PDFIUM_LOCK
 from app.application.parsers.pdf.verified_statements import fail
 
@@ -206,4 +207,6 @@ def read_native_table_source(raw, *, decorative_history=None, preserve_text_obje
         metrics["empty_native_pages_verified"] = empty
     if excluded:
         metrics["decorative_history_glyphs_excluded"] = excluded
-    return RawDocumentExtraction("native_pdfium_text", hashlib.sha256(raw).hexdigest(), pages, metrics)
+    source = RawDocumentExtraction("native_pdfium_text", hashlib.sha256(raw).hexdigest(), pages, metrics)
+    observe("source", source=source)
+    return source
