@@ -1884,7 +1884,8 @@
       .map(mapWarningTypeExplanation));
     const list = (notes) => notes.length
       ? `<ul class="review-warning-list">${notes.map((item) => `<li>${escapeAttr(item)}</li>`).join("")}</ul>` : "";
-    const items = list(warnings.filter((item) => !fieldNotes.has(item)));
+    const documentMessages = warnings.filter((item) => !fieldNotes.has(item));
+    const items = list(documentMessages);
     const fieldMessages = warnings.filter((item) => fieldNotes.has(item));
     const fieldNames = {
       ocr_date_confidence_unconfirmed: "data",
@@ -1926,17 +1927,23 @@
       else if (guidance?.category === category && warnings.every((item) => item === guidance.message || fieldNotes.has(item))) title = guidance.title;
     }
     const check = analysis.statement_balance_check;
+    // Preserve the document message verbatim, including any additional account instructions.
+    const textOnly = category === "validation_incomplete" && !partial && !original &&
+      fieldMessages.length > 0 && codes.every((code) => /^ocr_(description|reference)_confidence_unconfirmed$/.test(code)) &&
+      (!documentMessages.length || (documentMessages.length === 1 && guidance?.title === "Confira os textos marcados" &&
+        documentMessages[0] === guidance.message));
+    const reading = textOnly && items ? "<p>Se os dados estiverem corretos, mantenha os originais.</p>" : fields;
     const comparison = check?.difference && [check.expected_balance, check.reported_balance, check.difference].every(Number.isFinite)
       ? `<dl class="review-comparison">${[
         ["Saldo calculado", check.expected_balance], ["Saldo informado", check.reported_balance],
         ["Diferença (informado − calculado)", check.difference],
       ].map(([label, value]) => `<div><dt>${label}</dt><dd>${formatCurrency(value)}</dd></div>`).join("")}</dl>` : "";
     return `
-      <section class="review-warning-card" data-review-category="${category}" role="status" aria-live="polite">
+      <section class="review-warning-card" data-review-category="${category}"${textOnly ? ' data-review-tone="suggestion"' : ""} role="status" aria-live="polite">
         <h3 class="review-warning-title">${escapeAttr(title)}</h3>
         ${comparison}
         ${items}
-        ${fields ? `<div class="review-reading">${items && fieldMessages.length === 1 ? "<strong>Campos a comparar com o PDF</strong>" : ""}${fields}</div>` : ""}
+        ${reading ? `<div class="review-reading">${!textOnly && items && fieldMessages.length === 1 ? "<strong>Campos a comparar com o PDF</strong>" : ""}${reading}</div>` : ""}
         ${original}
       </section>
     `;
@@ -2597,16 +2604,27 @@
     if (scope) reminders.push(scope);
     downloadRisk.hidden = !reminders.length;
     downloadRisk.classList.toggle("is-discrepancy", discrepancy);
+    downloadRisk.classList.toggle("is-suggestion", !partial && !discrepancy && card?.dataset.reviewTone === "suggestion");
     riskText.textContent = reminders.join(" ");
     downloadStatus.textContent = "";
     jumpWarning.hidden = !field;
     const flagged = reviewRows.querySelectorAll(".row-has-warning:not(.row-deleted)").length;
-    jumpWarning.textContent = balanceRow
-      ? (flagged > 1 ? `${flagged} lançamentos sinalizados · Ir à primeira divergência de saldo` : "Ir à primeira divergência de saldo")
-      : flagged > 1 ? `Ir ao primeiro de ${flagged} lançamentos sinalizados` : "Conferir lançamento sinalizado";
+    jumpWarning.textContent = balanceRow ? "Ir à primeira divergência de saldo"
+      : flagged > 1 ? "Ir ao primeiro lançamento sinalizado" : "Conferir lançamento sinalizado";
 
     jumpDownload.hidden = Boolean(card || field || hasStatementAccounts(analysis) || state.batchResults.length > 1);
-    document.getElementById("review-hint").hidden = Boolean(card || field);
+    const hint = document.getElementById("review-hint");
+    hint.dataset.original ||= hint.textContent;
+    const active = reviewRows.querySelectorAll("tr[data-movement]:not(.row-deleted)").length;
+    const progress = !report && active && flagged;
+    hint.hidden = !progress && Boolean(card || field);
+    const onlyHistory = flagged && flagged === reviewRows.querySelectorAll("tr[data-history-only]:not(.row-deleted)").length;
+    const scopeLabel = onlyHistory
+      ? (flagged === 1 ? "1 histórico a conferir" : `${flagged} históricos a conferir`)
+      : (flagged === 1 ? "1 sinalizado" : `${flagged} sinalizados`);
+    hint.textContent = progress
+      ? `${active} ${active === 1 ? "lançamento" : "lançamentos"} na prévia · ${scopeLabel}`
+      : hint.dataset.original;
     updateOfxNotices();
   }
 
@@ -2716,6 +2734,7 @@
         const rowChanged = isRowChanged(row);
         const discrepancy = codes.some(isBalanceDiscrepancy);
         const hasWarning = codes.length > 0;
+        const historyOnly = codes.length === 1 && codes[0] === "ocr_description_confidence_unconfirmed";
         if (hasWarning && !rowDeleted) position++;
         const creditAmount = getCreditAmount(row);
         const debitAmount = getDebitAmount(row);
@@ -2739,6 +2758,8 @@
           ? `<br><small>${escapeAttr(accountLabel(accountScope))}</small>`
           : "";
         const supported = Boolean(state.analysisSnapshot && hasWarning && codes.every(supportedInference));
+        const tone = discrepancy ? "discrepancy" : supported ? "information"
+          : codes.every((code) => /^ocr_(description|reference)_confidence_unconfirmed$/.test(code)) ? "suggestion" : "attention";
         const amountField = creditAmount !== null ? "credit" : "debit";
         const labels = {
           ocr_date_confidence_unconfirmed: "date", posting_outside_period: "date", date_year_from_statement_period: "date",
@@ -2778,9 +2799,9 @@
               </div>
             </details>` : "";
         return `
-          <tr class="${rowClass} ${rowDeleted ? "row-deleted" : ""} ${hasWarning ? "row-has-warning" : ""}" ${hasWarning ? `tabindex="-1" data-supported="${supported}"` : ""} ${discrepancy ? "data-discrepancy" : ""} ${wideAmount ? "data-wide-amount" : ""}>
+          <tr class="${rowClass} ${rowDeleted ? "row-deleted" : ""} ${hasWarning ? "row-has-warning" : ""}" data-movement ${hasWarning ? `tabindex="-1" data-supported="${supported}" data-review-tone="${tone}"` : ""} ${historyOnly ? "data-history-only" : ""} ${discrepancy ? "data-discrepancy" : ""} ${wideAmount ? "data-wide-amount" : ""}>
             <td data-label="Data">${formatDate(row.date)}${badge("date")}</td>
-            <td data-label="Histórico"${descriptionTitleAttr}><span class="review-history-text">${escapeAttr(descriptionCellText)}</span>${badge("description")}${warningDetail}${accountMarkup}</td>
+            <td data-label="Histórico"${descriptionTitleAttr}><span class="review-history-text">${escapeAttr(descriptionCellText)}</span>${historyOnly ? "" : badge("description")}${warningDetail}${accountMarkup}</td>
             <td data-label="Documento"><span class="review-document-text" title="${escapeAttr(row.document_number || "")}">${escapeAttr(row.document_number || "—")}</span>${badge("document")}</td>
             <td data-label="Crédito">${badge("credit")}${creditMarkup}</td>
             <td data-label="Débito">${badge("debit")}${debitMarkup}</td>

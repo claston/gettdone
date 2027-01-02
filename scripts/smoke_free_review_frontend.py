@@ -144,6 +144,9 @@ def check_selection_and_risks(page, analysis, runtime):
     page.locator("#jump-warning").press("Enter")
     flagged = page.locator("tr[data-discrepancy]")
     expect(flagged).to_be_focused()
+    expect(flagged).to_have_attribute("data-review-tone", "discrepancy")
+    expect(page.locator("#review-hint")).to_contain_text("2 lançamentos na prévia")
+    expect(page.locator("#review-hint")).to_contain_text("2 sinalizados")
     summary = flagged.locator(".row-warning-detail summary")
     expect(summary).to_contain_text("Valor a conferir")
     expect(summary).to_contain_text("Diferença de -0,01")
@@ -162,9 +165,24 @@ def check_selection_and_risks(page, analysis, runtime):
     expect(page.locator("#review-rows tr").first).to_be_focused()
     page.locator("#review-rows tr").first.get_by_role("button", name="Próxima sinalização").press("Enter")
     expect(flagged).to_be_focused()
+    first = page.locator("#review-rows tr").first
+    expect(first).to_have_attribute("data-review-tone", "suggestion")
+    expect(first.locator(".row-warning-badge")).to_have_count(0)
+    expect(first.locator(".row-warning-detail summary")).to_contain_text("Histórico a conferir")
+    expect(first.locator(".signal-navigation")).to_be_hidden()
+    expect(flagged.locator(".signal-navigation")).to_be_visible()
+    assert marker.evaluate(r"""el => {
+        const [red, green, blue] = getComputedStyle(el).color.match(/\d+/g).map(Number);
+        return red > green && green > blue * 2;
+    }""")
     rows[0]["warning_types"] = []
     del rows[1]["balance_check"]
     analysis.pop("review_guidance")
+    rows[1]["warning_types"] = ["ocr_description_confidence_unconfirmed"]
+    convert()
+    expect(page.locator("#review-hint")).to_contain_text("1 histórico a conferir")
+    expect(page.locator(".review-warning-card[data-review-tone='suggestion']")).to_have_count(1)
+    expect(page.locator("#download-risk")).to_contain_text("Mantenha os dados")
     rows[1]["warning_types"] = ["date_year_from_statement_period"]
     convert()
     expect(page.locator(".row-has-warning")).to_have_attribute("data-supported", "true")

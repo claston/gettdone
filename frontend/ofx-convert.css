@@ -386,13 +386,14 @@ body {
 }
 
 .review-warning-card[data-review-category="financial_discrepancy"] {
-  border-color: #c98f8f;
-  background: #fff4f4;
+  border-color: #e4c58d;
+  border-inline-start: 4px solid #ad6907;
+  background: #fffbf2;
 }
 
 .review-warning-card[data-review-category="financial_discrepancy"] .review-warning-title,
 .review-warning-card[data-review-category="financial_discrepancy"] .review-warning-list {
-  color: #8b2525;
+  color: #724300;
 }
 
 .review-warning-card { min-width: 0; overflow-wrap: anywhere; }
@@ -401,7 +402,7 @@ body {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: 0.65rem;
   margin: 0.65rem 0;
-  color: #762323;
+  color: #47351e;
   font-size: 0.9rem;
 }
 .review-comparison dd { margin: 0.18rem 0; font-weight: 800; font-size: 1.08rem; font-variant-numeric: tabular-nums; }
@@ -415,7 +416,10 @@ body {
 .review-warning-card[data-review-category] .review-reading .review-warning-list { color: #663c00; }
 .review-reading p { margin: 0; line-height: 1.4; font-size: 0.92rem; }
 .review-reading summary { padding-block: 0.4rem; font-size: 0.87rem; cursor: pointer; font-weight: 700; }
-.review-warning-card[data-review-category="financial_discrepancy"] > .review-warning-list { color: #52363b; }
+.review-warning-card[data-review-category="financial_discrepancy"] > .review-warning-list { color: #473e31; }
+.review-warning-card[data-review-tone="suggestion"] { background: #f5f9ff; border-color: #cddff4; }
+.review-warning-card[data-review-tone="suggestion"] :is(.review-warning-title, .review-warning-list, .review-reading) { color: #24496a; }
+.review-warning-card[data-review-tone="suggestion"] .review-reading { margin-top: 0.2rem; background: transparent; padding: 0; }
 .review-warning-card[data-review-category="financial_discrepancy"] .review-comparison div:last-child { font-weight: 700; }
 .review-original { color: #514537; line-height: 1.45; }
 .review-warning-title {
@@ -596,7 +600,8 @@ tr.row-has-warning td {
 .review-transactions-table :is(summary, button):focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
 .review-transactions-table :is(summary, button, tr) { scroll-margin-top: 0.5rem; }
 .review-transactions-table td:nth-child(n+4) .row-warning-badge { margin: 0 0.25rem 0 0; }
-.review-transactions-table tr[data-discrepancy]:not(.row-deleted) td { background: #fff7f5; }
+.review-transactions-table tr[data-discrepancy]:not(.row-deleted) td { background: #fffbf2; }
+.review-transactions-table tr[data-discrepancy] td:first-child { box-shadow: inset 3px 0 #ad6907; }
 
 tr.row-new td {
   background: #dff7e6;
@@ -649,12 +654,12 @@ tr.row-deleted td:not(.actions-cell) {
 .row-warning-detail small { font-size: 0.78rem; font-weight: 500; color: #50596b; white-space: nowrap; }
 .row-warning-detail[open] span { margin-top: 0.25rem; }
 .row-warning-detail bdi { white-space: nowrap; }
-.review-transactions-table tr[data-discrepancy] .row-warning-detail summary { color: #862424; }
+.review-transactions-table tr[data-discrepancy] .row-warning-detail summary { color: #704000; }
 .review-transactions-table tr[data-discrepancy] .row-warning-detail > strong,
 .review-transactions-table tr[data-discrepancy] [data-label="Saldo"] .row-warning-badge {
-  color: #852222;
-  background: #fff1f1;
-  border-color: #d6aaaa;
+  color: #694000;
+  background: #fff4da;
+  border-color: #cb9f54;
 }
 .row-warning-detail { min-width: 0; flex: 1 1 12rem; line-height: 1.45; color: #663c00; font-size: 0.82rem; overflow-wrap: normal; }
 tr[data-supported="true"]:not(.row-deleted) td, tr[data-supported="true"] .row-warning-badge {
@@ -663,6 +668,20 @@ tr[data-supported="true"]:not(.row-deleted) td, tr[data-supported="true"] .row-w
   border-color: #b5d4ed;
 }
 tr[data-supported="true"] .row-warning-detail { color: #244c6b; }
+tr[data-review-tone="suggestion"]:not(.row-deleted) td { background: transparent; }
+tr[data-review-tone="suggestion"] .row-warning-detail { color: #205583; }
+tr[data-review-tone="suggestion"] .row-warning-detail summary { font-weight: 600; }
+tr[data-review-tone="suggestion"] .row-warning-badge { color: #205583; background: #f2f7fd; border-color: #a4bed7; }
+.row-has-warning:not(:focus-within) .row-warning-detail:not([open]) + .signal-navigation { display: none; }
+@media (min-width: 901px) {
+  tr[data-history-only] .row-guidance:not(:has(details[open])) {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    max-width: calc(100% - 0.7rem);
+    margin: 0 0 0 0.7rem;
+  }
+}
 .review-transactions-table td { overflow-wrap: anywhere; white-space: normal; }
 .review-transactions-table .row-has-warning:focus { outline: 3px solid var(--primary); outline-offset: -3px; }
 
@@ -846,7 +865,9 @@ body.has-transaction-editor { overflow: hidden; }
   .review-transactions-table .actions-cell .btn { min-height: 44px; }
   .row-actions-menu summary { width: 40px; height: 44px; }
   .review-transactions-table .actions-cell [data-action="edit-row"] .btn-icon { display: none; }
-  .review-transactions-table tbody tr[data-discrepancy]:not(.row-deleted) { background: #fff7f5; border-color: #c98f8f; }
+  .review-transactions-table tbody tr[data-review-tone="suggestion"]:not(.row-deleted) { background: white; border-color: #d1deee; }
+  .review-transactions-table tbody tr[data-discrepancy]:not(.row-deleted) { background: #fffbf2; border-color: #d4b573; }
+  .review-transactions-table tbody tr[data-discrepancy] td:first-child { box-shadow: none; }
   .review-transactions-table tbody tr[data-discrepancy]:not(.row-deleted) td { background: transparent; }
   .row-warning-badge, .signal-navigation button { width: 40px; height: 40px; }
   .row-warning-detail summary { padding-block: 0.55rem; min-height: 40px; }
@@ -882,7 +903,8 @@ body.has-transaction-editor { overflow: hidden; }
 
 #download-title { margin-bottom: 0.75rem; }
 #download-risk { color: #714500; margin-bottom: 0.6rem; line-height: 1.45; }
-#download-risk.is-discrepancy { color: #8b2525; }
+#download-risk.is-discrepancy { color: #704000; }
+#download-risk.is-suggestion { color: #205583; }
 #download-risk .text-action { margin-inline-start: 0.25rem; }
 .download-row { display: grid; gap: 0.7rem; }
 .download-summary { order: 1; font-size: 0.9rem; }
