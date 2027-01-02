@@ -59,6 +59,11 @@ _EXECUTED = re.compile(
     rf"(?:(?:DEPOIS|POSTERIORMENTE|JA) )?(?:FOI )?{_SETTLED}(?: (?:E |DEPOIS |POSTERIORMENTE )?CONTESTAD[OA])?\b"
 )
 _SCHEDULED_INSTRUCTION = re.compile(rf"{_EVENT} (?:AGENDAD[OA]|PROGRAMAD[OA])")
+_SCHEDULE_SUBJECT = re.compile(rf"(?:{_INSTRUMENT}|{_EVENT}) (?:AGENDAMENTO|PROGRAMACAO|AGENDAD[OA]|PROGRAMAD[OA])\b")
+_PRIOR_STATUS = re.compile(
+    rf"(?:\b(?:REF|REFERENCIA|REFERENTE A)|^(?:ESTORNO|TARIFA|REEMBOLSO|DEVOLUCAO) AGENDAMENTO DE) "
+    rf"(?:{_INSTRUMENT}|{_EVENT}) (?:ANTERIOR|ORIGINAL) (?:COM )?STATUS (?:EM FILA|FALHA)\b"
+)
 _COMPANY = re.compile(r"(?:[\w&']+ )+FUTUR[OA]S? (?:[\w&']+ )*(?:LTDA|ME|EIRELI|S ?A)")
 _DETAIL_LABEL = re.compile(r" (COMPLEMENTO|DETALHE|REFERENCIA) *: *")
 _SEPARATORS = re.compile(r"[\s.:;,|/\\#()\[\]{}*–—−-]+")
@@ -239,11 +244,18 @@ def unsettled_posting(description: str) -> bool:
 
 
 def _unsettled(label):
+    # Explicit status on an instruction can contradict an apparent confirmation.
+    # Neither a company named Falha nor the word Agendamento alone is a status.
+    if (_SCHEDULE_SUBJECT.match(label)
+            and re.search(r"\bSTATUS (?:EM FILA|FALHA)\b", _PRIOR_STATUS.sub("", label))):
+        return True
+    executed = _EXECUTED.match(label)
+    if executed and label[executed.end():].lstrip().startswith("?"):
+        return True
     if not _STATUS.search(label):
         return False
     # A schedule can subsequently be executed. A dispute can follow a real
     # debit. Neither predicate by itself asserts that there was a second leg.
-    executed = _EXECUTED.match(label)
     if _ORIGINAL.fullmatch(label) or (executed and not _STATUS.search(label, executed.end())):
         return False
     if _COMPANY.fullmatch(label) and not _STATUS.search(re.sub(r"\bFUTUR[OA]S?\b", "", label)):

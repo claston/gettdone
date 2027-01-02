@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 
 from app.application.errors import PdfFinancialValidationError
 from app.application.models import NormalizedTransaction
+from app.application.monetary_trace import observe
 from app.application.normalization.pdf_amount_tokens import has_explicit_amount_sign, parse_pdf_amount
 from app.application.normalization.pdf_row_date_rules import parse_row_date
 from app.application.parsers.pdf.layout_specific.contract import (
@@ -58,16 +59,18 @@ def validate_cash_visibility(source):
             x, y = box["left"], box["top"]
             right, bottom = x+box["width"], y+box["height"]
             if right > 1.001 or y < -.001 or bottom > 1.001:
+                observe("clipped_cell", veto=True, page=page.page_number, cell=item)
                 raise PdfFinancialValidationError(
                     "Há valores fora da área visível do extrato. Exporte o PDF novamente com todas as colunas na página.")
-            for left, top, end, base in values:
+            for left, top, end, base, previous in values:
                 if top >= bottom or base <= y:
                     continue
                 if (min(bottom, base)-max(y, top) > .5*min(base-top, bottom-y)
                         and min(right, end)-max(x, left) > .1*min(end-left, right-x)):
+                    observe("overlapping_cells", veto=True, page=page.page_number, cell=item, other=previous)
                     raise PdfFinancialValidationError(
                         "Há valores sobrepostos no extrato. Exporte o PDF novamente com espaço entre as colunas.")
-            values.append((x, y, right, bottom))
+            values.append((x, y, right, bottom, item))
 
 
 def _parse_statement_rows(lines: list[_PdfLine]) -> list[_ParsedTransaction]:

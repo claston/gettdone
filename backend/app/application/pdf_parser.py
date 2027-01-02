@@ -22,6 +22,7 @@ from app.application.financial_event_projection import parse_financial_pdf_pages
 from app.application.layout_profiles.registry import DeclarativeLayoutProfile, get_layout_profile
 from app.application.models import CanonicalTransaction as CanonicalTransaction
 from app.application.models import NormalizedTransaction
+from app.application.monetary_trace import observe
 from app.application.native_text_quality import assess_native_text_quality, prepare_visual_ocr_pdf
 from app.application.normalization.balance import (
     annotate_balance_consistency,
@@ -1154,6 +1155,7 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
         page_count=int(gateway_result.get("page_count") or 0),
         operation_id=str(gateway_result.get("job_id") or "") or None,
     )
+    observe("source", source=extraction)
     gateway_metrics = dict(gateway_result.get("metrics") or {})
     textract_mode = str(gateway_metrics.get("textract_mode") or "").strip().lower()
     _validate_ocr_statement_source(extraction)
@@ -1226,7 +1228,9 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
 
                 verified = recover_printed_marks(raw_bytes, statement_extraction)
                 if verified is None:
+                    observe("original_error_propagated")
                     raise
+                observe("printed_recovered", block=verified.rows)
                 text_mode_result = _build_verified_statement_result(verified, _textract_page_texts(statement_extraction))
                 text_mode_result = _with_parse_observability(
                     text_mode_result, export_recommendation="review_recommended",

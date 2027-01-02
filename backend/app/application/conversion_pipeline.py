@@ -21,6 +21,7 @@ from app.application.document_type_classifier import (
 from app.application.errors import InvalidFileContentError
 from app.application.financial_event_projection import event_amount, event_date
 from app.application.models import AnalysisData, BeforeAfterRow, ClosingResolution, NormalizedTransaction, TransactionRow
+from app.application.monetary_trace import observe
 from app.application.movement_conservation import (
     Publication,
     authorize_selection,
@@ -255,6 +256,7 @@ class ConversionPipeline:
         classify_ms = round((perf_counter() - classify_start) * 1000, 3)
 
         candidates = capture(parsed_document, source_sequences, analysis_id)
+        observe("captured", rows=candidates)
         normalize_start = perf_counter()
         normalized_transactions = self.normalize_transactions(parsed_transactions)
         if len(normalized_transactions) != len(candidates) or len(parsed_transactions) != len(candidates):
@@ -317,6 +319,7 @@ class ConversionPipeline:
         # significant to the customer even when matching normalizes them.
         native_memo = extension == "ofx" or bool((parse_metrics or {}).get("printed_history_cells"))
         expected = authorize_selection(candidates, normalized_transactions, controls, native_memo=native_memo)
+        observe("selected", rows=expected)
         kept_indices = [idx for idx in range(len(candidates)) if idx not in controls]
         transaction_ids = [candidates[i].transaction_id for i in kept_indices]
         if extension == "ofx" and canonical_transactions:
@@ -648,6 +651,7 @@ class ConversionPipeline:
                                   (total_inflows, total_outflows, net_total), (opening_balance, closing_balance),
                                   originals, delivery_metadata(analysis_data))
         publication.check(analysis_data)
+        observe("publication_checked", rows=publication.by_sequence)
         return ProcessingResult(
             publication=publication,
             analysis_data=analysis_data,
