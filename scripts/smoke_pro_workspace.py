@@ -230,8 +230,10 @@ def run(base: str, *, save_receipt_delay_ms: int = 0):
             cell.focus()
             cell.press("Alt+ArrowDown")
             assert page.evaluate("document.activeElement.closest('tr').dataset.transactionId") == "tx-2-2"
-            page.get_by_role("button", name="A conferir", exact=False).click()
-            page.get_by_role("button", name="Todos", exact=False).last.click()
+            page.get_by_role("button", name="A conferir 20", exact=True).click()
+            expect(page.locator("tr[data-transaction-id]")).to_have_count(20)
+            page.get_by_role("button", name=f"Todos {len(rows)}", exact=True).click()
+            expect(page.locator("tr[data-transaction-id]")).to_have_count(len(rows))
 
             for width in (390, 320):
                 page.set_viewport_size({"width": width, "height": 800})
