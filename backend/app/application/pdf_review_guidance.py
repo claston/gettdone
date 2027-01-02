@@ -3,6 +3,7 @@ import re
 from math import isfinite
 
 from app.application.conversion_quality import assess_conversion_quality
+from app.application.parsers.pdf.sales_sections import VERIFIED_CASH_SECTION
 from app.application.parsers.pdf.statement_review import BALANCE_DEPENDENCIES, INFERRED_AMOUNTS
 
 
@@ -33,6 +34,8 @@ def build_pdf_review_guidance(analysis):
             count = int(saved)
     metadata = {}
     notes = []
+    if _get(review_metrics(analysis), "parser_selection_reason") == VERIFIED_CASH_SECTION:
+        notes.append("Os valores da tabela de vendas ficaram fora da conversão. Confira os depósitos no extrato.")
     if _positive_int(count):
         metadata["unposted_count"] = str(count)
         notes.append("1 operação sem efetivação confirmada ficou fora dos totais e dos arquivos." if count == 1 else

@@ -9,7 +9,7 @@ from enum import Enum, auto
 
 from app.application.errors import InvalidFileContentError, PdfFinancialValidationError
 from app.application.normalization.text import normalize_upper_text as upper
-from app.application.parsers.column_mapping import POSTING_DATES, normalize_header
+from app.application.parsers.column_mapping import FIELD_ALIASES, POSTING_DATES, normalize_header
 
 _COMPLETED = r"(?:EFETIVAD|EFETUAD|REALIZAD|LIQUIDAD|CONCLUID|PROCESSAD|CONTABILIZAD|COMPENSAD|EXECUTAD|CONFIRMAD)[OA]"
 _SETTLED = rf"(?:{_COMPLETED}|(?:PAG|DEBITAD|CREDITAD|LANCAD)[OA])"
@@ -25,9 +25,11 @@ _REJECTED = (rf"(?:(?:REJEITAD|RECUSAD|NEGAD|CANCELAD|BLOQUEAD)[OA]|FALHOU|FALHA
 _DISPUTED = r"(?:CONTESTAD|ESTORNAD|DEVOLVID)[OA]"
 _UNRESOLVED = rf"(?:{_DENIED}|{_WAITING}|{_REJECTED}|{_DISPUTED})"
 _STATUS = re.compile(rf"\b{_UNRESOLVED}S?\b")
+_STATUS_SUBJECT = r"(?:operacao|transacao|movimentacao|movimento|lancamento|pagamento|liquidacao|transferencia|pix|compensacao)"
 _STATUS_TITLE = re.compile(
-    r"(?:status|situacao|estado)(?: financeir[oa]| (?:d[aoe] )?(?:operacao|transacao|lancamento|movimentacao|pagamento|liquidacao))?"
-    r"|(?:operation|transaction) status"
+    rf"(?:status|situacao|estado) (?:da |do |de )?{_STATUS_SUBJECT}"
+    r"(?: financeir[ao]| bancari[ao]| banco| atual| final| origem| (?:via )?(?:pix|ted|doc))?|"
+    r"(?:status|situacao|estado)(?: financeir[ao]| bancari[ao]| atual)?|(?:operation|transaction|payment|settlement) status"
 )
 _SUBJECT = (r"(?:TRANSACOES|OPERACOES|MOVIMENTACOES|LIQUIDACOES|COBRANCAS|TRANSFERENCIAS|COMPRAS|ENTRADAS|"
             r"SAIDAS|PAGAMENTOS|DEBITOS|CREDITOS|LANCAMENTOS|MOVIMENTOS|RECEBIMENTOS)")
@@ -252,7 +254,7 @@ def _unsettled(label):
     executed = _EXECUTED.match(label)
     if executed and label[executed.end():].lstrip().startswith("?"):
         return True
-    if not _STATUS.search(label):
+    if not _STATUS.search(label) or re.fullmatch(r"SIMULAD[AO] (?:INDUSTRIA|COMERCIO|SERVICOS)(?: LTDA)?", label):
         return False
     # A schedule can subsequently be executed. A dispute can follow a real
     # debit. Neither predicate by itself asserts that there was a second leg.
@@ -281,7 +283,8 @@ def execution(text: object) -> Execution:
     state = upper(text).removesuffix(".")
     if re.fullmatch(rf"{_SETTLED}|SUCESSO|COMPLETED|POSTED|SETTLED|PAID", state):
         return Execution.POSTED
-    if re.fullmatch(rf"{_WAITING}|{_DENIED}|{_REJECTED}|CANCELLED|CANCELED|PENDING|SCHEDULED|FAILED", state):
+    if re.fullmatch(rf"{_WAITING}|{_DENIED}|{_REJECTED}|CANCELLED|CANCELED|PENDING|SCHEDULED|"
+                    r"FAILED|DECLINED|REJECTED|PROCESSING|SEM EFEITO FINANCEIRO", state):
         return Execution.EXCLUDED
     return Execution.UNKNOWN
 
@@ -302,15 +305,66 @@ def include_posting(description: str, statuses) -> bool:
     return True
 
 
+_TITLE = re.compile(
+    r"(?:relatorio de )?(?:somente |apenas )?"
+    r"(?:(?:(?:situacao|status) d[ao]s )?(?:operacoes|transacoes|movimentacoes|pagamentos|transferencias|lancamentos)"
+    rf"|(?:situacao|status)(?: d[ao] {_STATUS_SUBJECT})?) (.+)"
+)
+_SCOPE_ERROR = (
+    "Não foi possível confirmar quais operações movimentaram a conta. "
+    "Confira os lançamentos no extrato bancário."
+)
+_ROLES = {normalize_header(alias): role for role, aliases in FIELD_ALIASES.items() for alias in aliases}
+
+
+def _roles(headers: list[str]) -> list[str]:
+    return ["status" if _STATUS_TITLE.fullmatch(h) else _ROLES.get(h.removesuffix(" r"), h) for h in headers]
+
+
+def check_statement_preamble(rows: list[list[object]]) -> None:
+    """Only explicit spreadsheet titles above the header can qualify the whole table."""
+    for row in rows:
+        title = normalize_header(" ".join(str(v) for v in row if v is not None))
+        scope = _TITLE.fullmatch(title)
+        if (scope and execution(scope[1].removesuffix("s")) is Execution.EXCLUDED) or title in {
+            "simulacao", "simulacao sem efeito financeiro", "relatorio de vendas", "relatorio de pedidos",
+        }:
+            raise InvalidFileContentError(_SCOPE_ERROR)
+
+
+_UF = frozenset("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split())
+
+
 class PostingTable:
     """Bind all execution columns by index, before a mapping can collapse duplicates."""
 
     def __init__(self, headers: list[str], mapping: dict[str, str]):
         self.header = tuple(upper(h) for h in headers)
+        self.labels = [normalize_header(h) for h in headers]
+        self.roles = _roles(self.labels)
         self.excluded = 0
         self.columns = [i for i, h in enumerate(headers) if _STATUS_TITLE.fullmatch(normalize_header(h))]
+        commercial = any(re.fullmatch(r"(?:status|situacao|estado) (?:da venda|do pedido)", h) for h in self.labels)
+        order = bool({"pedido", "numero do pedido"} & set(self.labels))
+        generic = all(self.labels[i] in {"status", "situacao", "estado"} for i in self.columns)
+        if generic and ((commercial and ("produto" in self.labels or order)) or (order and "produto" in self.labels)):
+            raise InvalidFileContentError(_SCOPE_ERROR)
+
+        self.amount_basis = {}
+        self._check_basis(self.labels)
+        self.state_roles = {}
         self.description = headers.index(mapping["description"])
         self.days = [i for i, h in enumerate(headers) if normalize_header(h) in POSTING_DATES or h == mapping["date"]]
+
+    def _check_basis(self, labels):
+        # An unqualified repeat can abbreviate the original title. Two
+        # explicit and different monetary bases cannot share one mapping.
+        for index, label in enumerate(labels):
+            if self.roles[index] == "amount" and (basis := re.search(r"\b(bruto|liquido)\b", label)):
+                if self.amount_basis.setdefault(index, basis[1]) != basis[1]:
+                    raise InvalidFileContentError(
+                        "A coluna de valor alterna entre bruto e líquido. Confira qual valor movimentou a conta."
+                    )
 
     def posting_date(self, values, parse):
         if any(i >= len(values) or not str(values[i] or "").strip() for i in self.days):
@@ -321,11 +375,29 @@ class PostingTable:
         return days.pop()
 
     def includes(self, values):
-        if len(values) == len(self.header) and all(upper(v if v is not None else "") == h
-                                                   for v, h in zip(values, self.header, strict=True)):
-            return False
+        if len(values) == len(self.roles) and not str(values[self.days[0]]).strip()[:1].isdigit():
+            if tuple(upper(v if v is not None else "") for v in values) == self.header:
+                return False
+            # Only a repeated status-bearing grid can abbreviate its labels.
+            # Keep the original strict mapping for ordinary amount tables.
+            labels = [normalize_header(str(v or "")) for v in values]
+            if self.columns and _roles(labels) == self.roles:
+                self._check_basis(labels)
+                return False
         description = values[self.description] if self.description < len(values) else ""
-        included = include_posting(description, (values[i] if i < len(values) else None for i in self.columns))
+        states = []
+        for i in self.columns:
+            value = values[i] if i < len(values) else None
+            if self.labels[i] == "estado":
+                geographic = upper(value) in _UF
+                if self.state_roles.setdefault(i, geographic) != geographic:
+                    raise InvalidFileContentError(_SCOPE_ERROR)
+                if geographic:
+                    continue
+            states.append(value)
+        if upper(description) in {"SALDO ANTERIOR", "SALDO INICIAL"} and not any(upper(v or "") for v in states):
+            return True
+        included = include_posting(description, states)
         if not included:
             self.excluded += 1
         return included
@@ -333,7 +405,7 @@ class PostingTable:
     def report(self, transactions, metrics):
         if self.excluded and not transactions:
             raise InvalidFileContentError(
-                "O arquivo não contém operações com efetivação confirmada. Confira a situação das operações."
+                "Não foi possível identificar operações efetivadas no arquivo. Confira a situação das operações."
             )
         if self.excluded and metrics is not None:
             metrics["unposted_count"] = self.excluded

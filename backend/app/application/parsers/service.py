@@ -52,10 +52,18 @@ class ParsingService:
         if document.file_type in {"csv", "xlsx"}:
             read = parse_csv_transactions if document.file_type == "csv" else parse_xlsx_transactions
             metrics = {}
+            transactions = read(document.raw_bytes, metrics=metrics)
             return self._with_transaction_metadata(
                 ParsedDocument(
                     file_type=document.file_type,
-                    transactions=read(document.raw_bytes, metrics=metrics),
+                    transactions=transactions,
+                    canonical_transactions=[
+                        CanonicalTransaction(
+                            date=row.date, description=row.description, amount=row.amount, type=row.type,
+                            source_line=row.source_line, source_parser=document.file_type,
+                        )
+                        for row in transactions
+                    ] if transactions and transactions[0].source_line is not None else None,
                     parse_metrics=metrics or None,
                 )
             )
@@ -111,6 +119,7 @@ class ParsingService:
                 result = pdf_parser(document.raw_bytes, on_ocr_progress=on_ocr_progress)
 
         require_generic_statement_coverage(result)
+        owner = getattr(result, "statement_owner", None)
         return self._with_transaction_metadata(
             ParsedDocument(
                 file_type=document.file_type,
@@ -118,6 +127,8 @@ class ParsingService:
                 layout_inference_name=result.layout.layout_name,
                 layout_inference_confidence=result.layout.confidence,
                 extracted_text=result.extracted_text,
+                bank_branch=owner.number("bank_branch") if owner else None,
+                account_number=owner.number("account_number") if owner else None,
                 source_page_texts=getattr(result, "source_page_texts", None),
                 cash_page_texts=getattr(result, "cash_page_texts", None),
                 source_layout_lines=getattr(result, "source_layout_lines", None),

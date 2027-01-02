@@ -19,11 +19,12 @@ from app.application.parsers.pdf.bradesco_monthly import (
 )
 from app.application.parsers.pdf.document_period import optional_document_period, unique_document_period
 from app.application.parsers.pdf.layout_specific.santander_ocr import SANTANDER_OCR_LAYOUT, _period
-from app.application.parsers.pdf.native_itau_monthly import _boxes
+from app.application.parsers.pdf.native_itau_monthly import _boxes, cash_accounts, outside_cash_table
 from app.application.parsers.pdf.native_unicred_grid import _PDFIUM_LOCK, _read_history, _TextBox
 from app.application.parsers.pdf.statement_review import financial_mismatch, statement_review_scope
 from app.application.parsers.pdf.text_extraction import read_layout_native_pdf_page_texts
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, _row, fail, money
+from app.application.pdf_document_segmentation import _statement_identity
 from app.application.source_regions import SourceRegion
 from app.application.statement_currency import CURRENCIES
 
@@ -60,14 +61,14 @@ def _kind(pages):
     return None
 
 
-def _columns(tp, text, santander, *, below=None):
+def _columns(tp, text, santander):
     patterns = [r"\bData\b", r"Descri[cç][aã]o" if santander else r"Hist[oó]rico|Lan[cç]amento",
                 r"Documento" if santander else r"(?:Do?cto|Doc(?:umento)?)\.?",
                 r"Cr[eé]ditos?", r"D[eé]bitos?", r"Saldo(?: \(R\$\))?"]
     choices = [_boxes(tp, text, re.compile(pattern, re.IGNORECASE)) for pattern in patterns]
-    for anchor in choices[0]:
-        if below is not None and anchor.top >= below:
-            continue
+    # PDF stream order can put a later, supplemental grid first. Only the
+    # highest complete printed heading identifies the start of this table.
+    for anchor in sorted(choices[0], key=lambda box: -box.bottom):
         found = [anchor]
         for index, candidates in enumerate(choices[1:], 1):
             tolerance = 20 if santander and index in (3, 4) else 4
@@ -126,7 +127,7 @@ def _summary(text):
         if basic and key in {"opening", "closing"}:
             label = label.replace("SALDO DE", "SALDO DISPONIVEL DE")
         values = {_value(m[1]) for m in re.finditer(re.escape(label)+rf"\s+([+-]?{NUMBER}-?)(?![\d,.])", upper(text))}
-        if basic and not values:
+        if (basic or key == "debit") and not values:
             if label in text:
                 _fail()
             result[key] = None
@@ -134,6 +135,19 @@ def _summary(text):
         if len(values) != 1:
             _fail()
         result[key] = values.pop()
+    if not basic and result["debit"] is None:
+        # The summary is read in visual order. Absence requires an empty band,
+        # not just a failed literal match (a number alone is still evidence).
+        band = re.search(rf"TOTAL DE CREDITOS\s+[+-]?{NUMBER}-?(.*?)SALDO DE CONTA CORRENTE EM "
+                         + end.strftime("%d/%m"), text)
+        if not band:
+            _fail()
+        residual = re.sub(r"\s*\(=\)\s*$", "", band[1]).strip()
+        if residual:
+            variant = re.fullmatch(rf"(?:\(-\)\s*)?TOTAL (?:DE )?DEBITOS?\s+({NUMBER})", residual)
+            if not variant:
+                _fail()
+            result["debit"] = _value(variant[1])
     total_label = r"SALDO TOTAL DE CONTA CORRENTE(?: EM)?\s+" + end.strftime("%d/%m")
     cash_totals = {_value(m[1]) for m in re.finditer(total_label + rf"\s+([+-]?{NUMBER}-?)(?![\d,.])", upper(text))}
     if cash_totals:
@@ -209,6 +223,59 @@ def _monthly_period_boxes(tp, text, columns):
     return periods
 
 
+def _empty_monthly_query(tp, text, latest):
+    """Only the printed band between the query and the recent ledger can attest inactivity."""
+    headers = _boxes(tp, text, re.compile(r"Extrato\s+de\s*:", re.I))
+    if len(headers) != 1 or headers[0].bottom <= latest.top:
+        return False
+    band = upper(tp.get_text_bounded(bottom=latest.top + 1, top=headers[0].bottom - 2))
+    # PDF text objects can put the timestamp before the notice.
+    band = re.sub(r"OS DADOS ACIMA TEM COMO BASE \d{2}/\d{2}/\d{4} AS \d{2}H\d{2}"
+                  r" E ESTAO SUJEITOS A [A-Z]+\.?", "", band).strip()
+    return bool(re.fullmatch(r"NAO HA LANCAMENTOS PARA ESTE TIPO DE EXTRATO\.?(?: \([A-Z.]+\d+\))?", band))
+
+
+def _history_boundary(first, second):
+    # _read_history selects character centres. Use the same coordinate
+    # for both money rows so a wrapped line stays with the closest one.
+    return (first.top + first.bottom + second.top + second.bottom) / 4
+
+
+def _last_history_bottom(characters, history, reference, anchor):
+    """Follow aligned continuation lines until a footer or a break in the text."""
+    height = anchor.top - anchor.bottom
+    previous = (anchor.top + anchor.bottom) / 2
+    lines = []
+    for char in sorted(characters, key=lambda c: -c.bottom):
+        if char.text.isspace() or (char.top + char.bottom) / 2 >= previous - height / 2:
+            continue
+        if not lines or abs(lines[-1][0].bottom - char.bottom) > 2:
+            lines.append([])
+        lines[-1].append(char)
+    for line in lines:
+        center = (line[0].top + line[0].bottom) / 2
+        if previous - center > 4 * height:
+            break
+        text = upper("".join(c.text for c in sorted(line, key=lambda c: c.left)))
+        if text.startswith(("ATENDIMENTO", "CENTRALDE", "SAC", "OUVIDORIA", "FOLHA", "PAGINA",
+                            "OSDADOSACIMA", "ACESSE", "CONHECA", "FALECONOSCO", "BRADESCO")):
+            break
+        if abs(min(c.left for c in line) - history.left) > height or max(c.right for c in line) >= reference.left:
+            _fail()
+        previous = center
+    return max(0, previous - height / 2)
+
+
+def _brl_columns(tp, columns, santander):
+    _, _, reference, credit, debit, balance = columns
+    # Restrict the unit to the posting headers, never the available balance.
+    label = upper(tp.get_text_bounded(reference.right, min(credit.bottom, debit.bottom) - 2,
+                                      balance.left - 1, max(credit.top, reference.top) + 2))
+    if santander:
+        return bool(re.search(r"\bMOVIMENTOS\s*\(R\$\)", label))
+    return all(re.search(word + r"S?\s*\(R\$\)", label) for word in ("CREDITO", "DEBITO"))
+
+
 def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=None):
     kind = _kind(page_texts) or inherited_kind
     if kind is None:
@@ -225,8 +292,15 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     santander = kind == SANTANDER_OCR_LAYOUT
     start = end = None
     controls = None
+    credit_only = read_posting_unit = False
     if santander:
-        start, end, controls = _summary("\n".join(read_layout_native_pdf_page_texts(raw)))
+        summary_text = "\n".join(read_layout_native_pdf_page_texts(raw))
+        start, end, controls = _summary(summary_text)
+        intelligent = "EXTRATO_PJ_A4_BASICO" not in upper(summary_text)
+        credit_only = intelligent and controls["debit"] is None
+        # Preserve the original OFX currency scope independently of whether
+        # a non-standard subtotal was recovered for validation.
+        read_posting_unit = intelligent and "TOTAL DE DEBITOS" not in upper(summary_text)
     elif kind != BRADESCO_MONTHLY:
         period = re.search(r"PERIODO\s+(\d{2}/\d{2}/\d{4})\s+A\s+(\d{2}/\d{2}/\d{4})", upper("\n".join(page_texts)))
         start, end = optional_document_period(period, parse_date=lambda value: _date(value, None))
@@ -234,14 +308,29 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
     opening = opening_date = printed_closing = printed_totals = current = None
     finished = False
     checks = 0
+    cash_positions = {}
+    debit_after_position = False
     previous_columns = None
     recognized = []
     visual_pages = []
+    brl_headers = []
+    recent_section = False
     with _PDFIUM_LOCK, pdfium.PdfDocument(raw) as document:
         for page_index in range(len(document)):
             with closing(document[page_index]) as page, closing(page.get_textpage()) as tp:
                 text = "".join(chr(pdfium.raw.FPDFText_GetUnicode(tp, i)) for i in range(tp.count_chars()))
                 source_pages.append(text)
+                if monthly and page_index == 0 and not _section:
+                    latest = _boxes(tp, text, re.compile(r"Últimos\s+Lançamentos", re.I))
+                    header = _columns(tp, text, False) if latest else None
+                    # A standalone recent ledger is not the supplement of an
+                    # earlier grid. Establish this before partitioning primary rows.
+                    if header and latest[0].bottom > header[0].top:
+                        if len(latest) != 1 or not _empty_monthly_query(tp, text, latest[0]):
+                            ambiguous()
+                        recent_section = True
+                        monthly = None
+                        reject = _fail
                 if monthly:
                     source_lines = _source_lines(tp, text)
                     tp = MonthlyPage(tp, text)
@@ -268,16 +357,58 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         text = "\n".join(tp.lines[:split])
                     visual_pages.append(text)
                 normalized = upper(text)
-                accounts.update(re.findall(r"AGENCIA:\s*(\d{3,5})\s+CONTA:\s*([\d.-]+)", normalized))
+                if not monthly and (kind == BRADESCO_MONTHLY or santander):
+                    accounts.update(cash_accounts(text))
+                    identity = _statement_identity(text) or _statement_identity(page_texts[page_index])
+                    if identity:
+                        agency, account, _ = identity.split("|")
+                        accounts.add((agency, account.replace(".", "").replace("/", "-")))
+                if kind != BRADESCO_MONTHLY:
+                    # Explicit labels can occur after the grid in PDF stream order.
+                    accounts.update((agency, account.replace(".", "") if santander else account)
+                                    for agency, account in re.findall(
+                                        r"AGENCIA:\s*(\d{3,5})\s+CONTA:\s*([\d.-]+)", normalized))
                 if len(accounts) > 1:
                     reject()
                 columns = _columns(tp, text, santander)
-                if finished:
-                    if columns is not None and not monthly:
-                        reject()
-                    continue
+                investment_top = 0
+                if recent_section:
+                    investments = _boxes(tp, text, re.compile(r"Saldos\s+Invest\s+F[aá]cil\b", re.I))
+                    investment_top = max((box.top for box in investments), default=0)
+                cutoff = investment_top
+                if finished and not santander:
+                    if recent_section:
+                        if "ULTIMOS LANCAMENTOS" in normalized or "SALDO ANTERIOR" in normalized:
+                            _fail()
+                        # Reuse column positions, never a day from before Total.
+                        _, _, ref, _, debit, balance = columns or previous_columns
+                        if not any(box.bottom > investment_top and ref.right < box.left
+                                   and (box.left+box.right)/2 < (debit.right+balance.left)/2
+                                   for box in _cash_boxes(tp, text)):
+                            if columns or not investments and _DATE.search(text) and _MONEY.search(text):
+                                _fail()
+                            continue
+                    elif columns is not None and kind != BRADESCO_MONTHLY:
+                        _fail()
+                    else:
+                        continue
+                continued_cash = santander and columns is None and previous_columns is not None
+                if santander and (columns or continued_cash):
+                    # A position ends the date group, not the search for cash.
+                    # Only the horizontal bands carry across a page turn.
+                    ceiling = page.get_height() if continued_cash else columns[0].bottom
+                    sections = _boxes(tp, text, re.compile(
+                        r"Saldos\s+por\s+Per[ií]odo|Investimentos\s+ContaMax\b|Santander\s+CDB\b", re.I))
+                    limits = [box.top for box in sections if box.top < ceiling
+                              and box.left < (columns or previous_columns)[1].left - 2]
+                    # Percentage tables have their own columns, often indented.
+                    limits.extend(box.top for box in _boxes(tp, text, re.compile(
+                        r"Refer[eê]ncia\s+%\s*M[eê]s\s+%\s*Ano", re.I)) if box.top < ceiling)
+                    cutoff = max(limits, default=0)
+                if cutoff and columns is not None and columns[0].top < cutoff:
+                    columns = None
                 continued_monthly = columns is None and kind == BRADESCO_MONTHLY and previous_columns is not None
-                if continued_monthly:
+                if continued_monthly or continued_cash:
                     columns = previous_columns
                 if columns is None:
                     if opening is not None:
@@ -287,6 +418,8 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                 if page.get_rotation():
                     reject()
                 date_col, history, reference, credit, debit, balance = columns
+                if not continued_monthly and not continued_cash and (read_posting_unit or recent_section):
+                    brl_headers.append(_brl_columns(tp, columns, santander))
                 if kind == BRADESCO_MONTHLY and opening is None:
                     # A sequential text PDF may print the same header without
                     # placing its values in those columns. Preserve the existing
@@ -295,7 +428,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     first_opening = max(openings, key=lambda box: box.bottom) if openings else None
                     opening_values = [box for box in _boxes(tp, text, _MONEY)
                                       if first_opening and abs(box.bottom-first_opening.bottom) < 3]
-                    if not _section:
+                    if not _section and monthly:
                         monthly.queries.update(_monthly_period_boxes(tp, text, columns) | printed_queries(monthly.preamble))
                         periods = monthly.queries
                         if periods or (not start and first_opening):
@@ -310,7 +443,7 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         continue
                     if not any((box.left+box.right)/2 >= (debit.right+balance.left)/2 for box in opening_values):
                         return None
-                header_bottom = page.get_height() if continued_monthly else min(box.bottom for box in columns)
+                header_bottom = page.get_height() if continued_monthly or continued_cash else min(box.bottom for box in columns)
                 if continued_monthly:
                     # Repeated identity text above a top-of-page Folha counter
                     # is not part of a continued ledger's document column.
@@ -327,12 +460,13 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                                                          excluded=_section == "later")
                 else:
                     values = [box for box in _cash_boxes(tp, text)
-                              if box.left > reference.right+3 and box.top < header_bottom-1]
+                              if box.left > reference.right+3 and cutoff < box.bottom and box.top < header_bottom-1]
                     dates = [box for box in _boxes(tp, text, _DATE)
-                             if box.left < date_col.right+5 and box.right < reference.left-5 and box.top < header_bottom-1]
+                             if box.left < date_col.right+5 and box.right < reference.left-5
+                             and cutoff < box.bottom and box.top < header_bottom-1]
                     references = [box for box in _boxes(tp, text, re.compile(r"(?<!\w)\d{1,12}(?!\w)"))
                                   if reference.left-8 <= box.left and box.right < credit.left-3
-                                  and box.top < header_bottom-1]
+                                  and cutoff < box.bottom and box.top < header_bottom-1]
                 if dates:
                     history_left = max(history_left, max(box.right for box in dates)+3)
                 characters = [_TextBox(char, *tp.get_charbox(i, loose=True)) for i, char in enumerate(text)
@@ -352,10 +486,25 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                     bands = [obj.get_bounds() for obj in page.get_objects() if obj.type == 2]
                     cuts = history_cuts(groups, characters, history_left, history_right, boundary[1],
                                         references, bands, tp.em, dates, monthly)
+                if continued_cash and not dates and not references and not re.search(
+                        r"\bSALDO EM\s*\d{2}/\d{2}", normalized) and not any(
+                        (box.left + box.right) / 2 < boundary[1] for box in values):
+                    # No posting band, document, day or dated cash control.
+                    continue
+                if santander or recent_section:
+                    if groups and outside_cash_table(tp, text, cutoff):
+                        _fail()
+                    # A date with a history but no amount is not a continuation
+                    # of the preceding memo. Descriptive dates lie outside Data.
+                    for day in dates:
+                        if not any(abs(day.bottom-group[0].bottom) < 3 for group in groups):
+                            _fail()
                 used_references = set()
                 visual_lines = _source_lines(tp, text)
                 lines = source_lines if monthly else visual_lines
                 width, height = page.get_size()
+                terminal_y = cutoff
+                debit_rows = []
                 for index, cells in enumerate(groups):
                     anchor = cells[0]
                     label = upper(bounded(date_col.left-3, anchor.bottom-1, reference.left-3, anchor.top+1))
@@ -399,9 +548,10 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         if not santander and current is None and kind != BRADESCO_MONTHLY:
                             reject()
                         opening_date = start-timedelta(days=1) if santander else current
-                        if start and opening_date is not None and opening_date >= start and not _section:
+                        if start and opening_date is not None and opening_date >= start and not _section and not recent_section:
                             reject()
-                        if monthly:
+                        if monthly or recent_section or santander:
+                            dates = [box for box in dates if box.bottom < anchor.bottom-2]
                             current = None
                         continue
                     terminal = (label == "SALDO EM " + end.strftime("%d/%m") if santander
@@ -419,9 +569,21 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         else:
                             printed_totals = (amounts["credit"], abs(amounts["debit"]))
                         finished = True
+                        terminal_y = anchor.bottom
+                        if santander or recent_section:
+                            if len(rows) in cash_positions and cash_positions[len(rows)] != printed_closing:
+                                financial_mismatch(_MESSAGE)
+                            cash_positions[len(rows)] = printed_closing
+                            current = None
+                            dates = [box for box in dates if box.bottom < anchor.bottom-2]
+                            continue
                         break
                     if opening is None:
                         reject()
+                    if santander and finished:
+                        if credit_only and "debit" in amounts:
+                            debit_after_position = True
+                            debit_rows.append(anchor)
                     if set(amounts) == {"balance"}:
                         if not rows or label:
                             reject()
@@ -442,7 +604,11 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         reject()
                     if start and (current < start or current > end and not monthly):
                         reject()
-                    if kind == BRADESCO_MONTHLY:
+                    if recent_section:
+                        top = _history_boundary(groups[index-1][0], anchor) if index else header_bottom-1
+                        bottom = (_history_boundary(anchor, groups[index+1][0]) if index+1 < len(groups)
+                                  else _last_history_bottom(characters, history, reference, anchor))
+                    elif kind == BRADESCO_MONTHLY:
                         top = cuts[index-1] if index else header_bottom-1
                         bottom = cuts[index] if index < len(cuts) else max(0, anchor.bottom-12)
                     else:
@@ -477,11 +643,23 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
                         visual = min(visual_lines, key=lambda value: abs(value[1]-anchor.bottom))[0]
                         recognized.append((page_index + 1, visual + (split if _section else 0)))
                     rows.append(replace(row, source_regions=[region]))
-                terminal_y = anchor.bottom if finished else 0
                 if monthly and dates:
                     ambiguous()
-                if any(id(box) not in used_references and box.bottom > terminal_y for box in references):
-                    reject()
+                if credit_only:
+                    # Unparsed glyphs in the debit column cannot prove absence.
+                    # Exclude only observed debits and the explanatory footnote.
+                    footnotes = _boxes(tp, text, re.compile(r"Se sua empresa", re.I))
+                    floor = max((b.top for b in footnotes if cutoff < b.top < terminal_y), default=cutoff)
+                    if continued_cash and groups:
+                        header_bottom = groups[0][0].top + 2
+                    for char in characters:
+                        y = (char.bottom+char.top)/2
+                        if (floor < y < header_bottom-1 and boundary[0] <= (char.left+char.right)/2 < boundary[1]
+                                and not char.text.isspace() and not any(b.bottom-2 <= y <= b.top+2 for b in debit_rows)):
+                            _fail()
+                if any(id(box) not in used_references and (santander or recent_section or box.bottom > terminal_y)
+                       for box in references):
+                    _fail()
     if not rows or opening is None:
         reject()
     if monthly and not _section and (monthly.primary != recognized or len(recognized) != len(rows)):
@@ -499,20 +677,33 @@ def parse_native_cash_columns(raw, page_texts, *, inherited_kind=None, _section=
         return VerifiedStatement(rows, kind, opening, None, partial=True,
             candidate_rows=len(rows), balance_bounds_unavailable=True, visual_text="\n".join(visual_pages)), tuple(source_pages)
     running = opening
-    for row in rows:
+    for index, row in enumerate(rows, 1):
         running += Decimal(str(row.transaction.amount))
+        if index in cash_positions and cash_positions[index] != running:
+            financial_mismatch(_MESSAGE)
         if row.running_balance is not None:
             if Decimal(str(row.running_balance)) != running:
                 financial_mismatch(_MESSAGE)
             checks += 1
     totals = (sum((Decimal(str(row.transaction.amount)) for row in rows if row.transaction.amount > 0), Decimal(0)),
               sum((-Decimal(str(row.transaction.amount)) for row in rows if row.transaction.amount < 0), Decimal(0)))
+    if credit_only:
+        if any(row.transaction.amount <= 0 for row in rows) and not debit_after_position:
+            _fail()
+        if debit_after_position or totals[0] != controls["credit"]:
+            financial_mismatch(_MESSAGE)
     if printed_totals is not None and totals != printed_totals:
         rows[0] = replace(rows[0], warnings=[*rows[0].warnings, "printed_totals_differ_from_extracted_movements"])
     if (running != printed_closing or printed_totals is not None and totals != printed_totals
             or santander and controls["closing"] is not None and running != controls["closing"]):
         financial_mismatch(_MESSAGE)
-    result = VerifiedStatement(rows, kind, opening, running, printed_balance_checks=checks, candidate_rows=len(rows),
+    # A local total before the last posting cannot certify a global closing.
+    residual = recent_section and max(cash_positions, default=0) < len(rows)
+    if residual:
+        financial_mismatch(_MESSAGE)
+    result = VerifiedStatement(rows, kind, opening, None if residual else running,
+                             balance_bounds_unavailable=residual, printed_balance_checks=checks, candidate_rows=len(rows),
+                             posting_currency="BRL" if brl_headers and all(brl_headers) else None,
                              document_period=(start.isoformat(), end.isoformat()) if start and end else None,
                              closing_date=end.isoformat() if santander and running == printed_closing else None)
     if monthly and _section and monthly.additional_units == {"BRL"}:

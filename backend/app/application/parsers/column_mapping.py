@@ -165,7 +165,7 @@ def resolve_sheet_field_map(fieldnames: list[str]) -> dict[str, str]:
 def _score_header_for_field(raw_header: str, aliases: set[str], canonical: str) -> int:
     header_norm = normalize_header(raw_header)
     header_compact = header_norm.replace(" ", "")
-    if not header_norm:
+    if not header_norm or header_norm.startswith(("status ", "situacao ", "estado ")):
         return 0
 
     # Never infer financial direction by substring (e.g. Tipo de documento).

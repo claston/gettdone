@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 
 from app.application.document_extraction_models import ExtractedLine, RawDocumentExtraction
 from app.application.models import CanonicalTransaction, NormalizedTransaction
+from app.application.parsers.pdf.statement_owner import StatementOwner
 from app.application.pdf_layout_inference import PdfLayoutInference
 from app.application.source_regions import SourceRegion
 
@@ -20,6 +21,7 @@ class PdfParseResult:
     financial_document: dict | None = None
     block_evidence: tuple[dict, ...] = ()
     cash_page_texts: tuple[str, ...] | None = None
+    statement_owner: StatementOwner | None = None
     excluded_grid_pages: tuple[int, ...] = ()
 
 

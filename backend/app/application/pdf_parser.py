@@ -138,6 +138,7 @@ from app.application.parsers.pdf.ocr_numeric_separator_recovery import parse_wit
 from app.application.parsers.pdf.ocr_statement_controls import parse_controlled_ocr
 from app.application.parsers.pdf.page_footers import page_footer_indexes
 from app.application.parsers.pdf.period_signed_tables import is_two_date_statement, parse_two_date_statement
+from app.application.parsers.pdf.sales_sections import SALES_MESSAGE, has_sales_columns, separate_sales, verify_cash_section
 from app.application.parsers.pdf.statement_columns import (
     StatementColumns,
     ambiguous,
@@ -812,9 +813,9 @@ def _parse_pdf_transactions_strict(
                 columnar_candidates_count=0, columnar_transactions_count=0,
                 balance_checkpoints={} if monthly.inferred_opening else {0: float(monthly.opening)},
             )
+            for posting in result.transactions:
+                posting.confirmed_posting = True
             if monthly.aggregate_end:
-                for posting in result.transactions:
-                    posting.confirmed_posting = True
                 result = _with_parse_observability(result, printed_closing_balance=float(monthly.closing),
                     ledger_date=monthly.aggregate_end.isoformat(), ledger_amount=float(monthly.closing),
                     financial_controls_validated=int(not monthly.inferred_opening))
@@ -827,6 +828,9 @@ def _parse_pdf_transactions_strict(
                 result,
                 native_cash_opening_balance=None if monthly.inferred_opening else float(monthly.opening),
                 native_cash_closing_balance=float(monthly.closing),
+                posting_currency=monthly.posting_currency,
+                document_start=monthly.period[0] if monthly.period else None,
+                document_end=monthly.period[1] if monthly.period else None,
                 statement_validation_failed=int(monthly.validation_failed),
                 extraction_provider="native_pdfium_text", native_text_detected=1, textract_attempted=0,
             )
@@ -936,7 +940,7 @@ def _parse_pdf_transactions_strict(
             reference_month_year=reference_month_year,
         )
     # A representation with extra scheduled rows must not win on row count.
-    if primary_result.financial_document is not None or (
+    if primary_result.financial_document is not None or primary_result.parse_metrics.get("sales_rows_excluded_count") or (
             primary_result.layout.layout_name == "generic_statement_ptbr"
             and primary_result.parse_metrics.get("scheduled_entries_excluded")):
         return _with_parse_observability(primary_result, textract_attempted=textract_attempted,
@@ -1214,7 +1218,8 @@ def _parse_scanned_pdf_with_textract_gateway(raw_bytes: bytes) -> PdfParseResult
             or is_caixa_manager(statement_extraction)
             or is_ailos_statement(statement_extraction)
             or is_santander_consolidated_scan(statement_extraction)
-            or detect_financial_report("\n".join(segmentation.page_texts))):
+            or detect_financial_report("\n".join(segmentation.page_texts))
+            or has_sales_columns(segmentation.page_texts)):
         try:
             try:
                 if history_grid:
@@ -1921,6 +1926,8 @@ def _build_verified_statement_result(statement, pages):
                          cash_page_texts=statement.visual_pages or result.cash_page_texts)
     # VerifiedStatement.rows contains postings only. The independent ledger
     # check can still require review without changing any of their roles.
+    if statement.statement_owner is not None:
+        result = replace(result, statement_owner=statement.statement_owner)
     for posting in result.transactions:
         posting.confirmed_posting = True
     controls = (dict(verified_opening_balance=float(statement.opening), verified_closing_balance=float(statement.closing))
@@ -2038,6 +2045,20 @@ def _parse_statement_page_texts(
     financial_result = parse_financial_pdf_pages(page_texts, native=bool(context and context.is_native_text))
     if financial_result is not None:
         return financial_result
+    section = separate_sales(page_texts)
+    if section:
+        try:
+            result = _parse_bank_page_texts(section.pages, preserve_layout_spacing=preserve_layout_spacing, context=context)
+        except (CrossPageTransactionSplitError, UnsupportedDocumentContentError, PdfFinancialValidationError):
+            raise
+        except InvalidFileContentError as exc:
+            # A generic failure permits layout/OCR retries without the original header.
+            raise PdfFinancialValidationError(SALES_MESSAGE) from exc
+        return verify_cash_section(section, result)
+    return _parse_bank_page_texts(page_texts, preserve_layout_spacing=preserve_layout_spacing, context=context)
+
+
+def _parse_bank_page_texts(page_texts, *, preserve_layout_spacing, context):
     joined_text = "\n".join(page_texts)
     late_kind = identify_late_statement(joined_text)
     verified = parse_late_statement(page_texts, late_kind) if late_kind else parse_verified_statement(page_texts)
@@ -2583,7 +2604,9 @@ def _build_pdf_parse_result(
 
     # Specialized and generic readers share the same public movement contract.
     # Preserve existing checkpoints while removing any legacy imported control.
-    excluded = [index for index, row in enumerate(parsed_rows) if is_opening_control(row)]
+    excluded = [] if selected_parser == ITAU_NATIVE_MONTHLY_PARSER else [
+        index for index, row in enumerate(parsed_rows) if is_opening_control(row)
+    ]
     opening_controls = [parsed_rows[index] for index in excluded]
     if excluded:
         if balance_checkpoints:

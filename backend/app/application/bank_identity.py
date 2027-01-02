@@ -240,6 +240,8 @@ def resolve_statement_issuer(extracted_text: str | None) -> StatementIssuerEvide
     for line in lines[:40]:
         if line not in header:
             break
+        if re.match(r"^APLICACOES\b.*\bVALOR\b.*\bRENDIMENTO\b.*\bSALDO\b", line):
+            break
         # A continuation page may start inside a posting, before the next
         # dated heading. Its memo and reference do not identify the issuer.
         if (re.match(r"^(?:REFERENCIA|COMPLEMENTO|DETALHE|FAVORECIDO|PAGADOR)\b", line)
