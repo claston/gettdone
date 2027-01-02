@@ -871,6 +871,10 @@ button.save-indicator {
   font-size: 8px;
   font-weight: 900;
 }
+.conversion-state[data-reading] :is(.status-warning, .suspect-count) {
+  color: #28577e;
+  background: #edf5ff;
+}
 .empty-list,
 .empty-table {
   padding: 30px 12px;
@@ -1694,6 +1698,10 @@ button.save-indicator {
   background: #fff9e9;
   color: #78520b;
 }
+.editable-wrap input.is-suspected[data-reading]:not(.is-invalid) {
+  color: #254b72;
+  background: #f2f7fc;
+}
 .editable-wrap input.is-edited {
   background: #eef6ff;
   color: #1555a4;
@@ -1726,8 +1734,9 @@ button.save-indicator {
   font-size: 13px;
   color: #794300;
 }
-.transaction-table .field-marker[data-marker="≠"] { color: #942439; }
-.transaction-table .field-marker[data-marker="i"] { color: #1259ad; }
+.transaction-table .field-marker[data-marker="≠"] { color: #824600; }
+.transaction-table .field-marker[data-marker="i"],
+.transaction-table input[data-reading] + .field-marker { color: #235b92; }
 
 .transactions-panel .page-sync-notice {
   overflow-wrap: anywhere;
@@ -1757,14 +1766,15 @@ button.save-indicator {
   cursor: pointer;
   margin-top: 4px;
 }
-.balance-review-notice.has-financial-error {
-  background: #fff6f4;
-  color: #492f30;
-  border-bottom-color: #edc3c6;
+.balance-review-notice.has-discrepancy {
+  background: #fffaef;
+  color: #574324;
+  border-bottom-color: #e8cf9c;
+  box-shadow: inset 3px 0 #b98125;
 }
-.balance-review-notice.has-financial-error strong,
+.balance-review-notice.has-discrepancy strong,
 .transaction-review-note summary strong {
-  color: #942439;
+  color: #774000;
 }
 .balance-review-notice.is-information {
   background: #f4f8ff;
@@ -1775,7 +1785,7 @@ button.save-indicator {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  color: #5d3c42;
+  color: #59482c;
   font-size: 12px;
 }
 .balance-review-notice .review-comparison strong {
@@ -1791,8 +1801,67 @@ button.save-indicator {
 .balance-calculation {
   font-variant-numeric: tabular-nums;
 }
-.transaction-table tr[data-has-note] td {
+.transaction-table tr[data-has-note]:not([data-history]) td {
   border-bottom-color: transparent;
+}
+.transaction-table tr[data-reading] td:first-child {
+  box-shadow: none;
+}
+.transaction-table tr[data-reading] + tr.transaction-notice-row td {
+  background: #f6faff;
+  box-shadow: none;
+}
+.transaction-table tr[data-reading] + tr .transaction-review-note {
+  color: #254b72;
+}
+.transaction-table tr[data-history]:has(.history-inline[open]) td {
+  vertical-align: top;
+}
+.history-edit {
+  --history-target: 28px;
+  position: relative;
+}
+.history-edit .editable-wrap {
+  position: absolute;
+  inset: 0 0 auto var(--history-target);
+}
+.transaction-review-note.history-inline {
+  padding: 0;
+  color: #254b72;
+}
+.transaction-review-note.history-inline summary {
+  display: grid;
+  place-items: center;
+  width: var(--history-target);
+  height: var(--history-target);
+  min-height: 0;
+  padding: 0;
+  background: #edf5ff;
+  color: #235b92;
+  border-radius: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  list-style: none;
+}
+.history-inline summary::-webkit-details-marker { display: none; }
+.history-inline[open] summary { box-shadow: inset 0 0 0 1px #4074a6; }
+.history-explanation {
+  display: flex;
+  align-items: flex-start;
+  padding: 5px 8px;
+  background: #f4f8ff;
+}
+.history-explanation strong { display: block; }
+.history-explanation .notice-next {
+  min-width: 36px;
+  margin-left: auto;
+}
+@container (min-width: 510px) {
+  /* The explanation starts below the editor and uses the space up to the table edge. */
+  .workspace .history-explanation {
+    position: relative;
+    width: min(58ch, calc(100cqi - 104px));
+  }
 }
 .transaction-table tr.transaction-notice-row td {
   height: auto;
@@ -1976,6 +2045,8 @@ button.save-indicator {
   .workspace .transaction-table tr.transaction-notice-row td,
   .workspace .transaction-table tr.transaction-full-text td { display: block; }
   .workspace .transaction-review-note summary { min-height: 40px; padding-block: 10px; }
+  .workspace .history-edit { --history-target: 40px; }
+  .workspace .history-inline summary { padding: 0; }
   .workspace .transaction-table tr[data-transaction-id] td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
   .workspace .transaction-table td[data-label]::before { content: attr(data-label); color: #43546a; font-size: 12px; font-weight: 600; }
   .workspace .transaction-table td[data-label] input { font-size: 13px; height: 36px; padding-inline: 3px; }

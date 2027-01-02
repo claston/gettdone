@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { reviewReturnTo } from "@/domain/review-return";
-import { ofxReimportNotice } from "@/domain/review-warnings";
+import { historyReview, ofxReimportNotice } from "@/domain/review-warnings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOptionalProSession } from "@/components/pro-session-gate";
 import { emitWorkspaceEvent } from "@/domain/workspace-events";
@@ -289,7 +289,9 @@ function ConversionNavigator({
                   : `${conversion.period} · ${conversion.transactionCount} lanç.`}
               </span>
             </span>
-            <span className="conversion-state">
+            <span className="conversion-state" data-reading={
+              conversion.status === "NEEDS_REVIEW" && historyReview(conversion).onlyText || undefined
+            }>
               <StatusBadge status={conversion.status} />
               {conversion.suspectedCount > 0 && (
                 <span className="suspect-count">

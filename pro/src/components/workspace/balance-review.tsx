@@ -1,7 +1,9 @@
 import type { BalanceCheck, Conversion, Transaction } from "@/domain/workspace";
 import { formatCurrency, hasFieldNotice } from "@/domain/workspace";
 import {
+  genericTextGuidance,
   hasBalanceMismatch,
+  historyReview,
   reviewLabel,
   visibleRowWarnings,
   statementNotices,
@@ -160,7 +162,12 @@ export function BalanceReviewNotice({
     conversion.originalReviewGuidance ?? conversion.reviewGuidance;
   const original =
     !reviewGuidance && previous?.category !== "information" ? previous : null;
+  const history = historyReview(conversion);
+  const discrepancy = balanceWarning || reviewGuidance?.category === "financial_discrepancy";
+  const showHistory = history.count > 0 && !discrepancy;
+  const replaceGeneric = history.onlyHistory && genericTextGuidance(reviewGuidance);
   if (
+    !showHistory &&
     !partial &&
     !notices.length &&
     !original &&
@@ -183,13 +190,13 @@ export function BalanceReviewNotice({
     <p>
       {changedAmounts &&
         "A comparação usa os valores da última conferência registrada. Confira o resultado após salvar. "}
-      Compare os lançamentos e os saldos com o PDF. Se os dados coincidirem,
-      mantenha os valores originais. Não ajuste um valor só para fechar a diferença.
+      Compare com o PDF. Mantenha os dados corretos, mesmo se o saldo não conferir.
+      Não ajuste um valor só para fechar a diferença.
     </p>
   );
   return (
     <div
-      className={`page-sync-notice balance-review-notice${balanceWarning || reviewGuidance?.category === "financial_discrepancy" ? " has-financial-error" : reviewGuidance?.category === "information" ? " is-information" : ""}`}
+      className={`page-sync-notice balance-review-notice${discrepancy ? " has-discrepancy" : history.onlyText || reviewGuidance?.category === "information" ? " is-information" : ""}`}
       role="status"
       aria-label="Conferência do documento"
       tabIndex={0}
@@ -234,17 +241,22 @@ export function BalanceReviewNotice({
             </p>
           </div>
           {guidance}
-          <details>
-            <summary>Ver cálculo do saldo final</summary>
-            <BalanceEquation
-              check={conversion.statementBalanceCheck}
-              statement
-              showResult={false}
-            />
-          </details>
         </>
       )}
-      {reviewGuidance && (
+      {showHistory && (
+        <p className="review-guidance history-guidance">
+          <strong>
+            {history.onlyHistory ? "Histórico a conferir em " : "Aviso só no histórico em "}
+            {history.count}{history.total > history.count && ` de ${history.total}`}{" "}
+            {history.total === 1 ? "lançamento" : "lançamentos"}
+          </strong>
+          A leitura automática pode confundir letras e números. Antes de exportar,
+          confira no PDF {history.count === 1
+            ? "a descrição marcada com “?”. Se estiver correta, mantenha o texto original."
+            : "as descrições marcadas com “?”. Se estiverem corretas, mantenha os textos originais."}
+        </p>
+      )}
+      {reviewGuidance && !replaceGeneric && (
         <p className="review-guidance">
           <strong>{reviewGuidance.title}</strong> {reviewGuidance.message}
         </p>
@@ -345,6 +357,16 @@ export function BalanceReviewNotice({
         <p>A variação dos saldos não confere com os lançamentos do intervalo marcado.
           Confira o trecho completo no PDF.</p>
       )}
+      {conversion.statementBalanceCheck && (
+        <details>
+          <summary>Ver cálculo do saldo final</summary>
+          <BalanceEquation
+            check={conversion.statementBalanceCheck}
+            statement
+            showResult={false}
+          />
+        </details>
+      )}
       {balanceWarning &&
         !conversion.statementBalanceCheck &&
         (!reviewGuidance || changedAmounts) &&
@@ -356,9 +378,13 @@ export function BalanceReviewNotice({
 export function TransactionReviewNote({
   transaction,
   onShowReference,
+  inlineHistory = false,
+  nextNotice,
 }: {
   transaction: Transaction;
   onShowReference?(): void;
+  inlineHistory?: boolean;
+  nextNotice?: React.ReactNode;
 }) {
   const warnings = visibleRowWarnings(transaction.warningTypes ?? []);
   if (!warnings.length && !hasFieldNotice(transaction)) return null;
@@ -370,10 +396,12 @@ export function TransactionReviewNote({
     !check || code !== "balance_consistency_failed");
   const labels = [...new Set(warnings.filter((code) =>
     !hasBalanceMismatch([code])).map(reviewLabel))];
+  const page = transaction.sourcePage && transaction.sourcePage > 0
+    ? ` · Pág. ${transaction.sourcePage}` : "";
   return (
     <details
       id={`review-${transaction.id}`}
-      className="transaction-review-note"
+      className={`transaction-review-note${inlineHistory ? " history-inline" : ""}`}
       onToggle={({ currentTarget: note }) => {
         if (!note.open) return;
         const grid = note.closest(".table-scroll");
@@ -383,7 +411,10 @@ export function TransactionReviewNote({
         }
       }}
     >
-      <summary>
+      {inlineHistory ? (
+        <summary aria-label={`Histórico a conferir${page}`}>?</summary>
+      ) : (
+        <summary>
         {transaction.isDeleted && "Leitura original · "}
         {mismatch && (
           <strong>
@@ -398,10 +429,18 @@ export function TransactionReviewNote({
         {mismatch && labels.length > 0 && " · "}
         {labels.join(" · ")}
         {!warnings.length && "Lançamento a conferir"}
-        {transaction.sourcePage != null && transaction.sourcePage > 0 && (
-          <small> · Pág. {transaction.sourcePage}</small>
-        )}
-      </summary>
+          {page && <small>{page}</small>}
+        </summary>
+      )}
+      {inlineHistory && (
+        <div className="history-explanation">
+          <p>
+            <strong>Histórico a conferir{page}</strong>{" "}
+            {reviewWarningText(warnings)}
+          </p>
+          {nextNotice}
+        </div>
+      )}
       {check && (
         <>
           <BalanceEquation check={check} />
@@ -414,7 +453,7 @@ export function TransactionReviewNote({
           )}
         </>
       )}
-      {(remaining.length > 0 || !warnings.length) && (
+      {!inlineHistory && (remaining.length > 0 || !warnings.length) && (
         <p>{reviewWarningText(remaining)}</p>
       )}
     </details>

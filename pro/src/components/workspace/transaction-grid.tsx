@@ -29,6 +29,8 @@ import {
   accountLabel,
   fieldMarker,
   ofxReviewNotices,
+  onlyHistoryUncertain,
+  onlyTextUncertain,
   visibleRowWarnings,
   warningTargets,
   reviewWarningText,
@@ -60,7 +62,8 @@ const EditableCell = memo(function EditableCell({
     ? targets.length > 0 && transactionHasState(transaction, "SUSPECTED") && transaction.fieldStates[field] !== "EDITED"
     : !transaction.isDeleted && transaction.fieldStates[field] === "SUSPECTED";
   const hint = targets.length ? reviewWarningText(targets) : undefined;
-  const marker = highlighted ? fieldMarker(targets) : null;
+  const marker = highlighted && !(field === "description" && onlyHistoryUncertain(transaction))
+    ? fieldMarker(targets) : null;
   const rawValue = transaction[field];
   const formatted =
     typeof rawValue === "number" ? formatCurrency(rawValue) : (rawValue ?? "");
@@ -83,6 +86,7 @@ const EditableCell = memo(function EditableCell({
       typeof rawValue === "number" && (formatted.length > (highlighted ? 9 : 11)) || undefined
     }>
       <input
+        data-reading={highlighted && onlyTextUncertain(targets) || undefined}
         aria-label={`${{ date: "Data", description: "Descrição", documentNumber: "Documento", credit: "Crédito", debit: "Débito", balance: "Saldo" }[field]} de ${transaction.description}`}
         maxLength={field === "documentNumber" ? 1024 : undefined}
         readOnly={field === "balance" || transaction.isDeleted}
@@ -397,7 +401,8 @@ export function TransactionGrid({
       : (from + step + notices.length) % notices.length;
     const row = notices[index];
     const element = rowElements.current.get(row.id);
-    const summary = element?.nextElementSibling?.querySelector("summary");
+    const summary = element?.querySelector<HTMLElement>(".history-inline summary")
+      ?? element?.nextElementSibling?.querySelector("summary");
     if (!summary) return;
     cancelHover();
     userScrolling.current = false;
@@ -673,6 +678,17 @@ export function TransactionGrid({
                   const hasNote = hasFieldNotice(transaction) ||
                     visibleRowWarnings(transaction.warningTypes ?? []).length > 0;
                   const position = noticeOrder.get(transaction.id);
+                  const inlineHistory = onlyHistoryUncertain(transaction);
+                  const nextNotice = position != null && notices.length > 1 && (
+                    <button
+                      type="button"
+                      className="notice-next"
+                      aria-label={`Próximo aviso após o lançamento ${position + 1} de ${notices.length}`}
+                      onClick={() => jump(1, position)}
+                    >
+                      <ChevronDown size={16} aria-hidden />
+                    </button>
+                  );
                   const movement = (
                     <tr
                       data-transaction-id={transaction.id}
@@ -691,6 +707,8 @@ export function TransactionGrid({
                           : undefined
                       }
                       data-has-note={hasNote || undefined}
+                      data-history={inlineHistory || undefined}
+                      data-reading={onlyTextUncertain(transaction.warningTypes ?? []) || undefined}
                       ref={(node) => {
                         if (node) rowElements.current.set(transaction.id, node);
                         else rowElements.current.delete(transaction.id);
@@ -745,11 +763,26 @@ export function TransactionGrid({
                         />
                       </td>
                       <td data-label="Histórico">
-                        <EditableCell
-                          transaction={transaction}
-                          field="description"
-                          onCommit={commitField}
-                        />
+                        <div
+                          className={inlineHistory ? "history-edit" : undefined}
+                          onFocus={(event) => {
+                            if (inlineHistory && event.target.tagName === "SUMMARY")
+                              setCurrentNotice(transaction.id);
+                          }}
+                        >
+                          <EditableCell
+                            transaction={transaction}
+                            field="description"
+                            onCommit={commitField}
+                          />
+                          {inlineHistory && (
+                            <TransactionReviewNote
+                              inlineHistory
+                              transaction={transaction}
+                              nextNotice={nextNotice}
+                            />
+                          )}
+                        </div>
                         {transaction.statementAccount && (
                           <small>
                             {accountLabel(transaction.statementAccount)}
@@ -816,7 +849,7 @@ export function TransactionGrid({
                   return (
                     <Fragment key={transaction.id}>
                       {movement}
-                      {hasNote && (
+                      {hasNote && !inlineHistory && (
                         <tr
                           className="transaction-notice-row"
                           onFocus={() => {
@@ -833,16 +866,7 @@ export function TransactionGrid({
                                     scroll: true,
                                   }) : undefined}
                               />
-                              {position != null && notices.length > 1 && (
-                                <button
-                                  type="button"
-                                  className="notice-next"
-                                  aria-label={`Próximo aviso após o lançamento ${position + 1} de ${notices.length}`}
-                                  onClick={() => jump(1, position)}
-                                >
-                                  <ChevronDown size={16} aria-hidden />
-                                </button>
-                              )}
+                              {nextNotice}
                             </div>
                           </td>
                         </tr>

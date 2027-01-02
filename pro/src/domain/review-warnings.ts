@@ -263,6 +263,48 @@ export function visibleRowWarnings(codes: readonly string[]) {
   );
 }
 
+const historyWarning = "ocr_description_confidence_unconfirmed";
+const textWarnings = new Set([historyWarning, "ocr_reference_confidence_unconfirmed"]);
+
+export function onlyTextUncertain(codes: readonly string[]) {
+  return codes.length > 0 && codes.every((code) => textWarnings.has(code));
+}
+
+export function onlyHistoryUncertain(row: Transaction) {
+  if (row.isDeleted || row.fieldStates.description !== "SUSPECTED") return false;
+  const warnings = visibleRowWarnings(row.warningTypes ?? []);
+  return warnings.length > 0 && warnings.every((code) => code === historyWarning);
+}
+
+// Replace only the exact generic hint. A suffix can carry account guidance.
+export function genericTextGuidance(guidance: Conversion["reviewGuidance"]) {
+  return guidance?.category === "validation_incomplete" &&
+    guidance.title === "Confira os textos marcados" &&
+    guidance.message === "A leitura de alguns históricos ou números de documento ficou incerta. Compare os campos marcados com o extrato antes de exportar.";
+}
+
+export function historyReview(conversion: Pick<Conversion,
+  "transactions" | "reviewWarnings" | "reviewGuidance" | "originalReviewGuidance" |
+  "statementBalanceCheck" | "excludedRows" | "partialStatement"
+>) {
+  const active = conversion.transactions.filter((row) => !row.isDeleted);
+  const count = active.filter(onlyHistoryUncertain).length;
+  const onlyText = active.some((row) => onlyTextUncertain(row.warningTypes ?? [])) &&
+    !conversion.excludedRows && !conversion.partialStatement &&
+    !conversion.statementBalanceCheck && !conversion.originalReviewGuidance &&
+    (!conversion.reviewGuidance || genericTextGuidance(conversion.reviewGuidance)) &&
+    !conversion.reviewWarnings?.some((code) => !textWarnings.has(code)) &&
+    active.every((row) => !row.statementAccount?.ofxReview &&
+      !row.warningTypes?.some((code) => !textWarnings.has(code)) &&
+      !row.balanceCheck &&
+      Object.entries(row.fieldStates).every(([field, state]) =>
+        state !== "SUSPECTED" || field === "description" || field === "documentNumber"));
+  const onlyHistory = count > 0 && onlyText &&
+    !conversion.reviewWarnings?.some((code) => code !== historyWarning) &&
+    active.every((row) => !row.warningTypes?.length || onlyHistoryUncertain(row));
+  return { count, total: active.length, onlyText, onlyHistory };
+}
+
 // These labels describe the existing evidence. They never mark an item reviewed.
 const reviewLabels = new Map([
   ["ocr_decimal_separator_recovered", "Centavos a conferir"],

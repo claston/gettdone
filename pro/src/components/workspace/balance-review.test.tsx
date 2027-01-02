@@ -326,6 +326,47 @@ it("mostra a dúvida do histórico junto da conferência do saldo", () => {
   expect(screen.queryByText(/a descrição e o valor/)).not.toBeInTheDocument();
 });
 
+it("mantém a cobertura, a agência e o sinal da diferença no resumo de atenção", () => {
+  render(<BalanceReviewNotice conversion={{
+    transactions: [{
+      ...transaction,
+      warningTypes: ["balance_consistency_failed", "ocr_description_confidence_unconfirmed"],
+      fieldStates: { ...transaction.fieldStates, description: "SUSPECTED" },
+    }],
+    statementBalanceCheck: check,
+    excludedRows: 1,
+    reviewGuidance: {
+      category: "financial_discrepancy",
+      title: "Confira o intervalo",
+      message: "Confira também a agência.",
+    },
+  }} />);
+  const notice = screen.getByRole("status", { name: "Conferência do documento" });
+  expect(notice).toHaveClass("has-discrepancy");
+  expect(notice).toHaveTextContent(/Uma linha ficou de fora.*−20,00.*agência/);
+  expect(notice).not.toHaveTextContent(/Histórico a conferir em/);
+});
+
+it("conserva instruções adicionais do documento junto à contagem de históricos", () => {
+  const entry = {
+    ...transaction,
+    balanceCheck: undefined,
+    warningTypes: ["ocr_description_confidence_unconfirmed"],
+    fieldStates: { ...transaction.fieldStates, balance: "ORIGINAL" as const, description: "SUSPECTED" as const },
+  };
+  render(<BalanceReviewNotice conversion={{
+    transactions: [entry, { ...entry, id: "excluido", isDeleted: true }],
+    reviewGuidance: {
+      category: "validation_incomplete",
+      title: "Confira os textos marcados",
+      message: "Confira também a agência antes de importar o OFX.",
+    },
+  }} />);
+  const notice = screen.getByRole("status", { name: "Conferência do documento" });
+  expect(notice).toHaveTextContent("1 lançamento");
+  expect(notice).toHaveTextContent("Confira também a agência");
+});
+
 it("avisa quando é preciso desfazer movimentos na ordem decrescente", () => {
   render(
     <TransactionReviewNote

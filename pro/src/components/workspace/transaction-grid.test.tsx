@@ -588,6 +588,7 @@ it("sincroniza o aviso com a página certa e não reaplica um destaque sem orige
   fireEvent.click(next);
   expect(props.onLocateTransaction).toHaveBeenLastCalledWith("1", { origin: "grid", scroll: true });
   view.rerender(<TransactionGrid {...props} locatedTransactionId="1" followPdf={false} />);
+  fireEvent.click(document.querySelector("#review-1 summary")!);
   fireEvent.click(screen.getByRole("button", { name: /Próximo aviso após o lançamento 1 de 3/ }));
   expect(props.onLocateTransaction).toHaveBeenLastCalledWith("2", { origin: "grid", scroll: true });
   expect(document.querySelector("#review-2 summary")).toHaveFocus();
@@ -605,3 +606,46 @@ it("sincroniza o aviso com a página certa e não reaplica um destaque sem orige
   expect(props.onClearSource).toHaveBeenCalledOnce();
   expect(props.onUpdate).not.toHaveBeenCalled();
 });
+
+it.each([1, 5, 20, 50, 100])(
+  "resume %i históricos incertos sem acrescentar linhas à grade",
+  (count) => {
+    const entries = Array.from({ length: count }, (_, i) => {
+      const entry = row(String(i + 1), 1);
+      entry.fieldStates.description = "SUSPECTED";
+      entry.warningTypes = ["ocr_description_confidence_unconfirmed"];
+      return entry;
+    });
+    const onUpdate = vi.fn();
+    render(
+      <TransactionGrid
+        conversion={{
+          ...conversion,
+          transactionCount: count,
+          transactions: entries,
+          reviewGuidance: {
+            category: "validation_incomplete",
+            title: "Confira os textos marcados",
+            message: "A leitura de alguns históricos ou números de documento ficou incerta. Compare os campos marcados com o extrato antes de exportar.",
+          },
+        }}
+        activePage={1} groupByPage={false} onSourcePage={vi.fn()}
+        onUpdate={onUpdate} onGroupChange={vi.fn()} onLocateTransaction={vi.fn()}
+        onAdd={vi.fn()} onRemove={vi.fn()} onRestore={vi.fn()}
+      />,
+    );
+    const notice = screen.getByRole("status", { name: "Conferência do documento" });
+    expect(notice).toHaveClass("is-information");
+    expect(notice).toHaveTextContent(`${count} ${count === 1 ? "lançamento" : "lançamentos"}`);
+    expect(notice).toHaveTextContent(/histórico.*leitura automática.*mantenha/i);
+    expect(notice).not.toHaveTextContent(/números de documento|validado/i);
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(count);
+    expect(document.querySelectorAll("td[data-label='Histórico'] summary")).toHaveLength(count);
+    expect(document.querySelector(".field-marker")).toBeNull();
+    const summary = document.querySelector("#review-1 summary")!;
+    expect(summary).toHaveAccessibleName(/Histórico a conferir.*Pág. 1/);
+    fireEvent.click(summary);
+    expect(document.querySelector("#review-1 p")).toBeVisible();
+    expect(onUpdate).not.toHaveBeenCalled();
+  },
+);
