@@ -1,9 +1,38 @@
 # Worker Debian e CVE-2026-146838
 
-**Exceção temporária do worker até 02/01/2027 às 00h UTC.** Na
+**Exceção encerrada em 02/01/2027 às 00h UTC.** Na
 [PR #730](https://github.com/claston/gettdone/pull/730), a CI verificou os
 pacotes corrigidos de sid. O Trivy ainda reportou a CVE nos dois pacotes
 do runtime. A matriz abaixo registra o bloqueio anterior à autorização.
+
+Na [#797](https://github.com/claston/gettdone/actions/runs/53212400445/job/164785763397)
+o Trivy ainda registrou os dois HIGH, aceitos durante a vigência. Na
+[#798](https://github.com/claston/gettdone/actions/runs/53230478964/job/164843802105)
+ambos bloquearam após a virada UTC. O [changelog de sid](https://tracker.debian.org/news/1838959/accepted-glibc-243-10-source-into-unstable/)
+confirma a correção em 2.43-10. O aviso de trixie continua sem revisão corrigida
+na data da investigação. O detector por distribuição está descrito abaixo.
+Mantenha a recusa até a validação da imagem sem dependência dessa exceção.
+
+## Antecipar vencimentos
+
+Na raiz, rode `python -I scripts/worker_exception_deadlines.py --days 7` com o
+venv do projeto. O preflight dos caminhos do worker e a CI da candidata
+avisam antes da suíte. O [monitor independente](../.github/workflows/worker-exception-deadlines.yml)
+roda diariamente às 10h17 UTC na branch padrão ou por disparo manual. A variável
+do repositório `WORKER_EXCEPTION_WARNING_DAYS` define a antecedência na CI
+(inteiro positivo, padrão 7). Só o monitor usa `--alert`, com saída 1 se
+houver prazo na janela inclusiva até o dia do vencimento. Acompanhe as
+falhas pelo GitHub Actions. A entrega de notificações depende da conta.
+
+O calendário inclui todas as regras na janela, mesmo fora do inventário.
+Uma regra antiga sai do aviso no dia seguinte ao vencimento. Um calendário
+vazio nada diz sobre a segurança da imagem. Confira os achados brutos,
+o SBOM e a decisão do último build. Se a entrega depender de uma exceção,
+encaminhe ao responsável pela segurança antes do vencimento e valide a
+correção numa nova imagem. O aviso não altera decisões, datas ou relatórios.
+O artefato `initialization.json` registra importação do handler em processo
+novo, pico de RSS até a medição, fuso e CAs do contêiner no runner Linux.
+O tempo exclui a criação do contêiner e a primeira invocação na AWS.
 
 ## Limites da exceção aprovada em 18/12/2026
 

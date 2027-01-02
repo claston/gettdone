@@ -4,6 +4,7 @@ import ctypes
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -116,6 +117,10 @@ def preflight(fork, paths):
            or name in {"scripts/worker_sources.py", "scripts/check_worker_openssl.py"} for name in paths):
         checks.append("worker sources")
         check_local("scripts/worker_sources.py")
+    select = runpy.run_path(str(Path(__file__).with_name("ci_scope.py")))["select"]
+    if "worker" in select(paths):
+        checks.append("worker exception deadlines")
+        check_local("scripts/worker_exception_deadlines.py")
     print(f"Preflight: {', '.join(checks)} ({time.perf_counter() - started:.3f}s). Full validation still required.", flush=True)
 
 
