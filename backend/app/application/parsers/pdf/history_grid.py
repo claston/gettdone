@@ -5,10 +5,13 @@ from collections import Counter
 from dataclasses import dataclass
 
 from app.application.normalization.text import normalize_upper_text as upper
+from app.application.parsers.pdf.history_positions import observe, position_role
 from app.application.parsers.pdf.layout_specific.itau import ITAU_HISTORY_LAYOUT
 from app.application.parsers.pdf.layout_specific.shared import build_parsed_transaction
 from app.application.parsers.pdf.monetary_geometry import checked_words, physical_rows
 from app.application.parsers.pdf.ocr_column_geometry import left, require
+from app.application.parsers.pdf.printed_minus import terminal_debits
+from app.application.parsers.pdf.printed_outlines import OutlineBudget
 from app.application.parsers.pdf.statement_review import financial_mismatch
 from app.application.parsers.pdf.statement_year import posting_date, statement_periods
 from app.application.parsers.pdf.verified_statements import NUMBER, VerifiedStatement, fail, money
@@ -20,6 +23,7 @@ _TITLE = re.compile(rf"(DATA|{_MONTH.pattern}) HISTORICO(?: DE LAN[CG]AMENTOS)? 
                     r"(ORIG(?:EM)?\.?|DOCUMENTO|DOC\.) VALOR(?: \(R\$\))? SALDO(?: \(R\$\))?")
 _AMOUNT = re.compile(rf"([+−-]?)({NUMBER})([+−-]?)")
 _ISSUE = re.compile(r"(?:EMISSAO|EMITIDO EM) \d\d/\d\d/\d{4}(?: \d\d:\d\d)?")
+_ADMINISTRATIVE = re.compile(r"\b(?:EMISSAO|VENCIMENTO|IMPRESSAO|EMITIDO|IMPRESSO|GERADO|AGENDAMENTO|USD|EUR)\b")
 _ACCOUNT_TITLE = re.compile(r"ITAU|EXTRATO(?: MENSAL)?(?: DE CONTA CORRENTE| DA CONTA)?")
 _PAIR = re.compile(r"AGENCIA:?\s+(\d{3,6})\s+CONTA:?\s+(\d{3,12}(?:-\d)?)")
 
@@ -102,9 +106,17 @@ class Heading:
     account: tuple
     document: bool
     layout: str
+    origin_end: float
 
 
-def _account_fields(bands, heads):
+def _plain_holder(name):
+    return (re.fullmatch(r"[A-Z][A-Z &'.-]*", name)
+            and not re.search(r"\b(?:CONTA|AGENCIA|EMITIDA|IMPRESSA|GERADA|GERACAO|DATA|HORA|CONSULTA|"
+                              r"ATUALIZAD[OA]|VALIDADE|EXTRATO|PERIODO|COMPETENCIA|EXPEDID[OA])\b", name)
+            and not _ADMINISTRATIVE.search(name))
+
+
+def _account_fields(bands, heads, *, separate_month=None):
     labels, values = (b[1] for b in bands[-2:])
     require(upper(_text(labels)).replace(":", "") == "AGENCIA CONTA NOME")
     for _, parts in bands[:-2]:
@@ -115,10 +127,31 @@ def _account_fields(bands, heads):
         if issue and issue.end() == len(text) and (not issue.start() or text[issue.start()-1] == " "):
             text = text[:issue.start()].strip()
         require(not text or _ACCOUNT_TITLE.fullmatch(text))
-    require(len(values) >= 4 and re.fullmatch(r"\d{3,6}", values[0].text)
+    if separate_month is None and len(labels) == len(values) == 1:
+        # Some LINE-only representations keep explicit column separators in
+        # the two header lines. A space in a name cannot introduce a new field.
+        heading = labels[0].text.strip()
+        grouped = values[0].text.strip()
+        fields = re.split(r"[ \t]{2,}", grouped)
+        require(len(re.split(r"[ \t]{2,}", labels[0].text.strip())) == 3 and len(fields) == 4)
+        starts = [m.end() for m in re.finditer(r"[ \t]{2,}", heading)]
+        values_at = [m.end() for m in re.finditer(r"[ \t]{2,}", grouped)]
+        require(all(abs(a - b) <= 3 for a, b in zip(starts, values_at[:2], strict=True)))
+        agency, account, name, period = map(upper, fields)
+        require(abs(left(labels[0]) - left(values[0])) < .04 and left(values[0]) < heads[1]
+                and left(values[0]) + values[0].bbox["width"] > heads[3]
+                and re.fullmatch(r"\d{3,6}", agency) and re.fullmatch(r"\d{3,12}(?:-\d)?", account)
+                and _plain_holder(name) and _MONTH.fullmatch(period))
+        return period, (agency, account, name)
+    require(len(values) >= (3 if separate_month else 4) and re.fullmatch(r"\d{3,6}", values[0].text)
             and re.fullmatch(r"\d{3,12}(?:-\d)?", values[1].text))
     require(len(labels) == 3 and all(abs(left(tag) - left(value)) < .04
                                      for tag, value in zip(labels, values[:3], strict=True)))
+    if separate_month:
+        holder = upper(_text(values[2:]))
+        require(_plain_holder(holder) and len(separate_month) == 1
+                and abs(left(separate_month[0]) - heads[0]) < .04)
+        return upper(separate_month[0].text), (values[0].text, values[1].text, holder)
     # The month occupies a separate header cell to the right of the holder.
     # An issue date, narrative, footer or account number is not a period.
     month = [j for j, part in enumerate(values) if _MONTH.fullmatch(upper(part.text))]
@@ -128,7 +161,7 @@ def _account_fields(bands, heads):
     require(left(values[k]) >= (heads[2]+heads[3])/2 and
             (k == len(values)-1 or k == len(values)-2 and values[-1].text.isdigit()))
     holder = upper(_text(values[2:k]))
-    require(not re.search(r"\b(?:EMISSAO|VENCIMENTO|IMPRESSAO|EMITIDO|IMPRESSO|GERADO|AGENDAMENTO|USD|EUR)\b", holder))
+    require(not _ADMINISTRATIVE.search(holder))
     require(left(values[k]) - left(values[k-1]) - values[k-1].bbox["width"] > .015)
     return upper(values[k].text), (values[0].text, values[1].text, holder)
 
@@ -144,9 +177,16 @@ def _heading(bands):
     heads = list(map(left, anchors))
     require(len(heads) == 5 and all(a < b for a, b in zip(heads, heads[1:])))
     layout = ITAU_HISTORY_LAYOUT
-    if labels[i-2].replace(":", "") == "AGENCIA CONTA NOME":
+    if i >= 3 and labels[i-3].replace(":", "") == "AGENCIA CONTA NOME" and _MONTH.fullmatch(labels[i-1]):
+        require(title[1] == "DATA")
+        month, account = _account_fields(bands[:i-1], heads, separate_month=bands[i-1][1])
+        if "ITAU" not in labels[:i-3]:
+            layout = "monthly_history_columns_v1"
+    elif labels[i-2].replace(":", "") == "AGENCIA CONTA NOME":
         require(title[1] == "DATA")
         month, account = _account_fields(bands[:i], heads)
+        if len(bands[i-1][1]) == 1 and "ITAU" not in labels[:i-2]:
+            layout = "monthly_history_columns_v1"
     else:
         # A free-standing month is authoritative only in the monthly statement
         # header, after the labelled account and immediately before the grid.
@@ -177,7 +217,8 @@ def _heading(bands):
         separator = max(separator, amount_end)
     edges = [(date_end+heads[1])/2, heads[2] - .15*(heads[2]-heads[1]),
              (heads[2]+heads[3])/2, separator]
-    return Heading(i, tuple(edges), period, account, title[2].startswith("DOC"), layout)
+    origin_end = heads[2] + anchors[2].bbox["width"]
+    return Heading(i, tuple(edges), period, account, title[2].startswith("DOC"), layout, min(origin_end, heads[3]))
 
 
 def _amount(parts):
@@ -193,7 +234,7 @@ def _amount(parts):
     return money(match[2]) * (-1 if match[1] + match[3] in ("-", "−") else 1)
 
 
-def _cells(parts, edges):
+def _cells(parts, edges, origin_end=0):
     cells = [[] for _ in range(5)]
     for i, part in enumerate(parts):
         j = bisect_right(edges, left(part))
@@ -202,7 +243,11 @@ def _cells(parts, edges):
                 if bisect_right(edges, left(neighbor)) != j:
                     a, b = sorted([part, neighbor], key=left)
                     require(left(b) - left(a) - a.bbox["width"] > .035)
-        if j < 4 and left(part) + part.bbox["width"] > edges[j] + 1e-9:
+        # A numeric reference may fill its heading, but a wide title must
+        # never displace an already distinct, right-aligned monetary cell.
+        extended = (j == 2 and re.fullmatch(r"\d{1,12}", part.text)
+                    and left(part) + part.bbox["width"] <= origin_end + 1e-9)
+        if j < 4 and not extended and left(part) + part.bbox["width"] > edges[j] + 1e-9:
             # Only a trailing sign may straddle the divider. Its center must
             # still be on the amount side, within one glyph of that amount.
             # The neighbor check above also excludes a nearby balance.
@@ -218,12 +263,21 @@ def _cells(parts, edges):
     return day[0].text, _text(memo), _text(origin), _amount(value), _amount(balance)
 
 
-def parse_history_grid(extraction):
+def _unsigned(parts, edges):
+    values = [p for p in parts if edges[2] <= left(p) < edges[3]]
+    if (len(values) == 1 and getattr(values[0], "text_type", None) == "PRINTED"
+            and re.fullmatch(NUMBER, values[0].text)):
+        return values[0]
+    return None
+
+
+def parse_history_grid(extraction, *, pdf_bytes=None):
     """Consume every physical row once, including positions that do not affect cash."""
     blocks = []
     identity = None
     document = None
     visual = []
+    budget = OutlineBudget()
     require([page.page_number for page in extraction.pages] == list(range(1, len(extraction.pages)+1)))
     for page in extraction.pages:
         bands = list(_bands(page))
@@ -234,6 +288,9 @@ def parse_history_grid(extraction):
         require(document is None or (blocks[0].layout == header.layout and header.document == document))
         document = header.document
         visual.append(f"Agência: {account[0]} Conta: {account[1]}\n" + "\n".join(_text(parts) for _, parts in bands))
+        targets = {i: word for i, (_, parts) in enumerate(bands) if i > index
+                   and (word := _unsigned(parts, edges)) is not None}
+        marks = terminal_debits(pdf_bytes, extraction, page.page_number, list(targets.values()), edges[3], budget)
         # A prior page's closing cannot certify an empty continuation.
         page_has_cash = False
         for row_index, (band, parts) in enumerate(bands[index+1:], index+1):
@@ -243,7 +300,7 @@ def parse_history_grid(extraction):
             if upper(_text(parts)) == upper(_text(bands[index][1])):
                 require([left(p) for p in parts] == [left(p) for p in bands[index][1]])
                 continue
-            token, memo, origin, value, balance = _cells(parts, edges)
+            token, memo, origin, value, balance = _cells(parts, edges, header.origin_end)
             date = posting_date(token, period)
             label = upper(memo)
             if label == "SALDO INICIAL":
@@ -256,26 +313,32 @@ def parse_history_grid(extraction):
             else:
                 require(blocks and blocks[-1].document_period == tuple(map(str, period)))
                 block = blocks[-1]
-                position = re.fullmatch(r"SALDO APLIC\.? AUT\.?(?: MAIS)?", label)
+                position = position_role(label) if value is None or label.startswith("SALDO") else None
+                refs = tuple((page.page_number, line.line_index) for line in band)
                 require(block.closing is None or (page_has_cash and position and date == last_date))
                 require(last_date <= date)
                 last_date = date
                 if label in ("SALDO FINAL", "SALDO DO DIA") or position:
                     require(value is None and balance is not None and not origin)
-                    if label.startswith("SALDO APLIC"):
+                    if position:
+                        observe(block, *position, date, balance, refs)
                         continue
                     if label == "SALDO FINAL":
                         block.closing, block.closing_date = balance, date
                 else:
                     require(value is not None and not re.match(r"^(?:SALDO|TOTAL)\b", label))
                     include_posting(memo, ())
+                    regions = evidence_regions(page.page_number, parts)
+                    if row_index in targets and (mark := marks.get(targets[row_index].id)):
+                        value = -value
+                        regions.append(mark)
+                        block.printed_terminal_debits += 1
                     cash += value
                     block.rows.append(build_parsed_transaction(
                         date=date, description=memo, amount=float(value), source_page=page.page_number,
                         external_reference_id=origin if document and origin else None,
                         source_line=band[0].line_index, running_balance=float(balance) if balance is not None else None,
-                        source_line_refs=tuple((page.page_number, line.line_index) for line in band),
-                        source_regions=evidence_regions(page.page_number, parts), has_explicit_amount_sign=True,
+                        source_line_refs=refs, source_regions=regions, has_explicit_amount_sign=True,
                     ))
                 if balance is not None:
                     block.printed_balance_checks += 1

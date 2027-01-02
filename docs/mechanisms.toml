@@ -1719,3 +1719,35 @@ testes = [
   "backend/tests/test_history_grid.py::test_local_resegmentation_cannot_drop_offsetting_rows",
   "backend/tests/test_history_grid.py::test_origin_cannot_replace_header_agency",
 ]
+
+[[mecanismo]]
+id = "M54"
+titulo = "O OCR omite o sinal terminal que continua visível no contorno da quantia"
+etapa = "leitura"
+documentos = ["extrato", "PDF", "OCR"]
+estado = "demonstrada"
+nivel = "E4"
+protecao = "direta"
+adr = "062-02"
+alcance = "Grade mensal de histórico, origem ou documento, valor e saldo. A recuperação depende de um caminho vetorial visível e da palavra impressa no mesmo PDF."
+sintoma = "Texto e palavras do OCR concordam, mas o débito vira crédito. Um saldo posterior pode expor o erro sem indicar qual lançamento perdeu o sinal."
+evidencia = "Em 5c83cb1 a grade fictícia não vê o menos omitido nas duas representações do OCR. O mesmo desenho sem traço e um sinal prefixado à posição vizinha impedem atribuição por mera proximidade."
+decisao = "Conferir contorno, célula, visibilidade, prefixos concorrentes e proveniência antes dos cálculos. Separar carteira e caixa por bloco. Vincular somente transferências expressas com variação compatível e recursos a cada resgate."
+evitar = "Inverter pela diferença de saldo, fixar um residual, somar a carteira ao disponível ou criar rendimento. A posição só informa um estoque. O resgate explícito permanece no caixa."
+contraprova = "Mascarar o traço, pintar um mais ou deslocar a fronteira do saldo. Inverter a ordem de duas transferências com a mesma variação líquida. Um resgate anterior à aplicação pode exceder os recursos."
+lacuna = "Um bitmap sem caminho vetorial ou uma linha inteira sem colunas não comprova o sinal por este mecanismo. Uma posição isolada não prova a natureza de uma variação."
+destino = "conferência das células impressas e da autoridade dos saldos"
+fonte = "EXP-065F1 · caminhos e posições sintéticos"
+pf = ["PF12", "PF19", "PF20", "PF27", "PF28", "PF33", "PF34", "PF35"]
+cf = ["CF-01", "CF-02", "CF-03", "CF-05", "CF-06", "CF-10", "CF-11"]
+codigo = [
+  "backend/app/application/parsers/pdf/printed_minus.py::terminal_debits",
+  "backend/app/application/parsers/pdf/history_positions.py::observe",
+  "backend/app/application/parsers/pdf/history_grid.py::parse_history_grid",
+]
+testes = [
+  "backend/tests/test_history_positions.py::test_missing_minus_is_read_from_the_same_visible_path_not_the_equation",
+  "backend/tests/test_history_positions.py::test_balance_does_not_choose_a_sign",
+  "backend/tests/test_history_positions.py::test_intermediate_funding_matters_even_if_net_change_matches",
+  "backend/tests/test_history_positions.py::test_conflicting_closing_remains_printed_only",
+]
