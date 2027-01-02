@@ -42,21 +42,24 @@ def test_same_day_components_keep_signed_cash_and_later_position():
     assert metrics["financial_controls_validated"] == 1
 
 
-def test_optional_diagnostics_reach_review_without_publishing_positions_as_cash():
+def test_position_diagnostics_are_internal_and_absent_for_older_conversions():
     from app.application.conversion.contracts.payloads import PdfProcessingMetrics
     from app.application.default_conversion_pipeline import _build_pdf_processing_metrics
 
     def payload(metrics):
         raw = _build_pdf_processing_metrics(extension="pdf", parse_metrics=metrics, parse_ms=0, classify_ms=0,
                                             normalize_ms=0, reconcile_ms=0, total_ms=0)
-        return PdfProcessingMetrics.model_validate(raw)
+        return raw
 
-    assert payload({}).automatic_investment_positions is None
+    assert "automatic_investment_positions" not in payload({})
     parsed = payload(read(source(positions())).parse_metrics)
-    assert parsed.automatic_investment_positions == 3
-    assert parsed.investment_transitions_matched == 2
-    assert parsed.investment_transitions_unexplained == 0
-    assert parsed.printed_terminal_debits == 0
+    diagnostics = {
+        "automatic_investment_positions": 3, "informational_positions": 0, "printed_terminal_debits": 0,
+        "investment_transitions_matched": 2, "investment_transitions_unexplained": 0,
+        "investment_transitions_unchanged": 0,
+    }
+    assert diagnostics.items() <= parsed.items()
+    assert diagnostics.keys().isdisjoint(PdfProcessingMetrics.model_validate(parsed).model_dump())
 
 
 def test_position_change_is_never_a_missing_posting_or_a_yield():
@@ -97,6 +100,26 @@ def outlined_grid(style="minus"):
         x, y = box["left"] * 600, (1 - box["top"] - box["height"]) * 800
         digits = " ".join(f"{x + j * 5.5} {y + 1} 5 8 re" for j in range(5))
         stroke = f"{x + 31} {y + 4} 3 1 re"
+        if style in ("segmented", "padded_prefix"):
+            digits = f"{x + 3} {y + 1} 1.5 8 re " + " ".join(
+                f"{x + j * 5.5} {y + 1} 5 4 re {x + j * 5.5} {y + 5} 5 4 re" for j in range(1, 5))
+        if style == "rounded":
+            a, b = x + 31, y + 4
+            stroke = (f"{a} {b} m {a+3} {b} l {a+3.6} {b} {a+3.6} {b+1} {a+3} {b+1} c "
+                      f"{a} {b+1} l {a-.6} {b+1} {a-.6} {b} {a} {b} c h")
+        if style in ("line", "line_plus", "butt"):
+            cap = 0 if style == "butt" else 1
+            digits = f"1 w {cap} J " + " ".join(f"{x + j * 5.5 + .5} {y + 1} 4 8 re" for j in range(5))
+            stroke = f"{x + 31} {y + 4} m {x + 34} {y + 4} l"
+            if style == "line_plus":
+                stroke += f" {x + 32} {y + 2} m {x + 32} {y + 6} l"
+        if style in ("tint", "faint_plus"):
+            commands.append(f"q .92 g 20 {y - 3} 560 16 re f Q")
+        if style in ("faint_plus", "yellow_plus"):
+            color = ".78 g" if style == "faint_plus" else "1 .94 0 rg"
+            commands.append(f"q {color} {x + 32} {y + 2} 1 5 re f Q")
+        if style == "padded_prefix":
+            commands.append(f"{x - 25} {y + 4} 4 1 re {x - 23} {y + 3} 1 3 re f")
         if style == "far_prefix":
             digits += f" {x - 17} {y + 4} 3 1 re {x - 16} {y + 3} 1 3 re"
         if style == "prefix":
@@ -112,7 +135,10 @@ def outlined_grid(style="minus"):
             stroke += f" {x + 32} {y + 3} 1 3 re"
         if style == "blank":
             stroke = ""
-        commands.append(f"{digits} {stroke} f")
+        paint = "S" if style in ("line", "line_plus", "butt") else "f"
+        if style == "fill_stroke":
+            paint = ".1 w B"
+        commands.append(f"{digits} {stroke} {paint}")
         if style == "near_balance":
             commands.append("1 0 0 1 -20 0 cm")
             words[-1] = replace(words[-1], bbox={**box, "left": (x + 20) / 600})
@@ -125,6 +151,17 @@ def outlined_grid(style="minus"):
     sheet = writer.add_blank_page(600, 800)
     stream = DecodedStreamObject()
     stream.set_data("\n".join(commands).encode())
+    if style == "form":
+        from pypdf.generic import ArrayObject, DictionaryObject, NumberObject
+
+        stream.set_data(b"1 0 0 1 -8 -4 cm\n" + stream.get_data())
+        stream[NameObject("/Type")] = NameObject("/XObject")
+        stream[NameObject("/Subtype")] = NameObject("/Form")
+        stream[NameObject("/BBox")] = ArrayObject(map(NumberObject, (0, 0, 600, 800)))
+        sheet[NameObject("/Resources")] = DictionaryObject({
+            NameObject("/XObject"): DictionaryObject({NameObject("/Prices"): writer._add_object(stream)})})
+        stream = DecodedStreamObject()
+        stream.set_data(b"1 0 0 1 8 4 cm /Prices Do")
     sheet[NameObject("/Contents")] = writer._add_object(stream)
     buf = io.BytesIO()
     writer.write(buf)
@@ -165,7 +202,8 @@ def test_missing_minus_is_read_from_the_same_visible_path_not_the_equation(monke
 
 
 @pytest.mark.parametrize("style", ["blank", "plus", "masked", "other_path", "overprint", "wrong_document",
-                                     "prefix", "far_prefix", "twice", "near_balance"])
+                                     "prefix", "far_prefix", "twice", "near_balance", "line_plus",
+                                     "faint_plus", "yellow_plus", "padded_prefix"])
 def test_balance_does_not_choose_a_sign(monkeypatch, style):
     raw, data = outlined_grid(style)
     if style == "wrong_document":
@@ -173,6 +211,13 @@ def test_balance_does_not_choose_a_sign(monkeypatch, style):
     result = gateway(monkeypatch, raw, data)
     assert [t.amount for t in result.canonical_transactions] == [17.5, 17.5, 35]
     assert result.parse_metrics["export_recommendation"] == "review_recommended"
+
+
+@pytest.mark.parametrize("style", ["segmented", "line", "rounded", "form", "butt", "fill_stroke", "tint"])
+def test_drawn_amounts_can_use_multiple_segments_per_digit(monkeypatch, style):
+    result = gateway(monkeypatch, *outlined_grid(style))
+    assert [t.amount for t in result.canonical_transactions] == [-17.5, -17.5, 35]
+    assert result.parse_metrics["financial_controls_validated"] == 1
 
 
 def combined_header(holder="OFICINA DA LUA", month="FEVEREIRO/2032"):

@@ -30,12 +30,12 @@ class Outline:
         return sum(abs(a-b) for a, b in zip(self.ink, other.ink, strict=True)) <= len(self.ink) * 18
 
 
-def _contours(obj):
+def _contours(obj, *, translation=None):
     import pypdfium2.raw as lib
 
     count = lib.FPDFPath_CountSegments(obj)
     matrix = obj.get_matrix()
-    if not 3 <= count <= 2048 or obj.level or matrix.b or matrix.c:
+    if not 3 <= count <= 2048 or (obj.level and translation is None) or matrix.b or matrix.c:
         return []
     x, y = ctypes.c_float(), ctypes.c_float()
     groups = []
@@ -51,6 +51,9 @@ def _contours(obj):
         px, py = matrix.on_point(x.value, y.value)
         if not math.isfinite(px) or not math.isfinite(py):
             return []
+        if translation is not None:
+            px += translation[0]
+            py += translation[1]
         groups[-1].append((kind, px, py))
     return groups
 

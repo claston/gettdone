@@ -329,7 +329,8 @@ def parse_history_grid(extraction, *, pdf_bytes=None):
                     require(value is not None and not re.match(r"^(?:SALDO|TOTAL)\b", label))
                     include_posting(memo, ())
                     regions = evidence_regions(page.page_number, parts)
-                    if row_index in targets and (mark := marks.get(targets[row_index].id)):
+                    if (row_index in targets and (mark := marks.get(targets[row_index].id))
+                            and all(left(p) - mark.left - mark.width > .035 for p in parts if left(p) >= edges[3])):
                         value = -value
                         regions.append(mark)
                         block.printed_terminal_debits += 1
