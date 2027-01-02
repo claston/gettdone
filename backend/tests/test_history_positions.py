@@ -42,6 +42,23 @@ def test_same_day_components_keep_signed_cash_and_later_position():
     assert metrics["financial_controls_validated"] == 1
 
 
+def test_optional_diagnostics_reach_review_without_publishing_positions_as_cash():
+    from app.application.conversion.contracts.payloads import PdfProcessingMetrics
+    from app.application.default_conversion_pipeline import _build_pdf_processing_metrics
+
+    def payload(metrics):
+        raw = _build_pdf_processing_metrics(extension="pdf", parse_metrics=metrics, parse_ms=0, classify_ms=0,
+                                            normalize_ms=0, reconcile_ms=0, total_ms=0)
+        return PdfProcessingMetrics.model_validate(raw)
+
+    assert payload({}).automatic_investment_positions is None
+    parsed = payload(read(source(positions())).parse_metrics)
+    assert parsed.automatic_investment_positions == 3
+    assert parsed.investment_transitions_matched == 2
+    assert parsed.investment_transitions_unexplained == 0
+    assert parsed.printed_terminal_debits == 0
+
+
 def test_position_change_is_never_a_missing_posting_or_a_yield():
     rows = positions()
     rows[8] = (*rows[8][:4], "51,00")

@@ -112,6 +112,12 @@ class PdfProcessingMetrics(BaseModel):
     non_cash_entries_excluded: int = 0
     financial_controls_validated: int = 0
     printed_balance_checks: int = 0
+    printed_terminal_debits: int | None = None
+    informational_positions: int | None = None
+    automatic_investment_positions: int | None = None
+    investment_transitions_matched: int | None = None
+    investment_transitions_unchanged: int | None = None
+    investment_transitions_unexplained: int | None = None
     printed_interval_discrepancies: int | None = None
     printed_opening_balance: float | None = None
     printed_closing_balance: float | None = None
