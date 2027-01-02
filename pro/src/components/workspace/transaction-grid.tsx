@@ -426,6 +426,11 @@ export function TransactionGrid({
       ? { id, value: target.value } : undefined);
   };
   const suspected = conversion.transactions.filter(hasFieldNotice).length;
+  const markers = new Set(notices.flatMap((row) =>
+    row.warningTypes?.length
+      ? visibleRowWarnings(row.warningTypes).map((code) => fieldMarker([code]))
+      : ["?"],
+  ));
   const edited = conversion.transactions.filter((item) =>
     transactionHasState(item, "EDITED"),
   ).length;
@@ -900,18 +905,18 @@ export function TransactionGrid({
         )}
       </div>
       <footer className="grid-legend">
-        <span>
-          <i className="legend-suspect" /> Campo a conferir
-        </span>
-        <span>
-          <i className="legend-edited" /> Campo alterado
-        </span>
+        {markers.has("?") && <span><b>?</b> Conferir</span>}
+        {markers.has("≠") && <span><b>≠</b> Divergência</span>}
+        {markers.has("i") && <span><b>i</b> Informação</span>}
+        {visible.some((row) => !row.isDeleted && transactionHasState(row, "EDITED")) && (
+          <span><i className="legend-edited" /> Campo alterado</span>
+        )}
         <span>
           {search
             ? matchId
               ? "Primeira ocorrência"
               : "Nenhuma ocorrência neste filtro"
-            : "Edite diretamente nas células"}
+            : "Edite nas células"}
         </span>
       </footer>
       {adding && (

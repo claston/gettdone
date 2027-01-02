@@ -114,6 +114,31 @@ describe("WorkspaceScreen", () => {
     expect(await screen.findByText(statementScope)).toHaveAttribute("role", "note");
   });
 
+  it("shows a single financial refusal without promising other files or a saved result", async () => {
+    const fixture: Batch = {
+      ...completedBatch,
+      name: "Lote em processamento",
+      conversions: [{
+        ...completedBatch.conversions[0],
+        status: "FAILED",
+        errorCode: "PdfFinancialValidationError",
+        errorMessage: "Confira o sinal do valor na página 1.",
+      }],
+    };
+    render(
+      <WorkspaceScreen
+        embedded
+        batchId={fixture.id}
+        repository={createMockWorkspaceRepository({ fixture, latencyMs: 0 })}
+      />,
+    );
+    expect(await screen.findByText("Confira o sinal do valor na página 1.")).toBeVisible();
+    expect(screen.getByText("Não foi possível confirmar os dados financeiros")).toBeVisible();
+    expect(screen.getByText("Prévia indisponível")).toBeVisible();
+    expect(screen.queryByText(/restante do lote|^Salvo$|Lote em processamento/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Baixar" })).toBeNull();
+  });
+
   it("keeps failed fiscal conversions out of the old financial import flow", async () => {
     const fixture: Batch = {
       ...completedBatch,
@@ -597,7 +622,7 @@ describe("WorkspaceScreen", () => {
       ).toBeInTheDocument();
       expect(screen.getByDisplayValue("PIX concluído")).toBeInTheDocument();
       expect(
-        screen.queryByText("Não foi possível processar o arquivo"),
+        screen.queryByText("Prévia indisponível"),
       ).not.toBeInTheDocument();
       expect(document.querySelector("iframe")).toBeNull();
     },

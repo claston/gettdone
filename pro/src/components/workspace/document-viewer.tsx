@@ -6,7 +6,6 @@ import type {
 import { useState } from "react";
 import {
   FileText,
-  XCircle,
   LoaderCircle,
   ChevronLeft,
   ChevronRight,
@@ -80,10 +79,10 @@ export function DocumentViewer({
 
   if (!conversion.pdf || conversion.status === "FAILED") {
     return (
-      <div className="viewer-state error">
-        <XCircle size={30} />
-        <h3>Não foi possível processar o arquivo</h3>
-        <p>O restante do lote continua disponível.</p>
+      <div className="viewer-state">
+        <FileText size={30} aria-hidden="true" />
+        <h3>Prévia indisponível</h3>
+        <p>Consulte o arquivo original para conferir os dados.</p>
       </div>
     );
   }

@@ -554,6 +554,9 @@ it("percorre lançamentos ativos na ordem da grade sem editar ou repetir a mesma
   const next = screen.getByRole("button", { name: "Próximo lançamento a conferir" });
   const previous = screen.getByRole("button", { name: "Lançamento anterior a conferir" });
   expect(screen.getByRole("button", { name: /A conferir 2/ })).toBeVisible();
+  const legend = document.querySelector(".grid-legend")!;
+  expect(legend).toHaveTextContent(/\? Conferir.*≠ Divergência/);
+  expect(legend.querySelector(".legend-suspect")).toBeNull();
   fireEvent.click(next);
   const summary = document.querySelector("#review-1 summary");
   expect(summary).toHaveFocus();
@@ -642,6 +645,9 @@ it.each([1, 5, 20, 50, 100])(
     expect(document.querySelectorAll("tbody tr")).toHaveLength(count);
     expect(document.querySelectorAll("td[data-label='Histórico'] summary")).toHaveLength(count);
     expect(document.querySelector(".field-marker")).toBeNull();
+    const legend = document.querySelector(".grid-legend")!;
+    expect(legend).toHaveTextContent("? Conferir");
+    expect(legend).not.toHaveTextContent(/Divergência|Campo alterado/);
     const summary = document.querySelector("#review-1 summary")!;
     expect(summary).toHaveAccessibleName(/Histórico a conferir.*Pág. 1/);
     fireEvent.click(summary);
