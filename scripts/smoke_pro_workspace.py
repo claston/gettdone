@@ -188,7 +188,14 @@ def run(base: str, *, save_receipt_delay_ms: int = 0):
             page.get_by_role("option").filter(has_text="synthetic-00.pdf").click()
             expect(cell).to_have_value("Synthetic corrected description")
             save_outage = False
-            page.get_by_role("button", name="Falha ao salvar · tentar novamente").click()
+            # Separate the retry round trip from the UI acknowledgement. A stale
+            # "Salvo" state must not satisfy either check before the write.
+            def is_write(response):
+                return response.request.method == "POST" and "/convert-edits/" in urlsplit(response.url).path
+
+            with page.expect_response(is_write, timeout=15000) as saved:
+                page.get_by_role("button", name="Falha ao salvar · tentar novamente").click()
+            assert saved.value.ok
             expect(page.get_by_text("Salvo", exact=True)).to_be_visible()
             assert jobs[0]["result"]["analysis"]["preview_transactions"][1]["description"] == "Synthetic corrected description"
             expect(page.get_by_role("table", name="Lançamentos extraídos").get_by_role("columnheader")).to_have_text([
@@ -197,8 +204,10 @@ def run(base: str, *, save_receipt_delay_ms: int = 0):
             assert document_cell.evaluate("node => getComputedStyle(node).fontSize") == cell.evaluate(
                 "node => getComputedStyle(node).fontSize")
             for document in ("000ABC-01/2", "", "000FINAL"):
-                document_cell.fill(document)
-                document_cell.press("Tab")
+                with page.expect_response(is_write, timeout=15000) as saved:
+                    document_cell.fill(document)
+                    document_cell.press("Tab")
+                assert saved.value.ok
                 expect(page.get_by_text("Salvo", exact=True)).to_be_visible()
                 assert jobs[0]["result"]["analysis"]["preview_transactions"][1]["document_number"] == (document or None)
 
