@@ -269,13 +269,18 @@ it("exibe a diferença uma vez por extrato antes do download, inclusive após ex
 it("mantém resultado parcial e diferença acessíveis em cada formato", () => {
   render(<DocumentDownload disabled={false} conversion={{
     ...conversion, partialStatement:true,
-    reviewGuidance:{category:"financial_discrepancy",title:"Confira os saldos",message:"Há diferença."},
+    reviewGuidance: {
+      category: "financial_discrepancy",
+      title: "Confira os saldos",
+      message: "Há diferença. Ficaram de fora 2 lançamentos futuros. Confira também a agência antes de importar o OFX.",
+    },
   }} />);
   fireEvent.click(screen.getByRole("button", { name: "Baixar" }));
   for (const name of ["OFX","CSV","Excel"]) {
     const button=screen.getByRole("button", {name});
     expect(button).toBeEnabled();
     expect(button).toHaveAccessibleDescription(/totais podem estar incompletos.*divergência/);
+    expect(button).toHaveAccessibleDescription(/Ficaram de fora 2 lançamentos futuros.*Confira também a agência/);
   }
 });
 

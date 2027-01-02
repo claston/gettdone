@@ -105,10 +105,13 @@ def check_selection_and_risks(page, analysis, runtime):
         expect(page.locator("#download-risk")).to_contain_text("totais podem estar incompletos")
         expect(page.locator("#ofx-balance-notice")).to_contain_text("duplicidades")
     analysis["review_guidance"] = {"category": "financial_discrepancy", "title": "O saldo final não confere",
-                                   "message": "Saldo impresso R$ 867,00. Calculado R$ 857,00. Diferença de R$ 10,00."}
+                                   "message": "Saldo impresso R$ 867,00. Calculado R$ 857,00. Diferença de R$ 10,00. "
+                                              "Ficou de fora 1 lançamento futuro. Confira também a agência antes de importar o OFX."}
     convert()
     expect(page.locator("#jump-download")).to_be_hidden()
     expect(page.locator("#download-risk")).to_contain_text("O saldo final não confere")
+    expect(page.locator("#download-risk")).to_contain_text("Ficou de fora 1 lançamento futuro.")
+    expect(page.locator("#download-risk")).to_contain_text("Confira também a agência antes de importar o OFX.")
     expect(page.locator("#download-risk")).to_contain_text("totais podem estar incompletos")
     expect(page.locator("#kpis")).to_contain_text(analysis["review_guidance"]["message"])
     metrics.clear()

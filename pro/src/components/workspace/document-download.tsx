@@ -37,6 +37,8 @@ export function DocumentDownload({
   const [error, setError] = useState("");
   const downloading = useRef(false);
   const policy = conversion.financialDocument?.export;
+  // Keep explicit export instructions verbatim. Do not infer a cause or a count.
+  const instructions = conversion.reviewGuidance?.message.trim().split(/(?<=[.!?])\s+/) ?? [];
   const reminders = [
     conversion.statementScope,
     conversion.excludedRows ||
@@ -56,6 +58,11 @@ export function DocumentDownload({
       ))
       ? "Compare os lançamentos sinalizados com o original. Se estiverem corretos, mantenha os dados."
       : "",
+    ...new Set(instructions.filter((sentence) => {
+      const account = /^Confira .*agência\b/i.test(sentence);
+      const exclusion = /\bfora\b/i.test(sentence) && /lançamentos? futuros?|depósitos pendentes/i.test(sentence);
+      return (account || exclusion) && !conversion.statementScope?.includes(sentence);
+    })),
   ]
     .filter(Boolean)
     .join(" ");

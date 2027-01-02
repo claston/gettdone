@@ -2602,6 +2602,13 @@
     if (field) reminders.push("Compare os lançamentos sinalizados com o original. Mantenha os dados que estiverem corretos.");
     const scope = statementScope(analysis);
     if (scope) reminders.push(scope);
+    // Repeat only explicit export instructions, without inferring a cause or a count.
+    const guidance = getReviewGuidance(analysis);
+    for (const sentence of guidance?.message.trim().split(/(?<=[.!?])\s+/) ?? []) {
+      const account = /^Confira .*agência\b/i.test(sentence);
+      const exclusion = /\bfora\b/i.test(sentence) && /lançamentos? futuros?|depósitos pendentes/i.test(sentence);
+      if ((account || exclusion) && !reminders.some((note) => note.includes(sentence))) reminders.push(sentence);
+    }
     downloadRisk.hidden = !reminders.length;
     downloadRisk.classList.toggle("is-discrepancy", discrepancy);
     downloadRisk.classList.toggle("is-suggestion", !partial && !discrepancy && card?.dataset.reviewTone === "suggestion");
