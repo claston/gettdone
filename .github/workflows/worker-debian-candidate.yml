@@ -30,6 +30,10 @@ jobs:
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: "3.12"
+      - name: Report upcoming worker exception deadlines before qualification
+        env:
+          DAYS: ${{ vars.WORKER_EXCEPTION_WARNING_DAYS || '7' }}
+        run: python -I scripts/worker_exception_deadlines.py --days "$DAYS"
       - name: Install application tests and production worker dependencies
         run: |
           python -m pip install -r backend/requirements.txt
@@ -106,6 +110,21 @@ jobs:
             --image "$CANDIDATE_IMAGE" --output artifacts/runtime.json \
             --database-url postgresql://worker_canary:synthetic_only@127.0.0.1:5432/worker_canary
           docker image inspect "$CANDIDATE_IMAGE" > artifacts/image-inspect.json
+          docker run --rm -i --network none --read-only --entrypoint /usr/local/bin/python3.12 \
+            "$CANDIDATE_IMAGE" - > artifacts/initialization.json <<'PY'
+          import time
+          start = time.perf_counter()
+          from app.workers.conversion_lambda import lambda_handler
+          elapsed = time.perf_counter() - start
+          import json, resource, ssl
+          print(json.dumps({
+              "handler": lambda_handler.__name__,
+              "handler_import_seconds": elapsed,
+              "process_peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+              "timezone": time.tzname,
+              "ca_certificates": ssl.create_default_context().cert_store_stats()["x509_ca"],
+          }))
+          PY
           docker run --rm --entrypoint /usr/local/bin/python3.12 "$CANDIDATE_IMAGE" \
             -c 'import importlib.metadata,json; print(json.dumps(sorted((d.metadata["Name"],d.version) for d in importlib.metadata.distributions())))' \
             > artifacts/python-packages.json

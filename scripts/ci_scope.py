@@ -13,6 +13,7 @@ PATTERNS = {
         ".github/workflows/deploy-worker-ecr.yml", "scripts/verify_worker_release_gates.py", "scripts/smoke_worker_candidate_image.py",
         "scripts/check_api_image.py", "scripts/check_worker_zlib.py", "scripts/check_worker_glibc.py", "scripts/check_worker_openssl.py",
         "scripts/check_worker_vulnerabilities.py", "scripts/worker_sources.py", ".github/worker-vulnerability-exceptions.json",
+        "scripts/worker_exception_deadlines.py",
         ".github/workflows/worker-debian-candidate.yml",
     ),
     "shadow": (
